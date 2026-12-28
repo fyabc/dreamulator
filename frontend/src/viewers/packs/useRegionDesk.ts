@@ -6,6 +6,9 @@ import { WindowIndex, windowBounds, type WindowEntry } from '../../projects/wind
 import { encodeRegionWindow, regionPackWindow, type RegionWindow } from '../map/regionWindow'
 import { lonLatToKm, sameWindow, type PackWindow } from './packCoords'
 import { cropSheet, decodeSheet, sheetRegion } from './regionSheet'
+import { contextRivers } from './regionGround'
+import { useRegionLod } from './useRegionLod'
+import { reliefRange } from './regionRelief'
 import { displayRelief, displayRivers } from './waterDisplay'
 import { useElevationPreview } from './useElevationPreview'
 import type { RiverHit } from './usePackBrowse'
@@ -15,6 +18,8 @@ type Params = {
   world: string
   planet: string
   branch: string | null
+  sampleReady: boolean
+  kmPerPx?: number
   enabled: boolean
   request: string | null
   selection: RegionWindow
@@ -27,7 +32,7 @@ export function contains(frame: PackWindow, point: { lat: number; lon: number })
   return Math.abs(x) <= frame.extentKmX / 2 && Math.abs(y) <= frame.extentKmY / 2
 }
 
-export function useRegionDesk({ world, planet, branch, enabled, request, selection, frame, change }: Params) {
+export function useRegionDesk({ world, planet, branch, enabled, request, selection, frame, kmPerPx, sampleReady, change }: Params) {
   const { t } = useTranslation('map')
   const [panel, show] = useState<Panel>('')
   const [view, move] = useState(selection)
@@ -35,7 +40,7 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
   const [pick, highlight] = useState<WindowEntry>()
   const [shade, setShade] = useState(true)
   const [water, setWater] = useState(true)
-  const [bounds, setBounds] = useState(true)
+  const [bounds, setBounds] = useState(false)
   const [contours, setContours] = useState(false)
   const [river, mark] = useState<RiverHit>()
   const radius = frame.radiusKm
@@ -94,10 +99,28 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
     [current, sheet.data, frame],
   )
   const relief = useMemo(() => cut && displayRelief(cut), [cut])
+  const context = useRegionLod({
+    world, planet, branch, parent, radius,
+    entry: sampleReady && sheet.data?.ground && cut ? current : undefined,
+  }, frame, view, kmPerPx, !!sheet.data?.lod)
+  const scale = useMemo(() => relief && reliefRange(relief.raster.values), [relief])
+  const terrain = useMemo(() => {
+    if (!sampleReady || !relief || !context.ground || !scale) return
+    const { low, range } = scale
+    const slopeScale = Math.max(relief.raster.width, 4 * range) / (1000 * frame.extentKmX)
+    return { ground: context.ground, low, range, slopeScale }
+  }, [sampleReady, relief, scale, context.ground, frame.extentKmX])
   const rivers = useMemo(() => cut && displayRivers(cut), [cut])
-  const style = useMemo(() => ({ shade, contours, water: relief?.mask }), [shade, contours, relief])
+  const chartRivers = useMemo(
+    () => cut && terrain && contextRivers(terrain.ground, cut.frame, cut.spacing),
+    [cut, terrain],
+  )
+  // When the cut is small on screen, use one continuous land surface under
+  // the registered lakes, coastline and contours, with no rectangle of local colour.
+  const overlayOnly = !!(terrain && !editing && kmPerPx && Math.max(frame.extentKmX, frame.extentKmY) < 512 * kmPerPx)
+  const style = useMemo(() => ({ shade, contours, water: relief?.mask, overlayOnly }), [shade, contours, relief, overlayOnly])
   const image = useElevationPreview(relief?.raster ?? null, -1, 1, cut?.sea ?? 0, false, cut, style)
-  const picture = cut && image?.tag === cut ? image : null
+  const picture = cut && image?.tag === cut ? (context.reduced ? { ...image, opacity: 0 } : image) : null
   const preview = useMemo(
     () => (panel === 'source' && pick ? regionPackWindow(sheetRegion(pick), radius) : undefined),
     [panel, pick, radius],
@@ -143,7 +166,14 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
     parent: enabled ? parent : undefined,
     cut,
     relief,
+    scale,
+    terrain,
+    contextFailed: !!cut && context.failed,
+    contextLoading: !!cut && context.pending,
+    retryContext: context.retry,
+    reduced: context.reduced,
     rivers,
+    chartRivers,
     picture,
     preview,
     footprints,

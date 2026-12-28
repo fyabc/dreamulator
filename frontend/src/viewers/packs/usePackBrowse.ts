@@ -4,6 +4,8 @@ import L from 'leaflet'
 import type { RegionWindow } from '../map/regionWindow'
 import type { LonLat } from '../map/utils/mapCoords'
 import { kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
+import { mergeGround, type RegionGround } from './regionGround'
+import { paintOverview } from './regionOverview'
 import { paintRelief } from './regionRelief'
 import { riverSegments, riverHighlight } from './regionPackLayers'
 import type { RiverData } from './types'
@@ -12,6 +14,7 @@ import type { ElevationRaster } from './elevationRaster'
 export type RiverHit = NonNullable<ReturnType<ReturnType<typeof riverSegments>>>
 export interface Browse {
   sample?: (size: number, tile?: { x: number; y: number; span: number }) => MessagePort
+  terrain?: { ground: RegionGround; low: number; range: number; slopeScale: number }
   min: number
   max: number
   sea: number
@@ -21,16 +24,23 @@ export interface Browse {
   footprints: PackWindow[]
   editing: boolean
   onRiver: (hit?: RiverHit) => void
+  reduced?: boolean
+  showRivers?: boolean
+  chartRivers?: RiverData | null
   selected?: RiverHit
 }
 
 // Request only visible blocks from the worker that already holds the decoded global elevation.
 export function usePackBrowse(ref: RefObject<L.Map | null>, frame: PackWindow, browse?: Browse) {
+  // Retain unblended heights for the small set of live tiles. Switching
+  // resolution then needs a repaint, not another worker round trip per tile.
+  const repaint = useRef(new Map<HTMLElement, () => void>())
   const latest = useRef(browse)
   latest.current = browse
   const enabled = !!browse,
     available = !!browse?.sample,
-    shade = browse?.shade
+    shade = browse?.shade,
+    terrain = browse?.terrain
   useEffect(() => {
     const map = ref.current
     if (!map || !enabled) return
@@ -49,6 +59,7 @@ export function usePackBrowse(ref: RefObject<L.Map | null>, frame: PackWindow, b
   useEffect(() => {
     const map = ref.current
     if (!map || !available) return
+    const tiles = repaint.current
     class Ground extends L.GridLayer {
       createTile(coords: L.Coords, done: L.DoneCallback) {
         const el = document.createElement('canvas')
@@ -65,15 +76,25 @@ export function usePackBrowse(ref: RefObject<L.Map | null>, frame: PackWindow, b
           y: -coords.y * span + step,
           span: span + 2 * step,
         })
+        tiles.set(el, () => {})
         port.onmessage = ({ data }: MessageEvent<ElevationRaster | null>) => {
           port.close()
-          if (data)
-            paintRelief(el, data, options.min, options.max, options.sea, {
-              shade: !!shade,
+          if (!tiles.has(el)) return
+          if (!data) return done(undefined, el)
+          const paint = () => {
+            const terrain = latest.current?.terrain
+            const tile = terrain ? { ...data, values: data.values.slice() } : data
+            const blend = terrain && mergeGround(terrain.ground, frame, tile, coords.x * span - step, -coords.y * span + step, step)
+            paintRelief(el, tile, options.min, options.max, options.sea, {
+              shade: !!latest.current?.shade,
               contours: false,
               cellM: step * 1000,
               halo: 1,
+              context: terrain && blend ? { ...terrain, ...blend } : undefined,
             })
+          }
+          tiles.set(el, paint)
+          paint()
           done(undefined, el)
         }
         return el
@@ -86,11 +107,40 @@ export function usePackBrowse(ref: RefObject<L.Map | null>, frame: PackWindow, b
       updateWhenIdle: false,
       updateInterval: 80,
       keepBuffer: 2,
-    }).addTo(map)
+    })
+    layer.on('tileunload', e => tiles.delete(e.tile))
+    layer.addTo(map)
     return () => {
       layer.remove()
+      tiles.clear()
     }
-  }, [ref, frame, available, shade])
+  }, [ref, frame, available])
+  useEffect(() => {
+    for (const [el, paint] of repaint.current) {
+      if (el.isConnected) paint()
+    }
+  }, [shade, terrain])
+  const overview = browse?.showRivers && terrain?.ground.projected
+  const ground = terrain?.ground
+  useEffect(() => {
+    const map = ref.current
+    if (!map || !overview || !ground) return
+    const chart = overview
+    const local = ground.capKm ? { frame: ground.frame, capKm: ground.capKm } : undefined
+    class OverviewRivers extends L.GridLayer {
+      createTile(coords: L.Coords) {
+        const el = document.createElement('canvas')
+        el.width = el.height = 256
+        const step = 2 ** -coords.z
+        paintOverview(el.getContext('2d')!, chart, coords.x * 256 * step,
+          -coords.y * 256 * step, step, local, frame)
+        return el
+      }
+    }
+    const layer = new OverviewRivers({ pane: 'tilePane', zIndex: 2, minZoom: -12, maxZoom: 24,
+      updateWhenIdle: false, keepBuffer: 1, className: 'rd-overview' }).addTo(map)
+    return () => { layer.remove() }
+  }, [ref, frame, overview, ground])
   const preview = browse?.preview,
     outlines = browse?.footprints
   useEffect(() => {

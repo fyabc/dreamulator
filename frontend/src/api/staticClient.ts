@@ -957,6 +957,22 @@ export const staticApi = {
     return res.arrayBuffer()
   },
 
+  getRegionOverview: async (world: string, planet: string, parent: string, branch?: string | null, signal?: AbortSignal): Promise<ArrayBuffer> => {
+    if (await browserProject(world)) throw new Error('terrain_water_missing')
+    if (!/^[a-f0-9]{64}$/.test(parent)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `overview/${parent}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
+  getRegionGround: async (world: string, planet: string, digest: string, branch?: string | null, signal?: AbortSignal, tier?: '720m' | '90m' | '30m'): Promise<ArrayBuffer> => {
+    if (await browserProject(world)) throw new Error('terrain_water_missing')
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `ground/${digest}${tier ? "." + tier : ""}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
   getTerrainWaterIndex: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (await browserProject(world)) return null
     return readTerrainWaterIndex(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)

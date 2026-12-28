@@ -54,6 +54,7 @@
   min-width: 0;
 }
 .rd-main {
+  container: maparea / inline-size;
   flex-direction: column;
 }
 .rd-foot {
@@ -70,7 +71,7 @@
   color: #93e6d6;
 }
 .rd-coords,
-.rd-scale,
+.rd-keys,
 .rd-msg,
 .leaflet-tooltip.region-flow {
   position: absolute;
@@ -88,8 +89,50 @@
   border: 1px solid #65dfef;
   font-weight: 600;
 }
-.rd-scale {
+.rd-keys {
   left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  max-width: calc(100% - 24px);
+  font-variant-numeric: tabular-nums;
+}
+.rd-keys > * {
+  background: #0c202be8;
+  border-radius: 6px;
+  padding: 5px 9px;
+}
+.rd-keys > div {
+  padding: 0;
+  pointer-events: auto;
+}
+.rd-relief-key {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.rd-relief-key span {
+  color: #c5d9df;
+}
+.rd-relief-key i {
+  height: 8px;
+  width: 116px;
+  border-radius: 3px;
+}
+@container maparea (max-width: 650px) {
+  .rd-keys {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .rd-relief-key i {
+    width: 84px;
+  }
 }
 .rd-scale i {
   height: 6px;
@@ -226,7 +269,7 @@
 .rd .leaflet-container {
   background: #182b32;
 }
-.rd .rd-main .leaflet-tile-pane {
+.rd:not([data-terrain]) .rd-main .leaflet-tile-pane {
   filter: saturate(0.76);
 }
 .rd:has(.rd-pane:not([hidden]) .rd-fields) .rd-main .leaflet-tile-pane {

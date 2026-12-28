@@ -44,6 +44,13 @@
     "start": "开始细化并保存"
   },
   "desk": {
+    "context": "过渡地形",
+    "windowElevation": "选区高程",
+    "landElevation": "陆地高程",
+    "contextNote": "周边地形和河湖仅供浏览。水文点查和制图限于已登记范围。",
+    "coarser": "远景简化显示 · 点查与导出保留原精度",
+    "contextLoading": "正在加载周边地形…",
+    "contextRetry": "周边地形加载失败 · 重试",
     "flightEdge": "地形过渡区 · 无局地水文",
     "flightFailed": "区域成果不可用 · 查看图源",
     "widthEstimate": "估算河宽 {{width}} 米",

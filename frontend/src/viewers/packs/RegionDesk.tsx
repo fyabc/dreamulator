@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { contextSample } from './regionGround'
 import { isStaticMode } from '../../api/mode'
 import AtlasIcon from '../../components/AtlasIcon'
 import { CleanModeButton, CleanModeExitButton } from '../../components/map/CleanModeControls'
@@ -17,6 +18,7 @@ interface Props {
   desk: Desk
   selection: RegionWindow
   worldScale: string
+  legend: ReactNode
   radius: number
   backTo: string
   explore: string
@@ -84,6 +86,7 @@ export default function RegionDesk({
   radius,
   backTo,
   worldScale,
+  legend,
   explore,
   children,
   layerSource,
@@ -170,7 +173,13 @@ export default function RegionDesk({
   const probe = d.cut && point && regionFieldAt(point, d.cut.frame, d.cut.raster)
   const spot = point && d.cut && d.relief && regionFieldAt(point, d.cut.frame, d.relief.raster)
   const body = spot && d.relief ? d.relief.mask[spot.row * d.relief.raster.width + spot.col] : 0
-  const quality = d.cut && !outside ? d.label + ' · ' + d.quality : t('desk.world')
+  const sourceAt = (at: LonLat) => {
+    if (!d.reduced && d.cut && contains(d.cut.frame, at)) return d.label + ' · ' + d.quality
+    const tier = contextSample(d.terrain?.ground, at)?.tier
+    return tier ? tier.replace('m', ' m') + (d.reduced ? '' : ' · ' + t('desk.context')) : t('desk.world')
+  }
+  const nearbyGround = point && !probe && contextSample(d.terrain?.ground, point)
+  const quality = sourceAt(d.view)
   const scale = kmPerPx && scaleBar(kmPerPx)
   const max = Math.min(Math.PI * radius - 0.001, 6000)
   const width = selection.spanKm,
@@ -197,8 +206,9 @@ export default function RegionDesk({
       {t('desk.explore')}
     </Link>
   )
+  const levels = d.terrain?.ground.levels
   return (
-    <div className={'rd ' + (clean ? 'fixed inset-0 z-40' : 'atlas-workbench')}>
+    <div data-band={levels && (levels[levels.length - 1]?.tier ?? 'truth')} data-terrain={d.terrain ? 'continuous' : undefined} className={'rd ' + (clean ? 'fixed inset-0 z-40' : 'atlas-workbench')}>
       {!clean && (
         <header className="rd-head">
           <Link to={backTo} title={t('regionWindow.back')} className="atlas-tool-button">
@@ -243,12 +253,15 @@ export default function RegionDesk({
                     )}
                   </div>
                 )}
-                {scale ? (
-                  <span className="rd-scale">
-                    <i style={{ width: scale.px }} />
-                    {scaleLabel(scale.km)}
-                  </span>
-                ) : null}
+                <div className="rd-keys">
+                  {legend}
+                  {scale ? (
+                    <span className="rd-scale">
+                      <i style={{ width: scale.px }} />
+                      {scaleLabel(scale.km)}
+                    </span>
+                  ) : null}
+                </div>
                 <span className="rd-coords">{coords(hover ?? d.view)}</span>
               </>
             )}
@@ -256,10 +269,12 @@ export default function RegionDesk({
           {!clean && (
             <footer className="rd-foot">
               <button className="text-neon-cyan" onClick={() => open('info')}>
-                {legacy || quality} ▴
+                {legacy || sourceAt(hover ?? d.view)} ▴
               </button>
               <span>
-                {d.editing ? size(selection) : outside ? t('desk.outside') : d.preview ? t('desk.preview') : ''}
+                {d.contextFailed ? <button onClick={d.retryContext}>{t('desk.contextRetry')}</button> :
+                  d.editing ? size(selection) : d.contextLoading ? t('desk.contextLoading') :
+                  d.preview ? t('desk.preview') : d.reduced ? t('desk.coarser') : ''}
               </span>
               <span className="rd-desktop ml-auto">{t(d.editing ? 'desk.editHint' : 'desk.hint')}</span>
             </footer>
@@ -355,9 +370,13 @@ export default function RegionDesk({
                       {d.label} · {d.quality}
                     </p>
                   </>
-                ) : (
-                  inspector
-                )}
+                ) : nearbyGround && point ? (
+                  <>
+                    <b className="text-2xl text-neon-cyan">{nearbyGround.weight > .999 ? Math.round(nearbyGround.value).toLocaleString() + ' m' : '—'}</b>
+                    <p>{sourceAt(point)}</p>
+                    <p>{t('desk.contextNote')}</p>
+                  </>
+                ) : inspector}
                 {go}
               </>
             )}
@@ -365,7 +384,9 @@ export default function RegionDesk({
               <>
                 <b>{coords(d.view)}</b>
                 <p>{legacy || quality}</p>
-                {(!d.cut || outside) && !legacy && <p>{worldScale}</p>}
+                {outside && contextSample(d.terrain?.ground, d.view)
+                  ? <p>{t('desk.contextNote')}</p>
+                  : (!d.cut || outside) && !legacy && <p>{worldScale}</p>}
                 {d.cut && !outside && (
                   <>
                     <p>{t('desk.resolution', { value: d.cut.spacing.toFixed(1) })}</p>

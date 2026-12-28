@@ -694,6 +694,36 @@ def _monthly_fields(path: Path | None) -> list[str] | None:
     return sorted(fields)
 
 
+def _export_region_context(
+    manager: MapManager, planet: str, directory: Path, windows: dict[str, bytes]
+) -> None:
+    """Export each band separately and share one overview across the root's windows."""
+    from dreamulator.map.cube_snapshot import TIERS
+    from dreamulator.map.region_sheet import has_ground, region_ground, region_overview
+
+    keep = set()
+    for key, payload in windows.items():
+        if key == "windows/index.json":
+            continue
+        data = json.loads(payload)
+        if not has_ground(data):
+            continue
+        digest = Path(key).stem
+        parent = data["parent"]
+        overview = directory / "overview" / f"{parent}.msgpack"
+        if overview not in keep:
+            _write_map_bytes(region_overview(manager, planet, parent), overview, None)
+            keep.add(overview)
+        for tier in TIERS[1 : TIERS.index(data["tier"]) + 1]:
+            target = directory / "ground" / f"{digest}.{tier}.msgpack"
+            _write_map_bytes(region_ground(manager, payload, digest, tier=tier), target, None)
+            keep.add(target)
+    for folder in ("ground", "overview"):
+        for path in (directory / folder).glob("*.msgpack"):
+            if path not in keep:
+                path.unlink()
+
+
 def _export_map_data(
     world_dir: Path,
     maps_out_dir: Path,
@@ -928,12 +958,14 @@ def _export_map_data(
                     (terrain_dir / "native.json").unlink(missing_ok=True)
                     shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
                 windows = published_windows(manager, planet_id)
+                _export_region_context(manager, planet_id, terrain_dir, windows)
                 if windows:
                     from dreamulator.map.region_sheet import region_sheet
 
                     for digest in json.loads(windows["windows/index.json"])["windows"]:
+                        payload = windows[f"windows/{digest}.json"]
                         _write_map_bytes(
-                            region_sheet(windows[f"windows/{digest}.json"], digest),
+                            region_sheet(payload, digest),
                             terrain_dir / "sheets" / f"{digest}.msgpack",
                             None,
                         )

@@ -20,10 +20,38 @@ export interface Sheet {
   mask: Uint8Array
   widths?: number[]
   lakeLevels?: Float32Array
+  ground?: boolean
+  lod?: boolean
   surround?: Float32Array
 }
 
-interface Packet {
+export interface RiverPacket {
+  segments: Uint8Array
+  flow: Uint8Array
+  regime: Uint8Array
+  width_m?: Uint8Array
+}
+
+export function decodeRiverLines(p: RiverPacket) {
+  if (!(p.segments instanceof Uint8Array) || !(p.flow instanceof Uint8Array) || !(p.regime instanceof Uint8Array) ||
+    p.segments.length !== p.regime.length * 16 || p.flow.length !== p.regime.length * 4 ||
+    (p.width_m !== undefined && (!(p.width_m instanceof Uint8Array) || p.width_m.length !== p.flow.length))) {
+    throw new Error('Invalid river geometry')
+  }
+  const line = new Float32Array(p.segments.slice().buffer)
+  const flows = Array.from(new Float32Array(p.flow.slice().buffer))
+  const widths = p.width_m && new Float32Array(p.width_m.slice().buffer)
+  const valid = (n: number) => Number.isFinite(n) && n >= 0
+  if (!line.every(Number.isFinite) || !flows.every(valid) || !p.regime.every(v => v <= 1) ||
+    (widths && !widths.every(valid))) throw new Error('Invalid river samples')
+  const segs = flows.map((_, i) => [
+    [line[4 * i], line[4 * i + 1]],
+    [line[4 * i + 2], line[4 * i + 3]],
+  ])
+  return { segs, flows, regimes: Array.from(p.regime), widths }
+}
+
+interface Packet extends RiverPacket {
   version: number
   parent: string
   digest: string
@@ -38,11 +66,9 @@ interface Packet {
   spacing: number
   elevation: Uint8Array
   mask: Uint8Array
-  segments: Uint8Array
-  flow: Uint8Array
-  regime: Uint8Array
-  width_m?: Uint8Array
   lake_levels?: Uint8Array
+  ground?: boolean
+  lod?: boolean
   surround?: Uint8Array
   radius?: number
 }
@@ -72,24 +98,15 @@ export function decodeSheet(
     spacing <= 0 ||
     !Number.isFinite(sea) ||
     mask.length !== width * height ||
-    p.elevation.length !== mask.length * 4 ||
-    p.segments.length !== p.regime.length * 16 ||
-    p.flow.length !== p.regime.length * 4
+    p.elevation.length !== mask.length * 4
   ) {
     throw new Error('Invalid region sheet')
   }
   const values = new Float32Array(p.elevation.slice().buffer)
-  const line = new Float32Array(p.segments.slice().buffer)
-  const flows = Array.from(new Float32Array(p.flow.slice().buffer))
-  if (!line.every(Number.isFinite) || !flows.every(Number.isFinite) || !values.every(Number.isFinite)) {
-    throw new Error('Invalid regional samples')
-  }
-  const widths = p.width_m && new Float32Array(p.width_m.slice().buffer)
+  const { segs, flows, regimes, widths } = decodeRiverLines(p)
+  if (!values.every(Number.isFinite)) throw new Error('Invalid regional samples')
   const lakeLevels = p.lake_levels && new Float32Array(p.lake_levels.slice().buffer)
   const surround = p.surround && new Float32Array(p.surround.slice().buffer)
-  if (widths && (widths.length !== flows.length || !widths.every((v) => Number.isFinite(v) && v >= 0))) {
-    throw new Error('Invalid river widths')
-  }
   if (
     flight &&
     (p.radius !== radius ||
@@ -102,12 +119,8 @@ export function decodeSheet(
   ) {
     throw new Error('Invalid flight terrain')
   }
-  const segs = flows.map((_, i) => [
-    [line[4 * i], line[4 * i + 1]],
-    [line[4 * i + 2], line[4 * i + 3]],
-  ])
   const kept: number[] = []
-  const rivers = clippedRivers(segs, flows, Array.from(p.regime), frame, kept)
+  const rivers = clippedRivers(segs, flows, regimes, frame, kept)
   return {
     frame,
     spacing,
@@ -115,6 +128,8 @@ export function decodeSheet(
     mask,
     lakeLevels,
     surround,
+    ground: p.ground === true,
+    lod: p.lod === true,
     raster: { width, height, values },
     rivers,
     widths: widths && kept.map((i) => widths[i]),
@@ -140,6 +155,16 @@ function clippedRivers(
     result.flowMax = Math.max(result.flowMax, flows[i])
   })
   return result
+}
+
+export function projectRiverLines(segs: number[][][], old: PackWindow, frame: PackWindow) {
+  if (old.centerLat === frame.centerLat && old.centerLon === frame.centerLon) return segs
+  return segs.map((seg) =>
+    seg.map(([y, x]) => {
+      const p = lonLatToKm(kmToLonLat(x, y, old), frame)
+      return [p.y, p.x]
+    }),
+  )
 }
 
 // Crop only a fully covered rectangle. Never stretch the edge into unregistered ground.
@@ -175,12 +200,7 @@ export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
         Math.min(raster.height - 1, Math.floor(v)) * raster.width + Math.min(raster.width - 1, Math.floor(u))
       ]
   }
-  const segs = rivers.segs.map((seg) =>
-    seg.map(([y, x]) => {
-      const p = lonLatToKm(kmToLonLat(x, y, old), frame)
-      return [p.y, p.x]
-    }),
-  )
+  const segs = projectRiverLines(rivers.segs, old, frame)
   const kept: number[] = []
   const clipped = clippedRivers(segs, rivers.flows, rivers.regimes, frame, kept)
   return {

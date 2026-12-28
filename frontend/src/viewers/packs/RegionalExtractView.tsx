@@ -28,7 +28,8 @@ import { contains, useRegionDesk } from './useRegionDesk'
 import ProbePanel from './ProbePanel'
 
 import RegionExportButton from './RegionExportButton'
-import RegionLayerPanel from './RegionLayerPanel'
+import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
+import RegionElevationLegend, { RegionReliefLegend } from './RegionElevationLegend'
 import { browserRegionResults, browserResultTier, currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { browserTileCorners } from './browserRefinementTiles'
 import { nativeCoverage } from './nativeRefinementWindow'
@@ -465,7 +466,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
   const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
-  const desk=useRegionDesk({world,planet,branch,selection,frame:window,change:patch=>{
+  const desk=useRegionDesk({world,planet,branch,selection,frame:window,kmPerPx,sampleReady:!!preview,change:patch=>{
     setShowRefined(false); setRequestedSource(''); setPin(null); conditions.setSelected('mapElevation'); syncParams(patch)
   }, request:searchParams.get('water'), enabled:(!staticMode||!!meta.data?.region_sheets)&&!climateResult&&
     !searchParams.get('climateResult')&&!showingResult&&!saved&&!fieldLayer&&selectedTier==='truth'})
@@ -633,6 +634,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   return (
       <RegionDesk backTo={globalReturn} desk={desk} selection={selection} radius={radiusKm} explore={explorePath}
         worldScale={truthResLabel} hover={hover} point={pin} update={update} locked={refining} kmPerPx={kmPerPx}
+        legend={fieldLayer
+          ? <RegionFieldLegend layer={fieldLayer} raster={conditions.raster} palette={palette} />
+          : deskBase && (desk.scale || (desk.shade && !conditionElevation)
+            ? <RegionReliefLegend scale={desk.scale} sea={palette.sea} max={palette.max} />
+            : <RegionElevationLegend {...palette} />)}
         legacy={selectedTier!=='truth'?layerSource?.options.find(o=>o.id===selectedTier)?.label:undefined}
         exporter={desk.unavailable||desk.loading?<p>{t('desk.blocked')}</p>:
           <RegionExportButton frame={window} palette={cut?{...palette,sea:cut.sea}:palette} elevation={exportRaster}
@@ -798,7 +804,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !deskBase)}
           rivers={desk.water&&desk.picture ? desk.rivers:null} graticuleOpacity={graticule} tileCoverage={cut ? undefined : tileCoverage} pin={pin} onHover={setHover}
           onLockPoint={p=>{setPin(p);desk.show('probe')}}
-          browse={{min,max,sea,shade:desk.shade,sample:preview?height.sampleWindow:undefined,onView:desk.move,
+          browse={{min,max,sea,terrain:desk.terrain,reduced:desk.reduced,showRivers:desk.water,chartRivers:desk.chartRivers,shade:desk.shade,sample:preview?height.sampleWindow:undefined,onView:desk.move,
             preview:desk.preview,footprints:desk.footprints,editing:desk.editing,onRiver:desk.mark,selected:desk.river}}
           settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
           settlementMinTier={settlementMinTier}

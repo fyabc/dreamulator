@@ -497,7 +497,7 @@
       "entries": [
         {
           "title": "Open a regional map",
-          "content": "Choose **View region** on the global map. Use **Current map** to preview and open hydrology results or return to global terrain. Other sources include conditioning and refined tiles. Open saved browser regions from **World data**."
+          "content": "Choose **View region** on the global map. Use **Current map** to preview and open hydrology results or return to global terrain. Other sources include conditioning and refined tiles. For results with multiple terrain levels, pan past the selection to see surrounding terrain. The footer shows the terrain level at the pointer or centre. The elevation legend at the lower left uses a fixed range for the selected window at every zoom. Beyond the window, colours gradually blend into the global scale with distance. Rivers follow drainage links into coarser terrain from the same revision. Zooming out reduces terrain and river detail and loads the global rivers and lakes. The header keeps the selected resolution and the footer shows the displayed resolution. Zoom back in for river hover details. Surrounding lakes appear in light blue. Water queries and exports stay within the result boundary. Show the boundary under **Layers**. Open saved browser regions from **World data**."
         },
         {
           "title": "Refine terrain and water",

@@ -44,6 +44,13 @@
     "start": "Refine and save"
   },
   "desk": {
+    "context": "Surrounding terrain",
+    "windowElevation": "Window elevation",
+    "landElevation": "Land elevation",
+    "contextNote": "Surrounding terrain, rivers and lakes are for display only. Water queries and exports are limited to the registered window.",
+    "coarser": "Reduced detail · Queries and exports use the original resolution",
+    "contextLoading": "Loading terrain…",
+    "contextRetry": "Terrain unavailable · Retry",
     "flightEdge": "Terrain transition · no local water",
     "flightFailed": "Region unavailable · View sources",
     "widthEstimate": "Est. width {{width}} m",

@@ -4,7 +4,7 @@ import type { RiverData } from './types'
 
 // Draw the zero contour of a filtered land/sea field. Keep the sign at every
 // source centre, including narrow islands and isolated below-datum basins.
-export function shoreline({ mask, raster: { width, height } }: Sheet) {
+export function shoreline({ mask, raster: { width, height } }: { mask: Uint8Array; raster: { width: number; height: number } }) {
   if (!mask.includes(1)) return
   const values = new Float32Array(mask.length)
   for (let i = 0; i < mask.length; i++) values[i] = mask[i] === 1 ? -1 : 1
@@ -46,7 +46,8 @@ export function displayRelief(sheet: Sheet) {
 
 // One polyline per original directed edge. Keep endpoints and forks fixed,
 // and use at most half of each straight run to round the adjoining bend.
-export function displayRivers({ rivers, widths, spacing }: Pick<Sheet, 'rivers' | 'widths' | 'spacing'>): RiverData {
+export function displayRivers({ rivers, widths, spacing, edgeSpacing }:
+  Pick<Sheet, 'rivers' | 'widths' | 'spacing'> & { edgeSpacing?: Float32Array }): RiverData {
   const { segs } = rivers
   const ends = new Map<string, number>(), starts = new Map<string, number>()
   const key = ([y, x]: number[]) => y.toFixed(6) + ',' + x.toFixed(6)
@@ -88,7 +89,9 @@ export function displayRivers({ rivers, widths, spacing }: Pick<Sheet, 'rivers' 
     if (j < 0 || straight(i, j)) continue
     // On sub-grid streams a longer fillet can move the entire channel off
     // a probe. Pin every edge midpoint there and on sheets without widths.
-    const broad = widths && Math.min(widths[i], widths[j]) >= spacing
+    // The coarser incident grid sets the safe bend radius at a tier boundary.
+    const pitch = edgeSpacing ? Math.max(edgeSpacing[i], edgeSpacing[j]) : spacing
+    const broad = widths && Math.min(widths[i], widths[j]) >= pitch
     const n = broad ? Math.min(arm(i, prev), arm(j, next)) : 1
     // Each id denotes one half of an edge (upstream first). Adjacent bends
     // can share a midpoint but never replace the same half twice.

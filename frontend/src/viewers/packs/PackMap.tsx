@@ -159,7 +159,7 @@ export default function PackMap({
   controlRef,
   loading,
   initialLoading,
-  rivers,
+  rivers: probeRivers,
   riverOpacity = 1,
   graticuleOpacity,
   tileCoverage,
@@ -320,17 +320,21 @@ export default function PackMap({
     const bounds = boundsOf(window)
     const container = map.getContainer()
     let frame = 0
-    let pending: L.LatLng | null = null
+    let pending: L.Point | null = null
     let touch = false
-    const point = (latlng: L.LatLng) => bounds.contains(latlng) ? kmToLonLat(latlng.lng, latlng.lat, window) : null
-    const move = (event: PointerEvent) => {
-      if (event.pointerType === 'touch' || event.buttons) return
-      pending = event.target instanceof Element && event.target.closest('.leaflet-control') ? null : map.mouseEventToLatLng(event)
+    const point = (latlng: L.LatLng) => browsing || bounds.contains(latlng) ? kmToLonLat(latlng.lng, latlng.lat, window) : null
+    const refresh = () => {
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0
-        hoverRef.current(pending ? point(pending) : null)
+        hoverRef.current(pending ? point(map.containerPointToLatLng(pending)) : null)
       })
     }
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      pending = event.target instanceof Element && event.target.closest('.leaflet-control') ? null : map.mouseEventToContainerPoint(event)
+      if (!event.buttons) refresh()
+    }
+    if (browsing) map.on('moveend', refresh)
     const lock = (event: L.LeafletMouseEvent) => {
       const location = point(event.latlng)
       if (location) lockRef.current(location)
@@ -350,6 +354,7 @@ export default function PackMap({
     if (!browsing) map.on('dblclick', lock)
     return () => {
       cancelAnimationFrame(frame)
+      if (browsing) map.off('moveend', refresh)
       container.removeEventListener('pointerdown', pointerDown)
       container.removeEventListener('pointermove', move, true)
       container.removeEventListener('pointerleave', leave)
@@ -478,7 +483,8 @@ export default function PackMap({
     }
   }, [window, contextWindow, browsing, editing])
   usePackBrowse(mapRef, window, browse)
-  useRiverPick(mapRef, window, rivers, browse, onLockPoint)
+  useRiverPick(mapRef, window, browse?.reduced ? null : probeRivers, browse, onLockPoint)
+  const rivers = probeRivers && (browse?.chartRivers ?? (browse?.reduced ? null : probeRivers))
 
   // Reset button: back to the default centre and zoom, like a fresh load.
   useEffect(() => {

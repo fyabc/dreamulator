@@ -982,6 +982,59 @@ def test_joint_web_rectangle_reuses_seam_and_rejects_stale_root(
     windows = published_windows(manager, "test")
     assert json.loads(windows[f"windows/{second}.json"])["view"]["span_km_y"] == 0.5
     assert f"windows/{first}.json" in windows
+
+    import msgpack
+
+    from dreamulator.map.region_sheet import region_ground, region_sheet
+
+    payload = windows[f"windows/{first}.json"]
+    sheet = msgpack.unpackb(region_sheet(payload, first), raw=False)
+    assert sheet["ground"] and sheet["lod"]
+    packet = msgpack.unpackb(region_ground(manager, payload, first), raw=False)
+    assert packet["digest"] == first and packet["pair"] == window["pair"]
+    assert packet["rivers"]["tier"] == "90m"
+    assert [level["tier"] for level in packet["levels"]] == ["720m", "90m"]
+    import gzip
+
+    from dreamulator.map.region_sheet import region_overview
+
+    for slot, tier in enumerate(("720m", "90m")):
+        part = msgpack.unpackb(region_ground(manager, payload, first, tier=tier), raw=False)
+        assert part["lod"] == part["rivers"]["tier"] == tier
+        assert part["levels"] == [packet["levels"][slot]]
+        assert ("root_lakes" in part) == (slot == 0)
+        assert all(1 <= d <= slot + 2 for d in part["rivers"]["depths"])
+    assert part["rivers"] == packet["rivers"]
+    with pytest.raises(ValueError, match="tier"):
+        region_ground(manager, payload, first, tier="30m")
+    with pytest.raises(ValueError, match="Stale"):
+        region_overview(manager, "test", "0" * 64)
+    overview = msgpack.unpackb(
+        gzip.decompress(region_overview(manager, "test", packet["parent"])), raw=False
+    )
+    assert overview["parent"] == packet["parent"]
+    assert len(overview["lakes"]) == 6 * ((overview["size"] ** 2 + 7) // 8)
+    assert len(overview["edges"]) == 8 * len(overview["regime"])
+    assert all(i < len(overview["positions"]) // 8 for i in np.frombuffer(overview["edges"], "<u4"))
+    root_lakes = packet["root_lakes"]
+    assert 0 < root_lakes["size"] <= 1024 and root_lakes["step"] > 0
+    assert len(root_lakes["bits"]) in {0, (root_lakes["size"] ** 2 + 7) // 8}
+    for level in packet["levels"]:
+        shape = (level["height"], level["width"])
+        assert max(shape) <= 1024
+        mask = np.frombuffer(level["alpha"], dtype="u1").reshape(shape)
+        assert np.any((mask > 0) & (mask < 255))
+        assert len(level["marine"]) == (mask.size + 7) // 8
+        assert len(level["lakes"]) in {0, len(level["marine"])}
+        if level["lakes"]:
+            assert not any(a & b for a, b in zip(level["marine"], level["lakes"], strict=True))
+        assert "flow" not in level and "segments" not in level
+        # This window straddles a cube seam. Both sides of the centre have support.
+        centre = -level["top"], -level["left"]
+        assert mask[centre] and mask[centre[0], centre[1] - 1]
+    with pytest.raises(ValueError, match="digest"):
+        region_ground(manager, payload, second)
+
     with pytest.raises(ValueError, match="water mode"):
         plan_joint(planet, small.model_copy(update={"water_mode": "strict"}), 1)
     with pytest.raises(ValueError, match="root has changed"):
@@ -991,6 +1044,65 @@ def test_joint_web_rectangle_reuses_seam_and_rejects_stale_root(
     assert over.reason == "size" and over.scale and 0 < over.scale < 1
     reduced = large.model_copy(update={"span_km": 100 * over.scale, "span_km_y": 50 * over.scale})
     assert plan_joint(planet, reduced, 1)[0].reason is None
+
+
+def test_visible_spill_joins_only_an_adjacent_remaining_cell_of_its_own_lake() -> None:
+    from unittest.mock import Mock
+
+    from dreamulator.map.region_rivers import _Layer, _spill_contacts
+    from dreamulator.map.world_hydrology import WorldWater
+
+    water = Mock(spec=WorldWater)
+    water.lake_outlets = np.array([5, 10])
+    water.lake_outflow_m3s = np.array([7.0, 0.0])
+    water.bodies = np.zeros((6, 4, 4), dtype=int)
+    water.bodies.flat[[0, 4]] = -1
+    water.bodies.flat[[1, 9]] = -2
+    wet = water.bodies.ravel() < 0
+    root = _Layer(0, np.arange(96), np.full(96, -1), ~wet, np.ones(96), ~wet, wet)
+    drawn = np.array([5, 10])
+    shore, exits, flow = _spill_contacts(water, root, 4, drawn)
+    assert (shore.tolist(), exits.tolist(), flow.tolist()) == ([4], [5], [7.0])
+    assert not _spill_contacts(water, root, 4, np.array([10]))[0].size
+    wet[[0, 4]] = False
+    assert not _spill_contacts(water, root, 4, drawn)[0].size
+
+
+def test_joint_web_rivers_replace_covered_edges_and_follow_the_actual_low_contact() -> None:
+    from unittest.mock import Mock
+
+    from dreamulator.map.cube_drainage import CubeDrainage
+    from dreamulator.map.cube_grid import CubeLevel
+    from dreamulator.map.region_rivers import _attach, _edges, _Layer
+
+    # Parent row 4,5,6,7; child replaces 5 and 6 with two rows of four.
+    parent = _Layer(
+        0,
+        np.arange(4, 8),
+        np.array([1, 2, 3, -1]),
+        np.ones(4, bool),
+        np.ones(4),
+        np.zeros(4, bool),
+    )
+    patch = Mock(spec=CubeDrainage)
+    patch.pixels = np.array([18, 19, 20, 21, 26, 27, 28, 29])
+    patch.ground_m = np.array([9, 8, 7, 6, 4, 3, 2, 1])
+    patch.receiver = np.array([-1, -1, -1, -1, 5, 6, 7, -1])
+    patch.outside_parent = np.array([-1] * 7 + [7])
+    patch.return_index = np.array([-1] * 7 + [4])
+    patch.registered.return_value = np.array([False] * 4 + [True, False, True, True])
+    patch.discharge_m3s = np.ones(8)
+    patch.monthly_m3s = np.ones((8, 12))
+    fine = _attach(parent, patch, CubeLevel(8, 2, 1, (0, 8)))
+    layers = [parent, fine]
+    sources, targets = _edges(layers, np.empty(0, dtype=np.int64))
+    # The inlet is pixel 26, not the higher pixel 18. Do not draw the
+    # accounting return shortcut from 29 back to 26.
+    assert list(zip(sources, targets, strict=True)) == [(0, 8), (8, 9), (9, 10), (10, 11), (11, 3)]
+    # A below-threshold connector may not leak into the registered sheet.
+    assert 9 not in _edges(layers, np.array([27]))[0]
+    fine.flow[5] = 0
+    assert 9 not in _edges(layers, np.empty(0, dtype=np.int64))[0]
 
 
 def test_display_water_crosses_coast_and_keeps_its_quality_label(
@@ -1051,6 +1163,29 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     assert 1 in packet["mask"] and len(packet["elevation"]) == 4 * len(packet["mask"])
     assert len(packet["flow"]) == 4 * len(packet["regime"])
     flight = msgpack.unpackb(region_sheet(payload, digest, flight=MapManager(tmp_path)), raw=False)
+    from dreamulator.map.region_sheet import region_ground
+
+    layers = msgpack.unpackb(region_ground(MapManager(tmp_path), payload, digest), raw=False)
+    assert len(layers["levels"]) == 3
+    assert packet["ground"] and "ground" not in flight
+    fine = layers["levels"][-1]
+    assert any(fine["marine"])
+    chart = layers["rivers"]
+    assert chart["tier"] == "30m" and "rivers" not in flight
+    lines = np.frombuffer(chart["segments"], "<f4").reshape(-1, 4)
+    assert len(lines) == len(chart["regime"]) == len(chart["flow"]) // 4
+    assert len(chart["width_m"]) == len(chart["flow"])
+    assert len(np.unique(lines, axis=0)) == len(lines)
+    depths = np.frombuffer(chart["depths"], "u1").reshape(-1, 2)
+    assert len(depths) == len(lines)
+    assert np.all((depths >= 1) & (depths <= 4))
+    assert np.all(np.abs(depths[:, 0].astype(int) - depths[:, 1]) <= 1)
+    assert len(chart["spacing_m"]) == 4
+    assert not np.any(depths[:, 0] == 4)  # No fine channels in this coastal fixture.
+    drawn = {tuple(line) for line in lines}
+    assert all(
+        tuple(line) in drawn for line in np.frombuffer(packet["segments"], "<f4").reshape(-1, 4)
+    )
     assert packet["width_m"] == flight["width_m"]
     from dreamulator.map.channel_width import hydraulic_width_m
 
