@@ -11,27 +11,28 @@ import { scalarValue } from '../../viewers/map/scalarLayers'
 import { SETTLEMENT_FUNCTION_COLORS, settlementTierRank } from '../../viewers/map/settlementLayer'
 import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
 import { useSettlements } from '../../viewers/map/useSettlements'
+import { useExportDialog } from './useExportDialog'
 import AtlasIcon from '../AtlasIcon'
 
 type Props = { world: string; vs: PlanetViewState; trial: boolean }
 
 export default function MapExportButton(props: Props) {
   const { t } = useTranslation('map')
-  const [open, setOpen] = useState(false)
+  const dialog = useExportDialog('map')
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
     <button type="button" ref={trigger} className="atlas-tool-button gap-2 text-sm" data-testid="map-export"
-      onClick={() => setOpen(true)}>
+      onClick={dialog.show}>
       <AtlasIcon name="download" className="size-4" />{t('mapExport.title')}
     </button>
-    {open && createPortal(<ExportDialog {...props} close={() => {
-      setOpen(false)
+    {dialog.open && createPortal(<ExportDialog {...props} linked={dialog.linked} close={() => {
+      dialog.close()
       trigger.current?.focus()
     }} />, document.body)}
   </>
 }
 
-function ExportDialog({ world, vs, trial, close }: Props & { close: () => void }) {
+function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boolean; close: () => void }) {
   const { t } = useTranslation('map')
   const dialog = useRef<HTMLDialogElement>(null)
   const task = useRef<Worker | null>(null)
@@ -63,6 +64,8 @@ function ExportDialog({ world, vs, trial, close }: Props & { close: () => void }
     return fields.has(id)
   }
   const [chosen, setChosen] = useState<ExportLayer[]>(() => {
+    // World data links can arrive before the surface has finished loading.
+    if (linked) return ['terrain']
     const current = exportLayers.find(id => id === activeMainLayer && available(id))
     return current ? [current] : []
   })
@@ -207,7 +210,7 @@ function ExportDialog({ world, vs, trial, close }: Props & { close: () => void }
           (!available(id) ? 'border-space-border opacity-50' : ids.includes(id)
             ? 'cursor-pointer border-neon-cyan/60 bg-neon-cyan/10' : 'cursor-pointer border-space-border hover:bg-space-surface')}>
           <input type="checkbox" value={id} checked={ids.includes(id)} disabled={!available(id)} className="accent-neon-cyan"
-            onChange={e => { setNotice(''); setChosen(e.target.checked ? [...chosen, id] : chosen.filter(item => item !== id)) }} />
+            onChange={e => { setNotice(''); setChosen(e.target.checked ? [...ids, id] : chosen.filter(item => item !== id)) }} />
           <span>{label(id)}{id === 'satellite' && available(id) && surface &&
             <span className="ml-1 text-xs text-gray-400">{surface.width} px</span>}</span>
         </label>)}

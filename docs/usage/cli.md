@@ -88,7 +88,7 @@ dreamulator delete earth            # 删除世界（--branch 可删分支）
 
 ## 完整世界快照
 
-在本机服务的世界页，打开「世界构建」下的「下载世界备份」，即可下载完整世界快照。命令行也支持导出同一格式。请等构建、区域细化和其他写入完成后再导出。
+在本机服务的世界页，在「世界构建」或「世界数据」中选择「下载世界备份」，即可下载完整世界快照。命令行也支持导出同一格式。请等构建、区域细化和其他写入完成后再导出。
 
 ```bash
 uv run dreamulator snapshot export myworld --output myworld.dreamulator.tar.gz

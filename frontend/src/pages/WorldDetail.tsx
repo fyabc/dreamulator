@@ -1,9 +1,9 @@
-import { worldMapPath } from '../projects/worldRoutes'
+import { mapExportPath, worldMapPath } from '../projects/worldRoutes'
 import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { busy, useBrowserBuild } from '../projects/browserBuildTask'
 import useIsDesktop from '../hooks/useIsDesktop'
 import { useTranslation } from 'react-i18next'
@@ -25,7 +25,7 @@ import WorldSourceBadge from '../components/world/WorldSourceBadge'
 import { getProject, projectKey, projectRegionPath } from '../projects/projectStore'
 import { creationRules } from '../projects/worldCreation'
 import { hasProjectHeightmap } from '../projects/elevationProject'
-import { heightmapMapPath, latestHeightmapClimate } from '../projects/heightmapWorld'
+import { heightmapMapPath, heightmapPlanet, latestHeightmapClimate } from '../projects/heightmapWorld'
 import { worldLayers, type WorldLayer } from '../projects/worldLayers'
 import { useWorkflowTutorial } from '../tutorial/tutorialProgress'
 
@@ -219,6 +219,10 @@ export default function WorldDetail() {
   const firstMappedPlanet = overviewMaps.data?.[0]
   const map = localMap ?? (worldName && firstMappedPlanet ? worldMapPath(worldName, guideMap ? firstMappedPlanet : null)
     + (selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : '') : null)
+  const [snapshotHost, setSnapshotHost] = useState<HTMLDivElement | null>(null)
+  const exportPlanets = localWorld
+    ? localWorld.build ? Object.keys(localWorld.build.maps) : hasProjectHeightmap(localWorld) ? [heightmapPlanet] : []
+    : overviewMaps.data ?? []
   const showBuild = activeTab === 'overview'
   const snapshot = localOverview.data
   const title = localWorld?.name ?? (nativeStarter ? world.metadata.description : worldName) ?? ''
@@ -303,6 +307,10 @@ export default function WorldDetail() {
                     (selectedBranch || !(worldName === 'earth' || world.reference_anchor)) &&
                     <WorldHeightmapImport key={JSON.stringify([worldName, selectedBranch, "import"])} world={worldName}
                       branch={selectedBranch} planets={world.planet_ids ?? []} />}
+                  {showBuild && exportPlanets.length === 1 &&
+                    <Link className="atlas-tool-button gap-2" to={mapExportPath(worldName, exportPlanets[0], selectedBranch)}>
+                      <AtlasIcon name="download" className="size-4" />{t('map:mapExport.title')}
+                    </Link>}
                   {map && <Link to={map} data-tutorial-anchor={localMap ? 'browserMap' : 'map'} className="atlas-primary">
                     <AtlasIcon name="globe" className="size-4" />{t('library.explore')}
                   </Link>}
@@ -328,7 +336,9 @@ export default function WorldDetail() {
         {worldName && !waiting && (!error || offlineData) && (
           <>
             {(activeTab === 'data' || offlineData) && <Suspense fallback={<p>{t('worldData.loading')}</p>}>
-              <WorldDataPanel key={worldName} id={worldName} published={!localWorld} publishedAvailable={!!world} />
+              <WorldDataPanel key={worldName} id={worldName} published={!localWorld} publishedAvailable={!!world}
+                planets={exportPlanets} branch={selectedBranch} snapshotHost={setSnapshotHost}
+                loadingMaps={!localWorld && overviewMaps.isLoading} />
             </Suspense>}
 
             <div className="overview-sections" hidden={!showBuild || offlineData}>
@@ -341,7 +351,7 @@ export default function WorldDetail() {
                 openAstronomy={() => setActiveTabAndPersist('astronomy')}
               />}
 
-              {!desktopLayout ? (showBuild && !buildingHere && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
+              {!desktopLayout && (staticMode || activeTab !== 'data') ? (showBuild && !buildingHere && <p role="status" className="flex items-start gap-2 text-sm leading-relaxed text-space-muted">
                 <AtlasIcon name="help" className="mt-0.5 size-4" />{t('browserBuild.mobileUnavailable')}
               </p>) : <>
                 {!staticMode && world && (
@@ -352,6 +362,7 @@ export default function WorldDetail() {
                     readOnly={!selectedBranch && (worldName === 'earth' || world.reference_anchor === true)}
                     visible={showBuild}
                     hasMap={!!firstMappedPlanet}
+                    snapshotHost={snapshotHost}
                   />
                 )}
 

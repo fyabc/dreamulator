@@ -56,7 +56,7 @@
     "backup": "Download the world backup. It includes settings, layers, branches and saved region packs.",
     "snapshot": "Download the world backup. It includes settings, layers, branches and saved region packs.",
     "browserMap": "Open the global map to inspect the imported elevation and the built layers.",
-    "browserBackup": "Download the world backup. You can import it from the world list in another browser.",
+    "browserBackup": "Choose Download world backup. On another device, select Import world backup in Worlds.",
     "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help.",
     "temperature": "Open Layers, expand Climate and choose Temperature.",
     "climateBrowser": "Open the Lab from the map toolbar to run and save a quick climate trial. A built browser world can refine directly; an unbuilt world needs a saved trial opened before region refinement."

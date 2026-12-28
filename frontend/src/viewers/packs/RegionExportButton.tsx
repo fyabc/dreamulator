@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { SettlementRecord } from '../../api/settlements'
+import { useExportDialog } from '../../components/map/useExportDialog'
 import AtlasIcon from '../../components/AtlasIcon'
 import { downloadBlob } from '../../utils/downloadBlob'
 import { settlementTierRank } from '../map/settlementLayer'
@@ -20,15 +21,15 @@ type Props = Omit<RegionJob, 'shading' | 'runtime' | 'elevation' | 'size' | 'ids
 
 export default function RegionExportButton(props: Props) {
   const { t } = useTranslation('map')
-  const [open, setOpen] = useState(false)
+  const dialog = useExportDialog('region')
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
     <button ref={trigger} type="button" className="atlas-tool-button gap-2 text-sm" data-testid="region-export"
-      onClick={() => setOpen(true)}>
+      onClick={dialog.show}>
       <AtlasIcon name="download" className="size-4" />{t('regionExport.title')}
     </button>
-    {open && createPortal(<RegionDialog {...props} key={JSON.stringify([props.frame, props.origin])}
-      close={() => { setOpen(false); trigger.current?.focus() }} />, document.body)}
+    {dialog.open && createPortal(<RegionDialog {...props} key={JSON.stringify([props.frame, props.origin])}
+      close={() => { dialog.close(); trigger.current?.focus() }} />, document.body)}
   </>
 }
 

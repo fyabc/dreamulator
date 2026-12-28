@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import AtlasIcon from '../AtlasIcon'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
@@ -14,9 +16,10 @@ interface WorldBuildPanelProps {
   readOnly: boolean
   visible: boolean
   hasMap: boolean
+  snapshotHost: HTMLElement | null
 }
 
-export default function WorldBuildPanel({ world, branch, readOnly, visible, hasMap }: WorldBuildPanelProps) {
+export default function WorldBuildPanel({ world, branch, readOnly, visible, hasMap, snapshotHost }: WorldBuildPanelProps) {
   const { t, i18n } = useTranslation('worlds')
   // The world page runs the whole pipeline; the id is shared with the map bar.
   const tracker = useBuildJob(world, branch, { full: true }, {
@@ -53,6 +56,18 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
 
   const active = tracker.hasId && !terminal && !lost
   const snapshotWaiting = active || start.isPending
+  // Reuse the same job status and tutorial action on the data tab.
+  const snapshot = snapshotUrl && <a
+    href={snapshotWaiting ? undefined : snapshotUrl}
+    role={snapshotWaiting ? 'link' : undefined}
+    aria-disabled={snapshotWaiting || undefined}
+    data-tutorial-anchor={snapshotWaiting ? undefined : 'snapshot'}
+    onClick={() => { if (!snapshotWaiting) tutorialMilestone({ type: 'backup', world }) }}
+    title={t(snapshotWaiting ? 'build.snapshotAfterBuild' : 'build.snapshotScope')}
+    target="_blank" rel="noopener"
+    className={snapshotWaiting ? 'inline-flex min-h-11 cursor-not-allowed items-center text-sm font-medium text-gray-400' : buildSecondaryAction}>
+    <AtlasIcon name="download" className="mr-1.5 size-4" />{t('build.downloadSnapshot')}
+  </a>
   const errors = [...new Set([
     ...(job?.error ? [job.error] : []),
     ...(job?.result?.errors ?? []).filter((error) =>
@@ -67,21 +82,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
       summary={!readOnly && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} />}
       savedMap={hasMap ? { cells: grid.data?.built_cells ?? undefined } : undefined}
       checkSettings={() => api.validateWorld(world)}
-      backup={snapshotUrl && (
-        <a
-          href={snapshotWaiting ? undefined : snapshotUrl}
-          role={snapshotWaiting ? 'link' : undefined}
-          aria-disabled={snapshotWaiting || undefined}
-          data-tutorial-anchor={snapshotWaiting ? undefined : 'snapshot'}
-          onClick={() => { if (!snapshotWaiting) tutorialMilestone({ type: 'backup', world }) }}
-          title={t(snapshotWaiting ? 'build.snapshotAfterBuild' : 'build.snapshotScope')}
-          target="_blank"
-          rel="noopener"
-          className={snapshotWaiting ? 'inline-flex min-h-11 cursor-not-allowed items-center text-sm font-medium text-gray-400' : buildSecondaryAction}
-        >
-          {t('build.downloadSnapshot')}
-        </a>
-      )}
+      backup={snapshotHost ? createPortal(snapshot, snapshotHost) : snapshot}
       actions={!readOnly && (
         <button
           type="button"

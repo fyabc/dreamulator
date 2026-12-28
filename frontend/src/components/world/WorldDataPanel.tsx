@@ -1,29 +1,31 @@
-import { BackupErrorMessage, WorldImportStatus } from './WorldArchiveImport'
+import { WorldImportButton, WorldImportStatus } from './WorldArchiveImport'
 import { useWorldImport } from './useWorldImport'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../AtlasIcon'
 import { isStaticMode } from '../../api/mode'
-import { projectButton } from '../projects/SaveProjectResult'
+import BrowserBackupButton, { BrowserBackupScope } from './BrowserBackupButton'
+import { mapExportPath } from '../../projects/worldRoutes'
 import { elevationSource, projectBytes } from '../../projects/elevationProject'
 import { deleteProject, getProject, projectKey, projectRegionPath, projectsKey, publishedWorld, removeProjectLayer, updateProject } from '../../projects/projectStore'
-import { downloadWorldBackup } from '../../projects/worldDataArchive'
 import SavedClimateTrials from './SavedClimateTrials'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
-export default function WorldDataPanel({ id, published, publishedAvailable }: {
+export default function WorldDataPanel({ id, published, publishedAvailable, planets, branch, snapshotHost, loadingMaps }: {
+  planets: string[]
+  branch: string | null
+  snapshotHost: (node: HTMLDivElement | null) => void
+  loadingMaps: boolean
   id: string
   published: boolean
   publishedAvailable: boolean
 }) {
   const { t, i18n } = useTranslation('worlds', { keyPrefix: 'worldData' })
+  const { t: label } = useTranslation('worlds')
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [search] = useSearchParams()
-  const backup = useMutation({ mutationFn: downloadWorldBackup, onSuccess: (_, project) => {
-    if (project.creationSnapshot) tutorialMilestone({ type: 'backup', world: project.id })
-  } })
+  const packing = useIsMutating({ mutationKey: ['world-backup', id] }) > 0
   const staticMode = isStaticMode()
   const query = useQuery({ queryKey: projectKey(id), queryFn: () => getProject(id), retry: false })
   const remove = useMutation({ mutationFn: (layerId: string) => updateProject(id, (world) => removeProjectLayer(world, layerId)),
@@ -31,14 +33,13 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
   const removeDraft = useMutation({ mutationFn: (draftId: string) => updateProject(id, project => ({ ...project,
     temperatureDrafts: project.temperatureDrafts?.filter(draft => draft.id !== draftId),
   })), onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }) })
-  const restore = useWorldImport(id)
+  const restore = useWorldImport(staticMode ? undefined : id)
   const erase = useMutation({ mutationFn: () => deleteProject(id), onSuccess: async () => {
     if (!published) navigate('/worlds')
-    backup.reset()
     await queryClient.invalidateQueries({ queryKey: projectsKey })
   } })
   const world = query.data ?? (published && query.isSuccess ? publishedWorld(id) : null)
-  const busy = remove.isPending || removeDraft.isPending || erase.isPending || restore.isPending || backup.isPending
+  const busy = remove.isPending || removeDraft.isPending || erase.isPending || restore.isPending || packing
   const layerPath = (layerId: string) => projectRegionPath(id, layerId, search.get('branch'))
 
   if (query.isPending) return <p role="status">{t('loading')}</p>
@@ -47,22 +48,47 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
   const hasLayers = world.layers.length > 0
   const drafts = world.temperatureDrafts ?? []
   const hasLocalData = !!world.creationSnapshot || hasLayers || drafts.length > 0 || (world.climateTrials?.length ?? 0) > 0
-  const overviewSearch = new URLSearchParams(search)
-  for (const param of ['doc', 'layer', 'tab']) overviewSearch.delete(param)
   const formatNumber = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
   const bytes = projectBytes(world)
   const size = formatNumber.format(bytes >= 1e6 ? bytes / 1e6 : bytes / 1e3)
 
   return <div className="space-y-5">
-    {published && <section aria-labelledby="published-data-heading"
-      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-b border-space-border pb-3">
-      <div className="space-y-1">
-        <h2 id="published-data-heading" className="text-sm font-semibold text-gray-200">{t(staticMode ? 'publishedData' : 'serverData')}</h2>
-        <p className="text-sm leading-relaxed text-gray-400">{t(!staticMode ? 'serverHelp' : publishedAvailable ? 'publishedHelp' : 'publishedUnavailable')}</p>
-      </div>
-      {publishedAvailable && <Link to={{ search: overviewSearch.toString() }}
-        className="inline-flex min-h-11 items-center text-sm text-neon-cyan hover:underline">{t(staticMode ? 'openPublished' : 'openServer')}</Link>}
-    </section>}
+    <div className="grid gap-4 md:grid-cols-2">
+      <section aria-labelledby="world-backup-heading" className="overview-panel flex flex-col gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="world-backup-heading" className="overview-heading">
+            <AtlasIcon name="folder" />{t(staticMode && published ? 'attachmentsTitle' : 'backup')}
+          </h2>
+          <span className="font-mono text-xs text-space-muted">{staticMode ? '.tar' : '.dreamulator.tar.gz'}</span>
+        </header>
+        <div className="space-y-1 text-sm leading-relaxed text-space-muted">
+          {staticMode ? <BrowserBackupScope project={world} /> : <p>{label('build.snapshotScope')}</p>}
+          <p>{t(staticMode ? 'browserRestore' : 'serverSnapshotHelp')}</p>
+        </div>
+        {staticMode ? <div className="mt-auto flex flex-wrap items-center gap-2">
+          {hasLocalData && <BrowserBackupButton project={world} dataPage disabled={busy} />}
+          <WorldImportButton restore={restore} disabled={busy} />
+        </div> : <div className="mt-auto flex flex-wrap gap-2" ref={snapshotHost} />}
+      </section>
+
+      <section aria-labelledby="map-assets-heading" className="overview-panel flex flex-col gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="map-assets-heading" className="overview-heading"><AtlasIcon name="layers" />{t('mapAssets')}</h2>
+          <span className="font-mono text-xs text-space-muted">PNG · ZIP</span>
+        </header>
+        <p className="text-sm leading-relaxed text-space-muted">{t('assetsHelp')}</p>
+        <div className="mt-auto flex flex-wrap items-center gap-2 text-sm">
+          {planets.map(planet => <Link key={planet} to={mapExportPath(id, planet, branch)}
+            className="atlas-tool-button gap-2">
+            <AtlasIcon name="download" className="size-4" />{label('map:mapExport.title')}
+            {planets.length > 1 && <span className="break-all">{planet}</span>}
+          </Link>)}
+          {!planets.length && <p className="text-space-muted">{loadingMaps ? label('library.loadingMap')
+            : t(published && !publishedAvailable ? 'publishedUnavailable' : hasLayers ? 'regionOnly' : 'noMap')}</p>}
+        </div>
+      </section>
+    </div>
+    {staticMode && <WorldImportStatus restore={restore} />}
 
     <section aria-labelledby="browser-data-heading" className="space-y-4">
       <header className="space-y-1">
@@ -70,6 +96,22 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
         <p className="text-sm text-gray-400">{t('usage', { size: `${size} ${bytes >= 1e6 ? 'MB' : 'kB'}` })}</p>
       </header>
       {world.creationSnapshot && <p className="text-sm text-gray-400">{t(world.creationKind === 'starter' ? 'storedSettings' : 'storedHeightmap')}</p>}
+      {!staticMode && <div className="space-y-2 text-sm">
+        <p className="text-space-muted">{t('publishedBackupHelp')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasLocalData && <BrowserBackupButton project={world} disabled={busy} />}
+          <label className="atlas-tool-button cursor-pointer gap-2 focus-within:outline">
+            <AtlasIcon name="import" className="size-4" />{t(restore.isPending ? 'checking' : 'restoreHere')}
+            <input type="file" accept=".tar" className="sr-only" disabled={busy} onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) restore.mutate(file)
+            }} />
+          </label>
+        </div>
+        <WorldImportStatus restore={restore} />
+        {restore.isSuccess && <p role="status" className="text-green-300">{t('restoredHere')}</p>}
+      </div>}
       {!hasLocalData && <p className="text-sm text-gray-400">{t('noLayers')}</p>}
       {hasLayers && <div className="max-w-2xl space-y-3">
         <h3 className="text-sm font-medium text-gray-200">{t('layers')}</h3>
@@ -89,6 +131,11 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
                   </span>
                 </span>
                 <AtlasIcon name="arrow" className="size-4 text-neon-cyan" />
+              </Link>
+              <Link to={layerPath(layer.id) + '&export=region'} className="atlas-tool-button shrink-0 gap-1.5"
+                title={label('map:regionExport.title')} aria-label={t('exportRegion', { name: layer.name })}>
+                <AtlasIcon name="download" className="size-4" />
+                <span className="hidden sm:inline">{label('map:regionExport.title')}</span>
               </Link>
               <button type="button" className="min-h-11 shrink-0 px-2 text-xs text-red-300 hover:underline disabled:text-gray-500 disabled:no-underline"
                 disabled={busy || inUse} title={inUse ? t('sourceInUse') : undefined} aria-label={t('deleteLayerNamed', { name: layer.name })}
@@ -116,30 +163,6 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
       {staticMode && !!world.climateTrials?.length && <SavedClimateTrials world={id} />}
     </section>
     {!staticMode && publishedAvailable && <SavedClimateTrials world={id} />}
-
-    <section aria-labelledby="world-backup-heading" className="space-y-2 border-t border-space-border pt-4 text-sm">
-      <h2 id="world-backup-heading" className="font-semibold text-gray-200">{t('backup')}</h2>
-      <p className="max-w-2xl leading-relaxed text-gray-400">{t(published ? 'publishedBackupHelp' : 'localHelp')}</p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {hasLocalData && <button type="button" data-tutorial-anchor={world.creationSnapshot ? 'browserBackup' : undefined}
-          className={`${projectButton} min-h-11 px-3`} disabled={busy} onClick={() => backup.mutate(world)}>
-          {t(backup.isPending ? 'packing' : 'export')}</button>}
-        {staticMode ? <Link to="/worlds" className="inline-flex min-h-11 items-center text-neon-cyan hover:underline">{t('restoreFromWorlds')}</Link>
-          : <label className="inline-flex min-h-11 cursor-pointer items-center text-neon-cyan hover:underline focus-within:outline">
-            {t(restore.isPending ? 'checking' : 'restoreHere')}
-            <input type="file" accept=".tar,.dreamulator" className="sr-only" disabled={busy} onChange={event => {
-              const file = event.currentTarget.files?.[0]
-              event.currentTarget.value = ''
-              if (file) restore.mutate(file)
-            }} />
-          </label>}
-      </div>
-      {backup.isError && <p role="alert" className="text-red-300"><BackupErrorMessage error={backup.error}>{t('exportFailed')}</BackupErrorMessage></p>}
-      <WorldImportStatus restore={restore} />
-      {restore.isSuccess && <p role="status" className="text-green-300">{t('restoredHere')}</p>}
-      {!staticMode && <p className="max-w-2xl leading-relaxed text-gray-400">{t('serverSnapshotHelp')}</p>}
-    </section>
-
 
     {(!published || hasLocalData) && <details className="space-y-3 border-t border-space-border pt-2 text-sm">
       <summary className="min-h-11 cursor-pointer content-center font-medium text-gray-300">{t('manageStorage')}</summary>

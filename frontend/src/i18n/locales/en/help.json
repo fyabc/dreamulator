@@ -191,7 +191,7 @@
   "control": {
     "mapExport": {
       "action": "Export map",
-      "description": "Open Map tools at the top right of either global view and choose Export map. Select one layer for a global PNG or several for a ZIP with one aligned PNG per layer and a manifest.json file. Extract the archive and stack the images at their original positions. Save the settings or load settings or a manifest from the browser or CLI to redraw the layers using current map data. Download the elevation PNG separately at native size. For a world backup, use world management."
+      "description": "Open Map tools at the top right of either global view and choose Export map. Select one layer for a global PNG or several for a ZIP with one aligned PNG per layer and a manifest.json file. Extract the archive and stack the images at their original positions. Save the settings or load settings or a manifest from the browser or CLI to redraw the layers using current map data. Download the elevation PNG separately at native size. You can also open Export map from World data. Choose Download world backup to keep editing your world on another device."
     },
     "layerSearch": {
       "action": "Find layers",
@@ -316,7 +316,7 @@
         "action": "Inspect and refine a region",
         "description": "Use Region refinement on the flat map or globe. Choose Move to selection to centre the view, then View region. Inspect the original elevation or use the local options to refine terrain or extract rivers and lakes."
       },
-      "backup": "To continue on another device, download a world backup from the World build panel. It includes regions saved in the world directory and can be restored with the command line."
+      "backup": "Choose Download world backup in World data. Import a world created on the static site in another browser. Restore a full local snapshot with the CLI and back up local browser additions separately."
     },
     "static": {
       "intro": "Explore published worlds, create and build a browser world (astronomy, terrain, climate, ecology, and civilization), or save your own regional elevation in this browser.",
@@ -380,7 +380,7 @@
         },
         {
           "title": "Find and open a world",
-          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site you can import a world archive from either Worlds or New World. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds."
+          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site, choose Import world backup in Worlds, New World or World data. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds."
         },
         {
           "title": "World overview",
