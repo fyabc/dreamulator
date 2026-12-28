@@ -4,7 +4,9 @@ import { maxTemperatureDrafts, restoreTemperatureDraft } from '../playground/tem
 import { browserClimateAssets, maxBrowserClimateTrials } from '../api/climateTrials'
 import { restoreBrowserEbm } from '../playground/savedBrowserEbm'
 import { downloadBlob } from '../utils/downloadBlob'
+import { addChecksums, BackupIntegrityError, checkBuild, maxIndexBytes, readBackupJson, verifyChecksums } from './worldDataIntegrity'
 
+const currentVersion = 2
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const blockSize = 512
@@ -13,7 +15,7 @@ const worldId = /^[a-zA-Z0-9_-]{1,100}$/
 const layerId = /^[a-f0-9-]{36}$/
 const archivePath = /^[a-zA-Z0-9_./-]{1,100}$/
 const maxFiles = 128 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
-const maxArchive = maxProjectBytes + maxFiles * (maxMetadata + 2 * blockSize) + 2 * blockSize
+const maxArchive = maxProjectBytes + maxIndexBytes + maxFiles * (maxMetadata + 2 * blockSize) + 2 * blockSize
 
 function tarHeader(path: string, bytes: number) {
   const header = new Uint8Array(blockSize)
@@ -104,7 +106,7 @@ function layerMetadata(world: LocalProject, layer: ProjectLayer, source: Elevati
   }
 }
 
-export function exportWorldData(world: LocalProject) {
+export async function exportWorldData(world: LocalProject) {
   assertProjectCapacity(world)
   if (!worldId.test(world.id)) throw new Error('Invalid world ID')
   const files = new Map<string, Blob>()
@@ -113,13 +115,26 @@ export function exportWorldData(world: LocalProject) {
     if (blob.size > maxMetadata) throw new Error('World metadata is too large')
     files.set(path, blob)
   }
-  json('world-data.json', { type: 'dreamulator-world-data', version: 1, id: world.id, name: world.name,
+  let buildState: 'current' | 'stale' | undefined
+  if (world.build) {
+    if (!world.creationSnapshot) throw new BackupIntegrityError('missing', 'creation.tar.gz')
+    await checkBuild(world.id, world.build)
+    const { sha256 } = await import('./creationSnapshot')
+    buildState = await sha256(world.creationSnapshot) === world.build.inputHash ? 'current' : 'stale'
+  }
+  if (world.creationSnapshot) {
+    const { readCreationSnapshot } = await import('./creationSnapshot')
+    const snapshot = await readCreationSnapshot(world.creationSnapshot)
+    if (snapshot.id !== world.id) throw new BackupIntegrityError('mismatch', 'creation.tar.gz')
+    files.set('world.yaml', snapshot.files.get('world.yaml')!)
+    files.set('creation.tar.gz', world.creationSnapshot)
+  }
+  json('world-data.json', { type: 'dreamulator-world-data', version: currentVersion, dreamulatorVersion: __APP_VERSION__, id: world.id, name: world.name,
     published: world.published === true, layers: world.layers.map((layer) => layer.id),
     ...(world.creationSnapshot && { creation: world.creationKind ?? 'heightmap' }),
-    ...(world.build && { build: true }),
+    ...(world.build && { build: true, build_state: buildState }),
     ...(world.climateTrials?.length && { climate_trials: world.climateTrials.map(trial => trial.metadata.id) }),
     ...(world.temperatureDrafts?.length && { temperature_drafts: world.temperatureDrafts.map(draft => draft.id) }) })
-  if (world.creationSnapshot) files.set('creation.tar.gz', world.creationSnapshot)
   if (world.build) {
     const { files: products, ...metadata } = world.build
     json('build.json', metadata)
@@ -138,7 +153,7 @@ export function exportWorldData(world: LocalProject) {
     for (const key of browserClimateAssets) files.set(`${dir}/${key}`, assets[key])
     if (assets.terrain) files.set(`${dir}/terrain`, assets.terrain)
   }
-  if (!world.published) {
+  if (!world.published && !world.creationSnapshot) {
     const timestamp = new Date(world.updatedAt).toISOString()
     json('world.yaml', { metadata: { name: world.id, description: world.name, created: timestamp, modified: timestamp }, seed: { seed: 0 } })
   }
@@ -152,44 +167,73 @@ export function exportWorldData(world: LocalProject) {
     files.set(`${path}/height.meters.npy`, new Blob([npyHeader(layer.width, layer.height), layer.data]))
     if (layer.kind === 'elevation-source' && layer.original) files.set(`${path}/original.png`, layer.original.data)
   }
+  await addChecksums(files)
+  if (files.size > maxFiles) throw new Error('Too many backup files')
   return writeTar(files)
 }
 
-export function downloadWorldBackup(world: LocalProject) {
-  downloadBlob(exportWorldData(world), `${world.id}-world-data.tar`)
+export async function downloadWorldBackup(world: LocalProject) {
+  downloadBlob(await exportWorldData(world), `${world.id}-world-data.tar`)
+}
+
+// Dispatch on the archive schema, never the app release. Validate the original
+// bytes first. Older formats are normalised in memory, never rewritten in place.
+async function openBackup(file: Blob) {
+  const files = await readTar(file, true).catch(() => { throw new BackupIntegrityError('invalid', 'TAR') })
+  const hashes = files.has('checksums.json') ? await verifyChecksums(files) : undefined
+  const path = 'world-data.json'
+  const header = files.get(path)
+  if (!header) throw new BackupIntegrityError('missing', path)
+  if (header.size > maxMetadata) throw new BackupIntegrityError('invalid', path)
+  const manifest = await readBackupJson(header, path)
+  if (!record(manifest) || manifest.type !== 'dreamulator-world-data' ||
+      !Number.isSafeInteger(manifest.version)) throw new BackupIntegrityError('invalid', path)
+  switch (manifest.version) {
+    case 1:
+      if (hashes || manifest.build_state !== undefined || manifest.dreamulatorVersion !== undefined) throw new BackupIntegrityError('invalid', path)
+      break
+    case 2:
+      if (!hashes) throw new BackupIntegrityError('missing', 'checksums.json')
+      if (manifest.build === undefined && manifest.build_state !== undefined) throw new BackupIntegrityError('invalid', path)
+      break
+    default: throw new BackupIntegrityError('version', String(manifest.version))
+  }
+  files.delete(path)
+  return { files, manifest, hashes }
 }
 
 export async function importWorldData(file: Blob): Promise<LocalProject> {
-  const files = await readTar(file, true)
+  const { files, manifest, hashes } = await openBackup(file)
   const take = (path: string) => {
     const blob = files.get(path)
-    if (!blob) throw new Error(`Missing world data entry: ${path}`)
+    if (!blob) throw new BackupIntegrityError('missing', path)
     files.delete(path)
     return blob
   }
   const json = async (path: string): Promise<unknown> => {
     const blob = take(path)
-    if (blob.size > maxMetadata) throw new Error('World metadata is too large')
-    return JSON.parse(await blob.text())
+    if (blob.size > maxMetadata) throw new BackupIntegrityError('invalid', path)
+    return readBackupJson(blob, path)
   }
-  const manifest = await json('world-data.json')
-  if (!record(manifest) || manifest.type !== 'dreamulator-world-data' || manifest.version !== 1 ||
-    typeof manifest.id !== 'string' || !worldId.test(manifest.id) || typeof manifest.name !== 'string' ||
+  if (typeof manifest.id !== 'string' || !worldId.test(manifest.id) || typeof manifest.name !== 'string' ||
     !manifest.name.trim() || manifest.name.length > 200 || typeof manifest.published !== 'boolean' ||
-    !Array.isArray(manifest.layers) || manifest.layers.length > 128) throw new Error('Invalid world data manifest')
+    !Array.isArray(manifest.layers) || manifest.layers.length > 128) throw new BackupIntegrityError('invalid', 'world-data.json')
   if (!manifest.published) {
     const config = await json('world.yaml')
-    if (!record(config) || !record(config.metadata) || config.metadata.name !== manifest.id) throw new Error('Mismatched world config')
+    if (!record(config) || !record(config.metadata) || config.metadata.name !== manifest.id) throw new BackupIntegrityError('mismatch', 'world.yaml')
   }
   let creationSnapshot: Blob | undefined
   if (manifest.creation !== undefined) {
     if (manifest.published || (manifest.creation !== 'heightmap' && manifest.creation !== 'starter')) {
-      throw new Error('Invalid world creation manifest')
+      throw new BackupIntegrityError('invalid', 'world-data.json')
     }
     creationSnapshot = take('creation.tar.gz')
-    const { readCreationSnapshot } = await import('./creationSnapshot')
+    const { readCreationSnapshot, sha256 } = await import('./creationSnapshot')
     const snapshot = await readCreationSnapshot(creationSnapshot)
-    if (snapshot.id !== manifest.id) throw new Error('Mismatched world snapshot')
+    if (snapshot.id !== manifest.id) throw new BackupIntegrityError('mismatch', 'creation.tar.gz')
+    if (hashes && await sha256(snapshot.files.get('world.yaml')!) !== hashes.get('world.yaml')) {
+      throw new BackupIntegrityError('mismatch', 'world.yaml')
+    }
     if (manifest.creation === 'starter') {
       await (await import('./starterWorld')).readStarterSnapshot(snapshot)
     } else {
@@ -244,27 +288,22 @@ export async function importWorldData(file: Blob): Promise<LocalProject> {
   if (manifest.build !== undefined) {
     const metadata = await json('build.json')
     if (manifest.build !== true || !creationSnapshot || !record(metadata) ||
-        typeof metadata.inputHash !== 'string' || !/^[a-f0-9]{64}$/.test(metadata.inputHash) ||
-        typeof metadata.savedAt !== 'string' || !Number.isFinite(Date.parse(metadata.savedAt)) ||
-        !record(metadata.maps) || !Object.keys(metadata.maps).length) throw new Error('Invalid world build')
+        typeof metadata.inputHash !== 'string' || typeof metadata.savedAt !== 'string' || !record(metadata.maps)) {
+      throw new BackupIntegrityError('invalid', 'build.json')
+    }
     const products = new Map<string, Blob>()
     for (const name of files.keys()) {
       if (!/^build\/(?:build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(name)) continue
       products.set(name.slice('build/'.length), take(name))
     }
-    for (const [planet, map] of Object.entries(metadata.maps)) {
-      if (!record(map) || map.planet_id !== planet || !/^[\w-]+$/.test(planet) ||
-          !Number.isSafeInteger(map.voronoi_num_cells) ||
-          !['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
-            'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack'].every(path => products.has(`maps/${planet}/${path}`))) {
-        throw new Error('Incomplete world build')
-      }
-    }
-    if (!products.has('build_profile.json')) throw new Error('Incomplete world build')
     build = { inputHash: metadata.inputHash, savedAt: metadata.savedAt,
       maps: metadata.maps as BrowserWorldBuild['maps'], files: products }
+    if (hashes && manifest.build_state !== (hashes.get('creation.tar.gz') === build.inputHash ? 'current' : 'stale')) {
+      throw new BackupIntegrityError('mismatch', 'build.json')
+    }
+    await checkBuild(manifest.id, build)
   }
-  if (files.size) throw new Error('Unexpected world archive entries')
+  if (files.size) throw new BackupIntegrityError('extra', files.keys().next().value!)
   const world: LocalProject = { id: manifest.id, name: manifest.name, updatedAt: Date.now(), layers,
     ...(creationSnapshot && { creationSnapshot, ...(manifest.creation === 'starter' && { creationKind: 'starter' as const }) }),
     ...(manifest.published && { published: true }), ...(temperatureDrafts.length && { temperatureDrafts }),
@@ -273,6 +312,18 @@ export async function importWorldData(file: Blob): Promise<LocalProject> {
   return world
 }
 
-export function readWorldBackup(file: File) {
-  return file.name.toLowerCase().endsWith('.dreamulator') ? importProject(file) : importWorldData(file)
+export async function readWorldBackup(file: File): Promise<LocalProject> {
+  const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer())
+  if (magic[0] !== 31 || magic[1] !== 139) {
+    return file.name.toLowerCase().endsWith('.dreamulator') ? importProject(file) : importWorldData(file)
+  }
+  // A standalone creation snapshot must pass the same collision checks as a full backup.
+  const { readCreationSnapshot } = await import('./creationSnapshot')
+  const { heightmapCreationPath, readHeightmapSnapshot } = await import('./heightmapWorld')
+  const snapshot = await readCreationSnapshot(file)
+  const starter = !snapshot.files.has(heightmapCreationPath)
+  const { id, title } = starter ? await (await import('./starterWorld')).readStarterSnapshot(snapshot)
+    : await readHeightmapSnapshot(snapshot)
+  return { id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot: file,
+    ...(starter && { creationKind: 'starter' as const }) }
 }

@@ -1315,10 +1315,6 @@ export const api = {
     return { id: settings.id }
   },
 
-  restoreBrowserCreation: (archive: Blob) => isStaticMode()
-    ? staticApi.restoreCreationWorld(archive)
-    : Promise.reject(new Error('Restore this world with the snapshot restore command')),
-
   saveHeightmapWorld: (id: string, title: string, archive: Blob) => isStaticMode()
     ? staticApi.saveHeightmapWorld(id, title, archive)
     : fetchForm<{ id: string }>('/worlds/from-heightmap', new File([archive], 'world.tar.gz'), {}),

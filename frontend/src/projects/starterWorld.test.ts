@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
 import { exportStarterWorld, readStarterSnapshot, type StarterFiles, type StarterSettings } from './starterWorld'
+import { copyWorldBackup } from './worldImport'
+import { readWorldBackup, importWorldData, exportWorldData } from './worldDataArchive'
 import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
 
 const settings: StarterSettings = { template: 'minimal', id: 'terra-lab', title: '试验世界', seed: 0 }
@@ -12,6 +14,19 @@ const template: StarterFiles = {
 }
 
 describe('starter world snapshots', () => {
+  it('previews a standalone creation archive without saving and reopens the copy with its original inputs', async () => {
+    const snapshot = await exportStarterWorld(settings, template, created)
+    const source = await readWorldBackup(new File([snapshot], 'creation.tar.gz'))
+    expect(source).toMatchObject({ id: settings.id, creationKind: 'starter' })
+    const copy = await copyWorldBackup(source, { id: 'second', name: '试验世界副本' })
+    const reopened = await importWorldData(await exportWorldData(copy))
+    const restored = await readCreationSnapshot(reopened.creationSnapshot!)
+    expect(await readStarterSnapshot(restored)).toEqual({ id: 'second', title: '试验世界副本' })
+    expect(await restored.parse('world.yaml')).toMatchObject({ seed: { seed: settings.seed } })
+    for (const [path, input] of Object.entries(template.inputs)) expect(await restored.files.get(path)?.text()).toBe(input)
+    expect((await readCreationSnapshot(source.creationSnapshot!)).id).toBe(settings.id)
+  })
+
   it('stores a formal grid override in a starter snapshot and preserves other inputs', async () => {
     const defaults = { num_cells: 100_000, min_cells: 100, max_cells: 200_000, planet: { rotation_period_days: 1, albedo: 0.3 } }
     const planets = 'layers/geological/input/planets.yaml'

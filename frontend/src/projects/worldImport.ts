@@ -1,0 +1,89 @@
+import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
+import { assertProjectCapacity, record, type LocalProject } from './elevationProject'
+import { heightmapCreationPath } from './heightmapWorld'
+import { creationRules, isCreationTitle, isCreationWorldId, suggestCreationId, trimTitle } from './worldCreation'
+import { BackupIntegrityError, readBackupJson } from './worldDataIntegrity'
+import { getProject, projectIds } from './projectStore'
+
+export type CopyIdentity = { id: string; name: string }
+
+export type ImportConflict = {
+  incoming: LocalProject
+  existing: LocalProject | null
+  target: string
+  published: boolean
+  occupied: Set<string>
+  incomingStale: boolean
+  existingStale: boolean
+}
+
+async function stale(project: LocalProject | null) {
+  if (!project?.build || !project.creationSnapshot) return false
+  return project.build.inputHash !== await sha256(project.creationSnapshot)
+}
+
+export async function previewConflict(incoming: LocalProject, catalog: string[]): Promise<ImportConflict | null> {
+  const ids = await projectIds()
+  const matches = (id: string) => id.toLowerCase() === incoming.id.toLowerCase()
+  const local = ids.find(matches)
+  const published = catalog.find(matches)
+  if (!incoming.published && !local && !published) return null
+  const existing = local ? await getProject(local) : null
+  // Attachments are scoped to an exact published world, including case.
+  if (incoming.published && ((local && (!existing?.published || local !== incoming.id)) ||
+      (published && published !== incoming.id))) throw new BackupIntegrityError('mismatch', 'world-data.json')
+  return { incoming, existing, incomingStale: await stale(incoming), existingStale: await stale(existing),
+    published: Boolean(published || existing?.published),
+    target: local ?? published ?? incoming.id, occupied: new Set([...ids, ...catalog].map(id => id.toLowerCase())) }
+}
+
+export function suggestCopy(source: CopyIdentity, occupied: Set<string>, suffix: string): CopyIdentity {
+  const base = suggestCreationId(source.id, 'world')
+  for (let n = 1; ; n++) {
+    const end = n === 1 ? '-copy' : '-copy-' + n
+    const id = base.slice(0, creationRules.idMaxLength - end.length) + end
+    if (occupied.has(id)) continue
+    const tail = n === 1 ? suffix : suffix + ' ' + n
+    const name = Array.from(source.name).slice(0, creationRules.titleMaxLength - Array.from(tail).length).join('').trimEnd()
+    return { id, name: name + tail }
+  }
+}
+
+// Change only project identity. Planet names, entity IDs, layers and saved
+// experiments are scoped to a project and must retain their internal links.
+export async function copyWorldBackup(source: LocalProject, identity: CopyIdentity): Promise<LocalProject> {
+  const { id } = identity
+  const name = trimTitle(identity.name)
+  if (source.published || id === source.id.toLowerCase() || !isCreationWorldId(id) || !isCreationTitle(name)) {
+    throw new Error('Invalid copy identity')
+  }
+  const copy = { ...source, id, name, updatedAt: Date.now() }
+  if (!source.creationSnapshot) return copy
+  const snapshot = await readCreationSnapshot(source.creationSnapshot)
+  const root = await snapshot.parse('world.yaml')
+  if (snapshot.id !== source.id || root?.metadata?.name !== source.id) {
+    throw new BackupIntegrityError('mismatch', 'world.yaml')
+  }
+  root.metadata.name = id
+  root.metadata.description = name
+  snapshot.files.set('world.yaml', jsonBlob(root))
+  if (snapshot.files.has(heightmapCreationPath)) {
+    const creation = await snapshot.parse(heightmapCreationPath)
+    snapshot.files.set(heightmapCreationPath, jsonBlob({ ...creation, id, title: name }))
+  }
+  copy.creationSnapshot = await writeCreationSnapshot(id, snapshot.files)
+  if (source.build) {
+    const files = new Map(source.build.files)
+    const path = 'build_profile.json'
+    const profile = await readBackupJson(files.get(path)!, path)
+    if (!record(profile) || profile.world !== source.id) {
+      throw new BackupIntegrityError('mismatch', path)
+    }
+    files.set(path, jsonBlob({ ...profile, world: id }))
+    // A rename cannot make a stale build current.
+    const inputHash = await stale(source) ? source.build.inputHash : await sha256(copy.creationSnapshot)
+    copy.build = { ...source.build, files, inputHash }
+  }
+  assertProjectCapacity(copy)
+  return copy
+}

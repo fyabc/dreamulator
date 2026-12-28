@@ -415,19 +415,6 @@ export const staticApi = {
     const archive = await exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },
-  async restoreCreationWorld(archive: Blob) {
-    const [{ readCreationSnapshot }, { heightmapCreationPath, readHeightmapSnapshot }] = await Promise.all([
-      import('../projects/creationSnapshot'), import('../projects/heightmapWorld'),
-    ])
-    const snapshot = await readCreationSnapshot(archive)
-    if (snapshot.files.has(heightmapCreationPath)) {
-      const { id, title } = await readHeightmapSnapshot(snapshot)
-      return saveCreationWorld(id, title, archive)
-    }
-    const { readStarterSnapshot } = await import('../projects/starterWorld')
-    const { id, title } = await readStarterSnapshot(snapshot)
-    return saveCreationWorld(id, title, archive, 'starter')
-  },
   async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {
     const { runBrowserWorldBuild } = await import('../projects/runBrowserWorldBuild')
     return runBrowserWorldBuild(world,

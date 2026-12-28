@@ -380,7 +380,7 @@
         },
         {
           "title": "Find and open a world",
-          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site you can import a world archive from either Worlds or New World."
+          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site you can import a world archive from either Worlds or New World. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds."
         },
         {
           "title": "World overview",

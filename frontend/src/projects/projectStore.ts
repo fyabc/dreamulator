@@ -68,9 +68,27 @@ export function listProjects() {
     .sort((left, right) => right.updatedAt - left.updatedAt))
 }
 
+export function projectIds() {
+  return transact<string[]>('readonly', (store, done) => {
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => done(keys.result.map(String))
+  })
+}
+
 export async function addProject(project: LocalProject) {
   assertProjectCapacity(project)
-  await transact<void>('readwrite', (store) => { store.add(project) })
+  // Recheck within the insert transaction. Another tab may have taken the ID
+  // while the user was editing a copy name. Legacy project IDs allowed capitals.
+  await transact<void>('readwrite', (store, _done, fail) => {
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      if (keys.result.some(id => String(id).toLowerCase() === project.id.toLowerCase())) {
+        fail(new DOMException('World ID already exists', 'ConstraintError'))
+        return
+      }
+      store.add(project)
+    }
+  })
   return project.id
 }
 
@@ -114,13 +132,7 @@ export function deleteBrowserClimateResult(worldId: string, id: string) {
 }
 
 export async function restoreWorld(world: LocalProject) {
-  if (!world.published) {
-    try { return await addProject(world) }
-    catch (error) {
-      if (world.creationSnapshot || !(error instanceof DOMException) || error.name !== 'ConstraintError') throw error
-      return addProject({ ...world, id: crypto.randomUUID(), layers: copyLayers(world) })
-    }
-  }
+  if (!world.published) return addProject(world)
   await updateProject(world.id, (current) => {
     const existing = new Set(current.layers.map((layer) => layer.id))
     const imported = world.layers.some((layer) => existing.has(layer.id)) ? copyLayers(world) : world.layers

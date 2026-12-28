@@ -12,6 +12,7 @@ import { busy, interruptedBuild, startBrowserBuild, useBrowserBuild } from '../.
 import { readBrowserBuildTiming } from '../../projects/browserBuildTiming'
 import { downloadWorldBackup } from '../../projects/worldDataArchive'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
+import { BackupErrorMessage } from './WorldArchiveImport'
 import WorldBuildCard, { buildPrimaryAction, buildSecondaryAction, WorldBuildGridStatus } from './WorldBuildCard'
 import WorldBuildProgress, { SavedWorldBuildProgress } from './WorldBuildProgress'
 
@@ -80,7 +81,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     savedMap={map?.voronoi_num_cells && project.build ? { cells: map.voronoi_num_cells, savedAt: project.build.savedAt } : undefined}
     checkSettings={checkSettings} checkHelp={t('browserBuild.checkHelp')}
     backup={<button type="button" className={buildSecondaryAction} title={t('browserBuild.backupScope')}
-      disabled={pending || backup.isPending} onClick={() => backup.mutate()}>{t('build.downloadSnapshot')}</button>}
+      disabled={pending || backup.isPending} onClick={() => backup.mutate()}>{t(backup.isPending ? 'worldData.packing' : 'build.downloadSnapshot')}</button>}
     actions={<>
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
@@ -92,7 +93,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     {!archive && <p className="text-sm text-gray-400">{t('browserBuild.noSettings')}</p>}
     {beyondLimit && <p role="status" className="text-sm text-amber-200">{t('browserBuild.error.browser_grid_limit')}</p>}
     {grid.isError && <p role="alert" className="text-sm text-red-300">{grid.error.message}</p>}
-    {backup.isError && <p role="alert" className="text-sm text-red-300">{t('worldData.exportFailed')}</p>}
+    {backup.isError && <p role="alert" className="text-sm text-red-300"><BackupErrorMessage error={backup.error}>{t('worldData.exportFailed')}</BackupErrorMessage></p>}
     {!task && interruptedBuild(project.id) && <p role="status" className="text-sm text-amber-200">{t('browserBuild.interrupted')}</p>}
     {!task && busy(current) && <p className="text-sm text-space-muted">{t('browserBuild.other')}</p>}
     {pending && job && <div className="space-y-1 text-sm">

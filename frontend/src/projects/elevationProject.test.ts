@@ -51,7 +51,7 @@ describe('portable elevation projects', () => {
     const settings = { ...result.settings, conditioning, latentBatchSize: 8 as const }
     const saved = { ...project, layers: [source, { ...result, settings }] }
     expect((await importProject(exportProject(saved))).layers[1]).toMatchObject({ settings })
-    expect((await importWorldData(exportWorldData(saved))).layers[1]).toMatchObject({ settings })
+    expect((await importWorldData(await exportWorldData(saved))).layers[1]).toMatchObject({ settings })
     conditioning.climate.precipitation_cv_pct[1] = -1
     await expect(importProject(exportProject(saved))).rejects.toThrow('Invalid result settings')
   })
@@ -79,14 +79,14 @@ describe('world data archives', () => {
         monthly: new Blob(['monthly']), yearly: new Blob(['yearly']), terrain: new Blob(['terrain']) },
     }
     const world = { ...exampleProject(), id: 'earth', published: true as const, layers: [], climateTrials: [trial] }
-    const restored = await importWorldData(exportWorldData(world))
+    const restored = await importWorldData(await exportWorldData(world))
     expect(restored).toMatchObject({ id: world.id, published: true })
     const [saved] = restored.climateTrials ?? []
     expect(saved.metadata).toEqual(trial.metadata)
     expect(await Promise.all(Object.values(saved.assets).map(asset => asset.text()))).toEqual([
       'mesh', 'monthly', 'yearly', 'surface', 'terrain',
     ])
-    await expect(importWorldData(exportWorldData({ ...world, climateTrials: [trial, trial] }))).rejects.toThrow('Invalid climate trial manifest')
+    await expect(importWorldData(await exportWorldData({ ...world, climateTrials: [trial, trial] }))).rejects.toThrow('Invalid climate trial manifest')
   })
 
   it('restores a temperature-only archive with its source branch, parameters, and exact normalized samples', async () => {
@@ -95,7 +95,7 @@ describe('world data archives', () => {
       source: 'Earth terrain', defaults: false, updatedAt: 100, params: { ...EARTH_PARAMS, albedo: 0.4 },
       grid: new Blob([values.buffer]) }
     const world = { ...exampleProject(), id: 'earth', published: true as const, layers: [], temperatureDrafts: [draft] }
-    const restored = await importWorldData(exportWorldData(world))
+    const restored = await importWorldData(await exportWorldData(world))
     expect(restored).toMatchObject({ id: 'earth', published: true, layers: [], temperatureDrafts: [draft] })
     const saved = restored.temperatureDrafts![0]
     expect(await readTemperatureGrid(saved.grid)).toEqual(values)
@@ -107,7 +107,7 @@ describe('world data archives', () => {
 
   it('round-trips a browser world with its original, parameters and exact samples', async () => {
     const world = exampleProject()
-    const archive = exportWorldData(world)
+    const archive = await exportWorldData(world)
     expect(archive.type).toBe('application/x-tar')
     const restored = await importWorldData(archive)
     expect(restored).toMatchObject({ id: world.id, name: world.name })
@@ -124,7 +124,7 @@ describe('world data archives', () => {
     const location = { planet: 'planet_gaia', branch: 'test-climate', climateResult: crypto.randomUUID() }
     const world = { ...sample, id: 'global-earth-1024x512', published: true as const,
       layers: [{ ...source, location }, result] }
-    const archive = exportWorldData(world)
+    const archive = await exportWorldData(world)
     const headers = await archive.text()
     expect(headers).not.toContain('world.yaml')
     expect(headers).toContain(`/input/height.meters.npy`)
@@ -135,10 +135,10 @@ describe('world data archives', () => {
 
   it('rejects malformed containers and invalid numeric arrays', async () => {
     const world = exampleProject()
-    const archive = exportWorldData(world)
+    const archive = await exportWorldData(world)
     await expect(importWorldData(archive.slice(0, -512))).rejects.toThrow()
-    await expect(importWorldData(new Blob(['bad', archive.slice(3)]))).rejects.toThrow('Invalid world archive entry')
+    await expect(importWorldData(new Blob(['bad', archive.slice(3)]))).rejects.toMatchObject({ reason: 'invalid', path: 'TAR' })
     const result = { ...world.layers[1], data: new Blob([Float32Array.of(0, NaN, 0, 0)]) }
-    await expect(importWorldData(exportWorldData({ ...world, layers: [world.layers[0], result] }))).rejects.toThrow('Invalid elevation values')
+    await expect(importWorldData(await exportWorldData({ ...world, layers: [world.layers[0], result] }))).rejects.toThrow('Invalid elevation values')
   })
 })

@@ -8,7 +8,10 @@ import { resolveEpsMapForcing } from '../eps/mapForcing'
 import { EARTH_PARAMS, GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster'
 import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
-import { exportWorldData, importWorldData } from './worldDataArchive'
+import { jsonBlob, sha256 } from './creationSnapshot'
+import { copyWorldBackup } from './worldImport'
+import { addChecksums } from './worldDataIntegrity'
+import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
 import { canDefaultToHeightmapClimate, defaultHeightmapClimateSearch, exportHeightmapWorld, heightmapDiagnostics,
   heightmapDisplayScale, heightmapEbmSource, heightmapGrid, heightmapMapMetadata, heightmapPlanet, heightmapStats, importHeightmapWorld,
   isBinaryOutline, outlineRaster, prepareOutline, rangeMapping, readHeightmapInput, temperatureInputFingerprint, thresholdSeaLevel,
@@ -205,13 +208,52 @@ describe('heightmap world snapshots', () => {
 
   it('keeps the original heightmap and formal inputs in the browser data backup', async () => {
     const world = await fixture()
-    const archive = exportWorldData({ id: world.id, name: world.title, updatedAt: 0, layers: [],
+    const archive = await exportWorldData({ id: world.id, name: world.title, updatedAt: 0, layers: [],
       creationSnapshot: await exportHeightmapWorld(world) })
     const backup = await importWorldData(archive)
     const restored = await importHeightmapWorld(backup.creationSnapshot!)
     expect(restored.meshCells).toBe(world.meshCells)
     expect(restored.params).toEqual(world.params)
     expect(restored.heightmap.sha256).toBe(world.heightmap.sha256)
+  })
+
+  it('keeps stale results recoverable but rejects a swapped snapshot or config even with new checksums', async () => {
+    const world = await fixture()
+    const snapshot = await exportHeightmapWorld(world)
+    const files = new Map([['build_profile.json', jsonBlob({ world: world.id, engines: [] })]])
+    for (const name of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
+      'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) {
+      files.set('maps/' + heightmapPlanet + '/' + name, new Blob(['data']))
+    }
+    const build = { files, inputHash: await sha256(snapshot), savedAt: world.created,
+      maps: { [heightmapPlanet]: heightmapMapMetadata(world) } }
+    const project = { id: world.id, name: world.title, updatedAt: 0, layers: [], creationSnapshot: snapshot, build }
+    const identity = { id: 'islands-copy', name: '群岛副本' }
+    const copy = await copyWorldBackup(project, identity)
+    const reopened = await importWorldData(await exportWorldData(copy))
+    expect(reopened).toMatchObject(identity)
+    expect(reopened.build!.inputHash).toBe(await sha256(reopened.creationSnapshot!))
+    expect(await importHeightmapWorld(reopened.creationSnapshot!)).toMatchObject({
+      id: identity.id, title: identity.name, seed: world.seed, heightmap: { sha256: world.heightmap.sha256 },
+    })
+    expect(JSON.parse(await files.get('build_profile.json')!.text()).world).toBe(world.id)
+    const archive = await readTar(await exportWorldData(project), true)
+    const config = JSON.parse(await archive.get('world.yaml')!.text())
+    expect(config.seed.seed).toBe(42)
+    expect(config.metadata.created).toBe(world.created)
+    const updated = await exportHeightmapWorld({ ...world, meshCells: 512 })
+    const staleCopy = await copyWorldBackup({ ...project, creationSnapshot: updated }, identity)
+    expect(staleCopy.build!.inputHash).toBe(build.inputHash)
+    expect(staleCopy.build!.inputHash).not.toBe(await sha256(staleCopy.creationSnapshot!))
+    const stale = await exportWorldData({ ...project, creationSnapshot: updated })
+    expect((await importWorldData(stale)).build?.inputHash).toBe(build.inputHash)
+    archive.set('creation.tar.gz', updated)
+    await addChecksums(archive)
+    await expect(importWorldData(writeTar(archive))).rejects.toMatchObject({ reason: 'mismatch' })
+    archive.set('creation.tar.gz', snapshot)
+    archive.set('world.yaml', jsonBlob({ ...config, seed: { seed: 0 } }))
+    await addChecksums(archive)
+    await expect(importWorldData(writeTar(archive))).rejects.toMatchObject({ reason: 'mismatch', path: 'world.yaml' })
   })
 
   it('changes formal parameters without changing the saved browser experiment or original image', async () => {

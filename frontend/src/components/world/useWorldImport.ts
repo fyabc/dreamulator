@@ -1,25 +1,54 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { projectsKey, restoreWorld, worldOverviewPath } from '../../projects/projectStore'
+import { previewConflict, copyWorldBackup, type CopyIdentity, type ImportConflict } from '../../projects/worldImport'
 
-export function useWorldImport() {
+export function useWorldImport(attachmentsFor?: string) {
   const { t } = useTranslation('worlds')
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  return useMutation({ mutationFn: async (file: File) => {
-    const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer())
-    if (magic[0] === 31 && magic[1] === 139) return (await api.restoreBrowserCreation(file)).id
-    const { readWorldBackup } = await import('../../projects/worldDataArchive')
-    const backup = await readWorldBackup(file)
-    const published = backup.published ? [] : await queryClient.fetchQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
-    if (published.some(id => id.toLowerCase() === backup.id.toLowerCase())) {
-      throw new Error(t('worldData.collision'))
-    }
-    return restoreWorld(backup)
-  }, onSuccess: async id => {
-    await queryClient.invalidateQueries({ queryKey: projectsKey })
-    navigate(worldOverviewPath(id))
-  } })
+  const [conflict, setConflict] = useState<ImportConflict | null>(null)
+  const catalog = () => attachmentsFor ? [attachmentsFor]
+    : queryClient.fetchQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
+  const restore = useMutation({
+    gcTime: 0,
+    mutationFn: async (action: File | { copy?: CopyIdentity }) => {
+      if (action instanceof File) {
+        const { readWorldBackup } = await import('../../projects/worldDataArchive')
+        const backup = await readWorldBackup(action)
+        if (attachmentsFor && (!backup.published || backup.id !== attachmentsFor)) {
+          throw new Error(t('worldData.restoreHereFailed'))
+        }
+        const preview = await previewConflict(backup, await catalog())
+        if (preview) {
+          setConflict(preview)
+          return null
+        }
+        return restoreWorld(backup)
+      }
+      if (!conflict) throw new Error(t('worldData.importFailed'))
+      if (conflict.incoming.published) return restoreWorld(conflict.incoming)
+      if (!action.copy) throw new Error(t('worldData.importFailed'))
+      const { id } = action.copy
+      if (conflict.occupied.has(id) || (await catalog()).some(name => name.toLowerCase() === id)) {
+        throw new DOMException('World ID already exists', 'ConstraintError')
+      }
+      return restoreWorld(await copyWorldBackup(conflict.incoming, action.copy))
+    },
+    onSuccess: async id => {
+      if (!id) return
+      setConflict(null)
+      await queryClient.invalidateQueries({ queryKey: projectsKey })
+      if (!attachmentsFor) navigate(worldOverviewPath(id))
+    },
+  })
+  const cancel = () => {
+    if (restore.isPending) return
+    setConflict(null)
+    restore.reset()
+  }
+  return { ...restore, conflict, cancel, isSuccess: Boolean(restore.data) }
 }

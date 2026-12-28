@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { BackupErrorMessage, WorldImportStatus } from './WorldArchiveImport'
+import { useWorldImport } from './useWorldImport'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -6,8 +7,8 @@ import AtlasIcon from '../AtlasIcon'
 import { isStaticMode } from '../../api/mode'
 import { projectButton } from '../projects/SaveProjectResult'
 import { elevationSource, projectBytes } from '../../projects/elevationProject'
-import { deleteProject, getProject, projectKey, projectRegionPath, projectsKey, publishedWorld, removeProjectLayer, restoreWorld, updateProject } from '../../projects/projectStore'
-import { downloadWorldBackup, readWorldBackup } from '../../projects/worldDataArchive'
+import { deleteProject, getProject, projectKey, projectRegionPath, projectsKey, publishedWorld, removeProjectLayer, updateProject } from '../../projects/projectStore'
+import { downloadWorldBackup } from '../../projects/worldDataArchive'
 import SavedClimateTrials from './SavedClimateTrials'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
@@ -20,7 +21,9 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [search] = useSearchParams()
-  const [exportError, setExportError] = useState(false)
+  const backup = useMutation({ mutationFn: downloadWorldBackup, onSuccess: (_, project) => {
+    if (project.creationSnapshot) tutorialMilestone({ type: 'backup', world: project.id })
+  } })
   const staticMode = isStaticMode()
   const query = useQuery({ queryKey: projectKey(id), queryFn: () => getProject(id), retry: false })
   const remove = useMutation({ mutationFn: (layerId: string) => updateProject(id, (world) => removeProjectLayer(world, layerId)),
@@ -28,18 +31,14 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
   const removeDraft = useMutation({ mutationFn: (draftId: string) => updateProject(id, project => ({ ...project,
     temperatureDrafts: project.temperatureDrafts?.filter(draft => draft.id !== draftId),
   })), onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }) })
-  const restore = useMutation({ mutationFn: async (file: File) => {
-    const backup = await readWorldBackup(file)
-    if (!backup.published || backup.id !== id) throw new Error('Backup belongs to another world')
-    await restoreWorld(backup)
-  }, onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }) })
+  const restore = useWorldImport(id)
   const erase = useMutation({ mutationFn: () => deleteProject(id), onSuccess: async () => {
     if (!published) navigate('/worlds')
-    setExportError(false)
+    backup.reset()
     await queryClient.invalidateQueries({ queryKey: projectsKey })
   } })
   const world = query.data ?? (published && query.isSuccess ? publishedWorld(id) : null)
-  const busy = remove.isPending || removeDraft.isPending || erase.isPending || restore.isPending
+  const busy = remove.isPending || removeDraft.isPending || erase.isPending || restore.isPending || backup.isPending
   const layerPath = (layerId: string) => projectRegionPath(id, layerId, search.get('branch'))
 
   if (query.isPending) return <p role="status">{t('loading')}</p>
@@ -123,17 +122,11 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
       <p className="max-w-2xl leading-relaxed text-gray-400">{t(published ? 'publishedBackupHelp' : 'localHelp')}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {hasLocalData && <button type="button" data-tutorial-anchor={world.creationSnapshot ? 'browserBackup' : undefined}
-          className={`${projectButton} min-h-11 px-3`} disabled={busy} onClick={() => {
-          setExportError(false)
-          try {
-            downloadWorldBackup(world)
-            if (world.creationSnapshot) tutorialMilestone({ type: 'backup', world: id })
-          }
-          catch { setExportError(true) }
-        }}>{t('export')}</button>}
+          className={`${projectButton} min-h-11 px-3`} disabled={busy} onClick={() => backup.mutate(world)}>
+          {t(backup.isPending ? 'packing' : 'export')}</button>}
         {staticMode ? <Link to="/worlds" className="inline-flex min-h-11 items-center text-neon-cyan hover:underline">{t('restoreFromWorlds')}</Link>
           : <label className="inline-flex min-h-11 cursor-pointer items-center text-neon-cyan hover:underline focus-within:outline">
-            {t('restoreHere')}
+            {t(restore.isPending ? 'checking' : 'restoreHere')}
             <input type="file" accept=".tar,.dreamulator" className="sr-only" disabled={busy} onChange={event => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
@@ -141,8 +134,8 @@ export default function WorldDataPanel({ id, published, publishedAvailable }: {
             }} />
           </label>}
       </div>
-      {exportError && <p role="alert" className="text-red-300">{t('exportFailed')}</p>}
-      {restore.isError && <p role="alert" className="text-red-300">{t('restoreHereFailed')}</p>}
+      {backup.isError && <p role="alert" className="text-red-300"><BackupErrorMessage error={backup.error}>{t('exportFailed')}</BackupErrorMessage></p>}
+      <WorldImportStatus restore={restore} />
       {restore.isSuccess && <p role="status" className="text-green-300">{t('restoredHere')}</p>}
       {!staticMode && <p className="max-w-2xl leading-relaxed text-gray-400">{t('serverSnapshotHelp')}</p>}
     </section>
