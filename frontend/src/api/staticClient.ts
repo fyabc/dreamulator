@@ -363,6 +363,12 @@ function starterCatalog() {
   return catalogRequest
 }
 
+export async function prepareStarterArchive(settings: StarterSettings) {
+  const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'), starterCatalog()])
+  if (!Object.prototype.hasOwnProperty.call(templates, settings.template)) throw new Error('Unknown starter template')
+  return exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
+}
+
 export const staticApi = {
   async listTemplates() {
     return Object.values(await starterCatalog()).map(entry => entry.info)
@@ -424,9 +430,7 @@ export const staticApi = {
   },
   saveHeightmapWorld: saveCreationWorld,
   async saveStarterWorld(settings: StarterSettings) {
-    const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'), starterCatalog()])
-    if (!Object.prototype.hasOwnProperty.call(templates, settings.template)) throw new Error('Unknown starter template')
-    const archive = await exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
+    const archive = await prepareStarterArchive(settings)
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },
   async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {

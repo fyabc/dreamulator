@@ -107,6 +107,10 @@ function layerMetadata(world: LocalProject, layer: ProjectLayer, source: Elevati
 }
 
 export async function exportWorldData(world: LocalProject) {
+  return writeTar(await worldDataFiles(world))
+}
+
+export async function worldDataFiles(world: LocalProject) {
   assertProjectCapacity(world)
   if (!worldId.test(world.id)) throw new Error('Invalid world ID')
   const files = new Map<string, Blob>()
@@ -169,7 +173,7 @@ export async function exportWorldData(world: LocalProject) {
   }
   await addChecksums(files)
   if (files.size > maxFiles) throw new Error('Too many backup files')
-  return writeTar(files)
+  return files
 }
 
 export async function downloadWorldBackup(world: LocalProject) {
@@ -178,8 +182,7 @@ export async function downloadWorldBackup(world: LocalProject) {
 
 // Dispatch on the archive schema, never the app release. Validate the original
 // bytes first. Older formats are normalised in memory, never rewritten in place.
-async function openBackup(file: Blob) {
-  const files = await readTar(file, true).catch(() => { throw new BackupIntegrityError('invalid', 'TAR') })
+async function openBackup(files: Map<string, Blob>) {
   const hashes = files.has('checksums.json') ? await verifyChecksums(files) : undefined
   const path = 'world-data.json'
   const header = files.get(path)
@@ -203,7 +206,13 @@ async function openBackup(file: Blob) {
 }
 
 export async function importWorldData(file: Blob): Promise<LocalProject> {
-  const { files, manifest, hashes } = await openBackup(file)
+  const files = await readTar(file, true).catch(() => { throw new BackupIntegrityError('invalid', 'TAR') })
+  return importWorldFiles(files)
+}
+
+export async function importWorldFiles(contents: Map<string, Blob>): Promise<LocalProject> {
+  if (contents.size > maxFiles) throw new BackupIntegrityError('invalid', 'checksums.json')
+  const { files, manifest, hashes } = await openBackup(new Map(contents))
   const take = (path: string) => {
     const blob = files.get(path)
     if (!blob) throw new BackupIntegrityError('missing', path)

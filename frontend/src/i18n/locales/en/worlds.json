@@ -1,4 +1,37 @@
 {
+  "directory": {
+    "save": "Save to folder",
+    "restore": "Restore from folder",
+    "checking": "Checking the project and files…",
+    "destination": "Choose a parent folder to create “{{id}}”, or select an empty folder with that name. Existing files are never overwritten.",
+    "scope": "{{count}} files, about {{size}} MiB. Check free space and avoid editing this folder while saving.",
+    "built": "Includes settings, built maps and browser additions. Copies are independent.",
+    "inputs": "Includes settings, source material and saved additions. This copy has no build results and does not sync automatically.",
+    "stale": "The last build is outdated. It is kept for recovery only. Rebuild before using the local copy.",
+    "native": "This CLI template supports importing the base settings only. Rebuild the world in the browser.",
+    "recovery": "Restores the web save. Later local maps, branches and refinements stay in the folder. Use Preview project to view the terrain.",
+    "restoreBuilt": "Includes maps built in the browser, ready to open.",
+    "restoreInputs": "The web save has no build results. Build the map after restoring.",
+    "independent": "Creates an independent browser copy without changing the source folder. You can choose a new name if needed.",
+    "progress": "Wrote and verified {{count}} / {{total}} files",
+    "done": "Saved “{{id}}”. Open it locally or choose Restore from folder in Worlds.",
+    "close": "Close",
+    "choose": "Choose destination",
+    "confirm": "Restore to browser",
+    "errors": {
+      "busy": "Another tab is saving this world. Try again later.",
+      "occupied": "This folder contains files. Choose a different parent or an empty folder with the same name.",
+      "invalid": "Invalid project structure. Choose the folder containing world.yaml.",
+      "incomplete": "Missing configuration or recovery index. Choose a finished project.",
+      "changed": "Files are missing or changed. Preview the folder or restore a known backup.",
+      "large": "This project exceeds the browser limit. Use the local app.",
+      "unsupported": "This project cannot be restored directly. Use Preview project or the local app.",
+      "version": "Update Dreamulator to read this project format.",
+      "permission": "Select the folder again and allow access. Use an empty folder after an interrupted write.",
+      "space": "Free up space and choose an empty folder. The original is still available.",
+      "failure": "Check permissions, path length and free space. Choose an empty folder after an interrupted write."
+    }
+  },
   "preview": {
     "title": "Preview project",
     "readonly": "Read only",

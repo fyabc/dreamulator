@@ -316,7 +316,7 @@
         "action": "Inspect and refine a region",
         "description": "Use Region refinement on the flat map or globe. Choose Move to selection to centre the view, then View region. Inspect the original elevation or use the local options to refine terrain or extract rivers and lakes."
       },
-      "backup": "Choose Preview project in Worlds to inspect a browser backup or, where supported, a folder containing world.yaml without importing it. Preview reads the window index and checks individual selections. Full check verifies every window. Choose Download world backup in World data. Import a world created on the static site in another browser. Restore a full local snapshot with the CLI and back up local browser additions separately."
+      "backup": "Choose Preview project in Worlds to inspect a browser backup or, where supported, a folder containing world.yaml without importing it. Preview reads the window index and checks individual selections. Full check verifies every window. On the static site, save a new or existing world to an empty folder during creation or in World data. Restore from folder in Worlds creates an independent copy without syncing local changes. If folder access is unavailable, download a world backup in World data and import it in another browser. Restore a full local snapshot with the CLI and back up local browser additions separately."
     },
     "static": {
       "intro": "Explore published worlds, create and build a browser world (astronomy, terrain, climate, ecology, and civilization), or save your own regional elevation in this browser.",

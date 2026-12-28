@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { jsonBlob, sha256 } from './creationSnapshot'
+import { exportStarterWorld } from './starterWorld'
+import { prepareDirectory, restoreDirectory, saveDirectory } from './projectDirectory'
+import type { LocalProject } from './elevationProject'
+
+const id = 'terra-lab'
+const header = 'dreamulator-project.json'
+const stellar = 'layers/astronomy/input/stellar.yaml'
+const name = 'Test'
+const created = '2026-11-21T09:00:00.000Z'
+
+async function project(): Promise<LocalProject> {
+  const creationSnapshot = await exportStarterWorld({ template: 'minimal', id, title: name, seed: 0 }, {
+    root: { metadata: { tags: [] }, planet_ids: ['p'], layers: {} },
+    inputs: { [stellar]: 'name: Local Star\n', 'layers/geological/input/planets.yaml': 'planets: []\n' },
+  }, created)
+  return { creationSnapshot, id, name, creationKind: 'starter', updatedAt: 0, layers: [] }
+}
+
+function directory(entries = new Map<string, Blob>(), fail?: string) {
+  const missing = () => { throw new DOMException('Missing', 'NotFoundError') }
+  function handle(prefix: string, name: string): FileSystemDirectoryHandle {
+    return {
+      name, kind: 'directory',
+      async *keys() { yield* entries.keys() },
+      async *values() {
+        const seen = new Set<string>()
+        for (const key of entries.keys()) {
+          if (!key.startsWith(prefix)) continue
+          const [leaf, child] = key.slice(prefix.length).split('/')
+          if (!seen.has(leaf)) yield { name: leaf, kind: child ? 'directory' : 'file' }
+          seen.add(leaf)
+        }
+      },
+      async getDirectoryHandle(child: string) { return handle(prefix + child + '/', child) },
+      async getFileHandle(leaf: string, opts?: FileSystemGetFileOptions) {
+        const path = prefix + leaf
+        if (!entries.has(path)) {
+          if (!opts?.create) missing()
+          entries.set(path, new Blob())
+        }
+        return {
+          getFile: async () => entries.get(path) ?? missing(),
+          createWritable: async () => ({
+            write: async (file: Blob) => {
+              if (path === fail) throw new DOMException('Full', 'QuotaExceededError')
+              entries.set(path, file)
+            },
+            close: async () => {}, abort: async () => {},
+          }),
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle
+  }
+  return handle('', id)
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('world project folders', () => {
+  it('publishes the root last, restores an independent copy and refuses a second save', async () => {
+    vi.stubGlobal('navigator', {})
+    const plan = await prepareDirectory(await project())
+    const files = new Map<string, Blob>()
+    const dir = directory(files)
+    await saveDirectory(dir, plan)
+    expect([...files.keys()].pop()).toBe('world.yaml')
+    expect(await files.get(stellar)?.text()).toBe('name: Local Star\n')
+    await expect(saveDirectory(dir, plan)).rejects.toMatchObject({ code: 'occupied' })
+    const other = directory(new Map([['world.yaml', jsonBlob({})]]))
+    Object.defineProperty(other, 'name', { value: 'other' })
+    await expect(saveDirectory(other, plan)).rejects.toMatchObject({ code: 'occupied' })
+    files.set('branches/other/branch.yaml', new Blob(['extra']))
+    const restored = await restoreDirectory(dir)
+    expect(restored.inputsOnly).toBe(false)
+    expect(restored.project.id).toEqual(id)
+    expect(await sha256(restored.project.creationSnapshot!)).toBe(await sha256(plan.files.get('experiments/browser-project/creation.tar.gz')!))
+    expect(await files.get('branches/other/branch.yaml')?.text()).toBe('extra')
+  })
+
+  it('keeps an interrupted directory unpublished and blocks concurrent writers', async () => {
+    const plan = await prepareDirectory(await project())
+    const files = new Map<string, Blob>()
+    const dir = directory(files, stellar)
+    vi.stubGlobal('navigator', { locks: { request: async (_: string, _opts: unknown, grant: (lock: null) => void) => grant(null) } })
+    await expect(saveDirectory(dir, plan)).rejects.toMatchObject({ code: 'busy' })
+    expect(files.size).toBe(0)
+    vi.stubGlobal('navigator', {})
+    await expect(saveDirectory(dir, plan)).rejects.toMatchObject({ name: 'QuotaExceededError' })
+    expect(files.has('world.yaml')).toBe(false)
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'incomplete' })
+    await expect(saveDirectory(dir, plan)).rejects.toMatchObject({ code: 'occupied' })
+  })
+
+  it('detects edited inputs, missing descriptors and incompatible or unsafe entries', async () => {
+    const { files } = await prepareDirectory(await project())
+    const dir = directory(files)
+    files.set(stellar, new Blob(['name: Local Moon\n']))
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'changed' })
+    const original = JSON.parse(await files.get(header)!.text())
+    files.delete(header)
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'incomplete' })
+    files.set(header, jsonBlob({ ...original, format: 2 }))
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'version' })
+    for (const path of ['../world.yaml', 'build/maps/p/../bad', 'build/maps/p/CON.txt']) {
+      files.set(header, jsonBlob({ ...original, index: { version: 1, entries: [{ path, bytes: 1 }] } }))
+      await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'invalid' })
+    }
+  })
+
+  it('isolates outdated builds without losing them on recovery', async () => {
+    const source = await project()
+    const files = new Map([['build_profile.json', jsonBlob({ world: id, engines: [] })]])
+    for (const file of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
+      'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) {
+      files.set('maps/p/' + file, new Blob(['test']))
+    }
+    source.build = { files, maps: { p: { planet_id: 'p', voronoi_num_cells: 256,
+      voronoi_seed: 0, projection: 'equirectangular', width: 32, height: 16, elevation_min_m: -2000,
+      elevation_max_m: 2000, sea_level_m: 0, format_version: '3',
+      time: { reference_year_days: 365, reference_month_days: 365 / 12 } } },
+      savedAt: created, inputHash: 'b'.repeat(64) }
+    const plan = await prepareDirectory(source)
+    expect(plan.stale).toBe(true)
+    expect(plan.files.has('maps/p/map.yaml')).toBe(false)
+    expect(plan.files.has('experiments/browser-project/build/maps/p/map.yaml')).toBe(true)
+    const restored = await restoreDirectory(directory(plan.files))
+    expect(restored.project.build?.inputHash).toBe(source.build.inputHash)
+    expect(restored.project.build?.files.size).toBe(files.size)
+  })
+
+  it('imports a marked CLI starter only as inputs and rejects missing mandatory files', async () => {
+    const { files } = await prepareDirectory(await project())
+    files.delete(header)
+    files.delete('experiments/browser-project/world-data.json')
+    files.delete('experiments/browser-project/creation.tar.gz')
+    const dir = directory(files)
+    expect(await restoreDirectory(dir)).toMatchObject({ inputsOnly: true, project: { id, name } })
+    files.delete(stellar)
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'unsupported' })
+  })
+})

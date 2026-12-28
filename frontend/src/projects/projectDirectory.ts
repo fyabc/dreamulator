@@ -1,0 +1,222 @@
+import { parse } from 'yaml'
+import { jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
+import { maxProjectBytes, record, type LocalProject } from './elevationProject'
+import type { ReadOnlyFiles } from './projectReader'
+import { readStarterSnapshot } from './starterWorld'
+import { importWorldFiles, worldDataFiles } from './worldDataArchive'
+import { BackupIntegrityError, maxIndexBytes, readBackupJson } from './worldDataIntegrity'
+import { isCreationWorldId } from './worldCreation'
+
+const descriptor = 'dreamulator-project.json'
+const recovery = 'experiments/browser-project/'
+const config = 'world.yaml'
+const limit = maxProjectBytes + 32 * 2 ** 20
+
+type Picker = (options: { mode: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>
+export const folderPicker = () => (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.bind(window)
+
+export class DirectoryError extends Error {
+  constructor(readonly code: 'occupied' | 'busy' | 'invalid' | 'incomplete' | 'changed' | 'large' | 'unsupported' | 'version') {
+    super(code)
+  }
+}
+
+function check(ok: unknown, reason: DirectoryError['code'] = 'invalid'): asserts ok {
+  if (!ok) throw new DirectoryError(reason)
+}
+
+function parts(path: string) {
+  const names = path.split('/')
+  check(path.length <= 256 && names.length <= 32 && names.every(name =>
+    /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name) && !name.endsWith('.') &&
+    !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)))
+  return names
+}
+
+// Archive prefixes describe logical roles. Native files retain the Python paths.
+// An outdated build remains recoverable but must never shadow current inputs.
+function location(key: string, stale: boolean) {
+  parts(key)
+  if (key === config || /^(packs\/browser-|experiments\/(temperature|climate)\/)/.test(key)) return key
+  if (['world-data.json', 'build.json', 'creation.tar.gz'].includes(key)) return recovery + key
+  check(/^build\/(build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(key))
+  return stale ? recovery + key : key.slice(6)
+}
+
+function inputPath(key: string) {
+  parts(key)
+  return key === config || key === 'browser-creation.json' ||
+    /^layers\/[a-z]+\/input\/(?:[\w-]+\.yaml|source-artwork\.bin|elevation_sources\/[a-f0-9]{64}\.bin)$/.test(key) ||
+    /^layers\/climate\/derived\/browser-temperature\/(metadata|temperature)\.json$/.test(key) ||
+    /^maps\/[\w-]+\/(map\.yaml|terrain\/exchange\.png|elevation\.png)$/.test(key)
+}
+
+export async function prepareDirectory(project: LocalProject) {
+  check(!project.published && project.creationSnapshot && isCreationWorldId(project.id), 'unsupported')
+  parts(project.id)
+  const { projectSources } = await import('./projectReader')
+  const archive = await worldDataFiles(project)
+  const { inputs, build, stale } = await projectSources(project, true)
+  const files = new Map<string, Blob>()
+  const names = new Set<string>()
+  const put = (path: string, file: Blob) => {
+    check(!names.has(path.toLowerCase()))
+    names.add(path.toLowerCase())
+    files.set(path, file)
+  }
+  for (const [path, file] of inputs.files) {
+    check(inputPath(path))
+    if (path !== config && !build?.files.has(path)) put(path, file)
+  }
+  const index = await readBackupJson(archive.get('checksums.json')!, 'checksums.json')
+  for (const [key, file] of archive) {
+    if (key !== 'checksums.json' && key !== config) put(location(key, stale), file)
+  }
+  const header = jsonBlob({ format: 1, id: project.id, generation: crypto.randomUUID(), stale, index })
+  check(header.size <= 2 * maxIndexBytes, 'large')
+  put(descriptor, header)
+  put(config, inputs.files.get(config)!)
+  const bytes = [...files.values()].reduce((total, file) => total + file.size, 0)
+  return { id: project.id, name: project.name, files, bytes, stale, built: !!build }
+}
+
+export type DirectoryPlan = Awaited<ReturnType<typeof prepareDirectory>>
+
+async function ensureAbsent(dir: FileSystemDirectoryHandle, name: string) {
+  try {
+    await dir.getFileHandle(name)
+    throw new DirectoryError('occupied')
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === 'NotFoundError')) throw e
+  }
+}
+
+async function writeFile(root: FileSystemDirectoryHandle, path: string, blob: Blob) {
+  const names = parts(path)
+  const leaf = names.pop()!
+  let dir = root
+  for (const name of names) dir = await dir.getDirectoryHandle(name, { create: true })
+  await ensureAbsent(dir, leaf)
+  const file = await dir.getFileHandle(leaf, { create: true })
+  check((await file.getFile()).size === 0, 'occupied')
+  const stream = await file.createWritable()
+  try {
+    await stream.write(blob)
+    await stream.close()
+  } catch (e) {
+    await stream.abort().catch(() => {})
+    throw e
+  }
+  const written = await file.getFile()
+  check(written.size === blob.size && await sha256(written) === await sha256(blob), 'changed')
+}
+
+export async function saveDirectory(parent: FileSystemDirectoryHandle, plan: DirectoryPlan,
+  progress: (count: number) => void = () => {}) {
+  const write = async () => {
+    check(isCreationWorldId(plan.id))
+    if (parent.name !== plan.id) {
+      await ensureAbsent(parent, config)
+      await ensureAbsent(parent, descriptor)
+    }
+    const root = parent.name === plan.id ? parent : await parent.getDirectoryHandle(plan.id, { create: true })
+    check(root.name === plan.id, 'occupied')
+    check((await root.keys().next()).done, 'occupied')
+    let done = 0
+    // Publish world.yaml last. Never resume an interrupted write over existing files.
+    for (const [path, blob] of plan.files) {
+      if (path === config) continue
+      await writeFile(root, path, blob)
+      progress(++done)
+    }
+    await writeFile(root, config, plan.files.get(config)!)
+    progress(++done)
+    return root.name
+  }
+  if (!navigator.locks) return write()
+  return navigator.locks.request('dreamulator-folder-' + plan.id, { ifAvailable: true }, lock => {
+    check(lock, 'busy')
+    return write()
+  })
+}
+
+// A restored project must survive loss of directory permission. Detach File
+// objects from disk one at a time before committing the copy to IndexedDB.
+async function copyFile(files: ReadOnlyFiles, path: string, capacity: number, expected?: number) {
+  const file = await files.file(path)
+  if (!file) throw new BackupIntegrityError('missing', path)
+  if (expected !== undefined) check(file.size === expected, 'changed')
+  check(file.size <= capacity, 'large')
+  return new Blob([await file.arrayBuffer()])
+}
+
+async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalProject> {
+  check(root.size <= 2 ** 20, 'large')
+  const data = parse(await root.text(), { maxAliasCount: 0 })
+  const id = data?.metadata?.name
+  check(typeof id === 'string' && isCreationWorldId(id), 'unsupported')
+  check(Array.isArray(data.planet_ids) && data.planet_ids.every((id: unknown) =>
+    typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id)), 'unsupported')
+  const inputs = new Map([[config, jsonBlob(data)]])
+  let available = maxSnapshotBytes - root.size
+  for await (const layer of files.names('layers', 'directory')) {
+    check(/^[a-z]+$/.test(layer), 'unsupported')
+    const dir = 'layers/' + layer + '/input'
+    for await (const name of files.names(dir, 'directory')) {
+      if (name) throw new DirectoryError('unsupported')
+    }
+    for await (const name of files.names(dir, 'file')) {
+      if (name.startsWith('.')) continue
+      check(/^[a-z0-9_-]+\.yaml$/.test(name) && inputs.size < 20, 'unsupported')
+      const path = dir + '/' + name
+      const file = await copyFile(files, path, available)
+      available -= file.size
+      inputs.set(path, file)
+    }
+  }
+  const { title } = await readStarterSnapshot({ id, files: inputs, parse: async () => data })
+    .catch(() => { throw new DirectoryError('unsupported') })
+  return { id, name: title, updatedAt: Date.now(), layers: [], creationKind: 'starter',
+    creationSnapshot: await writeCreationSnapshot(id, inputs) }
+}
+
+export async function restoreDirectory(handle: FileSystemDirectoryHandle) {
+  const { directoryFiles, projectSources } = await import('./projectReader')
+  const files = directoryFiles(handle)
+  const header = await files.file(descriptor)
+  const world = await files.file(config)
+  check(world?.size, 'incomplete')
+  if (!header) {
+    check(!await files.file(recovery + 'world-data.json'), 'incomplete')
+    return { project: await templateInputs(files, world), inputsOnly: true, stale: false }
+  }
+  check(header.size <= 2 * maxIndexBytes, 'large')
+  const fingerprint = await sha256(header)
+  const meta = await readBackupJson(header, descriptor)
+  check(record(meta) && meta.format === 1, 'version')
+  check(typeof meta.id === 'string' && isCreationWorldId(meta.id) && typeof meta.stale === 'boolean' &&
+    typeof meta.generation === 'string' && record(meta.index) && Array.isArray(meta.index.entries))
+  const archive = new Map<string, Blob>([['checksums.json', jsonBlob(meta.index)]])
+  let remaining = limit
+  for (const entry of meta.index.entries) {
+    check(record(entry) && typeof entry.path === 'string' && !archive.has(entry.path))
+    const path = location(entry.path, meta.stale)
+    check(typeof entry.bytes === 'number' && Number.isSafeInteger(entry.bytes) && entry.bytes >= 0)
+    const blob = await copyFile(files, path, remaining, entry.bytes)
+    remaining -= blob.size
+    archive.set(entry.path, blob)
+  }
+  const project = await importWorldFiles(archive)
+  check(project.id === meta.id && project.creationSnapshot && !project.published)
+  const { inputs, build, stale } = await projectSources(project, true)
+  check(stale === meta.stale, 'changed')
+  for (const [path, original] of inputs.files) {
+    check(inputPath(path))
+    if (build?.files.has(path)) continue
+    const current = await files.file(path)
+    check(current && current.size === original.size && await sha256(current) === await sha256(original), 'changed')
+  }
+  const latest = await files.file(descriptor)
+  check(latest && latest.size === header.size && await sha256(latest) === fingerprint, 'changed')
+  return { project, inputsOnly: false, stale }
+}

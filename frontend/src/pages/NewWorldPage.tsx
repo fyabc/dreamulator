@@ -7,6 +7,8 @@ import { isStaticMode } from '../api/mode'
 import '../components/world/worldPages.css'
 import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
+import { folderPicker } from '../projects/projectDirectory'
+import DirectoryTransfer from '../components/world/DirectoryTransfer'
 import CreationChoices from '../components/world/CreationChoices'
 import CreationPlanetFields from '../components/world/CreationPlanetFields'
 import { creationChanges, creationFields, heightmapDefaults, rotation, tilt, type ParameterDraft } from '../projects/creationParameters'
@@ -89,20 +91,31 @@ export default function NewWorldPage() {
     setInput(loaded)
     setThreshold(previous => ({ ...previous, sea_level: thresholdSeaLevel(loaded) }))
   } })
-  const save = useMutation({ mutationFn: async () => {
-    const title = trimTitle(name)
+  function starterSettings(title: string) {
+    if (!templates.selected || !changes) throw new Error(t('creation.starter.unavailable'))
+    return { id, title, naming, civilization_level: level, template: templates.selected.id, seed, num_cells: cells,
+      ...(templates.material && { plate_algorithm: 'material' as const }), parameters: changes }
+  }
+  async function heightmapArchive(title: string) {
     if (!changes) throw new Error(t('creation.planet.invalid'))
-    if (starter) {
-      if (!templates.selected) throw new Error(t('creation.starter.unavailable'))
-      return api.saveStarterWorld({ id, title, naming, civilization_level: level, template: templates.selected.id, seed, num_cells: cells,
-        ...(templates.material && { plate_algorithm: 'material' }), parameters: changes })
-    }
     if (!input) throw new Error('No heightmap selected')
-    const archive = await exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
+    return exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
       seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? params.tiltDeg,
         rotationDays: changes[rotation] ?? params.rotationDays }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
-    return api.saveHeightmapWorld(id, title, archive)
+  }
+  async function folderProject() {
+    const title = trimTitle(name)
+    const creationSnapshot = starter
+      ? await (await import('../api/staticClient')).prepareStarterArchive(starterSettings(title))
+      : await heightmapArchive(title)
+    return { id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot,
+      ...(starter && { creationKind: 'starter' as const }) }
+  }
+  const save = useMutation({ mutationFn: async () => {
+    const title = trimTitle(name)
+    if (starter) return api.saveStarterWorld(starterSettings(title))
+    return api.saveHeightmapWorld(id, title, await heightmapArchive(title))
   }, onSuccess: async ({ id: savedId }) => {
     await Promise.all([query.invalidateQueries({ queryKey: projectsKey }), query.invalidateQueries({ queryKey: ['worlds'] })])
     if (selected) tutorialMilestone({ type: 'imported', world: savedId })
@@ -124,9 +137,10 @@ export default function NewWorldPage() {
     const advice = heightmapDiagnostics(preview, mapping)
     return outline ? advice.filter(item => item.code === 'range_all_sea' || item.code === 'range_all_land') : advice
   }, [preview, mapping, mappingValid, outline])
-  const canSave = !storage.isError && !!(isCreationTitle(name) && isCreationWorldId(id) &&
+  const valid = !!(isCreationTitle(name) && isCreationWorldId(id) &&
     changes && isCreationSeed(seed) && validCells(cells) && !precisionError(precision, cells, isStaticMode()) &&
     (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid)) && !busy
+  const canSave = valid && !storage.isError
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
   const changeMode = (next: typeof mappingMode) => {
     if (next === 'threshold' && params.elevMaxM > 0) setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
@@ -175,9 +189,12 @@ export default function NewWorldPage() {
     <p className="max-w-prose text-sm text-gray-400">
       {t(isStaticMode() ? starter ? 'creation.starter.browserSave' : 'creation.browserSave' : 'creation.localSave')}
     </p>
-    <button type="submit" disabled={!canSave} className={saveAction}>
-      {t(save.isPending ? 'worldData.saving' : 'creation.save')}
-    </button>
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" disabled={!canSave} className={saveAction}>
+        {t(save.isPending ? 'worldData.saving' : 'creation.save')}
+      </button>
+      {isStaticMode() && <DirectoryTransfer disabled={!valid} create={folderProject} />}
+    </div>
     {save.isError && <p role="alert" className="break-words text-sm text-red-300">
       {issue ? t(issue) : save.error instanceof MapImageError ? t(`creation.issue.${save.error.reason}`) : conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
     </p>}
@@ -195,7 +212,7 @@ export default function NewWorldPage() {
       </p>}
     </header>
     {storage.isError && <div className="overview-panel"><WorldStorageNotice query={storage} showWorlds /></div>}
-    {!selected && !starter ? !storage.isError && <CreationChoices /> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-5">
+    {!selected && !starter ? (!storage.isError || folderPicker()) && <CreationChoices /> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-5">
       <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] lg:gap-10">
         <legend className="sr-only">{t('creation.fromScratch')}</legend>
         <div className="min-w-0 space-y-4">

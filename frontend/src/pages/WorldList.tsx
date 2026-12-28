@@ -12,6 +12,7 @@ import '../components/world/worldPages.css'
 import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
 import { useWorldImport } from '../components/world/useWorldImport'
+import DirectoryTransfer from '../components/world/DirectoryTransfer'
 import { WorldImportButton, WorldImportStatus } from '../components/world/WorldArchiveImport'
 import { LibraryLoading, WorldPlaceholder } from '../components/world/WorldLoading'
 import FeaturedWorld from '../components/world/FeaturedWorld'
@@ -146,6 +147,7 @@ export default function WorldList() {
           aria-label={t('preview.title')} onClick={() => setPreview(true)}>
           <AtlasIcon name="folder" className="size-[18px]" />{t('preview.title')}
         </button>
+        {staticMode && <DirectoryTransfer restore={folder => restore.mutate({ folder })} disabled={busy || projects.isError} />}
         {staticMode && <WorldImportButton restore={restore} disabled={busy || projects.isError} />}
         <Link to="/new-world" className="atlas-primary">
           <AtlasIcon name="plus" className="size-[18px]" />

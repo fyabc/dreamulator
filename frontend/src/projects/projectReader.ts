@@ -65,13 +65,26 @@ export function directoryFiles(root: FileSystemDirectoryHandle): ReadOnlyFiles {
 // Keep the verified creation inputs separate. A finished map can extend map.yaml.
 export async function backupFiles(file: File): Promise<ReadOnlyFiles> {
   const project = await readWorldBackup(file)
+  const { inputs, build } = await projectSources(project)
+  return {
+    async file(path) { return build?.files.get(path) ?? inputs.files.get(path) },
+    async *names() { /* Browser backups have no branch or native window tree. */ },
+  }
+}
+
+export async function projectSources(project: Awaited<ReturnType<typeof readWorldBackup>>, allowStale = false) {
   requireValid(project.creationSnapshot, 'attachment')
   const inputs = await readCreationSnapshot(project.creationSnapshot)
-  const build = project.build
-  if (build) requireValid(await sha256(project.creationSnapshot) === build.inputHash, 'stale')
+  const stale = !!project.build && await sha256(project.creationSnapshot) !== project.build.inputHash
+  requireValid(!stale || allowStale, 'stale')
+  const build = stale ? undefined : project.build
   for (const [path, initial] of inputs.files) {
     const output = build?.files.get(path)
     if (!output) continue
+    if (/^maps\/[^/]+\/terrain\/exchange\.png$/.test(path)) {
+      requireValid(initial.size === output.size && await sha256(initial) === await sha256(output), 'stale')
+      continue
+    }
     requireValid(/^maps\/[^/]+\/map\.yaml$/.test(path), 'stale')
     const a = await yaml(initial)
     const b = await yaml(output)
@@ -79,10 +92,7 @@ export async function backupFiles(file: File): Promise<ReadOnlyFiles> {
       requireValid(a[field] === b[field], 'stale')
     }
   }
-  return {
-    async file(path) { return build?.files.get(path) ?? inputs.files.get(path) },
-    async *names() { /* Browser backups have no branch or native window tree. */ },
-  }
+  return { inputs, build, stale }
 }
 
 async function yaml(file?: Blob) {
