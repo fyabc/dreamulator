@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
-import numba
 import numpy as np
+
+from .._kernel_runtime import njit, prange
 
 
 @dataclass(frozen=True)
@@ -22,7 +24,7 @@ class TreeModel:
     n_trees: int
 
 
-@numba.njit(cache=True, parallel=True)
+@njit(cache=True, parallel=True)
 def _predict_raw(
     x: np.ndarray,
     feature: np.ndarray,
@@ -37,7 +39,7 @@ def _predict_raw(
     n = x.shape[0]
     out = np.empty(n, dtype=np.float64)
     n_trees = tree_offsets.shape[0] - 1
-    for i in numba.prange(n):  # type: ignore[attr-defined,no-untyped-call]
+    for i in prange(n):  # type: ignore[attr-defined,no-untyped-call]
         total = baseline
         for t in range(n_trees):
             node = tree_offsets[t]
@@ -52,11 +54,36 @@ def _predict_raw(
     return out
 
 
+def _predict_numpy(model: TreeModel, x: np.ndarray) -> np.ndarray:
+    """Traverse one tree at a time in batches on runtimes without LLVM.
+
+    A leaf points to itself so shallower paths keep their prediction until
+    the longest path finishes. Accumulate trees in the native model order.
+    """
+    rows = np.arange(len(x))
+    total = np.full(len(x), model.baseline, dtype=np.float64)
+    leaf = model.is_leaf != 0
+    ids = np.arange(len(leaf), dtype=np.int32)
+    left = np.where(leaf, ids, model.left)
+    right = np.where(leaf, ids, model.right)
+    feature = np.where(leaf, 0, model.feature)
+    for start in model.tree_offsets[:-1]:
+        nodes = np.full(len(x), start, dtype=np.int32)
+        while not leaf[nodes].all():
+            test = x[rows, feature[nodes]] <= model.threshold[nodes]
+            nodes = np.where(test, left[nodes], right[nodes])
+        total += model.value[nodes]
+    return np.asarray(1.0 / (1.0 + np.exp(-np.clip(total, -40.0, 40.0))))
+
+
 def predict_tree_model(model: TreeModel, x: np.ndarray) -> np.ndarray:
     if x.ndim != 2 or x.shape[1] != model.n_features:
         raise ValueError(f"expected feature matrix with {model.n_features} columns")
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    if sys.platform == "emscripten":
+        return _predict_numpy(model, x)
     return _predict_raw(
-        np.ascontiguousarray(x, dtype=np.float32),
+        x,
         model.feature,
         model.threshold,
         model.left,

@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { PlateSession, usePlateSession } from '../components/map/usePlateTrial'
 import { MigrationSession, useMigrationSettings } from '../components/map/useMigration'
 import { Navigate, Outlet, useMatch, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -63,6 +64,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   const [search, setSearch] = useSearchParams()
   // Only inputs and the clock survive projection changes in this keyed workbench.
   const migration = useMigrationSettings()
+  const geology = usePlateSession()
   const staticMode = isStaticMode()
   const [epsSource, setEpsSource] = useState<EpsMapSource | null>(null)
   const [fastBusy, setFastBusy] = useState(false)
@@ -205,6 +207,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     replaceElevation: () => {
       if (saved) return
       eps.exit()
+      geology.clear()
       setEbmRun(null)
       setTrialTime({ monthly: false, month: 0 })
       setLayerState(trialLayerState(null))
@@ -221,6 +224,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
   }
   const climateTrial = <MapTemperatureTrial key={scope} search={input}
     civilizationHost={migration.setHost}
+    geologyHost={geology.setHost} startOnGeology={search.get('trial') === 'geology'}
     startOnCivilization={search.get('trial') === 'civilization' || (migration.enabled && !search.has('trial'))}
     labOpen={labOpen} labHost={climateLab.host} labTabsHost={climateLab.tabsHost} closeLab={climateLab.close}
     fastBusy={fastBusy} onFastBusyChange={setFastBusy} parametersLocked={parametersLocked}
@@ -251,7 +255,7 @@ function TemperatureTrialSession({ world, planet, branch, saved, clean, inMap }:
     }} />
   return <>
     <Suspense fallback={<p role="status" className="p-6 text-sm text-gray-300">{t('action.loadingInput')}</p>}>
-      <MigrationSession.Provider value={migration}><Outlet context={session} /></MigrationSession.Provider>
+      <MigrationSession.Provider value={migration}><PlateSession.Provider value={geology}><Outlet context={session} /></PlateSession.Provider></MigrationSession.Provider>
     </Suspense>
     {scope && (labOpen || visited || eps.active) && climateLab.host && climateTrial}
   </>

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.spatial import cKDTree
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.export import load_cvt_mesh_model
+from dreamulator.map.export import decode_mesh_payload, load_cvt_mesh_model
+from dreamulator.map.mesh_columns import MESH_FORMAT
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import mesh_adjacency_csr
 from dreamulator.map.terrain_cache import shared_mesh_cache_dir
@@ -138,6 +140,48 @@ def _load_cache(path: Path) -> PlateMesh | None:
         return None
 
 
+def _column_mesh(payload: dict[str, Any]) -> PlateMesh:
+    """Read only inference columns. Expanding 200k full CVT objects exhausts WASM memory."""
+    n = int(payload["num_cells"])
+    if n < 1:
+        raise ValueError("empty inference mesh")
+
+    def column(name: str) -> np.ndarray:
+        entry = payload["columns"][name]
+        values = np.frombuffer(entry["data"], dtype="<f8")
+        if entry["t"] != "d" or values.size != n or not np.isfinite(values).all():
+            raise ValueError(f"invalid mesh column {name}")
+        return values
+
+    xyz = np.column_stack([column(axis) for axis in "xyz"])
+    lengths = np.linalg.norm(xyz, axis=1)
+    area = column("area_km2")
+    if np.any(lengths <= 0) or np.any(area <= 0):
+        raise ValueError("invalid mesh geometry")
+    offsets = np.frombuffer(payload["neighbors"]["off"], dtype="<i4")
+    neighbors = np.frombuffer(payload["neighbors"]["idx"], dtype="<i4")
+    if (
+        offsets.size != n + 1
+        or offsets[0] != 0
+        or offsets[-1] != neighbors.size
+        or np.any(offsets[1:] <= offsets[:-1])
+        or np.any(neighbors < 0)
+        or np.any(neighbors >= n)
+    ):
+        raise ValueError("invalid mesh adjacency")
+    return PlateMesh(
+        xyz / lengths[:, None],
+        column("lon"),
+        column("lat"),
+        area,
+        offsets,
+        neighbors,
+        n,
+        "provided",
+        "external",
+    )
+
+
 def load_plate_mesh(path: Path) -> PlateMesh:
     """Load a compact plate mesh npz or a canonical CVT mesh file."""
 
@@ -148,6 +192,10 @@ def load_plate_mesh(path: Path) -> PlateMesh:
             raise ValueError(f"not a plate-inference mesh cache: {path}")
         return PlateMesh(**{**mesh.__dict__, "source": "provided"})
     if path.suffix == ".gz" or path.name.endswith(".msgpack.gz"):
+        payload = decode_mesh_payload(path.read_bytes())
+        if payload.get("format") == MESH_FORMAT:
+            return _column_mesh(payload)
+        del payload
         model = load_cvt_mesh_model(path)
         return _from_cvt_mesh(model, source="provided", fingerprint="external")
     raise ValueError(f"unsupported mesh file '{path}'; expected .npz or cvt_mesh.msgpack.gz")
@@ -207,7 +255,9 @@ def build_raster_grid(
         pts = np.stack(
             [np.cos(lb) * np.cos(lg), np.sin(lb), np.cos(lb) * np.sin(lg)], axis=-1
         ).reshape(-1, 3)
-        out[row0 : row0 + rows] = tree.query(pts, workers=-1)[1].reshape(rows, width)
+        out[row0 : row0 + rows] = tree.query(
+            pts, workers=1 if sys.platform == "emscripten" else -1
+        )[1].reshape(rows, width)
     return out
 
 
@@ -221,11 +271,6 @@ def sample_raster_at_cells(mesh: PlateMesh, raster: np.ndarray) -> np.ndarray:
 
 
 def boundary_mask(mesh: PlateMesh, labels: np.ndarray) -> np.ndarray:
-    out = np.zeros(mesh.num_cells, dtype=bool)
-    off, nbr = mesh.offsets, mesh.neighbors
-    for i in range(mesh.num_cells):
-        for k in range(off[i], off[i + 1]):
-            if labels[nbr[k]] != labels[i]:
-                out[i] = True
-                break
-    return out
+    return np.asarray(
+        np.logical_or.reduceat(labels[mesh.sources] != labels[mesh.neighbors], mesh.offsets[:-1])
+    )

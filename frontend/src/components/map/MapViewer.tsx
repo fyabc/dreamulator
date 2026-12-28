@@ -12,6 +12,7 @@
  */
 import NetworkOverlay, { type NetworkScene } from './NetworkOverlay'
 import MigrationOverlay from './MigrationOverlay'
+import { plateUniforms, type PlateOverlay } from '../../viewers/map/plateTrialDisplay'
 import { migrationUniforms, type MigrationScene } from '../../viewers/map/migrationDisplay'
 
 import MapWindArrows, { type WindArrowProjector } from './MapWindArrows'
@@ -61,6 +62,7 @@ import type {
 
 interface MapViewerProps {
   migration?: MigrationScene
+  candidatePlates?: PlateOverlay
   platePoles?: PlatePoles
   metadata: MapMetadata | null
   elevation: Float32Array | null
@@ -178,7 +180,7 @@ export default function MapViewer({
   elevation,
   terrainSource = 'mesh',
   voronoiCells,
-  migration,
+  migration, candidatePlates,
   platePoles,
   cvtMesh,
   layers,
@@ -417,8 +419,8 @@ export default function MapViewer({
 
   const useGPU = gpuMaterial !== null
   useEffect(() => {
-    if (gpuMaterial) Object.assign(gpuMaterial.uniforms, migrationUniforms(migration))
-  }, [gpuMaterial, migration])
+    if (gpuMaterial) Object.assign(gpuMaterial.uniforms, migrationUniforms(migration), plateUniforms(candidatePlates))
+  }, [gpuMaterial, migration, candidatePlates])
 
   // --- WebGL init ---
   useEffect(() => {

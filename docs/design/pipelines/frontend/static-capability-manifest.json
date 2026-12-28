@@ -757,14 +757,14 @@
     {
       "id": "plate-inference",
       "name": "根据高程推断候选板块",
-      "static": "地图实验台的地质层暂不能运行。",
-      "api": "没有网页推断入口。",
+      "static": "地质实验台按需加载模型，在浏览器推断候选分区并下载 ZIP。",
+      "api": "本机网页使用相同的浏览器求解器。",
       "cli": "可手动运行 map plates。",
-      "notes": "推断把候选分区写入 plate-candidates.json，不改写世界的正式板块。地图中显示已有板块的运动箭头与从高度图反演运动是不同操作。",
+      "notes": "需要已构建的 2∶1 全球高程和不超过 20 万格的网格。可调整粒度和恢复推荐。候选结果不写回世界，不反演运动。",
       "ui": ["lab", "cli"],
       "files": ["src/dreamulator/cli_plate.py", "frontend/src/components/map/MapTemperatureTrial.tsx"],
-      "static_evidence": ["frontend/src/components/map/MapTemperatureTrial.tsx"],
-      "tests": ["tests/test_map/test_plate_inference_slow.py", "tests/test_map/test_plate_artifacts.py"]
+      "static_evidence": ["frontend/src/components/map/usePlateTrial.tsx", "frontend/src/playground/plateTrial.worker.ts", "src/dreamulator/map/plate_inference/browser.py"],
+      "tests": ["tests/test_map/test_plate_lab.py", "tests/test_map/test_plate_inference_slow.py", "tests/test_map/test_plate_artifacts.py"]
     },
     {
       "id": "city-blocks",

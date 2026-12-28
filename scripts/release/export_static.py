@@ -56,6 +56,7 @@ def _ensure_importable() -> None:
 
 _ensure_importable()
 
+from browser_solver import export_browser_solver as _export_browser_solver  # noqa: E402
 from local_branches import local_only_branches  # noqa: E402
 
 from dreamulator import doc_render  # noqa: E402
@@ -425,16 +426,6 @@ def _export_browser_trial(
         print(f"\n  WARNING: Browser trial unavailable for {scope}: {error}")
         ready = json.dumps({**manifest, "reason": "build_inputs"})
     (output / "climate_trial.json").write_text(ready, encoding="utf-8")
-
-
-def _export_browser_solver(root: Path, output: Path) -> None:
-    """Ship the same Python pipeline and map codecs used by the CLI and API."""
-    source = root / "src"
-    with ZipFile(output / "climate_solver.zip", "w", ZIP_DEFLATED) as archive:
-        package = source / "dreamulator"
-        files = [*package.rglob("*.py"), *package.rglob("*.json")]
-        for path in sorted(files):
-            archive.write(path, path.relative_to(source))
 
 
 def _export_sky_solver(root: Path, output: Path) -> None:

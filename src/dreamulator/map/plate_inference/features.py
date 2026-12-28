@@ -32,7 +32,9 @@ FEATURE_NAMES = (
 
 
 def _log1p_positive(values: np.ndarray) -> np.ndarray:
-    return np.asarray(np.log1p(np.maximum(values, 0.0)), dtype=np.float64)
+    # Float32 log1p can differ by one ULP between SIMD and WebAssembly.
+    # Tree splits sit between adjacent float32 values. Round only after log1p.
+    return np.asarray(np.log1p(np.maximum(values.astype(np.float64), 0.0)))
 
 
 def extract_cell_features(
@@ -59,7 +61,7 @@ def extract_cell_features(
     px_km = 111.32 * 360.0 / width
 
     cell_elev = sample_raster_at_cells(mesh, metres)
-    cell_land = sample_raster_at_cells(mesh, land.astype(np.float64)) >= 0.5
+    cell_land = sample_raster_at_cells(mesh, land) >= 0.5
     elev_g = np.asarray(cell_elev[grid_index], dtype=np.float64)
     land_g = np.asarray(cell_land[grid_index], dtype=bool)
     if backfill:
@@ -101,18 +103,11 @@ def extract_cell_features(
         )
     )
 
-    ocean_g = ~land_g
-    dist_ocean_px = distance_transform_edt(land_g)
-    dist_land_px = distance_transform_edt(ocean_g)
-    deep_mask = elev_g <= -200.0
-    deep_dist_px = distance_transform_edt(~deep_mask)
-    trench_mask = elev_g <= -7000.0
-    trench_dist_px = distance_transform_edt(~trench_mask)
-
-    dist_coast = sample(dist_ocean_px)
-    dist_land = sample(dist_land_px)
-    dist_deep = sample(deep_dist_px)
-    dist_trench = sample(trench_dist_px)
+    # Release each full-resolution distance raster before computing the next.
+    dist_coast = sample(distance_transform_edt(land_g))
+    dist_land = sample(distance_transform_edt(~land_g))
+    dist_deep = sample(distance_transform_edt(elev_g > -200.0))
+    dist_trench = sample(distance_transform_edt(elev_g > -7000.0))
 
     base = [elev, anom_s, anom_m, relief, relief_200, slope, coh, rough]
     matrix_land = np.column_stack(

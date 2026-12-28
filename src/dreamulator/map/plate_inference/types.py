@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from functools import cached_property
 
-if TYPE_CHECKING:
-    import numpy as np
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -22,6 +21,23 @@ class PlateMesh:
     num_cells: int
     source: str
     fingerprint: str
+
+    @cached_property
+    def radius_km(self) -> float:
+        """Recover the actual mesh radius, including for externally supplied meshes."""
+        return float(np.sqrt(self.area_km2.sum() / (4 * np.pi)))
+
+    @cached_property
+    def sources(self) -> np.ndarray:
+        return np.repeat(np.arange(self.num_cells, dtype=np.int32), np.diff(self.offsets))
+
+    @cached_property
+    def distances_km(self) -> np.ndarray:
+        """Great-circle centre spacing in the same order as the adjacency CSR."""
+        dots = np.zeros(self.num_edges)
+        for axis in range(3):
+            dots += self.xyz[self.sources, axis] * self.xyz[self.neighbors, axis]
+        return np.asarray(self.radius_km * np.arccos(np.clip(dots, -1.0, 1.0)))
 
     @property
     def num_edges(self) -> int:
@@ -60,6 +76,30 @@ class SegmentationParams:
     radius_km: float = 6371.0
 
 
+@dataclass(frozen=True)
+class MergeHistory:
+    """A sequence of legal joins, independent of final topology cleanup."""
+
+    initial: np.ndarray
+    seed_count: int
+    automatic: int
+    joins: tuple[tuple[int, int], ...]
+    confidences: np.ndarray
+
+    @property
+    def minimum(self) -> int:
+        return self.seed_count - len(self.joins)
+
+    def preview(self, regions: int) -> np.ndarray:
+        if not self.minimum <= regions <= self.seed_count:
+            raise ValueError("region count outside merge history")
+        roots = np.arange(self.seed_count, dtype=np.int32)
+        # Each child is retired once. Walking backwards resolves every parent first.
+        for child, parent in reversed(self.joins[: self.seed_count - regions]):
+            roots[child] = roots[parent]
+        return np.asarray(roots[self.initial])
+
+
 @dataclass
 class SegmentationResult:
     labels: np.ndarray  # (n,) int32, dense 0..P-1
@@ -67,6 +107,7 @@ class SegmentationResult:
     stop_k: int
     merge_confidences: np.ndarray
     stats: dict[str, object] = field(default_factory=dict)
+    history: MergeHistory | None = None
 
 
 @dataclass(frozen=True)
@@ -112,3 +153,4 @@ class PlateInferenceResult:
     metrics: dict[str, object]
     timings_s: dict[str, float]
     warnings: list[str] = field(default_factory=list)
+    history: MergeHistory | None = None

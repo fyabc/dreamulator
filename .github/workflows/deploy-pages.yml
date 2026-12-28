@@ -8,6 +8,7 @@ on:
     paths:
       - 'frontend/**'
       - 'scripts/release/export_static.py'
+      - 'scripts/release/browser_solver.py'
       - 'data/**'
       - 'src/**'
       - 'pyproject.toml'

@@ -9,6 +9,7 @@
  * wind/current arrow overlays.  Layout mirrors MapViewerPage:
  *   left panel (layers) · centre (globe) · right panel (inspector)
  */
+import { usePlateTrial } from '../components/map/usePlateTrial'
 import { useMigration } from '../components/map/useMigration'
 import NetworkOverlay from '../components/map/NetworkOverlay'
 import MigrationOverlay from '../components/map/MigrationOverlay'
@@ -375,6 +376,7 @@ export default function GlobeViewerPage() {
   }
 
   // --- Render ---
+  const geology = usePlateTrial(vs, trial.climateLabOpen, !!trial.ebm || !!epsDemo || regionPicking)
   const migration = useMigration(vs, settlementDoc, regionPicking, trial)
   const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
   const inspectionLayer = vs.activeColorMode
@@ -426,7 +428,7 @@ export default function GlobeViewerPage() {
     monthlyData={monthlyData} yearlyData={yearlyData} isEarth={worldName === 'earth'} seaLevelM={meta?.sea_level_m}
     settlement={panelSettlement} />
   </div>
-  const visiblePoles = display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
+  const visiblePoles = !geology.overlay && display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
     ? vs.platePoles : undefined
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
     monthlyMode={!epsDemo && monthlyMode} monthlyData={epsDemo ? null : monthlyData}
@@ -512,6 +514,7 @@ export default function GlobeViewerPage() {
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       {migration.panel}
+      {geology.panel}
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)} browserOwned={vs.browserWorld}
@@ -617,7 +620,7 @@ export default function GlobeViewerPage() {
                 planetRadiusKm={planetRadiusM / 1000}
                 onCellHover={handleCellHoverLonLat}
                 onCellClick={handleCellClickLonLat}
-                migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+                candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
                 viewResetRevision={viewResetRevision}
                 onHoverOut={() => { handleCellHover(null); setCursor(null) }}
                 onDistanceChange={setGlobeZoom}
@@ -727,7 +730,7 @@ export default function GlobeViewerPage() {
             planetRadiusKm={planetRadiusM / 1000}
             onCellHover={handleCellHoverLonLat}
             onCellClick={handleCellClickLonLat}
-            migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+            candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
             viewResetRevision={viewResetRevision}
             onHoverOut={() => { handleCellHover(null); setCursor(null) }}
             onDistanceChange={setGlobeZoom}

@@ -134,7 +134,7 @@ export default defineConfig(({ mode, isPreview }) => {
     // Static previews still answer missing data files with 404 via the
     // preview-only middleware below, matching GitHub Pages for map fallbacks.
 
-    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(env.VITE_STATIC_MODE === 'true')],
+    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(true)],
     worker: { format: 'es' },
 
     // Inject build-time constants so version numbers never go stale.

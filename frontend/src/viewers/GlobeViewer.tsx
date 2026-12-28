@@ -14,6 +14,7 @@
  *   - Double-click: replace cell selection
  *   - Zoom out far enough → "转入星系视图" transition → onTransition
  */
+import { tintPlateGlobe, type PlateOverlay } from './map/plateTrialDisplay'
 import { tintGlobe, type MigrationScene } from './map/migrationDisplay'
 
 import { Suspense, useRef, useState, useEffect, useLayoutEffect, useMemo } from 'react'
@@ -76,6 +77,7 @@ interface GlobeViewerProps {
   /** Fills a form with the clicked point (region centre); takes precedence over
    *  cell selection while set. A drag that rotates the globe does not pick. */
   migration?: MigrationScene
+  candidatePlates?: PlateOverlay
   onPickPoint?: (lon: number, lat: number) => void
   /** Bump to restore the default north-up overview camera. */
   viewResetRevision?: number
@@ -356,6 +358,7 @@ interface GlobeSceneProps {
   onCellHover?: (lon: number, lat: number) => void
   onCellClick?: (lon: number, lat: number, ctrlKey: boolean) => void
   migration?: MigrationScene
+  candidatePlates?: PlateOverlay
   onPickPoint?: (lon: number, lat: number) => void
   viewResetRevision?: number
   onHoverOut?: () => void
@@ -396,7 +399,7 @@ interface NorthAnimState {
 }
 
 function GlobeScene({
-  texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, viewResetRevision = 0, onHoverOut,
+  texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, candidatePlates, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -847,7 +850,12 @@ function GlobeScene({
         } : undefined}
       >
         <sphereGeometry args={[SPHERE_RADIUS, 64, 32]} />
-        {texture && migration ? (
+        {texture && candidatePlates ? (
+          dayNight ? <meshStandardMaterial key={candidatePlates.texture.uuid + candidatePlates.opacity} map={texture} roughness={0.9} metalness={0.05}
+            onBeforeCompile={shader => tintPlateGlobe(shader, candidatePlates)} />
+            : <meshBasicMaterial key={candidatePlates.texture.uuid + candidatePlates.opacity} map={texture} toneMapped={false}
+              onBeforeCompile={shader => tintPlateGlobe(shader, candidatePlates)} />
+        ) : texture && migration ? (
           dayNight ? <meshStandardMaterial key={migration.field.uuid} map={texture} roughness={0.9} metalness={0.05}
             onBeforeCompile={shader => tintGlobe(shader, migration)} />
             : <meshBasicMaterial key={migration.field.uuid} map={texture} toneMapped={false}
@@ -894,7 +902,7 @@ function GlobeScene({
 
 export default function GlobeViewer({
   texture, onReady, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
-  onCellHover, onCellClick, onPickPoint, migration, viewResetRevision, onHoverOut, onDistanceChange,
+  onCellHover, onCellClick, onPickPoint, migration, candidatePlates, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -986,7 +994,7 @@ export default function GlobeViewer({
           <GlobeScene
             texture={texture} onReady={onReady} renderComposite={renderComposite} distanceRef={distanceRef}
             cameraLonLatRef={cameraLonLatRef}
-            onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint} migration={migration}
+            onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint} migration={migration} candidatePlates={candidatePlates}
             viewResetRevision={viewResetRevision}
             onHoverOut={onHoverOut}
             vertices={vertices} regions={regions}

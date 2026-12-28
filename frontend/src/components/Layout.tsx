@@ -62,7 +62,7 @@ export default function Layout() {
   const preferred: WorldParameterSection = stellar ? 'astronomy'
     : previousLayer && climateLayers.has(previousLayer) ? 'climate' : 'terrain'
   const epsPreview = search.get('ourEpsPreview') === '1'
-  const requestedLab = globalMap && (search.get('trial') === 'climate' || search.get('trial') === 'civilization' || epsPreview)
+  const requestedLab = globalMap && (search.get('trial') === 'climate' || search.get('trial') === 'civilization' || search.get('trial') === 'geology' || epsPreview)
   const requestedEditor = !requestedLab && search.get('tab') === 'parameters' ? 'terrain' : null
   const scopeKey = scope ? JSON.stringify([isStaticMode() ? window.location.pathname : import.meta.env.BASE_URL,
     scope.id, scope.branch]) : null

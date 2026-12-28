@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +23,7 @@ from .mesh import (
     load_or_generate_base_mesh,
 )
 from .models import choose_variant, load_model_set, predict_boundary_field
-from .segmentation import segment_plates
+from .segmentation import replay_segmentation, segment_plates
 from .types import (
     PlateInferenceResult,
     PlateMesh,
@@ -49,20 +49,9 @@ def _plate_color(index: int) -> str:
 
 
 def _boundary_lengths(mesh: PlateMesh, labels: np.ndarray) -> dict[int, float]:
-    lengths: dict[int, float] = defaultdict(float)
-    for i in range(mesh.num_cells):
-        for nb in mesh.neighbors[mesh.offsets[i] : mesh.offsets[i + 1]]:
-            j = int(nb)
-            if i >= j:
-                continue
-            a, b = int(labels[i]), int(labels[j])
-            if a == b:
-                continue
-            dot = float(np.dot(mesh.xyz[i], mesh.xyz[j]))
-            d = 6371.0 * float(np.arccos(np.clip(dot, -1.0, 1.0)))
-            lengths[a] += d
-            lengths[b] += d
-    return dict(lengths)
+    across = labels[mesh.sources] != labels[mesh.neighbors]
+    totals = np.bincount(labels[mesh.sources[across]], weights=mesh.distances_km[across])
+    return dict(enumerate(totals.tolist()))
 
 
 def _plate_records(mesh: PlateMesh, labels: np.ndarray) -> tuple[list[PlateRecord], np.ndarray]:
@@ -123,6 +112,18 @@ def _source_info(
     )
 
 
+def select_ocean_model(metric: MetricImport, ocean_mode: str) -> tuple[str, float]:
+    ocean = ~metric.land
+    ocean_std = float(np.std(metric.metres[ocean])) if ocean.any() else 0.0
+    variant = choose_variant(
+        ocean_mode,  # type: ignore[arg-type]
+        seafloor_assumed=bool(metric.seafloor_assumed),
+        land_fraction=float(metric.land_fraction),
+        ocean_depth_std_m=ocean_std,
+    )
+    return variant, ocean_std
+
+
 def infer_plates_from_heightmap(
     data: bytes,
     *,
@@ -138,6 +139,8 @@ def infer_plates_from_heightmap(
     mesh_path: Path | None = None,
     force_mesh: bool = False,
     params: SegmentationParams | None = None,
+    keep_history: bool = False,
+    prepared: MetricImport | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> PlateInferenceResult:
     if params is None:
@@ -150,7 +153,7 @@ def infer_plates_from_heightmap(
             progress(message)
 
     note("importing heightmap")
-    metric = import_heightmap_metres(
+    metric = prepared or import_heightmap_metres(
         data,
         mapping,
         filename=filename,
@@ -172,20 +175,14 @@ def infer_plates_from_heightmap(
             force=force_mesh,
             mesh_path=mesh_path,
         )
+    params = replace(params, radius_km=mesh.radius_km)
     timings["mesh_s"] = time.perf_counter() - t0
 
     t0 = time.perf_counter()
     grid_index = build_raster_grid(mesh, *FEATURE_SIZE)
     timings["raster_grid_s"] = time.perf_counter() - t0
 
-    ocean = ~metric.land
-    ocean_std = float(np.std(metric.metres[ocean])) if ocean.any() else 0.0
-    variant = choose_variant(
-        ocean_mode,  # type: ignore[arg-type]
-        seafloor_assumed=bool(metric.seafloor_assumed),
-        land_fraction=float(metric.land_fraction),
-        ocean_depth_std_m=ocean_std,
-    )
+    variant, ocean_std = select_ocean_model(metric, ocean_mode)
     warnings = list(metric.warnings)
     if ocean_mode == "full" and metric.seafloor_assumed:
         warnings.append("full model requested for a land-only map; seafloor features are assumed")
@@ -213,7 +210,7 @@ def infer_plates_from_heightmap(
 
     t0 = time.perf_counter()
     note("segmenting plates")
-    segmentation = segment_plates(field, mesh, params)
+    segmentation = segment_plates(field, mesh, params, keep_history=keep_history)
     timings["segmentation_s"] = time.perf_counter() - t0
 
     plates, labels = _plate_records(mesh, segmentation.labels)
@@ -248,4 +245,31 @@ def infer_plates_from_heightmap(
         metrics=metrics,
         timings_s=timings,
         warnings=warnings,
+        history=segmentation.history,
+    )
+
+
+def adjust_partition(result: PlateInferenceResult, regions: int) -> PlateInferenceResult:
+    """Change the pre-cleanup cut without repeating feature extraction or prediction."""
+    history = result.history
+    if history is None:
+        raise ValueError("inference did not retain merge history")
+    started = time.perf_counter()
+    segmentation = replay_segmentation(result.mesh, result.params, history, regions)
+    plates, labels = _plate_records(result.mesh, segmentation.labels)
+    return replace(
+        result,
+        labels=labels,
+        plates=plates,
+        plate_ids=[plate.id for plate in plates],
+        boundary=segmentation.boundary,
+        metrics={
+            **result.metrics,
+            **segmentation.stats,
+            "stop_k": regions,
+            "automatic_stop_k": history.automatic,
+            "boundary_cells": int(segmentation.boundary.sum()),
+            "boundary_fraction": float(segmentation.boundary.mean()),
+        },
+        timings_s={**result.timings_s, "adjust_s": time.perf_counter() - started},
     )

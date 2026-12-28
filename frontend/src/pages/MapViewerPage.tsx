@@ -7,6 +7,7 @@
  * selection) lives in usePlanetViewState — this page adds the 2D renderer
  * (Three.js plane + SVG overlay), the minimap, and the map-specific panels.
  */
+import { usePlateTrial } from '../components/map/usePlateTrial'
 import { useMigration } from '../components/map/useMigration'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -223,7 +224,7 @@ export default function MapViewerPage() {
 
   // Forward current lighting (sun/season/night) + branch to the 3D globe link.
   const globeSearch = new URLSearchParams(searchParams)
-  if (!meta?.browser_heightmap) globeSearch.delete('trial')
+  if (!meta?.browser_heightmap && globeSearch.get('trial') !== 'geology') globeSearch.delete('trial')
   const globeQS = globeSearch.size ? `?${globeSearch}` : ''
   const backSearch = new URLSearchParams()
   if (selectedBranch) backSearch.set('branch', selectedBranch)
@@ -282,7 +283,8 @@ export default function MapViewerPage() {
     () => ({ ...display.state.layers, coastlines: showCoastlines ? 1 : 0 }),
     [display.state.layers, showCoastlines],
   )
-  const visiblePoles = display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
+  const geology = usePlateTrial(vs, trial.climateLabOpen, !!trial.ebm || !!epsDemo || regionPicking)
+  const visiblePoles = !geology.overlay && display.state.layers.plates > 0 && vs.showPlateMotion && vs.platePoles.size
     ? vs.platePoles : undefined
   const migration = useMigration(vs, settlementDoc, regionPicking, trial)
   const layers = <MapLayerPanel state={display.state} onChange={display.onChange} available={display.available} isEarth={worldName === 'earth'}
@@ -315,6 +317,7 @@ export default function MapViewerPage() {
       ? 'fixed inset-0 z-40 flex flex-col bg-[#030308]'
       : 'atlas-workbench flex flex-col'}>
       {migration.panel}
+      {geology.panel}
       <WorldContextSlot>
         {worldName && selectedPlanet && <MapTopStatusBar key={selectedBranch ?? 'root'} world={worldName} branch={selectedBranch}
           planet={selectedPlanet} resultReady={trialReady} browserWorld={Boolean(meta?.browser_heightmap)} browserOwned={vs.browserWorld}
@@ -429,7 +432,7 @@ export default function MapViewerPage() {
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
-                    migration={migration.scene}
+                    candidatePlates={geology.overlay} migration={migration.scene}
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}
@@ -557,7 +560,7 @@ export default function MapViewerPage() {
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
                     onCellClick={selectCell}
-                    migration={migration.scene}
+                    candidatePlates={geology.overlay} migration={migration.scene}
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
                     onClearSelection={clearSelection}

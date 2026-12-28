@@ -42,6 +42,7 @@ import type { NamingRegion } from '../../api/settlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { namingColors } from './namingRegions'
 import { bakeCellLayer } from './terrainBuffers'
+import { plateGLSL, plateUniforms } from './plateTrialDisplay'
 import { migrationGLSL, migrationUniforms } from './migrationDisplay'
 import { seasonalClimateLayers } from './seasonalClimate'
 
@@ -172,6 +173,7 @@ const displayFragmentShader = /* glsl */ `
 precision highp float;
 uniform sampler2D u_colorMap;    // FBO-composited texture (overlays active)
 ${migrationGLSL}
+${plateGLSL}
 uniform sampler2D u_directBase;  // baked base texture (no overlays)
 uniform float u_useComposite;
 uniform float u_sunLonRad;  // subsolar longitude (radians)
@@ -182,6 +184,7 @@ void main() {
   vec4 color = u_useComposite > 0.5
     ? texture2D(u_colorMap, vUv)
     : texture2D(u_directBase, vUv);
+  if (uCandidateOpacity > 0.) color.rgb = candidateTint(vUv, color.rgb);
   if (uYear >= 0.) color.rgb = migrationTint(vUv, color.rgb);
   if (u_dayNight > 0.5) {
     // vUv -> geographic (PlaneGeometry + compositing target flipY=false):
@@ -490,6 +493,7 @@ export default function useGPUTerrain({
       uniforms: {
         u_colorMap: { value: target.texture },
         ...migrationUniforms(),
+        ...plateUniforms(),
         u_directBase: { value: baseImage ?? b.terrainWithCoastlines },
         u_useComposite: { value: 0 },
         u_sunLonRad: { value: sunLonRad },

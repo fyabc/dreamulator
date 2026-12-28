@@ -6,15 +6,17 @@ import heapq as hq
 from collections import Counter, defaultdict
 
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components, dijkstra
 
 from .._partition_kernels import warped_voronoi
 from .mesh import boundary_mask
-from .types import PlateMesh, SegmentationParams, SegmentationResult
+from .types import MergeHistory, PlateMesh, SegmentationParams, SegmentationResult
 
 
 def _edge_length(mesh: PlateMesh, i: int, j: int) -> float:
     dot = float(np.dot(mesh.xyz[i], mesh.xyz[j]))
-    return 6371.0 * float(np.arccos(np.clip(dot, -1.0, 1.0)))
+    return mesh.radius_km * float(np.arccos(np.clip(dot, -1.0, 1.0)))
 
 
 def _neighbors(mesh: PlateMesh, i: int) -> np.ndarray:
@@ -50,44 +52,41 @@ def _components_within(mesh: PlateMesh, ids: list[int]) -> list[list[int]]:
     return comps
 
 
-def _boundary_loops(mesh: PlateMesh, labels: np.ndarray, pid: int, ids: list[int]) -> int:
-    bset: set[int] = set()
-    for c in ids:
-        for nb in _neighbors(mesh, c):
-            if int(labels[nb]) != pid:
-                bset.add(c)
-                break
-    if not bset:
-        return 0
-    seen: set[int] = set()
-    loops = 0
-    for start in bset:
-        if start in seen:
-            continue
-        loops += 1
-        seen.add(start)
-        stack = [start]
-        while stack:
-            u = stack.pop()
-            for nb in _neighbors(mesh, u):
-                v = int(nb)
-                if v in bset and v not in seen:
-                    seen.add(v)
-                    stack.append(v)
-    return loops
+def _component_counts(
+    mesh: PlateMesh, labels: np.ndarray, boundary: np.ndarray | None = None
+) -> np.ndarray:
+    """Count connected components per plate on the full or boundary-only subgraph."""
+    keep = labels[mesh.sources] == labels[mesh.neighbors]
+    if boundary is not None:
+        keep &= boundary[mesh.sources] & boundary[mesh.neighbors]
+    graph = csr_matrix(
+        (keep, mesh.neighbors, mesh.offsets), shape=(mesh.num_cells, mesh.num_cells), copy=True
+    )
+    graph.eliminate_zeros()
+    _, component = connected_components(graph, directed=False)
+    indices = np.arange(mesh.num_cells, dtype=np.int32)
+    if boundary is not None:
+        indices = indices[boundary]
+    # Each component contains cells of exactly one plate.
+    _, first = np.unique(component[indices], return_index=True)
+    return np.bincount(labels[indices[first]], minlength=int(labels.max()) + 1)
+
+
+def _contacts(mesh: PlateMesh, labels: np.ndarray) -> dict[int, Counter[int]]:
+    # Preserve cell and neighbour order for ties in Counter.most_common().
+    a, b = labels[mesh.sources], labels[mesh.neighbors]
+    different = a != b
+    neighbours: dict[int, Counter[int]] = defaultdict(Counter)
+    for left, right in zip(a[different].tolist(), b[different].tolist(), strict=True):
+        neighbours[left][right] += 1
+    return neighbours
 
 
 def _merge_single_neighbour(mesh: PlateMesh, labels: np.ndarray, area: np.ndarray) -> np.ndarray:
     labels = labels.astype(np.int32, copy=True)
     total_area = float(area.sum())
     while True:
-        neigh: dict[int, Counter[int]] = {}
-        for i in range(mesh.num_cells):
-            li = int(labels[i])
-            for nb in _neighbors(mesh, i):
-                lj = int(labels[nb])
-                if lj != li:
-                    neigh.setdefault(li, Counter())[lj] += 1
+        neigh = _contacts(mesh, labels)
         changes: dict[int, int] = {}
         for p, cnt in neigh.items():
             ids = np.flatnonzero(labels == p)
@@ -104,82 +103,57 @@ def _merge_single_neighbour(mesh: PlateMesh, labels: np.ndarray, area: np.ndarra
 def _topology_cleanup(mesh: PlateMesh, labels: np.ndarray, area: np.ndarray) -> np.ndarray:
     labels = labels.astype(np.int32, copy=True)
     for _ in range(30):
-        changed = False
-        groups = _plate_groups(labels)
-        for pid, ids in list(groups.items()):
-            comps = _components_within(mesh, ids)
-            if len(comps) > 1:
-                comps.sort(key=lambda m: -float(area[m].sum()))
-                for comp in comps[1:]:
-                    cnt: Counter[int] = Counter()
-                    for c in comp:
-                        for nb in _neighbors(mesh, c):
-                            v = int(labels[nb])
-                            if v != pid:
-                                cnt[v] += 1
-                    if cnt:
-                        labels[np.asarray(comp, dtype=np.int64)] = cnt.most_common(1)[0][0]
-                        changed = True
-                break
-        if changed:
+        unique, first = np.unique(labels, return_index=True)
+        order = unique[np.argsort(first)].tolist()
+        components = _component_counts(mesh, labels)
+        split = next((p for p in order if components[p] > 1), None)
+        if split is not None:
+            # Only split plates need the original DFS order for contact ties.
+            comps = _components_within(mesh, np.flatnonzero(labels == split).tolist())
+            comps.sort(key=lambda m: -float(area[m].sum()))
+            for comp in comps[1:]:
+                counts = Counter(
+                    int(labels[nb])
+                    for c in comp
+                    for nb in _neighbors(mesh, c)
+                    if labels[nb] != split
+                )
+                if counts:
+                    labels[comp] = counts.most_common(1)[0][0]
             continue
 
-        groups = _plate_groups(labels)
-        for pid, ids in list(groups.items()):
-            cnt = Counter()
-            for c in ids:
-                for nb in _neighbors(mesh, c):
-                    v = int(labels[nb])
-                    if v != pid:
-                        cnt[v] += 1
-            if len(cnt) == 1:
-                labels[np.asarray(ids, dtype=np.int64)] = cnt.most_common(1)[0][0]
-                changed = True
-                break
-        if changed:
+        contacts = _contacts(mesh, labels)
+        single = next((p for p in order if len(contacts[p]) == 1), None)
+        if single is not None:
+            labels[labels == single] = next(iter(contacts[single]))
             continue
 
-        groups = _plate_groups(labels)
-        for pid, ids in groups.items():
-            if _boundary_loops(mesh, labels, pid, ids) > 1:
-                cnt = Counter()
-                for c in ids:
-                    for nb in _neighbors(mesh, c):
-                        v = int(labels[nb])
-                        if v != pid:
-                            cnt[v] += 1
-                if cnt:
-                    cand = min(cnt, key=lambda q: float(area[labels == q].sum()))
-                    labels[labels == cand] = pid
-                    changed = True
-                    break
-        if not changed:
-            return labels
+        loops = _component_counts(mesh, labels, boundary_mask(mesh, labels))
+        ring = next((p for p in order if loops[p] > 1 and contacts[p]), None)
+        if ring is None:
+            break
+        smallest = min(contacts[ring], key=lambda q: float(area[labels == q].sum()))
+        labels[labels == smallest] = ring
     return labels
 
 
 def _smooth_labels(mesh: PlateMesh, labels: np.ndarray, passes: int) -> np.ndarray:
     labels = labels.astype(np.int32, copy=True)
     for _ in range(passes):
-        boundary: set[int] = set()
-        for i in range(mesh.num_cells):
-            for nb in _neighbors(mesh, i):
-                if int(labels[nb]) != int(labels[i]):
-                    boundary.add(i)
-                    break
+        boundary = set(np.flatnonzero(boundary_mask(mesh, labels)).tolist())
         changed = 0
         for c in boundary:
             old = int(labels[c])
             nbs = _neighbors(mesh, c)
             counts: Counter[int] = Counter(int(labels[nb]) for nb in nbs)
-            old_len = sum(_edge_length(mesh, c, int(nb)) for nb in nbs if int(labels[nb]) != old)
+            lengths = mesh.distances_km[mesh.offsets[c] : mesh.offsets[c + 1]]
+            by_plate: dict[int, float] = defaultdict(float)
+            for nb, length in zip(nbs, lengths, strict=True):
+                by_plate[int(labels[nb])] += float(length)
             for new, _ in counts.most_common():
                 if new == old:
                     continue
-                new_len = sum(
-                    _edge_length(mesh, c, int(nb)) for nb in nbs if int(labels[nb]) != new
-                )
-                if new_len + 1e-6 < old_len:
+                if by_plate[new] > by_plate[old] + 1e-6:
                     labels[c] = new
                     changed += 1
                     break
@@ -193,43 +167,26 @@ def _lineament_distance(mesh: PlateMesh, field: np.ndarray) -> np.ndarray:
     if positive.size == 0:
         return np.full(mesh.num_cells, np.inf)
     high = field >= np.percentile(positive, 80)
-    dist = np.full(mesh.num_cells, np.inf)
-    heap: list[tuple[float, int]] = []
-    for i in np.flatnonzero(high):
-        dist[i] = 0.0
-        heap.append((0.0, int(i)))
-    hq.heapify(heap)
-    while heap:
-        d, u = hq.heappop(heap)
-        if d > dist[u]:
-            continue
-        for nb in _neighbors(mesh, u):
-            v = int(nb)
-            nd = d + _edge_length(mesh, u, v)
-            if nd < dist[v]:
-                dist[v] = nd
-                hq.heappush(heap, (nd, v))
-    return dist
+    graph = csr_matrix(
+        (mesh.distances_km, mesh.neighbors, mesh.offsets),
+        shape=(mesh.num_cells, mesh.num_cells),
+    )
+    return np.asarray(dijkstra(graph, indices=np.flatnonzero(high), min_only=True))
 
 
 def _basin_seeds(mesh: PlateMesh, field: np.ndarray, params: SegmentationParams) -> list[int]:
     count = min(int(params.init_regions), mesh.num_cells)
     dist = _lineament_distance(mesh, field)
-    local_max = np.ones(mesh.num_cells, dtype=bool)
-    for i in range(mesh.num_cells):
-        for nb in _neighbors(mesh, i):
-            if dist[int(nb)] > dist[i]:
-                local_max[i] = False
-                break
+    local_max = np.logical_and.reduceat(
+        dist[mesh.neighbors] <= dist[mesh.sources], mesh.offsets[:-1]
+    )
     cutoff = np.percentile(dist, 40)
     candidates = np.flatnonzero(local_max & (dist > cutoff))
     candidates = candidates[np.argsort(dist[candidates])[::-1]]
 
-    local = np.empty(mesh.num_cells, dtype=float)
-    for i in range(mesh.num_cells):
-        vals = [field[i]]
-        vals.extend(float(field[nb]) for nb in _neighbors(mesh, i))
-        local[i] = float(np.mean(vals))
+    local = (field + np.add.reduceat(field[mesh.neighbors], mesh.offsets[:-1])) / (
+        np.diff(mesh.offsets) + 1
+    )
     lo, hi = np.percentile(local, 5), np.percentile(local, 95)
     complexity = np.clip((local - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
     radius = params.seed_min_km + params.seed_span_km * (1.0 - complexity)
@@ -241,7 +198,7 @@ def _basin_seeds(mesh: PlateMesh, field: np.ndarray, params: SegmentationParams)
             ok = True
         else:
             rr = np.maximum(radius[c], radius[seed_arr])
-            sep = np.cos(np.deg2rad(rr / 6371.0 * 180.0 / np.pi))
+            sep = np.cos(rr / mesh.radius_km)
             ok = bool(np.all(mesh.xyz[c] @ mesh.xyz[seed_arr].T < sep))
         if ok:
             seeds.append(int(c))
@@ -270,6 +227,8 @@ def segment_plates(
     field: np.ndarray,
     mesh: PlateMesh,
     params: SegmentationParams | None = None,
+    *,
+    keep_history: bool = False,
 ) -> SegmentationResult:
     if params is None:
         params = SegmentationParams()
@@ -340,20 +299,9 @@ def segment_plates(
             x = parent[x]
         return x
 
-    def current_labels() -> np.ndarray:
-        roots = [find(i) for i in range(seed_count)]
-        compact: dict[int, int] = {}
-        labels = np.zeros(mesh.num_cells, dtype=np.int32)
-        for cid in range(mesh.num_cells):
-            root = roots[initial[cid]]
-            if root not in compact:
-                compact[root] = len(compact)
-            labels[cid] = compact[root]
-        return labels
-
+    joins: list[tuple[int, int]] = []
     region_count = seed_count
-    stop_labels: np.ndarray | None = None
-    stop_k = region_count
+    automatic: int | None = None
     merge_confidences: list[float] = []
     while region_count > 1 and heap:
         score, conf, a, b = hq.heappop(heap)
@@ -371,10 +319,10 @@ def segment_plates(
             continue
         if combined_share > 0.10 and hsum / max(length, 1e-9) >= params.high_confidence_fraction:
             continue
-        if conf_now >= params.stop_confidence:
-            stop_labels = current_labels()
-            stop_k = region_count
-            break
+        if automatic is None and conf_now >= params.stop_confidence:
+            automatic = region_count
+            if not keep_history:
+                break
         if size[ra] < size[rb]:
             ra, rb = rb, ra
         del adj[ra][rb]
@@ -391,6 +339,7 @@ def segment_plates(
                 adj[nb][ra] = (l2, w2, h2)
             del adj[nb][rb]
         adj[rb].clear()
+        joins.append((rb, ra))
         parent[rb] = ra
         size[ra] += size[rb]
         perim[ra] = perim[ra] + perim[rb] - 2.0 * length
@@ -403,10 +352,29 @@ def segment_plates(
             c3 = w3 / max(l3, 1e-9)
             hq.heappush(heap, (pair_score(ra, nb, c3, l3), c3, ra, nb))
 
-    if stop_labels is None:
-        stop_labels = current_labels()
-        stop_k = region_count
+    history = MergeHistory(
+        initial,
+        seed_count,
+        automatic or region_count,
+        tuple(joins),
+        np.asarray(merge_confidences, dtype=np.float64),
+    )
+    result = replay_segmentation(mesh, params, history, history.automatic)
+    if not keep_history:
+        result.history = None
+    return result
 
+
+def replay_segmentation(
+    mesh: PlateMesh, params: SegmentationParams, history: MergeHistory, stop_k: int
+) -> SegmentationResult:
+    """Reapply the same cleanup as a fresh run stopped at this merge."""
+    area = mesh.area_km2
+    total_area = float(area.sum())
+    roots = history.preview(stop_k)
+    # Keep the original first-cell order for tie breaks during cleanup.
+    _, first, inverse = np.unique(roots, return_index=True, return_inverse=True)
+    stop_labels = np.argsort(np.argsort(first))[inverse].astype(np.int32)
     labels = _merge_single_neighbour(mesh, stop_labels, area)
     labels = _topology_cleanup(mesh, labels, area)
     labels = _smooth_labels(mesh, labels, params.smooth_passes)
@@ -416,21 +384,14 @@ def segment_plates(
 
     groups = _plate_groups(labels)
     compactness: list[float] = []
-    multi_component = 0
-    multi_loop = 0
+    multi_component = int(np.count_nonzero(_component_counts(mesh, labels) > 1))
+    multi_loop = int(np.count_nonzero(_component_counts(mesh, labels, boundary) > 1))
+    across = labels[mesh.sources] != labels[mesh.neighbors]
+    lengths = np.bincount(
+        labels[mesh.sources[across]], weights=mesh.distances_km[across], minlength=len(groups)
+    )
     for pid, ids in groups.items():
-        comps = _components_within(mesh, ids)
-        loops = _boundary_loops(mesh, labels, pid, ids)
-        if len(comps) > 1:
-            multi_component += 1
-        if loops > 1:
-            multi_loop += 1
-        perimeter = 0.0
-        id_set = set(ids)
-        for c in ids:
-            for nb in _neighbors(mesh, c):
-                if int(nb) not in id_set:
-                    perimeter += _edge_length(mesh, c, int(nb))
+        perimeter = lengths[pid]
         area_km2 = float(area[ids].sum())
         if area_km2 > 0:
             compactness.append(perimeter / (2.0 * np.sqrt(np.pi * area_km2)))
@@ -450,6 +411,7 @@ def segment_plates(
         labels=labels,
         boundary=boundary,
         stop_k=stop_k,
-        merge_confidences=np.asarray(merge_confidences, dtype=np.float64),
+        merge_confidences=history.confidences[: history.seed_count - stop_k],
+        history=history,
         stats=stats,
     )
