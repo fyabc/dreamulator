@@ -105,9 +105,16 @@ def test_multiplanet_map_lists_and_files_match_api_and_static(
         assert response.json()["data"] == expected
         for planet in expected:
             base = f"/api/worlds/probe/maps/{planet}"
-            assert client.get(base + "/meta", params=query).json() == json.loads(
-                (output / planet / "meta.json").read_text(encoding="utf-8")
-            )
+            meta = json.loads((output / planet / "meta.json").read_text(encoding="utf-8"))
+            assert meta.pop("static_layers") == {
+                "monthly_fields": [],
+                "yearly": False,
+                "settlements": False,
+                "naming_regions": False,
+                "network": False,
+                "shipping": False,
+            }
+            assert client.get(base + "/meta", params=query).json() == meta
             for endpoint, filename in (
                 ("elevation", "elevation.png"),
                 ("climate-monthly", "climate_monthly.msgpack"),
@@ -204,6 +211,14 @@ def test_real_climate_files_match_api_and_static(
     api_meta = client.get(base + "/meta" + query)
     assert api_meta.status_code == 200
     static_meta = json.loads((output / planet / "meta.json").read_text(encoding="utf-8"))
+    assert static_meta.pop("static_layers") == {
+        "monthly_fields": [],
+        "yearly": True,
+        "settlements": False,
+        "naming_regions": False,
+        "network": False,
+        "shipping": False,
+    }
     assert api_meta.json() == static_meta
     assert static_meta["format_version"] == FORMAT_VERSION
     assert static_meta["projection"] == "equirectangular"

@@ -962,6 +962,7 @@ def test_ocean_snapshot_wraps_native_pixels_and_queries(planet: Path) -> None:
 def test_valley_cli_builds_only_the_requested_intermediate(
     planet: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from click import unstyle
     from typer.testing import CliRunner
 
     from dreamulator.cli import app
@@ -1000,7 +1001,7 @@ def test_valley_cli_builds_only_the_requested_intermediate(
     for option in ("--parent", "--preview"):
         for generator in ("valleys", "spline"):
             failure = runner.invoke(app, [*args, "--terrain-720m", generator, option, root])
-            assert failure.exit_code != 0 and "Omit --terrain-720m" in failure.output
+            assert failure.exit_code != 0 and "Omit --terrain-720m" in unstyle(failure.output)
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     explicit = runner.invoke(app, [*args, "--terrain-720m", "valleys"])

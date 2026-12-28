@@ -46,10 +46,13 @@ from dreamulator.map.terrain_truth import read_truth
 from dreamulator.map.terrane import triangle_area_sr
 
 
-def test_earthlike_selects_material_plates_independent_of_grid_and_truth():
+def test_earthlike_defaults_to_fast_plates_and_material_is_independent_of_grid_and_truth():
     template = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
     config = TerrainPipelineConfig.from_yaml(template, world_seed=0)
-    assert config.seed == 0 and uses_material_plates(config)
+    assert config.seed == 0 and config.plate_algorithm == "cortial2019"
+    assert not uses_material_plates(config)
+    config = replace(config, plate_algorithm="material")
+    assert uses_material_plates(config)
     assert uses_material_plates(replace(config, num_nodes=1000, truth_enabled=False))
     assert not uses_material_plates(replace(config, tectonic_mode="evolving"))
     assert not uses_material_plates(replace(config, plate_algorithm="cortial2019"))
@@ -211,6 +214,9 @@ def test_fold_endpoints_invert_equal_area_frame_across_dateline():
 def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkeypatch):
     template = Path("data/templates/earthlike/layers/geological/input")
     engine = GeologicalEngine(tmp_path, 1, layer_input_dirs={"geological": template})
+    config, authored = engine._load_terrain_config()
+    config.plate_algorithm = "material"
+    monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
     layout = PlanetLayout.for_planet(engine.maps_output_dir / engine._detect_planet_id())
     required = (
         "mesh_combined",
@@ -240,9 +246,7 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(tmp_path, monkey
         assert not engine.outputs_exist(), name
         layout.path(name).touch()
     layout.path("truth_json").unlink()
-    config, authored = engine._load_terrain_config()
     config.num_nodes = config.truth_min_nodes - 1
-    monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
     assert engine.outputs_exist()
 
 
