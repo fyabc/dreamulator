@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798388687855,
+  "lastUpdate": 1798439386375,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2164,6 +2164,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0028451480830596534",
             "extra": "mean: 70.64940720000124 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "e477dd1186c2f3d863ca8a9243c62f7ebced1f4d",
+          "message": "feat(geology): 在全球地图实验台按高程推断候选板块并支持调整与导出\n\n浏览器工作线程复用 Python 推断服务，按需加载模型。平面和球面共用临时分区，滑条回放合并历史，下载包保留编号栅格、强度场与统计。",
+          "timestamp": "2026-12-28T14:28:58+08:00",
+          "tree_id": "7c99a2ff42a5792dde51e08657582400691e8fec",
+          "url": "https://github.com/fyabc/dreamulator/commit/e477dd1186c2f3d863ca8a9243c62f7ebced1f4d"
+        },
+        "date": 1798439385426,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.2207391847324702,
+            "unit": "iter/sec",
+            "range": "stddev: 0.22977926647423255",
+            "extra": "mean: 310.48773049999846 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.694442174597945,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9345287010006943",
+            "extra": "mean: 590.164725000001 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 49.49035867929545,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0018384809443994382",
+            "extra": "mean: 20.205955800000197 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 9.1365543696607,
+            "unit": "iter/sec",
+            "range": "stddev: 0.003129113469847389",
+            "extra": "mean: 109.45045139999934 msec\nrounds: 5"
           }
         ]
       }
