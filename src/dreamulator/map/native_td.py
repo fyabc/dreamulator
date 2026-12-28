@@ -17,6 +17,7 @@ from dreamulator.utils.resources import worker_budget
 from .native_adoption import adopt_detail, detail_band
 from .native_spline import parent_means, row_weights
 from .refinement_grid import (
+    DEFAULT_BLEND_KM,
     RefinementChartSpec,
     _array_sha256,
     _chart_channels,
@@ -143,13 +144,49 @@ class TDField:
         return {key: _array_sha256(field) for key, field in channels.items()}
 
     def sample(self, lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-        chart = self.grid.chart(self.grid.select_chart(float(lat.min())))
-        if (
-            chart.kind != "belt"
-            or self.grid.select_chart(float(lat.max())) != chart.chart_id
-            or np.ptp(lon) > 180
-        ):
-            raise ValueError("Native TD requires one nonpolar latitude belt without date-line wrap")
+        """Blend absolute elevations before extracting detail on the shared parent support."""
+        if not np.isfinite(lat).all() or not np.isfinite(lon).all():
+            raise ValueError("Expected finite TD coordinates")
+        if np.max(np.abs(lat)) >= self.grid.band_edges_deg[1] or np.ptp(lon) > 180:
+            raise ValueError("Native TD requires nonpolar latitude belts without date-line wrap")
+        overlap_km = self.grid.radius_km * np.radians(self.grid.overlap_deg)
+        weights = self.grid.boundary_weights(lat, band_km=min(DEFAULT_BLEND_KM, 2 * overlap_km))
+        active = [
+            chart
+            for chart in self.grid.charts
+            if chart.kind == "belt" and weights[chart.chart_id].any()
+        ]
+        if len(active) == 1:
+            chart = active[0]
+            donor, count = self._sample_belt(chart, lat, lon)
+            conditioning = self.conditioning[chart.chart_id]
+        else:
+            lat, lon = np.broadcast_arrays(lat, lon)
+            total = np.zeros(lat.shape, dtype=np.float64)
+            mass = np.zeros_like(total)
+            count = 0
+            conditioning = {}
+            for chart in active:
+                weight = np.broadcast_to(weights[chart.chart_id], lat.shape)
+                mask = weight > 0
+                part, blocks = self._sample_belt(chart, lat[mask], lon[mask])
+                total[mask] += weight[mask].astype(float) * part
+                mass[mask] += weight[mask]
+                count += blocks
+                for key, value in self.conditioning[chart.chart_id].items():
+                    conditioning[f"{chart.chart_id}.{key}"] = value
+            donor = (total / mass).astype(np.float32)
+        return donor, {
+            **self.identity,
+            "chart": "+".join(chart.chart_id for chart in active),
+            "tiles": count,
+            "donor": _array_sha256(donor),
+            "conditioning": conditioning,
+        }
+
+    def _sample_belt(
+        self, chart: RefinementChartSpec, lat: np.ndarray, lon: np.ndarray
+    ) -> tuple[np.ndarray, int]:
         worker_budget(
             256 * (chart.width * chart.height + np.broadcast(lat, lon).size) + 2**30,
             cap=1,
@@ -172,13 +209,7 @@ class TDField:
             raise ValueError(
                 f"TD {self.tier} worker failed; check the checkout, model and device"
             ) from error
-        return donor, {
-            **self.identity,
-            "chart": chart.chart_id,
-            "tiles": hits + jobs,
-            "donor": _array_sha256(donor),
-            "conditioning": self.conditioning[chart.chart_id],
-        }
+        return donor, hits + jobs
 
 
 @dataclass(frozen=True)
@@ -201,7 +232,7 @@ class NativeTD:
         lat = 90 - (np.arange(top * factor, bottom * factor) + 0.5) * step
         lon = (np.arange(left * factor, right * factor) + 0.5) * step - 180
         if left < 0 or right > store.truth.width:
-            raise ValueError("Native TD requires one nonpolar latitude belt without date-line wrap")
+            raise ValueError("Native TD requires nonpolar latitude belts without date-line wrap")
         with TemporaryDirectory() as temporary:
             field = TDField(store, tier, self.checkout, Path(temporary))
             donor, record = field.sample(lat[:, None], lon[None, :])

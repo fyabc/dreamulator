@@ -828,6 +828,54 @@ def test_cube_crossing_preserves_direction_body_and_monthly_budget(
         assert not report["redirected"][0]["passed"]
 
 
+@pytest.mark.parametrize(("sign", "belt"), [(1, "mid_n"), (-1, "mid_s")])
+@pytest.mark.parametrize("tier", ["90m", "30m"])
+def test_td_blends_belts_by_position_on_both_grids(
+    cube_store: TerrainPyramid,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sign: int,
+    belt: str,
+    tier: str,
+) -> None:
+    from dreamulator.map import native_td
+
+    prepared = []
+
+    def prepare(self, chart):
+        prepared.append(chart.chart_id)
+        return {"height": chart.chart_id}
+
+    def sample(self, chart, lat, lon, **kwargs):
+        assert chart.padded_lat_min_deg <= lat.min() <= lat.max() <= chart.padded_lat_max_deg
+        offset = 100 if chart.chart_id == "eq" else 200
+        return np.asarray(np.broadcast_arrays(lat, lon)[1] + offset, dtype=np.float32), 1, 2
+
+    monkeypatch.setattr(native_td, "make_td_tile_provider", lambda *args, **kwargs: None)
+    monkeypatch.setattr(native_td.TDField, "_prepare", prepare)
+    monkeypatch.setattr(native_td.RefinementStore, "_sample_chart_window", sample)
+    field = native_td.TDField(cube_store, tier, None, tmp_path)
+    lat = sign * np.array([22.0, 24.0, 25.0, 26.0, 28.0])[:, None]
+    lon = np.array([[2.0, 3.0]])
+    donor, record = field.sample(lat, lon)
+    assert donor.dtype == np.float32
+    np.testing.assert_array_equal(donor[[0, 2, 4], 0], [102, 152, 202])
+    assert np.all(np.diff(donor, axis=0) > 0)
+    assert record["chart"] == f"eq+{belt}" and record["tiles"] == 6
+    assert record["conditioning"] == {"eq.height": "eq", f"{belt}.height": belt}
+    rows = np.array([[0, 1], [2, 1]])
+    subset, _ = field.sample(lat[rows, 0], np.broadcast_to(lon, rows.shape))
+    np.testing.assert_array_equal(subset, donor[rows, [0, 1]])
+    single, record = field.sample(sign * np.array([[49.99]]), lon)
+    np.testing.assert_array_equal(single, lon + 200)
+    assert record["chart"] == belt and record["conditioning"] == {"height": belt}
+    assert record["tiles"] == 3 and prepared == ["eq", belt]
+    with pytest.raises(ValueError, match="nonpolar"):
+        field.sample(sign * np.array([[49.0, 50.0]]), lon)
+    with pytest.raises(ValueError, match="date-line"):
+        field.sample(lat, np.array([[-179.0, 179.0]]))
+
+
 def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

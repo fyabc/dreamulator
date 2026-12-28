@@ -40,6 +40,7 @@ SCHEMA_VERSION = "global-conditioning-v1"
 DEFAULT_COARSE_KM = 23.0
 DEFAULT_TILE_STRIDE_CELLS = 48
 DEFAULT_OVERLAP_DEG = 2.5
+DEFAULT_BLEND_KM = 20.0
 DEFAULT_BAND_EDGES_DEG = (25.0, 50.0)
 CHANNEL_NAMES: tuple[str, ...] = (
     "elevation_m",
@@ -161,7 +162,7 @@ class RefinementGridSpec:
         return "eq"
 
     def boundary_weights(
-        self, lat_deg: np.ndarray, *, band_km: float = 20.0
+        self, lat_deg: np.ndarray, *, band_km: float = DEFAULT_BLEND_KM
     ) -> dict[str, np.ndarray]:
         """Variance-preserving 1D latitude blend weights across chart boundaries."""
         lat = np.asarray(lat_deg, dtype=np.float64)
