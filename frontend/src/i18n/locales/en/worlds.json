@@ -11,6 +11,10 @@
     "planet": "Body",
     "branch": "Branch",
     "refresh": "Reload",
+    "verify": "Full check",
+    "verifyHelp": "Bypass the index and verify every snapshot. This can take time for large projects.",
+    "indexSummary": "Used {{count}} indexed records and verified {{checked}} files. Each selection is checked again.",
+    "unreadable": "{{count}} listed windows could not be opened. Windows paths may be too long. Select the project under a shorter path or use the local app.",
     "indexing": "Checking regional results… {{count}} checked",
     "global": "Global elevation preview",
     "local": "Regional terrain and water",
@@ -27,6 +31,7 @@
     "fallback": " (requested {{tier}})",
     "projecting": "Projecting terrain and water. Loading the runtime on first use…",
     "errors": {
+      "unreadable": "This file is listed but cannot be opened. Try a shorter Windows path or use the local app.",
       "permission": "Cannot read this folder. Select it again and grant access.",
       "invalid": "Select a world folder containing world.yaml or a valid browser backup.",
       "attachment": "This backup contains attachments only. Restore them in the original world.",

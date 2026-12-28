@@ -29,7 +29,7 @@ import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewer
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
+import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainWaterSite } from './terrainWaterSite'
 import { readTerrainPreview } from './terrainPreview'
 
@@ -941,7 +941,8 @@ export const staticApi = {
   },
 
   getRegionCandidates: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
-    return staticApi.getTerrainWaterIndex(world, planet, branch)
+    if (await browserProject(world)) return null
+    return readRegionCandidates(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
   },
 
   flightSheetUrl: (world: string, planet: string, digest: string, branch?: string | null): string => {

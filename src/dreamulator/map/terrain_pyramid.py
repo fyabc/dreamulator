@@ -22,6 +22,7 @@ from .published_terrain import pyramid_root
 from .region_inputs import file_sha256
 from .terrain_truth import TruthRaster, read_cube_codes, read_truth, truth_pixel_sha256
 from .water_snapshot import SCHEMA
+from .window_catalog import registered, revision_dir
 from .world_hydrology import OCEAN, RIVER_AREA_KM2, RIVER_Q_M3S, WorldWater, solve_world_water
 from .world_runoff import ClimateRunoff
 
@@ -242,8 +243,9 @@ def build_world_hydrology(
         (staging / "manifest.json").write_bytes(payload)
         if _sources(planet) != inputs:
             raise ValueError("The terrain or climate changed during the calculation")
-        if not (root / revision).exists():
-            staging.rename(root / revision)
+        target = revision_dir(root, revision)
+        if not target.exists():
+            staging.rename(target)
         TerrainPyramid(planet, revision)
         if activate:
             pointer = Path(temporary) / "current"
@@ -275,7 +277,7 @@ class TerrainPyramid:
         """Reuse one checked root across asset requests until any of its files changes."""
         if not re.fullmatch("[0-9a-f]{64}", revision):
             raise ValueError("Expected a full hydrology revision")
-        directory = pyramid_root(planet) / revision
+        directory = revision_dir(pyramid_root(planet), revision)
         layout = PlanetLayout.for_planet(planet)
         paths = [
             directory / "manifest.json",
@@ -305,7 +307,7 @@ class TerrainPyramid:
             revision = (root / "current").read_text(encoding="utf-8").strip()
         if not re.fullmatch("[0-9a-f]{64}", revision):
             raise ValueError("Expected a full hydrology revision")
-        directory = root / revision
+        directory = revision_dir(root, revision)
         payload = (directory / "manifest.json").read_bytes()
         if hashlib.sha256(payload).hexdigest() != revision:
             raise ValueError("Corrupt hydrology manifest")
@@ -485,6 +487,7 @@ class TerrainPyramid:
                 staging = Path(temporary) / "window.json"
                 staging.write_bytes(payload)
                 staging.replace(windows / f"{digest}.json")
+            registered(self.directory, digest, data, len(payload))
         return digest
 
     def _body(self, code: int) -> dict[str, Any]:

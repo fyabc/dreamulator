@@ -1842,6 +1842,7 @@ from dreamulator.cli_region_grid import (  # noqa: E402
     region_hydrology_join,
     region_hydrology_query,
     region_hydrology_refine,
+    region_index,
     region_minecraft,
     region_prepare,
     region_refine,
@@ -1856,6 +1857,7 @@ region_app.command("status")(region_status)
 region_app.command("export")(region_export)
 region_app.command("minecraft")(region_minecraft)
 region_app.command("hydrology")(region_hydrology)
+region_app.command("index")(region_index)
 region_app.command("hydrology-build")(region_hydrology_build)
 region_app.command("hydrology-refine")(region_hydrology_refine)
 region_app.command("hydrology-join")(region_hydrology_join)

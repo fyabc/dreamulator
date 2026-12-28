@@ -10,13 +10,13 @@ import type { WindowEntry } from './windowIndex'
 export type Source = FileSystemDirectoryHandle | File
 export type PreviewRequest =
   | { type: 'open'; source: Source }
-  | { type: 'map'; planet: string; branch: string }
+  | { type: 'map'; planet: string; branch: string; full?: boolean }
   | { type: 'window'; digest: string; runtime: string }
 export type PreviewReply =
   | { type: 'info'; info: ProjectInfo }
   | { type: 'base'; image: Blob; width: number; height: number; cells: number; radius: number }
   | { type: 'progress'; count: number }
-  | { type: 'index'; parent: string; entries: WindowEntry[]; skipped: number }
+  | { type: 'index'; parent: string; entries: WindowEntry[]; skipped: number; reused: number; unreadable: number }
   | { type: 'window'; image: Blob; spacing: number; low: number; high: number; digest: string }
   | { type: 'error'; code: string; stage: PreviewRequest['type'] }
 
@@ -86,8 +86,9 @@ async function handle(request: PreviewRequest) {
     coverage = await openCoverage(files, map)
     const result = await coverage?.index(count => {
       if (count < 10 || count % 10 === 0) reply({ type: 'progress', count })
-    })
-    reply({ type: 'index', parent: coverage?.parent ?? '', entries: result?.entries ?? [], skipped: result?.skipped ?? 0 })
+    }, request.full)
+    reply({ type: 'index', parent: coverage?.parent ?? '', entries: result?.entries ?? [],
+      skipped: result?.skipped ?? 0, reused: result?.reused ?? 0, unreadable: result?.unreadable ?? 0 })
   } else {
     if (!coverage) throw new Error('stale')
     const blob = await coverage.snapshot(request.digest)
@@ -112,7 +113,8 @@ async function handle(request: PreviewRequest) {
 let queue = Promise.resolve()
 self.onmessage = ({ data }: MessageEvent<PreviewRequest>) => {
   queue = queue.then(() => handle(data)).catch(error => {
-    const code = error instanceof DOMException && error.name === 'NotAllowedError' ? 'permission' : error.message
+    const code = error instanceof DOMException && error.name === 'NotAllowedError' ? 'permission'
+      : error.message?.startsWith('terrain_water_') ? 'stale' : error.message
     reply({ type: 'error', stage: data.type, code })
   })
 }

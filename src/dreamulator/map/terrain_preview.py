@@ -15,6 +15,7 @@ import numpy as np
 from .published_terrain import ASSET_NAME, SCHEMA, pyramid_root
 from .td_core import native_subdivision_plan
 from .terrain_pyramid import TerrainPyramid, _encode
+from .window_catalog import revision_dir
 
 if TYPE_CHECKING:
     from .manager import MapManager
@@ -203,7 +204,7 @@ def published_preview(manager: MapManager, planet: str) -> dict[str, Path]:
         current = (root / "current").read_text(encoding="utf-8").strip()
         if not re.fullmatch("[0-9a-f]{64}", current):
             return {}
-        if not (root / current / "preview/index.json").is_file():
+        if not (revision_dir(root, current) / "preview/index.json").is_file():
             return {}
         preview = TerrainPreview.open(TerrainPyramid.for_preview(directory, current))
         if preview.manifest["planet"] != planet:

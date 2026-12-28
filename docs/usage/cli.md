@@ -396,6 +396,7 @@ dreamulator guard archive demo --limit 20
 | `region refine` | 全球细化仓库 | 在固定全球格网上按指定档位（`90m` / `30m`）细化窗口并落盘缓存瓦片。 |
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
 | `region export` | 全球细化仓库 | 导出单独的高程预览。正式地形与水文请使用 `region hydrology-export`。 |
+| `region index` | 在指定天体和分支上从已登记窗口重建预览索引。原始窗口和水文资格保持不变。 |
 | `region hydrology-build` | 全球细化仓库 | 从完整地形和月度气候生成同版地形与水文根层。 |
 | `region hydrology-refine` | 全球细化仓库 | 在指定根版上细化内陆、沿海或单个溢流湖的局部矩形。通过验收才输出联合版本。 |
 | `region hydrology-join` | 全球细化仓库 | 合并同一 90 米父版下的 30 米内陆核心，或同一座湖的同档矩形。命令复核水路，不改变各块高程。 |
@@ -416,6 +417,8 @@ dreamulator guard archive demo --limit 20
 不传 `--span-km-y` 时为方形。`region pack` / `build` 与画布裁窗仍是方形产品。
 
 ### 六面瓦片细化
+
+新登记窗口会自动更新索引。旧工程可运行 `uv run dreamulator region index myworld --planet planet_gaia`，可用 `--branch` 指定分支，或用 `--data-dir` 指定世界目录的上级路径。该命令逐份读取快照并重新生成候选清单，不运行水文模拟，不更改原目录名。
 
 标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。月气候就绪后，`region hydrology-build` 在同一网格计算全球水文并切换当前根版。
 若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。

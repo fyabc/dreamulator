@@ -3,7 +3,7 @@ import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
+import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainPreview } from './terrainPreview'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
@@ -671,7 +671,7 @@ const readApi = {
 
   getRegionCandidates: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (isStaticMode()) return staticApi.getRegionCandidates(world, planet, branch)
-    return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'sheets/index.json', branch), planet)
+    return readRegionCandidates(readApi.nativeTerrainUrl(world, planet, 'sheets/index.json', branch), planet)
   },
 
   flightSheetUrl: (world: string, planet: string, digest: string, branch?: string | null): string => {

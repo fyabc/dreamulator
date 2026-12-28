@@ -42,6 +42,32 @@ def _resolve_planet_dir(
     return candidates[0]
 
 
+def region_index(
+    world: str,
+    planet: Annotated[str | None, typer.Option("--planet")] = None,
+    branch: Annotated[str | None, typer.Option("--branch")] = None,
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Rebuild the optional window catalog from the registered snapshots."""
+    from dreamulator.map.published_terrain import pyramid_root
+    from dreamulator.map.window_catalog import collect, revision_dir
+
+    for part in (world, planet, branch):
+        if part is not None and (not part or part in {".", ".."} or Path(part).name != part):
+            raise typer.BadParameter("Invalid scope")
+    body = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    root = pyramid_root(body)
+    try:
+        revision = (root / "current").read_text(encoding="utf-8").strip()
+        directory = revision_dir(root, revision)
+        if not directory.resolve().is_relative_to(body.resolve()):
+            raise ValueError("Invalid root directory")
+        index = collect(directory, revision, body.name, persist=True, rebuild=True)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    console.print(f"Indexed {len(index['windows'])} windows for {body.name}.")
+
+
 def region_prepare(
     world: Annotated[str, typer.Argument(help="World name.")],
     planet: Annotated[str | None, typer.Option("--planet", help="Planet ID.")] = None,

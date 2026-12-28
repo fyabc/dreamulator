@@ -18,10 +18,14 @@ export interface TerrainWaterRecord extends WaterQuality {
   rejection?: TerrainWaterRejection
 }
 
+export const WINDOW_INDEX_SCHEMA = 'terrain-window-index-v1'
+
 export interface TerrainWaterIndex {
+  schema?: typeof WINDOW_INDEX_SCHEMA
+  grid_id?: string | null
   planet: string
   parent: string
-  windows: Record<string, TerrainWaterRecord>
+  windows: Record<string, TerrainWaterRecord & { bytes?: number; tiles?: string[] }>
 }
 
 export interface TerrainWaterQuery {
@@ -99,7 +103,18 @@ export async function readTerrainWaterIndex(url: string, planet: string): Promis
   if (response.status === 204 || response.status === 404) return null
   if (!response.ok) throw new Error(`terrain_water_index_${response.status}`)
   const index: TerrainWaterIndex = await response.json()
-  if (index.planet !== planet || !/^[a-f0-9]{64}$/.test(index.parent) || !index.windows) {
+  if ((index.schema !== undefined && index.schema !== WINDOW_INDEX_SCHEMA) ||
+      index.planet !== planet || !/^[a-f0-9]{64}$/.test(index.parent) || !index.windows) {
+    throw new Error('terrain_water_invalid_index')
+  }
+  return index
+}
+
+// Both regional sheets and published snapshots use the same candidate metadata.
+export async function readRegionCandidates(url: string, planet: string) {
+  const index = await readTerrainWaterIndex(url, planet)
+  if (index?.schema === WINDOW_INDEX_SCHEMA && Object.values(index.windows).some(record =>
+    !Number.isSafeInteger(record.bytes) || !Array.isArray(record.tiles))) {
     throw new Error('terrain_water_invalid_index')
   }
   return index

@@ -2,9 +2,11 @@ import { parse } from 'yaml'
 import { readCreationSnapshot, sha256 } from './creationSnapshot'
 import { readWorldBackup } from './worldDataArchive'
 import { decodeTerrainWaterWindow } from '../api/terrainWater'
+import { candidate, diskRecords, localRecords } from './windowCatalog'
 import { windowBounds, type WindowEntry } from './windowIndex'
 
 export interface ReadOnlyFiles {
+  readonly directory?: boolean
   file(path: string): Promise<Blob | undefined>
   names(path: string, kind: FileSystemHandleKind): AsyncIterable<string>
 }
@@ -21,18 +23,33 @@ export function directoryFiles(root: FileSystemDirectoryHandle): ReadOnlyFiles {
     let dir = root
     for (const part of parts) {
       requireValid(component(part))
-      dir = await dir.getDirectoryHandle(part)
+      try { dir = await dir.getDirectoryHandle(part) }
+      catch (e) {
+        if (missing(e) && digest.test(part)) {
+          for await (const key of dir.keys()) if (key === part) throw new Error('unreadable')
+        }
+        throw e
+      }
     }
     return dir
   }
   return {
+    directory: true,
     async file(path) {
       const parts = path.split('/')
       const name = parts.pop()!
       requireValid(component(name))
       try {
         const dir = await directory(parts)
-        return await (await dir.getFileHandle(name)).getFile()
+        try {
+          return await (await dir.getFileHandle(name)).getFile()
+        } catch (e) {
+          if (!missing(e)) throw e
+          // Windows can list a file which Chrome cannot open. Never report it as corrupt.
+          if (name === 'manifest.json' || /^[a-f0-9]{64}\.json$/.test(name)) {
+            for await (const key of dir.keys()) if (key === name) throw new Error('unreadable')
+          }
+        }
       } catch (e) { if (!missing(e)) throw e }
     },
     async *names(path, kind) {
@@ -88,9 +105,9 @@ export async function inspectProject(files: ReadOnlyFiles) {
 
 export type ProjectInfo = Awaited<ReturnType<typeof inspectProject>>
 
-async function manifest(files: ReadOnlyFiles, dir: string, hash: string) {
+async function manifest(files: ReadOnlyFiles, dir: string, hash: string, existing?: Blob) {
   requireValid(digest.test(hash))
-  const blob = await files.file(dir + '/' + hash + '/manifest.json')
+  const blob = existing ?? await files.file(dir + '/' + hash + '/manifest.json')
   requireValid(blob && blob.size <= 16 * 2 ** 20 && await sha256(blob) === hash, 'stale')
   return JSON.parse(await blob.text())
 }
@@ -127,7 +144,11 @@ export async function openCoverage(files: ReadOnlyFiles, map: ProjectMap) {
   if (!pointer) return null
   requireValid(pointer.size <= 128)
   const parent = (await pointer.text()).trim()
-  const meta = await manifest(files, root, parent)
+  requireValid(digest.test(parent), 'stale')
+  const legacy = root + '/' + parent
+  const old = await files.file(legacy + '/manifest.json')
+  const dir = old ? legacy : root + '/r-' + parent.slice(0, 24)
+  const meta = await manifest(files, root, parent, old ?? await files.file(dir + '/manifest.json'))
   requireValid(meta.schema === 'terrain-pyramid-cube-v1', 'legacy')
   const truth = await files.file(map.base + 'terrain/truth.json')
   requireValid(truth && truth.size <= 2 ** 20, 'stale')
@@ -136,7 +157,7 @@ export async function openCoverage(files: ReadOnlyFiles, map: ProjectMap) {
     meta.registration === 'native-eac-v1' && source.cube?.projection === 'eac-v1' &&
     source.planet_id === map.planet && source.cube?.face_pixels === meta.face_pixels &&
     source.cube?.sha256 === meta.pixels_sha256 && digest.test(meta.pixels_sha256), 'stale')
-  const dir = root + '/' + parent
+  const scope = { planet: map.planet, parent, grid_id: meta.grid_id, radius: map.radius }
   const windows = dir + '/windows'
   async function read(hash: string) {
     requireValid(digest.test(hash))
@@ -168,23 +189,37 @@ export async function openCoverage(files: ReadOnlyFiles, map: ProjectMap) {
   }
   return {
     parent,
-    async index(progress: (count: number) => void) {
+    async index(progress: (count: number) => void, full = false) {
+      const disk = full ? {} : await diskRecords(await files.file(dir + '/window-index.json'), scope)
+      const local = !full && files.directory ? await localRecords(scope, map.base) : {}
+      const updated: Record<string, WindowEntry> = {}
+      let reused = 0
+      let unreadable = 0
       const entries: WindowEntry[] = []
       let skipped = 0
       for await (const name of files.names(windows, 'file')) {
         if (!/^[a-f0-9]{64}\.json$/.test(name)) continue
         requireValid(entries.length + skipped < maxEntries, 'limit')
         try {
-          const { entry } = await read(name.slice(0, -5))
+          const hash = name.slice(0, -5)
+          const shared = candidate(disk, hash, map.radius)
+          const hit = shared ?? candidate(local, hash, map.radius)
+          const entry = hit ?? (await read(hash)).entry
+          if (hit) reused++
+          if (!shared) updated[hash] = entry
           entries.push(entry)
         } catch (error) {
           if (error instanceof DOMException && !missing(error)) throw error
+          if (error instanceof Error && error.message === 'unreadable') unreadable++
           skipped++
         }
         progress(entries.length + skipped)
       }
       await verifyRoot()
-      return { entries, skipped }
+      if (files.directory && (full || entries.length !== reused)) {
+        await localRecords(scope, map.base, updated)
+      }
+      return { entries, skipped, reused, unreadable }
     },
     async snapshot(hash: string) {
       const origin = await files.file(map.base + 'terrain/truth.json')

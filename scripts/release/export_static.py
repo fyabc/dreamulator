@@ -501,16 +501,24 @@ def _export_water_windows(directory: Path, windows: dict[str, bytes]) -> None:
         index.unlink(missing_ok=True)
     else:
         payload = windows["windows/index.json"]
-        for revision, record in json.loads(payload).get("windows", {}).items():
+        catalog = json.loads(payload)
+        for revision, record in catalog.get("windows", {}).items():
             if "rejection" in record or "pair" in record or "requested_tier" in record:
-                snapshot = json.loads(windows[f"windows/{revision}.json"])
+                body = windows[f"windows/{revision}.json"]
+                snapshot = json.loads(body)
+                if "bytes" in record and (
+                    record["bytes"] != len(body)
+                    or record.get("tiles") != sorted(snapshot["tiles"])
+                    or catalog.get("grid_id") != snapshot["grid"].get("grid_id")
+                ):
+                    raise ValueError("Mismatched window index")
                 if snapshot.get("schema") == "terrain-water-cube-v1":
                     from dreamulator.map.water_snapshot import WaterSnapshot
 
                     WaterSnapshot(
                         windows[f"windows/{revision}.json"],
                         revision=revision,
-                        parent=json.loads(payload)["parent"],
+                        parent=catalog["parent"],
                     ).registered_view()
                     if any(
                         snapshot.get(key) != record.get(key)

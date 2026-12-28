@@ -63,6 +63,50 @@ describe('read-only project coverage', () => {
     expect(files.file).not.toHaveBeenCalled()
     expect(await coverage.snapshot(hash)).toBe(blob)
   })
+  it('loads the shared v1 catalog without opening snapshots and always checks selections', async () => {
+    const { blobs, files, coverage, hash, window, blob, dir, data } = await fixture()
+    const record = { view, tier: data.tier, requested_tier: data.tier, fallback: null, bytes: blob.size,
+      tiles: Object.keys(data.tiles), pair: data.pair, water_mode: 'display', strict_verified: false }
+    const payload = JSON.stringify({ schema: 'terrain-window-index-v1', planet,
+      parent: data.parent, grid_id: grid, windows: { [hash]: record, [pixels]: record } })
+    const index = dir + '/window-index.json'
+    blobs.set(index, jsonBlob({ payload, sha256: await sha256(new Blob([payload])) }))
+    vi.mocked(files.file).mockClear()
+    const first = await coverage.index(vi.fn())
+    expect(first.entries.map(e => e.digest)).toEqual([hash])
+    expect(first.reused).toBe(1)
+    expect(files.file).not.toHaveBeenCalledWith(window)
+    blobs.set(window, new Blob(['broken']))
+    await expect(coverage.snapshot(hash)).rejects.toThrow('corrupt')
+    expect((await coverage.index(vi.fn(), true)).skipped).toBe(1)
+    blobs.set(index, jsonBlob({ payload, sha256: pixels }))
+    expect((await coverage.index(vi.fn())).skipped).toBe(1)
+    blobs.set(window, blob)
+    expect((await coverage.index(vi.fn())).reused).toBe(0)
+    blobs.delete(window)
+    expect((await coverage.index(vi.fn())).entries).toEqual([])
+  })
+  it('resolves a compact locator and checks all 64 digits of its root', async () => {
+    const { files, blobs, dir, data, hash, blob } = await fixture()
+    const short = root + '/r-' + data.parent.slice(0, 24)
+    for (const [path, file] of [...blobs]) {
+      if (!path.startsWith(dir)) continue
+      blobs.set(path.replace(dir, short), file)
+      blobs.delete(path)
+    }
+    const reader = await openCoverage(files, map)
+    expect(await reader!.snapshot(hash)).toBe(blob)
+    blobs.set(short + '/manifest.json', jsonBlob({ wrong: true }))
+    await expect(openCoverage(files, map)).rejects.toThrow('stale')
+  })
+  it('distinguishes an inaccessible listed file from a missing file', async () => {
+    const files = directoryFiles({
+      getFileHandle: async () => { throw new DOMException('inaccessible', 'NotFoundError') },
+      async *keys() { yield 'manifest.json' },
+    } as unknown as FileSystemDirectoryHandle)
+    await expect(files.file('manifest.json')).rejects.toThrow('unreadable')
+    expect(await files.file('missing.json')).toBeUndefined()
+  })
   it('rejects root changes, bad pairs and modified content even after indexing', async () => {
     const { blobs, coverage, hash, path, window, blob } = await fixture()
     blobs.set(window, new Blob(['x']))

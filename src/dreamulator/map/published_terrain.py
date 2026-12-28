@@ -6,8 +6,9 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
+
+from .window_catalog import catalog, collect, record, revision_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,36 +22,6 @@ ASSET_NAME = re.compile(r"assets/([a-f0-9]{64})\.(?:f32|json)")
 
 def pyramid_root(planet_dir: Path) -> Path:
     return planet_dir / "refinement" / PYRAMID_DIRECTORY / "root"
-
-
-def _record(data: dict[str, Any]) -> dict[str, Any]:
-    keys = ("view", "tier", "requested_tier", "fallback")
-    record = {key: data[key] for key in keys}
-    for key in ("rejection", "pair"):
-        if key in data:
-            record[key] = data[key]
-    if data.get("water_mode") == "display":
-        record.update(water_mode="display", strict_verified=False)
-    return record
-
-
-@lru_cache(maxsize=4096)
-def _candidate(path: Path, revision: str, planet: str, _stamp: tuple[int, ...]) -> dict[str, Any]:
-    # Cache only directory metadata. Opening the sheet always rechecks the current pair.
-    payload = path.read_bytes()
-    if hashlib.sha256(payload).hexdigest() != path.stem:
-        raise ValueError("Stale digest")
-    data = json.loads(payload)
-    view = data["view"]
-    if (
-        data["parent"] != revision
-        or data["planet"] != planet
-        or data["state"] not in ("accepted", "display")
-        or not (-90 <= view["lat"] <= 90 and -180 <= view["lon"] <= 180)
-        or not (view["span_km"] > 0 and view["span_km_y"] > 0)
-    ):
-        raise ValueError("Stale view")
-    return _record(data)
 
 
 def region_candidates(manager: MapManager, planet: str) -> dict[str, Any] | None:
@@ -69,17 +40,13 @@ def region_candidates(manager: MapManager, planet: str) -> dict[str, Any] | None
         return None
     if not re.fullmatch("[a-f0-9]{64}", revision):
         return None
-    entries = {}
-    for path in (root / revision / "windows").glob("*.json"):
-        if not re.fullmatch("[a-f0-9]{64}", path.stem):
-            continue
-        try:
-            stat = path.stat()
-            stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            entries[path.stem] = _candidate(path, revision, planet, stamp)
-        except (OSError, KeyError, ValueError, TypeError, AttributeError):
-            continue
-    return {"planet": planet, "parent": revision, "windows": entries}
+    try:
+        result = collect(revision_dir(root, revision), revision, planet)
+        if (root / "current").read_text(encoding="utf-8").strip() == revision:
+            return result
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def published_windows(
@@ -139,13 +106,13 @@ def published_windows(
                 != payload
             ):
                 continue
-            records[digest] = _record(data)
+            records[digest] = record(data, len(payload))
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         if not index_only:
             result[f"windows/{path.name}"] = payload
     if records and (not asset or index_only):
-        index = {"parent": store.revision, "planet": planet, "windows": records}
+        index = catalog(planet, store.revision, store.meta.get("grid_id"), records)
         result["windows/index.json"] = json.dumps(index, sort_keys=True).encode("utf-8")
     return result
 

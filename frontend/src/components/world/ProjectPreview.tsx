@@ -10,7 +10,7 @@ import AtlasIcon from '../AtlasIcon'
 type Base = Extract<PreviewReply, { type: 'base' }>
 type Local = Extract<PreviewReply, { type: 'window' }>
 type Picker = Window & { showDirectoryPicker?: (options: { mode: 'read' }) => Promise<FileSystemDirectoryHandle> }
-const errors = ['invalid', 'attachment', 'permission', 'unbuilt', 'inherited', 'limit', 'stale', 'legacy']
+const errors = ['invalid', 'attachment', 'permission', 'unbuilt', 'inherited', 'limit', 'stale', 'legacy', 'unreadable']
 const initial = new WindowIndex([], 1)
 
 function position({ view }: WindowEntry) {
@@ -106,6 +106,8 @@ function Reader({ source }: { source: Source }) {
   const [visible, setVisible] = useState<WindowEntry[]>([])
   const [entry, setEntry] = useState<WindowEntry>()
   const [skipped, setSkipped] = useState(0)
+  const [reused, setReused] = useState(0)
+  const [unreadable, setUnreadable] = useState(0)
   const [parent, setParent] = useState('')
   const [result, setResult] = useState<Local>()
   const [loading, setLoading] = useState(false)
@@ -133,7 +135,9 @@ function Reader({ source }: { source: Source }) {
         case 'index':
           setBusy(false)
           setParent(data.parent)
-          setSkipped(data.skipped)
+          setSkipped(data.skipped - data.unreadable)
+          setUnreadable(data.unreadable)
+          setReused(data.reused)
           setIndex(new WindowIndex(data.entries, radius))
           break
         case 'window': setResult(data); setLoading(false); break
@@ -148,11 +152,12 @@ function Reader({ source }: { source: Source }) {
     reader.postMessage({ type: 'open', source } satisfies PreviewRequest)
     return () => { reader.terminate(); worker.current = null }
   }, [source])
-  function change(p: string, b: string) {
+  function change(p: string, b: string, full = false) {
+    setReused(0); setUnreadable(0)
     setPlanet(p); setBranch(b); setError(''); setBase(undefined); setIndex(initial)
     setSkipped(0); setEntry(undefined); setResult(undefined); setVisible([]); setParent('')
     setBusy(true); setProgress(0)
-    worker.current?.postMessage({ type: 'map', planet: p, branch: b } satisfies PreviewRequest)
+    worker.current?.postMessage({ type: 'map', planet: p, branch: b, full } satisfies PreviewRequest)
   }
   useEffect(() => {
     if (!entry) return
@@ -175,7 +180,10 @@ function Reader({ source }: { source: Source }) {
         {info.branches.map(b => <option key={b} value={b}>{b || t('label.baseWorld')}</option>)}
       </select>
       <button className="atlas-tool-button" disabled={busy || loading} onClick={() => change(planet, branch)}>{t('preview.refresh')}</button>
+      {parent && <button className="atlas-tool-button" disabled={busy || loading}
+        title={t('preview.verifyHelp')} onClick={() => change(planet, branch, true)}>{t('preview.verify')}</button>}
     </div>}
+    {unreadable > 0 && <p className="mb-3 text-sm text-amber-300" role="alert">{t('preview.unreadable', { count: unreadable })}</p>}
     {error && <p className="mb-3 text-sm text-space-error" role="alert">{t('preview.errors.' + error)}</p>}
     {busy && <p role="status" className="mb-3 text-sm text-space-muted">
       {base ? t('preview.indexing', { count: progress }) : t('library.loadingMap')}</p>}
@@ -183,11 +191,14 @@ function Reader({ source }: { source: Source }) {
       <div className="min-w-0">
         <CoverageMap base={base} index={index} choose={choose} update={updateVisible} />
         <p className="mt-2 text-xs text-space-muted">{t('preview.summary', { width: base.width, height: base.height })} {parent && t('preview.root', { hash: parent.slice(0, 12) })}</p>
+        {parent && !busy && index.entries.length > 0 && <p className="mt-1 text-xs text-space-muted">
+          {t('preview.indexSummary', { count: reused, checked: index.entries.length - reused })}
+        </p>}
         {skipped > 0 && <p className="mt-2 text-xs text-amber-300">{t('preview.skipped', { count: skipped })}</p>}
       </div>
       <section className="min-w-0">
         <h3 className="mb-2 font-medium">{t('preview.windows', { count: visible.length, total: index.entries.length })}</h3>
-        {!busy && !visible.length && !error && <p className="text-sm text-space-muted">{t(index.entries.length ? 'preview.pan' : 'preview.noWindows')}</p>}
+        {!busy && !visible.length && !error && !unreadable && !skipped && <p className="text-sm text-space-muted">{t(index.entries.length ? 'preview.pan' : 'preview.noWindows')}</p>}
         <div className="max-h-44 space-y-1 overflow-auto">
           {visible.slice(0, limit).map(item => <button key={item.digest} type="button"
             onClick={() => choose(item)} disabled={loading} aria-pressed={item === entry}

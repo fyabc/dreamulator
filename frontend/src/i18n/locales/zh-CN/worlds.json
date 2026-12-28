@@ -11,6 +11,10 @@
     "planet": "天体",
     "branch": "分支",
     "refresh": "重新读取",
+    "verify": "完整检查",
+    "verifyHelp": "绕过索引，重新读取所有窗口并校验原件。窗口较多时需要较长时间。",
+    "indexSummary": "索引命中 {{count}} 份，检查原件 {{checked}} 份。打开区域时会再次核验。",
+    "unreadable": "有 {{count}} 份窗口能列出但无法读取。Windows 路径可能过长，请将工程移到较短的路径后重新选择，或使用本机版。",
     "indexing": "正在核对区域成果，已检查 {{count}} 份…",
     "global": "全球高程预览",
     "local": "区域地形与河湖",
@@ -27,6 +31,7 @@
     "fallback": "（由 {{tier}} 降档）",
     "projecting": "正在投影地形与水系，首次使用需加载计算组件…",
     "errors": {
+      "unreadable": "文件能列出但无法读取。Windows 路径可能过长，请选择较短路径下的工程，或使用本机版。",
       "permission": "无法读取文件夹，请重新选择并授权。",
       "invalid": "无法识别工程。请选择包含 world.yaml 的目录或完整的浏览器备份。",
       "attachment": "此备份只含附加数据，请在原世界中恢复。",

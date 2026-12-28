@@ -18,6 +18,7 @@ from dreamulator.map.cube_view import window_tiles
 from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m, WaterMode
 from dreamulator.map.published_terrain import pyramid_root
 from dreamulator.map.terrain_pyramid import TerrainPyramid
+from dreamulator.map.window_catalog import registered, revision_dir
 from dreamulator.utils.resources import available_memory_bytes
 
 if TYPE_CHECKING:
@@ -72,7 +73,8 @@ def check_root(planet: Path, revision: str) -> None:
     root = pyramid_root(planet)
     if (root / "current").read_text(encoding="utf-8").strip() != revision:
         raise ValueError("The terrain and water root has changed")
-    for path in (root / revision, root / revision / "pairs", root / revision / "windows"):
+    directory = revision_dir(root, revision)
+    for path in (directory, directory / "pairs", directory / "windows"):
         if not path.resolve().is_relative_to(planet.resolve()):
             raise ValueError("Invalid refinement destination")
 
@@ -257,7 +259,8 @@ def register_window(planet: Path, plan: JointPlan, staging: Path) -> str:
     ):
         raise ValueError("Unexpected joint window")
     digest = hashlib.sha256(payload).hexdigest()
-    windows = pyramid_root(planet) / source.root / "windows"
+    windows = revision_dir(pyramid_root(planet), source.root) / "windows"
     windows.mkdir(exist_ok=True)
     path.replace(windows / f"{digest}.json")
+    registered(windows.parent, digest, data, len(payload))
     return digest
