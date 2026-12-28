@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798439386375,
+  "lastUpdate": 1798447393902,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2216,6 +2216,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.003129113469847389",
             "extra": "mean: 109.45045139999934 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "189673104ad29161556b1738a26b966010a914c0",
+          "message": "fix(terrain): 在南北纬 25° 逐像元融合两档 TD 的相邻纬带\n\n按球面位置混合重叠区域的模型高程，再提取短波。保留各纬带的条件摘要，不因计算外围跨带而拒绝细化。",
+          "timestamp": "2026-12-28T15:11:47+08:00",
+          "tree_id": "c4be804e9dc957941bf218b72673ce3fb0965375",
+          "url": "https://github.com/fyabc/dreamulator/commit/189673104ad29161556b1738a26b966010a914c0"
+        },
+        "date": 1798447392930,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.8282824665294823,
+            "unit": "iter/sec",
+            "range": "stddev: 0.18198758719873107",
+            "extra": "mean: 261.21374499999916 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.2316356432229822,
+            "unit": "iter/sec",
+            "range": "stddev: 0.7113006126406582",
+            "extra": "mean: 448.1018230000018 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 66.18541136134357,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00019157332436127138",
+            "extra": "mean: 15.109069799996178 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 10.752237849823262,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004829695834500822",
+            "extra": "mean: 93.00389500000108 msec\nrounds: 5"
           }
         ]
       }
