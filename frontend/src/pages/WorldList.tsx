@@ -9,6 +9,7 @@ import { worldBranchesKey } from '../api/worldBranches'
 import { deleteProject, listProjects, projectKey, projectsKey, worldDataPath, worldOverviewPath } from '../projects/projectStore'
 import { heightmapMapPath } from '../projects/heightmapWorld'
 import '../components/world/worldPages.css'
+import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
 import { useWorldImport } from '../components/world/useWorldImport'
 import { WorldImportButton, WorldImportStatus } from '../components/world/WorldArchiveImport'
@@ -138,7 +139,7 @@ export default function WorldList() {
     <header className="world-actions mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 className="atlas-page-title">{t('title.list')}</h1>
       <div className="flex flex-wrap items-center gap-2">
-        {staticMode && <WorldImportButton restore={restore} disabled={busy} />}
+        {staticMode && <WorldImportButton restore={restore} disabled={busy || projects.isError} />}
         <Link to="/new-world" className="atlas-primary">
           <AtlasIcon name="plus" className="size-[18px]" />
           {t('action.newWorld')}
@@ -153,11 +154,7 @@ export default function WorldList() {
       <button type="button" className={linkClass} disabled={catalog.isFetching}
         onClick={() => void catalog.refetch()}>{t('common:action.retry')}</button>
     </div>}
-    {projects.isError && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
-      <span>{t('worldData.unreadable')}</span>
-      <button type="button" className={linkClass} disabled={projects.isFetching}
-        onClick={() => void projects.refetch()}>{t('common:action.retry')}</button>
-    </div>}
+    {projects.isError && <div className="mb-3"><WorldStorageNotice query={projects} /></div>}
     {erase.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.deleteFailed')}</p>}
     {eraseBranch.error && <p role="alert" className="mb-3 text-sm text-red-300">
       {eraseBranch.error instanceof ApiError

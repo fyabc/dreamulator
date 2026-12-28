@@ -380,7 +380,7 @@
         },
         {
           "title": "Find and open a world",
-          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site, choose Import world backup in Worlds, New World or World data. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds."
+          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site, choose Import world backup in Worlds, New World or World data. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds. If your browser blocks site storage, you can still browse published worlds and export their maps. Allow storage for this site and retry. Back up your worlds before freeing space. Clearing site data removes browser worlds."
         },
         {
           "title": "World overview",

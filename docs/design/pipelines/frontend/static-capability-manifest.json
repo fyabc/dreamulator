@@ -46,7 +46,7 @@
       "static": "可新建浏览器世界，发布世界保持只读。",
       "api": "可创建本机世界，也可为符合条件的已有世界导入高程。",
       "cli": "可用 init 指定模板或高度图。",
-      "notes": "两端网页都支持模板、种子、网格和常用天体参数。类地模板默认用 cortial2019 生成板块，创建时可选 material。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
+      "notes": "静态站在选择起点前检查工程库能否读取。浏览器禁止存储时，可以重试或浏览已发布世界。两端网页都支持模板、种子、网格和常用天体参数。类地模板默认用 cortial2019 生成板块，创建时可选 material。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/HomePage.tsx",
@@ -147,10 +147,10 @@
       "static": "自建世界可导出、恢复和删除。ID 冲突时可预览并另存独立副本。已发布世界可备份、确认合并或清理浏览器附加资料。",
       "api": "可下载本机世界快照。世界数据页可预览并确认合并同一世界的浏览器附加资料。",
       "cli": "snapshot export 和 snapshot restore 可在独立目录往返。",
-      "notes": "概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。本机可单独恢复包内的 creation.tar.gz。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
+      "notes": "浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。本机可单独恢复包内的 creation.tar.gz。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
       "ui": ["world", "data"],
-      "files": ["frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py"],
-      "static_evidence": ["frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx"],
+      "files": ["frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py"],
+      "static_evidence": ["frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx"],
       "tests": ["tests/test_world_snapshot.py", "frontend/src/projects/heightmapWorld.test.ts", "frontend/src/projects/worldDataIntegrity.test.ts", "frontend/src/projects/worldImport.test.ts", "frontend/src/projects/starterWorld.test.ts", "frontend/src/projects/elevationProject.test.ts"]
     },
     {
@@ -315,7 +315,7 @@
       "static": "自建世界和发布世界共用板块读取逻辑。两种视图都可显示没有板块的高度图世界。",
       "api": "可",
       "cli": "可制图和裁切，不提供交互视图。",
-      "notes": "静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
+      "notes": "浏览器禁止本地存储时，静态站仍可查看和导出发布目录中的地图。静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/pages/MapViewerPage.tsx",
@@ -358,6 +358,7 @@
         "frontend/src/api/staticClient.ts"
       ],
       "tests": [
+        "frontend/src/api/staticClientBrowserWorld.test.ts",
         "frontend/src/components/map/layerSearch.test.ts",
         "frontend/src/hooks/inspectorLayout.test.ts",
         "frontend/src/viewers/map/layerSource.test.ts",

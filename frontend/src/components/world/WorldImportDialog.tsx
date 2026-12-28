@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { projectBytes, type LocalProject } from '../../projects/elevationProject'
 import { creationRules, isCreationTitle, isCreationWorldId } from '../../projects/worldCreation'
 import { suggestCopy, type ImportConflict } from '../../projects/worldImport'
+import { storageIssue } from '../../projects/projectStore'
 import { worldOverviewPath } from '../../projects/worldRoutes'
 import AtlasIcon from '../AtlasIcon'
 import type { useWorldImport } from './useWorldImport'
@@ -99,7 +100,7 @@ export default function WorldImportDialog({ restore, conflict }: {
         </label>
       </fieldset>}
       {restore.error && (merge || restore.error.name !== 'ConstraintError') && <p role="alert" className="text-space-error">
-        {t('importPreview.failed')}
+        {t(storageIssue(restore.error) ?? 'importPreview.failed')}
       </p>}
       <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-space-border pt-4">
         {!merge && !busy && <Link className="atlas-text-action mr-auto" to={worldOverviewPath(target)}>

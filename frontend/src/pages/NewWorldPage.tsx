@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import '../components/world/worldPages.css'
+import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
 import CreationChoices from '../components/world/CreationChoices'
 import CreationPlanetFields from '../components/world/CreationPlanetFields'
@@ -21,7 +22,7 @@ import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, h
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { namingStyles, type NamingStyle, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
   defaultHeightmapCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
-import { projectsKey, worldOverviewPath } from '../projects/projectStore'
+import { projectIds, projectsKey, storageIssue, worldOverviewPath } from '../projects/projectStore'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
 
 const field = 'atlas-field w-full'
@@ -66,6 +67,7 @@ export default function NewWorldPage() {
     mode: 'threshold', sea_level: 0, max_m: EARTH_PARAMS.elevMaxM, seafloor_m: -3800, curve: 'linear', gamma: 1 }))
   const [showAdvanced, setShowAdvanced] = useState(false)
   const query = useQueryClient()
+  const storage = useQuery({ queryKey: ['project-ids'], queryFn: projectIds, enabled: isStaticMode(), retry: false })
   const navigate = useNavigate()
   const select = useMutation({ mutationFn: async (file: File | 'earth') => {
     if (file !== 'earth') return { loaded: await readHeightmapInput(file, file.name) }
@@ -122,7 +124,7 @@ export default function NewWorldPage() {
     const advice = heightmapDiagnostics(preview, mapping)
     return outline ? advice.filter(item => item.code === 'range_all_sea' || item.code === 'range_all_land') : advice
   }, [preview, mapping, mappingValid, outline])
-  const canSave = !!(isCreationTitle(name) && isCreationWorldId(id) &&
+  const canSave = !storage.isError && !!(isCreationTitle(name) && isCreationWorldId(id) &&
     changes && isCreationSeed(seed) && validCells(cells) && !precisionError(precision, cells, isStaticMode()) &&
     (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid)) && !busy
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
@@ -130,6 +132,7 @@ export default function NewWorldPage() {
     if (next === 'threshold' && params.elevMaxM > 0) setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
     setMappingMode(next)
   }
+  const issue = storageIssue(save.error)
   const conflict = (save.error instanceof ApiError && save.error.status === 409) ||
     (save.error instanceof DOMException && save.error.name === 'ConstraintError')
 
@@ -176,7 +179,7 @@ export default function NewWorldPage() {
       {t(save.isPending ? 'worldData.saving' : 'creation.save')}
     </button>
     {save.isError && <p role="alert" className="break-words text-sm text-red-300">
-      {save.error instanceof MapImageError ? t(`creation.issue.${save.error.reason}`) : conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
+      {issue ? t(issue) : save.error instanceof MapImageError ? t(`creation.issue.${save.error.reason}`) : conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
     </p>}
   </>
 
@@ -187,9 +190,12 @@ export default function NewWorldPage() {
         <AtlasIcon name="back" />{t(selected || starter ? 'creation.changeStart' : 'title.list')}
       </Link>}
       <h1 id="new-world-heading" className="atlas-page-title">{t('action.newWorld')}</h1>
-      <p className="max-w-2xl text-sm leading-6 text-space-muted">{t(starter ? 'creation.starter.steps' : selected ? 'creation.steps' : 'creation.choose')}</p>
+      {!storage.isError && <p className="max-w-2xl text-sm leading-6 text-space-muted">
+        {t(starter ? 'creation.starter.steps' : selected ? 'creation.steps' : 'creation.choose')}
+      </p>}
     </header>
-    {!selected && !starter ? <CreationChoices /> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-5">
+    {storage.isError && <div className="overview-panel"><WorldStorageNotice query={storage} showWorlds /></div>}
+    {!selected && !starter ? !storage.isError && <CreationChoices /> : starter ? <form key="starter" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-5">
       <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)] lg:gap-10">
         <legend className="sr-only">{t('creation.fromScratch')}</legend>
         <div className="min-w-0 space-y-4">

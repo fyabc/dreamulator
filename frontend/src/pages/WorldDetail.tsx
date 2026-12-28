@@ -21,6 +21,7 @@ import WorldUpgrade from '../components/world/WorldUpgrade'
 import WorldHeightmapImport from '../components/world/WorldHeightmapImport'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
 import WorldBuildPanel from '../components/world/WorldBuildPanel'
+import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
 import { getProject, projectKey, projectRegionPath } from '../projects/projectStore'
 import { creationRules } from '../projects/worldCreation'
@@ -139,7 +140,10 @@ export default function WorldDetail() {
     }, { replace: true })
   }
 
-  const loadPublished = !!worldName && !localWorld && legacyLayer === null && (!staticMode || !browserWorld.isPending)
+  const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds, enabled: staticMode && browserWorld.isError })
+  const storageFailure = staticMode && browserWorld.isError && !catalog.data?.includes(worldName ?? '')
+  const loadPublished = !!worldName && !localWorld && legacyLayer === null && !storageFailure &&
+    (!staticMode || !browserWorld.isPending)
   const {
     data: world,
     refetch: reloadWorld,
@@ -167,7 +171,7 @@ export default function WorldDetail() {
   const { data: publishedStellarSystem, isLoading: loadingSystem } = useQuery({
     queryKey: ['astronomy', worldName, selectedBranch],
     queryFn: () => api.getStellarSystem(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) &&
+    enabled: loadPublished &&
       (activeTab === 'astronomy' || (activeTab === 'overview' && !!world && !world.stellar_system)),
     retry: false,
   })
@@ -175,28 +179,28 @@ export default function WorldDetail() {
   const { data: systemCatalog } = useQuery({
     queryKey: ['systemCatalog', worldName, selectedBranch],
     queryFn: () => api.getSystemCatalog(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) && activeTab === 'astronomy',
+    enabled: loadPublished && activeTab === 'astronomy',
     retry: false,
   })
 
   const { data: publishedPlanets } = useQuery({
     queryKey: ['planets', worldName, selectedBranch],
     queryFn: () => api.getPlanets(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || browserWorld.isSuccess) && activeTab === 'planets',
+    enabled: loadPublished && activeTab === 'planets',
     retry: false,
   })
 
   const { data: climateData } = useQuery({
     queryKey: ['climate', worldName, selectedBranch],
     queryFn: () => api.getClimate(worldName!, selectedBranch),
-    enabled: !!worldName && (localWorld ? !!localWorld.build : !staticMode || browserWorld.isSuccess) && activeTab === 'climate',
+    enabled: !!worldName && (localWorld ? !!localWorld.build : loadPublished) && activeTab === 'climate',
     retry: false,
   })
 
   const { data: ecologyData } = useQuery({
     queryKey: ['ecology', worldName, selectedBranch],
     queryFn: () => api.getEcology(worldName!, selectedBranch),
-    enabled: !!worldName && (localWorld ? !!localWorld.build : !staticMode || browserWorld.isSuccess) && activeTab === 'ecology',
+    enabled: !!worldName && (localWorld ? !!localWorld.build : loadPublished) && activeTab === 'ecology',
     retry: false,
   })
 
@@ -261,6 +265,11 @@ export default function WorldDetail() {
     observer.observe(bar)
     return () => observer.disconnect()
   }, [selectedTab, waiting, i18n.language])
+
+  if (storageFailure) return <div className="world-page">
+    {catalog.isPending ? <p role="status">{t('worldData.loading')}</p>
+      : <WorldStorageNotice query={browserWorld} showWorlds />}
+  </div>
 
   if (worldName && legacyLayer !== null) {
     return <Navigate to={projectRegionPath(worldName, legacyLayer, selectedBranch)} replace />

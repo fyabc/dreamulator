@@ -59,6 +59,27 @@ function stubIndexedDb(project: LocalProject) {
 describe('static browser world sky and galaxy artifacts', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
+  it('only falls back to catalog worlds when browser storage is blocked', async () => {
+    const denied = new DOMException('Blocked', 'SecurityError')
+    vi.stubGlobal('indexedDB', { open: () => { throw denied } })
+    const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/worlds.json') ? ['demo'] : ['moon']))
+    vi.stubGlobal('fetch', fetch)
+    await expect(staticApi.listMapPlanets('demo')).resolves.toEqual(['moon'])
+    await expect(staticApi.listMapPlanets('personal')).rejects.toBe(denied)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/data/worlds.json', '/data/worlds/demo/maps/maps.json'])
+    stubIndexedDb(browserProject(true))
+    await expect(staticApi.listMapPlanets('browser-world')).resolves.toEqual([])
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not silently treat failed project reads as missing projects', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('Unexpected failure') } })
+    await expect(staticApi.listMapPlanets('demo')).rejects.toThrow('Unexpected failure')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('reads the built galaxy neighborhood and sky background, honoring counts', async () => {
     stubIndexedDb(browserProject(true))
     expect(await staticApi.getGalaxyNeighborhood('browser-world')).toEqual(galaxy)

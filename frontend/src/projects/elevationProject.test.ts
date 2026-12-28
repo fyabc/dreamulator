@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { exportProject, importProject, makeElevationResult, makeElevationSource, openProjectRaster, projectBytes } from './elevationProject'
-import { removeProjectLayer } from './projectStore'
+import { removeProjectLayer, storageIssue } from './projectStore'
 import { exportWorldData, importWorldData } from './worldDataArchive'
 import { EARTH_PARAMS, GRID_H, GRID_W, readTemperatureGrid } from '../playground/temperatureDraft'
 import type { SavedBrowserEbm } from '../api/climateTrials'
+
+it('separates storage permission and quota failures from import conflicts', () => {
+  expect(storageIssue(new DOMException('', 'SecurityError'))).toBe('worldData.storageBlocked')
+  expect(storageIssue(new DOMException('', 'NotAllowedError'))).toBe('worldData.storageBlocked')
+  expect(storageIssue(new DOMException('', 'QuotaExceededError'))).toBe('worldData.storageFull')
+  expect(storageIssue(new DOMException('', 'ConstraintError'))).toBeUndefined()
+  expect(storageIssue(new Error('QuotaExceededError'))).toBeUndefined()
+})
 
 function exampleProject() {
   const raster = { width: 2, height: 2, values: Float32Array.of(-4.25, 1.125, 5, 7.75) }

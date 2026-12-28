@@ -59,9 +59,24 @@ const FETCH_INIT: RequestInit = { cache: 'no-cache' }
 
 const pendingHeightmaps = new Map<string, Promise<HeightmapWorld | null>>()
 
+// A blocked project store must not make public maps depend on browser storage.
+// Only confirmed catalog entries can fall through to the static files on error.
+let recoveryCatalog: Promise<string[]> | undefined
 async function browserProject(id: string) {
   const { getProject } = await import('../projects/projectStore')
-  return typeof indexedDB === 'undefined' ? null : getProject(id).then(project => project?.published ? null : project)
+  if (!('indexedDB' in globalThis) && typeof window === 'undefined') return null
+  try {
+    const project = await getProject(id)
+    return project?.published ? null : project
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error
+    recoveryCatalog ??= fetchStaticJson<string[]>('/worlds.json').catch(cause => {
+      recoveryCatalog = undefined
+      throw cause
+    })
+    if ((await recoveryCatalog).includes(id)) return null
+    throw error
+  }
 }
 
 // Older heightmap backups and static exports may wrap the array in { plates: [...] }.
@@ -374,9 +389,8 @@ export const staticApi = {
     return saveCreationWorld(request.name, request.name, archive, 'starter')
   },
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
-    const { getProject } = await import('../projects/projectStore')
-    const project = await getProject(id)
-    if (project && !project.published && id !== 'earth') {
+    const project = await browserProject(id)
+    if (project && id !== 'earth') {
       const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       if (project.creationSnapshot && !branch) {
         const { readBrowserParameters } = await import('../projects/worldParameters')

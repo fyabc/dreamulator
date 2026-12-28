@@ -9,6 +9,7 @@ import BrowserBackupButton, { BrowserBackupScope } from './BrowserBackupButton'
 import { mapExportPath } from '../../projects/worldRoutes'
 import { elevationSource, projectBytes } from '../../projects/elevationProject'
 import { deleteProject, getProject, projectKey, projectRegionPath, projectsKey, publishedWorld, removeProjectLayer, updateProject } from '../../projects/projectStore'
+import WorldStorageNotice from './WorldStorageNotice'
 import SavedClimateTrials from './SavedClimateTrials'
 
 export default function WorldDataPanel({ id, published, publishedAvailable, planets, branch, snapshotHost, loadingMaps }: {
@@ -43,9 +44,34 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
   const layerPath = (layerId: string) => projectRegionPath(id, layerId, search.get('branch'))
 
   if (query.isPending) return <p role="status">{t('loading')}</p>
-  if (!world || query.isError) return <p role="alert" className="text-red-300">{t('unreadable')}</p>
-
-  const hasLayers = world.layers.length > 0
+  const hasLayers = !!world?.layers.length
+  const mapAssets = (
+    <section aria-labelledby="map-assets-heading" className="overview-panel flex flex-col gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="map-assets-heading" className="overview-heading"><AtlasIcon name="layers" />{t('mapAssets')}</h2>
+        <span className="font-mono text-xs text-space-muted">PNG · ZIP</span>
+      </header>
+      <p className="text-sm leading-relaxed text-space-muted">{t('assetsHelp')}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-2 text-sm">
+        {planets.map(planet => <Link key={planet} to={mapExportPath(id, planet, branch)}
+          className="atlas-tool-button gap-2">
+          <AtlasIcon name="download" className="size-4" />{label('map:mapExport.title')}
+          {planets.length > 1 && <span className="break-all">{planet}</span>}
+        </Link>)}
+        {!planets.length && <p className="text-space-muted">{loadingMaps ? label('library.loadingMap')
+          : t(published && !publishedAvailable ? 'publishedUnavailable' : hasLayers ? 'regionOnly' : 'noMap')}</p>}
+      </div>
+    </section>
+  )
+  if (!world || query.isError) {
+    return <div className="grid gap-4 md:grid-cols-2">
+      <section className="overview-panel space-y-3 text-sm leading-relaxed">
+        <WorldStorageNotice query={query} />
+        {!staticMode && <><p>{t('serverSnapshotHelp')}</p><div ref={snapshotHost} /></>}
+      </section>
+      {publishedAvailable && mapAssets}
+    </div>
+  }
   const drafts = world.temperatureDrafts ?? []
   const hasLocalData = !!world.creationSnapshot || hasLayers || drafts.length > 0 || (world.climateTrials?.length ?? 0) > 0
   const formatNumber = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
@@ -71,22 +97,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
         </div> : <div className="mt-auto flex flex-wrap gap-2" ref={snapshotHost} />}
       </section>
 
-      <section aria-labelledby="map-assets-heading" className="overview-panel flex flex-col gap-3">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="map-assets-heading" className="overview-heading"><AtlasIcon name="layers" />{t('mapAssets')}</h2>
-          <span className="font-mono text-xs text-space-muted">PNG · ZIP</span>
-        </header>
-        <p className="text-sm leading-relaxed text-space-muted">{t('assetsHelp')}</p>
-        <div className="mt-auto flex flex-wrap items-center gap-2 text-sm">
-          {planets.map(planet => <Link key={planet} to={mapExportPath(id, planet, branch)}
-            className="atlas-tool-button gap-2">
-            <AtlasIcon name="download" className="size-4" />{label('map:mapExport.title')}
-            {planets.length > 1 && <span className="break-all">{planet}</span>}
-          </Link>)}
-          {!planets.length && <p className="text-space-muted">{loadingMaps ? label('library.loadingMap')
-            : t(published && !publishedAvailable ? 'publishedUnavailable' : hasLayers ? 'regionOnly' : 'noMap')}</p>}
-        </div>
-      </section>
+      {mapAssets}
     </div>
     {staticMode && <WorldImportStatus restore={restore} />}
 

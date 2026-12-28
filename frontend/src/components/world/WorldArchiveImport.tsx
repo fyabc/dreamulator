@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { storageIssue } from '../../projects/projectStore'
 import { BackupIntegrityError } from '../../projects/worldDataIntegrity'
 import AtlasIcon from '../AtlasIcon'
 import WorldImportDialog from './WorldImportDialog'
@@ -25,17 +26,19 @@ export function WorldImportButton({ restore, disabled = false }: { restore: Impo
 }
 
 export function BackupErrorMessage({ error, children }: { error: unknown; children: ReactNode }) {
-  const { t } = useTranslation('worlds', { keyPrefix: 'worldData' })
+  const { t } = useTranslation('worlds')
+  const issue = storageIssue(error)
+  if (issue) return <>{t(issue)}</>
   if (!(error instanceof BackupIntegrityError)) return <>{children}</>
   const path = error.path.split('/').pop() ?? error.path
   const labels: Record<string, string> = {
-    'settlements.json': t('fileSettlements'), 'roads.json': t('fileRoads'),
-    'shipping.json': t('fileShipping'), 'districts.json': t('fileDistricts'),
-    'checksums.json': t('fileIndex'), 'creation.tar.gz': t('fileInputs'),
-    'build.json': t('fileBuild'), 'world-data.json': t('fileManifest'),
+    'settlements.json': t('worldData.fileSettlements'), 'roads.json': t('worldData.fileRoads'),
+    'shipping.json': t('worldData.fileShipping'), 'districts.json': t('worldData.fileDistricts'),
+    'checksums.json': t('worldData.fileIndex'), 'creation.tar.gz': t('worldData.fileInputs'),
+    'build.json': t('worldData.fileBuild'), 'world-data.json': t('worldData.fileManifest'),
   }
   const file = Object.prototype.hasOwnProperty.call(labels, path) ? labels[path] : error.path
-  return <>{t(`integrity.${error.reason}`, { file })}</>
+  return <>{t(`worldData.integrity.${error.reason}`, { file })}</>
 }
 
 export function WorldImportStatus({ restore }: { restore: ImportState }) {

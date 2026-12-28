@@ -21,8 +21,15 @@ export function projectRegionPath(id: string, layerId: string, branch?: string |
   return `/packs?${search}`
 }
 
+export function storageIssue(error: unknown) {
+  if (!(error instanceof DOMException)) return
+  if (error.name === 'QuotaExceededError') return 'worldData.storageFull'
+  if (error.name === 'SecurityError' || error.name === 'NotAllowedError') return 'worldData.storageBlocked'
+}
+
 function openProjects() {
   return new Promise<IDBDatabase>((resolve, reject) => {
+    if (!globalThis.indexedDB) throw new DOMException('Browser storage unavailable', 'NotAllowedError')
     const request = indexedDB.open('dreamulator-projects', 1)
     request.onupgradeneeded = () => request.result.createObjectStore(storeName, { keyPath: 'id' })
     request.onsuccess = () => resolve(request.result)
