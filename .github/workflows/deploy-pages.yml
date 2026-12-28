@@ -84,6 +84,8 @@ jobs:
       # for trials of a new bundle.
       - name: Build static site
         working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx vite build --mode static
 
       - name: Check Pages payload size

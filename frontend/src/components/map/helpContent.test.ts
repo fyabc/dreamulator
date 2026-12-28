@@ -9,6 +9,9 @@ describe('help navigation', () => {
     const i18n = createInstance()
     await i18n.init({ lng, fallbackLng: false, resources: { [lng]: { help } } })
     const chapters = helpChapters(key => i18n.t(key))
+    const packs = chapters.find(c => c.id === 'packs')
+    expect(packs?.entries.find(e => e.id === 'packs-export')?.title).toBe(help.section.packs.entries[1].title)
+    expect(packs?.entries.find(e => e.id === 'packs-browser')?.title).toBe(help.section.packs.entries[7].title)
     for (const section of Object.values(help.section)) {
       if (!('entries' in section)) continue
       const chapter = chapters.find(c => c.title === section.title)

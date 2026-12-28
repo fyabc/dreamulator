@@ -42,6 +42,7 @@ def test_object_groups_are_top_level() -> None:
 
 def test_group_contents() -> None:
     assert _commands("map") == [
+        "layer-catalog",
         "layers",
         "atlas",
         "globe",

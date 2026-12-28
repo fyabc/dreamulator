@@ -131,8 +131,11 @@ export function readElevationCodes(blob: Blob, min: number, max: number) {
 }
 
 export class MapImageError extends Error {
-  constructor(readonly reason: 'colour' | 'alpha' | 'format' | 'size' | 'ratio' | 'resolution' | 'archive') {
+  readonly reason: 'colour' | 'alpha' | 'format' | 'size' | 'ratio' | 'resolution' | 'archive'
+
+  constructor(reason: MapImageError['reason']) {
     super(reason)
+    this.reason = reason
   }
 }
 

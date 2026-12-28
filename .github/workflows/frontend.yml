@@ -45,5 +45,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # npm prebuild packages the browser solver with Python's standard library.
+      - uses: astral-sh/setup-uv@v6
+
       - name: Build (API mode)
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
