@@ -121,6 +121,23 @@ def adoption_tiles(grid: CubeGrid, cores: Iterable[Tile]) -> dict[Tile, list[tup
     return result
 
 
+def td_coordinates(grid: CubeGrid, tile: Tile) -> tuple[np.ndarray, np.ndarray]:
+    """Use the same padded samples for TD feasibility checks and generation."""
+    rim = min(HALO, grid.level(tile.depth - 1).size - 1) * grid.level(tile.depth).ratio
+    face, left, top, right, bottom = grid.bounds(tile)
+    size = grid.level(tile.depth).size
+    sides, cols, rows = unfolded_pixels(
+        face,
+        size,
+        np.arange(left - rim, right + rim),
+        np.arange(top - rim, bottom + rim)[:, None],
+    )
+    vectors = pixel_directions(((sides * size + rows) * size + cols).ravel(), size)
+    lat = np.degrees(np.arcsin(vectors[:, 2])).reshape(sides.shape)
+    lon = np.degrees(np.arctan2(vectors[:, 1], vectors[:, 0])).reshape(sides.shape)
+    return lat, lon
+
+
 class CubeTerrain:
     """Resolve just the tiles needed by the request. Support is not published coverage."""
 
@@ -235,17 +252,7 @@ class CubeTerrain:
         if tile.depth in self.fields:
             from .native_td import transfer
 
-            face, left, top, right, bottom = self.grid.bounds(tile)
-            size = self.grid.level(tile.depth).size
-            sides, cols, rows = unfolded_pixels(
-                face,
-                size,
-                np.arange(left - rim, right + rim),
-                np.arange(top - rim, bottom + rim)[:, None],
-            )
-            vectors = pixel_directions(((sides * size + rows) * size + cols).ravel(), size)
-            lat = np.degrees(np.arcsin(vectors[:, 2])).reshape(surface.shape)
-            lon = np.degrees(np.arctan2(vectors[:, 1], vectors[:, 0])).reshape(surface.shape)
+            lat, lon = td_coordinates(self.grid, tile)
             donor, record = self.fields[tile.depth].sample(lat, lon)
             surface = transfer(parent, surface, donor, weights).astype(float)
             self.records[tile] = record

@@ -10,7 +10,7 @@ import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
-import type { RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
+import type { JointRequest, RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
 import type { MapResultMetadata } from './resultContract'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
@@ -694,8 +694,8 @@ export const staticApi = {
       world, branch, '/galaxy_neighborhood.json', '/galaxy_neighborhood.json',
     )
   },
-  planRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('planRegionRefinement'),
-  startRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('startRegionRefinement'),
+  planRegionRefinement: async (_source: RegionRefinementSource | JointRequest) => notAvailable('planRegionRefinement'),
+  startRegionRefinement: async (_source: RegionRefinementSource | JointRequest) => notAvailable('startRegionRefinement'),
   getRegionRefinement: async () => notAvailable('getRegionRefinement'),
   cancelRegionRefinement: async () => notAvailable('cancelRegionRefinement'),
 

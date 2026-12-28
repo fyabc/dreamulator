@@ -454,13 +454,21 @@ class TerrainPyramid:
         tier: str,
         output: Path,
         publish: bool,
+        span_km_y: float | None = None,
         review: str | None = None,
         pair: str | None = None,
         allow_fallback: bool = False,
     ) -> str:
         """Pin a joint native cut; only explicitly published cuts are visible to other clients."""
         data = self.around(
-            lat, lon, span_km, tier=tier, review=review, pair=pair, allow_fallback=allow_fallback
+            lat,
+            lon,
+            span_km,
+            span_km_y=span_km_y,
+            tier=tier,
+            review=review,
+            pair=pair,
+            allow_fallback=allow_fallback,
         )
         data["view"] = {
             key: int(value) if float(value).is_integer() else float(value)

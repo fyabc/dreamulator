@@ -127,11 +127,59 @@ def _refine_repository(work: dict[str, Any], root: Path) -> None:
     )
 
 
+def _limit_windows_tree(limit: int) -> None:
+    """Put this dedicated worker and its model children in one Windows job."""
+    import ctypes as c
+
+    class BasicLimits(c.Structure):
+        _fields_ = [
+            ("cpu", c.c_int64 * 2),
+            ("flags", c.c_uint32),
+            ("working_set", c.c_size_t * 2),
+            ("processes", c.c_uint32),
+            ("affinity", c.c_size_t),
+            ("priority", c.c_uint32 * 2),
+        ]
+
+    class ExtendedLimits(c.Structure):
+        _fields_ = [
+            ("basic", BasicLimits),
+            ("io", c.c_uint64 * 6),
+            ("process_memory", c.c_size_t),
+            ("job_memory", c.c_size_t),
+            ("peak", c.c_size_t * 2),
+        ]
+
+    kernel = c.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
+    kernel.CreateJobObjectW.restype = c.c_void_p
+    handle = c.c_void_p(kernel.CreateJobObjectW(None, None))
+    info = ExtendedLimits()
+    info.basic.flags = 0x2000 | 0x200  # KILL_ON_JOB_CLOSE | JOB_MEMORY
+    info.job_memory = limit
+    if not handle or not kernel.SetInformationJobObject(handle, 9, c.byref(info), c.sizeof(info)):
+        raise RuntimeError("Cannot apply the Windows refinement memory limit")
+    # The handle stays open until this process exits, including on cancellation.
+    if not kernel.AssignProcessToJobObject(handle, c.c_void_p(-1)):
+        raise RuntimeError("Cannot isolate the Windows refinement job")
+
+
 def main(request: Path) -> None:
     work = json.loads(request.read_text(encoding="utf-8"))
     root = request.parent
     output = root / "pack"
     limit_memory(work["limit"])
+    if work.get("joint"):
+        if sys.platform == "win32":
+            _limit_windows_tree(work["limit"])
+        from dreamulator.region_joint import JointPlan, run_joint
+
+        run_joint(
+            JointPlan.model_validate(work["joint"]),
+            Path(work["repo_planet"]),
+            root,
+            Path(work["td"]) if work.get("td") else None,
+        )
+        return
     if work.get("repo_planet"):
         _refine_repository(work, root)
         return

@@ -27,7 +27,7 @@ import { browser30mPublished, coarseKmForTier, terrainModelHashFor } from './ter
 import TerrainRefinementProgress from './TerrainRefinementProgress'
 import RefinementBudget, { type RefinementBudget as Budget } from './TerrainRefinementBudget'
 import { TerrainParameter } from './TerrainParameter'
-import { makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpan } from './terrainTiles'
+import { fitTerrainSpan, makeTerrainPlan, maxTerrainSpanKm, minTerrainSpanKm, supportsTerrainSpan } from './terrainTiles'
 import { repositoryBudget } from './terrainEstimate'
 import { makeGlobalGrid, selectChart, windowCellOrigin } from './refinementGrid'
 import { kmToLonLat, type PackWindow } from './packCoords'
@@ -57,6 +57,7 @@ export interface BrowserTerrainResult {
 export type RefinementElevation = 'imported' | 'generated'
 
 export interface BrowserRefinementInput {
+  resize?: (width: number, height: number) => void
   raster: ElevationRaster | null
   spanKm: number
   spanKmY?: number
@@ -190,7 +191,10 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     (localMethod === 'blend' && wavelength !== '' && wavelengthKm === null) || (!localInference && invalidThreshold) ||
     (localMethod === 'enhanced' && enhancedTerrainGain(gain) === null) || (localInference && terrainSeed(seed) === null)
   // A selection wider than the local limit is answered here, in the reader's language, before it reaches the server.
-  const tooLarge = isLocal && localSource?.kind === 'world' && localSource.span_km > MAX_REGION_SPAN_KM
+  const tooLarge = isLocal && localSource?.kind === 'world' && Math.max(localSource.span_km, localSource.span_km_y ?? 0) > MAX_REGION_SPAN_KM
+  const fit = browser?.resize && spanKm && spanKmY && (tooLarge || (onBrowser && !browserPlan))
+    ? fitTerrainSpan(spanKm, spanKmY, onBrowser ? minTerrainSpanKm : 0.1, onBrowser ? maxTerrainSpanKm : MAX_REGION_SPAN_KM)
+    : null
   const localPlan = useQuery({ queryKey: ['region-refinement-plan', request], queryFn: () => api.planRegionRefinement(request!),
     enabled: isLocal && open && request !== null && !tooLarge && !invalidLocalOptions && !busy &&
       (jobs?.jobId === null || !job?.isPending),
@@ -318,6 +322,9 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
           : conditions.data ? worldSource?.browserWorld ? 'conditions.browserClimate' : 'conditions.climate' : 'conditions.elevation',
           { size: browserPlan.inputSizeX })}</p>)}
         {onBrowser && !browserPlan && <p>{t('windowLimit', { min: minTerrainSpanKm, max: maxTerrainSpanKm })}</p>}
+        {fit && <button className={button} type="button" onClick={() => browser?.resize?.(fit.width, fit.height)}>
+          {map('joint.adjust', { width: +fit.width.toFixed(3), height: +fit.height.toFixed(3) })}
+        </button>}
         {budget && <div className="space-y-1">
           {method !== 'hydrology' && <>
             <label className="flex items-center justify-between gap-1"

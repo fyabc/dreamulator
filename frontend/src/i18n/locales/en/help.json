@@ -500,6 +500,10 @@
           "content": "Choose **View region** on the global map. Use **Current map** to preview and open hydrology results or return to global terrain. Other sources include conditioning and refined tiles. Open saved browser regions from **World data**."
         },
         {
+          "title": "Refine terrain and water",
+          "content": "In the local app, choose a resolution for a world with cube-grid hydrology. Extend the current version or start a new one. Display hydrology is for viewing and mapping. Cut existing coverage directly or choose a smaller area or coarser level if needed. Open results from **Current map**. The static site supports published water maps and terrain-only refinement."
+        },
+        {
           "title": "Export a regional map",
           "content": "Choose **Export area**, check the frame and choose **Export region**. Survey maps share the CLI carto layout. Hillshade exaggeration affects only the shading. Contour lines are off by default on the sheet and can be exported separately. Select separate layers to stack in an image editor. Multiple selections download as a ZIP with a manifest. The first map export downloads plotting libraries. Regional climate previews use the global grid and are view-only. Choose **3D relief** for a dark or survey-style 1920 × 1080 PNG with adjustable lighting, camera, vertical scale and optional annotations. Refined terrain gives the most detail."
         },

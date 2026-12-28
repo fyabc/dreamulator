@@ -20,7 +20,7 @@ from .region_inputs import file_sha256
 from .terrain_pyramid import _encode, _sources
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from .cube_refinement import CubeTerrain
     from .terrain_pyramid import TerrainPyramid
@@ -42,15 +42,21 @@ class CubePair:
 
     @classmethod
     def build(
-        cls, terrain: CubeTerrain, tiles: Iterable[Tile], *, base: CubePair | None = None
+        cls,
+        terrain: CubeTerrain,
+        tiles: Iterable[Tile],
+        *,
+        base: CubePair | None = None,
+        progress: Callable[[int], None] | None = None,
+        scratch: Path | None = None,
     ) -> CubePair:
         """Only a fresh recomputation can create a pair. Never import a trial directory."""
         store = terrain.store
         directory = store.directory / "pairs"
         directory.mkdir(exist_ok=True)
-        with TemporaryDirectory(dir=directory) as temporary:
+        with TemporaryDirectory(dir=scratch or directory) as temporary:
             staged = Path(temporary) / "pair"
-            report = export_trial(terrain, tiles, staged, base=base)
+            report = export_trial(terrain, tiles, staged, base=base, progress=progress)
             if not report["passed"]:
                 failed = [
                     entry["depth"] for entry in report["levels"] if not entry["audit"]["passed"]

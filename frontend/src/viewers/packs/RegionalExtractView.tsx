@@ -23,6 +23,7 @@ import type { LonLat } from '../map/utils/mapCoords'
 import RegionLoading from './RegionLoading'
 import PackMap from './PackMap'
 import RegionDesk from './RegionDesk'
+import JointRefinement from './JointRefinement'
 import { contains, useRegionDesk } from './useRegionDesk'
 import ProbePanel from './ProbePanel'
 
@@ -138,6 +139,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   [staticMode, world, planet, branch, lat, lon, spanKm, spanY])
   // The local backend's job is kept here: the frame waits for it and shows its result.
   const localJobs = useLocalRegionJob(localSource)
+  const jointJobs = useLocalRegionJob(localSource, 'joint:')
   const localJob = localJobs.job.data
   const tutorialJob = useRef<string | null>(null)
   useEffect(() => {
@@ -147,7 +149,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   }, [localJob, world, planet, branch])
   const [browserRunning, setBrowserRunning] = useState(false)
   // A run computes on the selection it was started for, so the frame is locked until it ends.
-  const refining = localJobs.start.isPending || localJobs.ongoing || browserRunning
+  const refining = jointJobs.start.isPending || jointJobs.ongoing || localJobs.start.isPending || localJobs.ongoing || browserRunning
   // A local run saves its result as a region map. Its refined elevation is read
   // back to be shown in the frame, as the picture of a browser run is.
   const localDone = localJob?.state === 'succeeded' && localJob.result_pack && localJob.plan.mode !== 'hydrology'
@@ -727,10 +729,12 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             pending: result ? undefined : regionFieldLayers.filter(id => !conditions.available.has(id)),
           }}
           graticule={{ opacity: graticule, onChange: setGraticule }}
-          tileGrid={{ opacity: tileGridOpacity, onChange: setTileGridOpacity }}
-          tierCoverage={{ opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
+          tileGrid={cut ? undefined : { opacity: tileGridOpacity, onChange: setTileGridOpacity }}
+          tierCoverage={cut ? undefined : { opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
+        jointTools={<JointRefinement world={world} planet={planet} branch={branch} desk={desk} selection={selection}
+          jobs={jointJobs} update={update} locked={refining} staticMode={staticMode} />}
         regionTools={<>
-          <TerrainCompute browser={{ raster: preview?.raster ?? null, repository: true, spanKm, spanKmY: spanY, seaLevel: sea,
+          <TerrainCompute browser={{ resize: (spanKm, spanKmY) => update({ ...selection, spanKm, spanKmY }), raster: preview?.raster ?? null, repository: true, spanKm, spanKmY: spanY, seaLevel: sea,
             nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
             sourceRowSpacingKm: shown && shown.sourceHeight > 1 ? stepKm : null, onResult: (result) => {
               setBrowserResult({ key: selectionKey, result })
@@ -792,7 +796,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           ? conditions.preview && { ...conditions.preview, window: conditionWindow }
           : savedRasters.isError ? null : deskBase}
           loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !deskBase)}
-          rivers={desk.water&&desk.picture ? desk.rivers:null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover}
+          rivers={desk.water&&desk.picture ? desk.rivers:null} graticuleOpacity={graticule} tileCoverage={cut ? undefined : tileCoverage} pin={pin} onHover={setHover}
           onLockPoint={p=>{setPin(p);desk.show('probe')}}
           browse={{min,max,sea,shade:desk.shade,sample:preview?height.sampleWindow:undefined,onView:desk.move,
             preview:desk.preview,footprints:desk.footprints,editing:desk.editing,onRiver:desk.mark,selected:desk.river}}

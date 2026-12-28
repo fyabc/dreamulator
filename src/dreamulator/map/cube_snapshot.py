@@ -15,6 +15,10 @@ TIERS = ("truth", "720m", "90m", "30m")
 LIMIT = 512**2
 
 
+class WindowSizeError(ValueError):
+    """The requested native footprint exceeds the snapshot budget."""
+
+
 def cap_pixels(view: dict[str, float], radius: float, size: int) -> np.ndarray:
     """Enclose a display rectangle in a spherical cap with a two-step interpolation rim."""
     lat, lon = view["lat"], view["lon"]
@@ -31,7 +35,7 @@ def cap_pixels(view: dict[str, float], radius: float, size: int) -> np.ndarray:
     step = math.pi / (2 * size)
     angle = math.hypot(width, height) / (2 * radius) + 2 * step
     if angle >= math.pi / 2 or 2 * math.pi * (1 - math.cos(angle)) > LIMIT * step**2:
-        raise ValueError("Reduce the window size for a native cube snapshot")
+        raise WindowSizeError("Reduce the window size for a native cube snapshot")
     center = unit_vectors(np.asarray(lat), np.asarray(lon))
     extent = 2 * math.sin(angle / 2)
     parts = []
@@ -40,7 +44,7 @@ def cap_pixels(view: dict[str, float], radius: float, size: int) -> np.ndarray:
         parts.append(cells[chord <= extent + 1e-14])
     result = np.concatenate(parts)
     if not 0 < len(result) <= LIMIT:
-        raise ValueError("Cube snapshot limit is 262144 native pixels")
+        raise WindowSizeError("Cube snapshot limit is 262144 native pixels")
     return result
 
 

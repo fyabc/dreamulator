@@ -23,7 +23,7 @@ import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, Climate
 import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
-  RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
+  JointRequest, RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyProgress, SkyQuery } from '../viewers/sky/types'
 import type { SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
@@ -847,9 +847,9 @@ const readApi = {
     ),
 
   getRegionDevice: () => isStaticMode() ? staticApi.getRegionDevice() : fetchJson<RegionDevice>('/region-refinement/device'),
-  planRegionRefinement: (source: RegionRefinementSource) => isStaticMode() ? staticApi.planRegionRefinement(source)
+  planRegionRefinement: (source: RegionRefinementSource | JointRequest) => isStaticMode() ? staticApi.planRegionRefinement(source)
     : fetchJson<RegionRefinementPlan>('/region-refinement/plan', { method: 'POST', body: JSON.stringify(source) }),
-  startRegionRefinement: (source: RegionRefinementSource) => isStaticMode() ? staticApi.startRegionRefinement(source)
+  startRegionRefinement: (source: RegionRefinementSource | JointRequest) => isStaticMode() ? staticApi.startRegionRefinement(source)
     : fetchJson<RegionRefinementJob>('/region-refinement/jobs', { method: 'POST', body: JSON.stringify(source) }),
   getRegionRefinement: (id: string) => isStaticMode() ? staticApi.getRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}`),

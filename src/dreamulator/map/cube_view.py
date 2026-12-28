@@ -29,12 +29,24 @@ def _footprint(grid: CubeGrid, depth: int, view: dict[str, float]) -> tuple[np.n
     return cells, frame[frame >= 0]
 
 
-def window_tiles(grid: CubeGrid, tier: str, lat: float, lon: float, span_km: float) -> list[Tile]:
+def window_tiles(
+    grid: CubeGrid,
+    tier: str,
+    lat: float,
+    lon: float,
+    span_km: float,
+    span_km_y: float | None = None,
+) -> list[Tile]:
     """Select whole tiles covering the same sample and river halo as a future export."""
     if tier not in TIERS[1:]:
         raise ValueError("Expected a fine cube tier")
     depth = TIERS.index(tier) + 1
-    view = {"lat": lat, "lon": lon, "span_km": span_km, "span_km_y": span_km}
+    view = {
+        "lat": lat,
+        "lon": lon,
+        "span_km": span_km,
+        "span_km_y": span_km if span_km_y is None else span_km_y,
+    }
     _, frame = _footprint(grid, depth, view)
     count = grid.level(depth).count
     return [

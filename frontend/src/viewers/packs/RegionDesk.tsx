@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { isStaticMode } from '../../api/mode'
 import AtlasIcon from '../../components/AtlasIcon'
 import { CleanModeButton, CleanModeExitButton } from '../../components/map/CleanModeControls'
 import { regionPackWindow, type RegionWindow } from '../map/regionWindow'
@@ -22,6 +23,7 @@ interface Props {
   children: ReactNode
   layerSource: ReactNode
   layers: ReactNode
+  jointTools: ReactNode
   regionTools: ReactNode
   repositoryControls: ReactNode
   repoOverlay: ReactNode
@@ -86,6 +88,7 @@ export default function RegionDesk({
   children,
   layerSource,
   layers,
+  jointTools,
   regionTools,
   repositoryControls,
   repoOverlay,
@@ -434,17 +437,12 @@ export default function RegionDesk({
                     <input type="checkbox" checked={ratio} onChange={() => lock(!ratio)} /> {t('desk.lock')}
                   </label>
                 </fieldset>
-                {d.cut && (
+                {d.cut && panel !== 'refine' && (
                   <p>
                     {t('desk.reuse')} · {d.quality}
                   </p>
                 )}
-                {panel === 'refine' ? (
-                  <>
-                    <p>{t('desk.compute')}</p>
-                    {repositoryControls}
-                  </>
-                ) : (
+                {panel === 'export' && (
                   <>
                     {d.cut && (
                       <p>
@@ -457,7 +455,13 @@ export default function RegionDesk({
               </>
             )}
             <div hidden={panel !== 'refine'} className="space-y-3">
-              {regionTools}
+              {jointTools}
+              <details className="rd-advanced" open={!d.parent || isStaticMode()}>
+                <summary>{t('joint.advanced')}</summary>
+                <p>{t('desk.compute')}</p>
+                {repositoryControls}
+                {regionTools}
+              </details>
             </div>
           </div>
           {panel === 'source' && d.pick && (

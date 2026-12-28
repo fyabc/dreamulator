@@ -140,7 +140,7 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
     editing,
     nearby,
     current,
-    parent,
+    parent: enabled ? parent : undefined,
     cut,
     relief,
     rivers,

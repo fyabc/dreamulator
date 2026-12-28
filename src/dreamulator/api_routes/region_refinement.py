@@ -39,6 +39,7 @@ from dreamulator.region_jobs import (
     RegionWork,
     region_jobs,
 )
+from dreamulator.region_joint import JointRequest, plan_joint
 from dreamulator.utils.resources import available_memory_bytes
 from dreamulator.world_manager import WorldManager, _data_dir
 
@@ -78,7 +79,9 @@ class RegionPackSource(ProcessingOptions):
     pack: str = Field(min_length=1, max_length=255)
 
 
-RegionSource = Annotated[RegionSelection | RegionPackSource, Field(discriminator="kind")]
+RegionSource = Annotated[
+    RegionSelection | RegionPackSource | JointRequest, Field(discriminator="kind")
+]
 
 
 def _configured_td() -> Path:
@@ -130,9 +133,43 @@ def _environment(mode: RefinementMode, *, starting: bool) -> Path | None:
     return td
 
 
+def _joint_plan(source: JointRequest, starting: bool) -> tuple[RegionPlan, RegionWork]:
+    if starting and local_compute_slot.locked():
+        raise HTTPException(409, "Another local compute job is already active")
+    try:
+        world = WorldManager().world_dir(source.world).resolve()
+        if not world.is_relative_to(_data_dir().resolve()):
+            raise FileNotFoundError(source.world)
+        scope = world
+        if source.branch:
+            BranchManager(world).get_branch(source.branch)
+            scope = world / "branches" / source.branch
+        planet = scope / "maps" / source.planet
+        if not planet.is_dir() or planet.resolve() != planet:
+            raise FileNotFoundError(source.planet)
+        joint, td = plan_joint(planet, source, RSS_LIMIT)
+    except (OSError, KeyError, TypeError, ValueError, MemoryError) as exc:
+        raise HTTPException(422, "Cannot use the selected terrain and water version") from exc
+    if starting and joint.reason:
+        raise HTTPException(422, f"Joint refinement unavailable: {joint.reason}")
+    plan = RegionPlan(
+        span_km=source.span_km,
+        span_km_y=source.span_km_y,
+        center_lat=source.lat,
+        center_lon=source.lon,
+        input_px=0,
+        output_px=0,
+        native_scale_km=None,
+        joint=joint,
+    )
+    return plan, RegionWork(planet / "refinement", td, repo_planet=planet)
+
+
 def _plan(
-    source: RegionSelection | RegionPackSource, *, starting: bool = False
+    source: RegionSelection | RegionPackSource | JointRequest, *, starting: bool = False
 ) -> tuple[RegionPlan, RegionWork]:
+    if isinstance(source, JointRequest):
+        return _joint_plan(source, starting)
     spacing = source.native_resolution_km
     wavelength = source.preserve_wavelength_km
     if source.mode != RefinementMode.BLEND and (spacing is not None or wavelength is not None):

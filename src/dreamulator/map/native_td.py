@@ -89,6 +89,13 @@ def model_identity(tier: str) -> dict[str, Any]:
     }
 
 
+def check_td_domain(lat: np.ndarray, lon: np.ndarray, high: float) -> None:
+    if not np.isfinite(lat).all() or not np.isfinite(lon).all():
+        raise ValueError("Expected finite TD coordinates")
+    if np.max(np.abs(lat)) >= high or np.ptp(lon) > 180:
+        raise ValueError("Native TD requires nonpolar latitude belts without date-line wrap")
+
+
 class TDField:
     """One immutable model recipe and a private inference cache for one build and tier."""
 
@@ -145,10 +152,7 @@ class TDField:
 
     def sample(self, lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
         """Blend absolute elevations before extracting detail on the shared parent support."""
-        if not np.isfinite(lat).all() or not np.isfinite(lon).all():
-            raise ValueError("Expected finite TD coordinates")
-        if np.max(np.abs(lat)) >= self.grid.band_edges_deg[1] or np.ptp(lon) > 180:
-            raise ValueError("Native TD requires nonpolar latitude belts without date-line wrap")
+        check_td_domain(lat, lon, self.grid.band_edges_deg[1])
         overlap_km = self.grid.radius_km * np.radians(self.grid.overlap_deg)
         weights = self.grid.boundary_weights(lat, band_km=min(DEFAULT_BLEND_KM, 2 * overlap_km))
         active = [

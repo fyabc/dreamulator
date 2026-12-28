@@ -940,6 +940,59 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     assert rerun.output.strip() == pair.revision
 
 
+def test_joint_web_rectangle_reuses_seam_and_rejects_stale_root(
+    cube_store: TerrainPyramid, planet: Path, tmp_path: Path
+) -> None:
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.published_terrain import region_candidates
+    from dreamulator.region_joint import JointRequest, plan_joint, register_window, run_joint
+
+    request = JointRequest.model_validate(
+        {
+            "kind": "joint",
+            "world": "test",
+            "planet": "test",
+            "root": cube_store.revision,
+            "lat": 0,
+            "lon": -45,
+            "span_km": 2,
+            "span_km_y": 1,
+            "water_mode": "display",
+            "tier": "90m",
+        }
+    )
+    polar = request.model_copy(update={"lat": 70, "detail": "td"})
+    assert plan_joint(planet, polar, 1)[0].reason == "domain"
+    initial, td = plan_joint(planet, request, 1)
+    assert not initial.reason and not initial.reuse and td is None
+    assert [level.tier for level in initial.levels] == ["720m", "90m"]
+    assert all(len(level.faces) == 2 and level.transition for level in initial.levels)
+    run_joint(initial, planet, tmp_path, td)
+    manager = MapManager(tmp_path)
+    assert not region_candidates(manager, "test")["windows"]
+    first = register_window(planet, initial, tmp_path)
+    window = region_candidates(manager, "test")["windows"][first]
+    small = request.model_copy(update={"parent": window["pair"], "span_km_y": 0.5})
+    kept, td = plan_joint(planet, small, 1)
+    assert kept.reuse and not kept.reason and kept.estimate_bytes < initial.estimate_bytes
+    assert all(level.retained == level.cores for level in kept.levels)
+    run_joint(kept, planet, tmp_path, td)
+    second = register_window(planet, kept, tmp_path)
+    assert first != second
+    windows = published_windows(manager, "test")
+    assert json.loads(windows[f"windows/{second}.json"])["view"]["span_km_y"] == 0.5
+    assert f"windows/{first}.json" in windows
+    with pytest.raises(ValueError, match="water mode"):
+        plan_joint(planet, small.model_copy(update={"water_mode": "strict"}), 1)
+    with pytest.raises(ValueError, match="root has changed"):
+        plan_joint(planet, small.model_copy(update={"root": "0" * 64}), 1)
+    large = request.model_copy(update={"span_km": 100, "span_km_y": 50, "tier": "30m"})
+    over, _ = plan_joint(planet, large, 1)
+    assert over.reason == "size" and over.scale and 0 < over.scale < 1
+    reduced = large.model_copy(update={"span_km": 100 * over.scale, "span_km_y": 50 * over.scale})
+    assert plan_joint(planet, reduced, 1)[0].reason is None
+
+
 def test_display_water_crosses_coast_and_keeps_its_quality_label(
     cube_store: TerrainPyramid,
     tmp_path: Path,

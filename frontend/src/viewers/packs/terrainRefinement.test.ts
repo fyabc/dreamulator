@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkedAsset, coarseCondition } from './terrainRefinement'
 import { prepareTerrainConditions } from './terrainConditions'
-import { coveringTiles, createTerrainNoiseCache, makeTerrainPlan, square, stitchTiles, terrainNoise } from './terrainTiles'
+import { fitTerrainSpan, coveringTiles, createTerrainNoiseCache, makeTerrainPlan, square, stitchTiles, terrainNoise } from './terrainTiles'
+
+it('fits both axes without silently distorting a selection', () => {
+  expect(fitTerrainSpan(6, 4, 45, 184)).toEqual({ width: 67.5, height: 45 })
+  expect(fitTerrainSpan(300, 600, 0.1, 550)).toEqual({ width: 275, height: 550 })
+  expect(fitTerrainSpan(15, 184, 45, 184)).toBeNull()
+  expect(fitTerrainSpan(45, 184, 45, 184)).toBeNull()
+})
 
 describe('browser terrain model loading', () => {
   const base = new URL('https://example.test/models/')
