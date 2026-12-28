@@ -6,10 +6,9 @@ import math
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import map_coordinates
 
 from .cube_grid import interpolate, inverse, pixel_directions
-from .region_export import RegionWindow, region_window
+from .region_window import RegionWindow, region_window
 from .td_canvas import unit_vectors
 
 
@@ -90,6 +89,8 @@ def project_view(data: dict[str, Any], width: int, height: int) -> dict[str, np.
             for key, values in chunk.items():
                 output[key][rows] = values
             continue
+        from scipy.ndimage import map_coordinates
+
         row = (grid["north_deg"] - lat) / grid["step_deg"] - 0.5
         col = (lon - grid["west_deg"]) % 360 / grid["step_deg"] - 0.5
         size_y, size_x = native["elevation_m"].shape

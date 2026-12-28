@@ -112,7 +112,12 @@ export async function readTerrainWaterWindow(
   const response = await fetch(url, { cache: 'no-cache' })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`terrain_water_window_${response.status}`)
-  const payload = await response.blob()
+  return decodeTerrainWaterWindow(await response.blob(), planet, parent, digest, pair, allowFallback, requireStrict)
+}
+
+export async function decodeTerrainWaterWindow(
+  payload: Blob, planet: string, parent: string, digest: string, pair?: string, allowFallback = false, requireStrict = false,
+): Promise<TerrainWaterSnapshot> {
   const { sha256 } = await import('../projects/creationSnapshot')
   if (await sha256(payload) !== digest) throw new Error('terrain_water_corrupt')
   const data: TerrainWaterSnapshot = JSON.parse(await payload.text())

@@ -1,0 +1,113 @@
+import { describe, expect, it, vi } from 'vitest'
+import { jsonBlob, sha256 } from './creationSnapshot'
+import { directoryFiles, inspectProject, openCoverage, openMap, type ProjectMap, type ReadOnlyFiles } from './projectReader'
+import { WindowIndex, type WindowEntry } from './windowIndex'
+
+const planet = 'gaia'
+const base = 'maps/gaia/'
+const root = base + 'refinement/terrain-pyramid/root'
+const grid = 'a'.repeat(64)
+const pixels = 'b'.repeat(64)
+const map: ProjectMap = { planet, base, radius: 6371, width: 2, height: 1, min: -10, max: 10,
+  sea: 0, cells: 0, png: new Blob() }
+const view = { lat: 0, lon: 0, span_km: 6, span_km_y: 6 }
+
+function source(blobs: Map<string, Blob>): ReadOnlyFiles {
+  return {
+    file: vi.fn(async path => blobs.get(path)),
+    async *names(path) {
+      for (const key of blobs.keys()) if (key.startsWith(path + '/')) yield key.slice(path.length + 1)
+    },
+  }
+}
+
+async function fixture() {
+  const blobs = new Map<string, Blob>()
+  const manifest = jsonBlob({ planet, schema: 'terrain-pyramid-cube-v1', grid_id: grid, radius_km: 6371,
+    registration: 'native-eac-v1', face_pixels: 2560, pixels_sha256: pixels })
+  const parent = await sha256(manifest)
+  const dir = root + '/' + parent
+  blobs.set(root + '/current', new Blob([parent]))
+  blobs.set(dir + '/manifest.json', manifest)
+  blobs.set(base + 'terrain/truth.json', jsonBlob({ planet_id: planet, cube: {
+    sha256: pixels, face_pixels: 2560, projection: 'eac-v1' } }))
+  const proof = jsonBlob({ state: 'display', water_mode: 'display', strict_verified: false,
+    schema: 'cube-display-pair-v1', root: parent, grid_id: grid, passed: true })
+  const pair = await sha256(proof)
+  const path = dir + '/pairs/' + pair + '/manifest.json'
+  blobs.set(path, proof)
+  const data = { planet, parent, pair, schema: 'terrain-water-cube-v1', state: 'display',
+    water_mode: 'display', strict_verified: false, view, tier: '30m', requested_tier: '30m',
+    grid: { radius_km: 6371, grid_id: grid, face_pixels: 307200, projection: 'eac-v1' },
+    pixels: [270194067686], elevation_m: [1], discharge_m3s: [0], receiver_pixel: [-1], water: [null],
+    tiles: { '4/6198/1792': pair, '4/6198/1793': pair } }
+  const blob = jsonBlob(data)
+  const hash = await sha256(blob)
+  const window = dir + '/windows/' + hash + '.json'
+  blobs.set(window, blob)
+  const files = source(blobs)
+  const coverage = (await openCoverage(files, map))!
+  return { files, blobs, path, coverage, hash, window, dir, blob, data }
+}
+
+describe('read-only project coverage', () => {
+  it('pins a root and maps native addresses without further IO while panning', async () => {
+    const { coverage, files, hash, blob } = await fixture()
+    const indexed = await coverage.index(vi.fn())
+    expect(indexed.skipped).toBe(0)
+    const tree = new WindowIndex(indexed.entries, 6371)
+    vi.mocked(files.file).mockClear()
+    expect(tree.forTile('4/6198/1793')[0].digest).toBe(hash)
+    expect(tree.visible(-1, -1, 1, 1)[0].water_mode).toBe('display')
+    expect(tree.visible(100, 10, 120, 40)).toEqual([])
+    expect(files.file).not.toHaveBeenCalled()
+    expect(await coverage.snapshot(hash)).toBe(blob)
+  })
+  it('rejects root changes, bad pairs and modified content even after indexing', async () => {
+    const { blobs, coverage, hash, path, window, blob } = await fixture()
+    blobs.set(window, new Blob(['x']))
+    await expect(coverage.snapshot(hash)).rejects.toThrow('corrupt')
+    blobs.set(window, blob)
+    const pair = blobs.get(path)!
+    blobs.delete(path)
+    await expect(coverage.snapshot(hash)).rejects.toThrow('stale')
+    blobs.set(path, pair)
+    blobs.set(root + '/current', new Blob([grid]))
+    await expect(coverage.snapshot(hash)).rejects.toThrow('stale')
+  })
+  it('isolates malformed views, foreign grids and forged strict results', async () => {
+    const { blobs, coverage, dir, data } = await fixture()
+    for (const patch of [{ view: { ...view, lat: 91 } }, { grid: { ...data.grid, grid_id: pixels } },
+      { strict_verified: true }, { state: 'accepted', water_mode: undefined, strict_verified: undefined }]) {
+      const file = jsonBlob({ ...data, ...patch })
+      blobs.set(dir + '/windows/' + await sha256(file) + '.json', file)
+    }
+    const result = await coverage.index(vi.fn())
+    expect(result.skipped).toBe(4)
+    expect(result.entries).toHaveLength(1)
+  })
+  it('separates branch-only maps, forbids path traversal and validates the input scope', async () => {
+    const files = source(new Map([['world.yaml', new Blob(['metadata: {name: test}\nplanet_ids: [gaia]\nseed: {seed: 42}'])]]))
+    expect(await inspectProject(files)).toMatchObject({ seed: 42, planets: ['gaia'] })
+    await expect(openMap(files, planet, 'branch')).rejects.toThrow('inherited')
+    expect(files.file).toHaveBeenLastCalledWith('branches/branch/maps/gaia/map.yaml')
+    const getDirectoryHandle = vi.fn()
+    const handle = directoryFiles({ getDirectoryHandle } as unknown as FileSystemDirectoryHandle)
+    for (const key of ['../world.yaml', '/world.yaml', 'D:/secret', '..\\secret']) {
+      await expect(handle.file(key)).rejects.toThrow('invalid')
+    }
+    expect(getDirectoryHandle).not.toHaveBeenCalled()
+  })
+  it('deduplicates cross-date records and conservatively includes the pole', () => {
+    const entry = (lat: number, lon: number): WindowEntry => ({
+      digest: String(lat), view: { ...view, lat, lon }, tier: '30m', requested_tier: '30m',
+      fallback: null, bytes: 1, tiles: [],
+    })
+    const seam = entry(0, 179.999)
+    const pole = entry(89.999, 40)
+    const tree = new WindowIndex([seam, pole], 6371)
+    expect(tree.visible(179, -1, 181, 1)).toEqual([seam])
+    expect(tree.visible(-180, -1, -179, 1)).toEqual([seam])
+    expect(tree.visible(-130, 89, -120, 90)).toEqual([pole])
+  })
+})

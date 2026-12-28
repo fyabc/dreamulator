@@ -1,5 +1,5 @@
 import { worldMapPath } from '../projects/worldRoutes'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +17,8 @@ import { LibraryLoading, WorldPlaceholder } from '../components/world/WorldLoadi
 import FeaturedWorld from '../components/world/FeaturedWorld'
 import { loadLastWorld } from '../utils/lastWorld'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
+
+const ProjectPreview = lazy(() => import('../components/world/ProjectPreview'))
 
 const linkClass = 'atlas-tool-button'
 const deleteClass = 'min-h-11 rounded-lg px-3 text-sm text-space-error md:min-h-[38px] hover:underline focus-visible:outline focus-visible:outline-red-300 disabled:opacity-50'
@@ -88,6 +90,7 @@ export default function WorldList() {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const [expandedWorld, setExpandedWorld] = useState<string | null>(null)
+  const [preview, setPreview] = useState(false)
   const [search, setSearch] = useState('')
   const staticMode = isStaticMode()
 
@@ -139,6 +142,10 @@ export default function WorldList() {
     <header className="world-actions mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 className="atlas-page-title">{t('title.list')}</h1>
       <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="atlas-tool-button" title={t('preview.title')}
+          aria-label={t('preview.title')} onClick={() => setPreview(true)}>
+          <AtlasIcon name="folder" className="size-[18px]" />{t('preview.title')}
+        </button>
         {staticMode && <WorldImportButton restore={restore} disabled={busy || projects.isError} />}
         <Link to="/new-world" className="atlas-primary">
           <AtlasIcon name="plus" className="size-[18px]" />
@@ -146,6 +153,9 @@ export default function WorldList() {
         </Link>
       </div>
     </header>
+    {preview && <Suspense fallback={<p role="status">{t('library.loadingMap')}</p>}>
+      <ProjectPreview close={() => setPreview(false)} />
+    </Suspense>}
     <WorldImportStatus restore={restore} />
     {erase.isPending && <p role="status">{t('worldData.deleting')}</p>}
     {eraseBranch.isPending && <p role="status">{t('branches.deleting')}</p>}
