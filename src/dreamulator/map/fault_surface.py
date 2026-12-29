@@ -140,7 +140,8 @@ def fault_bands(
         else:
             basin[index] += depth * profile
             shear[index] += gain * profile
-    thinning /= np.maximum(1, support)
+    np.maximum(1, support, out=support)
+    thinning /= support
     np.minimum(shoulder, 1, out=shoulder)
     shoulder *= 0.7 * config.divergent_depth_m
     np.maximum(basin, -config.transform_leaky_basin_depth_m, out=basin)

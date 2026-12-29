@@ -1,7 +1,7 @@
 # 网格板块、地理锚定与构造演化
 
 本页展开[地质管线](geological-pipeline.md)的第 4 至 6 节，沿用章节号，便于查找参数。
-地理锚定、显式演化及 `cortial2019` 使用网格板块路径。随机世界的 `material` 快速路径另见
+显式演化及 `cortial2019` 使用网格板块路径。`material` 快速模式的自动拼接和地理锚定另见
 [连续构造地貌](tectonic-landforms.md)。两条路径都向球面质心沃罗诺伊网格（CVT）写入模拟所需的字段，
 但不能从一个格子的边界标签推回所有连续接触段。
 
@@ -132,6 +132,9 @@ fBm 具有 1/f 功率谱（Mandelbrot 1967），因此 noise 等值面——即�
 
 ### 4.4 地理锚定（geography.yaml）
 
+两种板块算法共用地理规格。下文的板块种子、逐格切分和重锚定只适用于网格路径。
+`material` 在[球面地体](tectonic-landforms.md#陆壳面积和陆缘形状)上按面积切分陆壳，不按模拟格重写归属。
+
 默认的地壳分配（§4.3）是**纯程序化**的——大陆落在哪里完全由纬度偏好 + fBm
 噪声决定，作者无法控制。对于想要固定海陆格局的世界（如演示世界），世界构建者往往已经在
 设定文档里写死了海陆格局（哪个大陆在哪、多大的洋），需要让引擎**按设定生成**。
@@ -251,7 +254,7 @@ base_freq=15）——有效半径随噪声在 ±`noise_amplitude` 内扰动，�
 score = anchor_weight · field + (1 − anchor_weight) · fBm
 ```
 
-`anchor_weight`（`config.anchor_weight`，默认 0.6）混合锚定场与 fBm 纹理；
+`anchor_weight`（网格板块默认 0.6）混合锚定场与 fBm 纹理；
 fBm 的 seed = `config.seed + 500`（确定性）。按 score 降序取前
 `land_fraction_target × N` 个 cell 为 continental，其余 oceanic。这样：
 

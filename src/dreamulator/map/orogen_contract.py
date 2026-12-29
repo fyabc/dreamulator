@@ -31,6 +31,8 @@ from scipy.spatial import cKDTree
 from dreamulator.map.paleo_sutures import polyline_geometry
 from dreamulator.map.subduction_polarity import SubductionPolarity, plate_pair, polarity_at_age
 
+from .grid_columns import cell_column, cell_edges, cell_labels
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -270,8 +272,8 @@ def contact_polarity(
     """
     cells = mesh.cells
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
-    plate_of = np.array([c.plate_id or "" for c in cells])
-    cont = np.array([c.crust_type == "continental" for c in cells])
+    plate_of = cell_labels(cells, "plate_id")
+    cont = cell_column(cells, "crust_type", object) == "continental"
     size = {p.id: len(p.cell_ids) for p in plates}
     by_id = {p.id: p for p in plates}
     tree = cKDTree(xyz)
@@ -280,9 +282,11 @@ def contact_polarity(
     out: dict[int, tuple[str, str, str]] = {}
     ocean_pairs: dict[tuple[str, str], list[float]] = {}  # (a, b), a < b -> |v_a| − |v_b|
     ocean_cells: list[tuple[int, str, str]] = []
-    for i, c in enumerate(cells):
-        if c.boundary_type != "convergent" or c.convergence_rate_cm_yr <= _MIN_RATE_CM_YR:
-            continue
+    active = (cell_column(cells, "boundary_type", object) == "convergent") & (
+        cell_column(cells, "convergence_rate_cm_yr") > _MIN_RATE_CM_YR
+    )
+    for i in np.flatnonzero(active).tolist():
+        c = cells[i]
         others = [plate_of[j] for j in c.neighbors if plate_of[j] != plate_of[i]]
         if not others:
             continue
@@ -387,9 +391,9 @@ def _contact_histories(
     """Replay the existing nearest evolution-cell transfer, including unmatched contacts."""
     cells = mesh.cells
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
-    run_dur = np.array([c.convergent_duration_my for c in cells])
-    run_km = np.array([c.convergent_run_km for c in cells])
-    total_km = np.array([c.cumulative_convergence_km for c in cells])
+    run_dur = cell_column(cells, "convergent_duration_my")
+    run_km = cell_column(cells, "convergent_run_km")
+    total_km = cell_column(cells, "cumulative_convergence_km")
     had = np.flatnonzero(run_dur > 0.0)
     empty = ContactConvergenceHistory(0.0, 0.0, 0.0, None, None, "unavailable")
     result = dict.fromkeys(ids, empty)
@@ -547,8 +551,8 @@ def escape_ratios(
     cells = mesh.cells
     n = len(cells)
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
-    plate_of = np.array([c.plate_id or "" for c in cells])
-    cont = np.array([c.crust_type == "continental" for c in cells])
+    plate_of = cell_labels(cells, "plate_id")
+    cont = cell_column(cells, "crust_type", object) == "continental"
     by_id = {p.id: p for p in plates}
     radius_cm = radius_km * 1e5
     spacing = float(np.sqrt(4.0 * np.pi * radius_km**2 / n))
@@ -562,13 +566,11 @@ def escape_ratios(
         sorted(cKDTree(xyz[members_all]).query_pairs(_SEGMENT_LINK_KM / radius_km)),
         dtype=np.int64,
     )
-    rows = np.repeat(np.arange(n), [len(c.neighbors) for c in cells])
-    cols = np.array([j for c in cells for j in c.neighbors], dtype=np.int64)
+    rows, cols = cell_edges(cells)
     w = np.arccos(np.clip(np.einsum("ij,ij->i", xyz[rows], xyz[cols]), -1.0, 1.0)) * radius_km
     graph = csr_matrix((w, (rows, cols)), shape=(n, n))
-    edge = np.array(
-        [any(plate_of[j] != plate_of[i] for j in c.neighbors) for i, c in enumerate(cells)]
-    )
+    edge = np.zeros(n, dtype=bool)
+    edge[rows[plate_of[cols] != plate_of[rows]]] = True
 
     out: dict[int, float] = {}
     for group in _union_find_groups(len(members_all), pairs.reshape(-1, 2)):
@@ -658,7 +660,7 @@ def _interface_geometry(mesh: SurfaceGrid, contract: OrogenContract) -> dict[str
                     segment.retro_plate,
                 }:
                     continue
-                common = sorted(set(mesh.regions[i]) & set(mesh.regions[j]))
+                common = sorted(map(int, set(mesh.regions[i]) & set(mesh.regions[j])))
                 if len(common) != 2:
                     raise ValueError(f"contact cells {i}, {j} must share two interface vertices")
                 a, b = common

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .cvt_mesh import fibonacci_sphere
+from .grid_columns import set_cell_column
 from .models import EulerPole, SurfaceGrid, TectonicPlate
 from .pipeline_types import TerrainPipelineConfig, lonlat_to_xyz
 from .plate_drift import fit_plate_drift
@@ -24,9 +25,9 @@ from .plate_generator import (
     plate_area_targets,
 )
 from .plate_outlines import curved_plates
-from .terrane import TerranePartition
+from .terrane import TerranePartition, triangle_area_sr
 from .terrane_assembly import TerraneSeeds, assemble_terranes, attach_terranes
-from .terrane_atlas import TerraneAtlas, locate_faces, place_crust
+from .terrane_atlas import TerraneAtlas, anchored_crust, locate_faces, place_crust
 
 if TYPE_CHECKING:
     from .terrane import MaterialMesh
@@ -52,6 +53,27 @@ class CrustSources:
     groups: np.ndarray
     is_core: np.ndarray
     names: tuple[str, ...]
+
+    def taper(self, points: np.ndarray) -> np.ndarray:
+        """Blend the outward half of axial satellites toward a wedge in the equal-area chart."""
+        seeds = self.seeds
+        selected = np.flatnonzero(~self.is_core & (seeds.parents >= 0))
+        centres = seeds.centres[selected]
+        axes = seeds.axes[selected]
+        transverse = np.cross(centres, axes)
+        host = seeds.centres[seeds.parents[selected]]
+        along = (host * axes).sum(axis=1)
+        across = (host * transverse).sum(axis=1)
+        axial = along**2 / np.maximum(along**2 + across**2, 1e-15)
+        outward = np.maximum(-(points @ axes.T) * np.sign(along), 0)
+        aspect = seeds.aspect[selected]
+        extension = outward**2 * (1 - 1 / aspect) / aspect
+        flanks = 2 * outward * abs(points @ transverse.T) / np.sqrt(aspect)
+        result = np.zeros((len(points), len(self.names)))
+        result[:, selected] = (
+            (extension - flanks) * axial / np.maximum(2 * (1 + points @ centres.T), 1e-12)
+        )
+        return result
 
 
 def continental_cores(config: TerrainPipelineConfig) -> ContinentalCores:
@@ -190,6 +212,7 @@ def crust_sources(
         np.array(aspects),
         np.array(positions),
         samples=512,
+        primary=np.array(primary),
     )
     return CrustSources(seeds, active[groups], np.array(primary), tuple(names))
 
@@ -212,8 +235,9 @@ class InitialTectonics:
 
     def assign(self, mesh: SurfaceGrid) -> tuple[list[TectonicPlate], dict[int, str]]:
         """Retain subcell plates in the continuous model even when no site samples them."""
-        for cell, source in zip(mesh.cells, self.owner, strict=True):
-            cell.crust_type = "continental" if source else "oceanic"
+        crust = np.full(len(self.owner), "oceanic", dtype=object)
+        crust[self.owner != 0] = "continental"
+        set_cell_column(mesh.cells, "crust_type", crust)
         plates = []
         mapping = {}
         for index, pole in enumerate(self.omega_rad_yr):
@@ -230,9 +254,12 @@ class InitialTectonics:
                     euler_pole=EulerPole(x=axis[0], y=axis[1], z=axis[2], omega_rad_yr=magnitude),
                 )
             )
-            for cell_id in members:
-                mapping[cell_id] = key
-                mesh.cells[cell_id].plate_id = key
+            mapping.update(dict.fromkeys(members, key))
+        set_cell_column(
+            mesh.cells,
+            "plate_id",
+            np.asarray([plate.id for plate in plates], dtype=object)[self.codes],
+        )
         return plates, mapping
 
 
@@ -283,16 +310,84 @@ def _margin_preference(
     return np.asarray(2 * shift[:, None] * np.sqrt(sources.seeds.shares * budgets[sources.groups]))
 
 
-def initialize_tectonics(config: TerrainPipelineConfig, xyz: np.ndarray) -> InitialTectonics:
-    """Fit the continuous world before sampling plate and crust ownership independently."""
-    outlines = propose_plates(config)
+def _automatic_atlas(config: TerrainPipelineConfig, fine: MaterialMesh) -> TerraneAtlas:
     cores = continental_cores(config)
     budgets = core_budgets(config, cores)
     sources = crust_sources(config, cores, budgets)
-    fine = outlines.refine(CONTACT_SPACING_KM / config.radius_km)
-    preference = _margin_preference(config, fine.vertices, sources, budgets)
+    preference = sources.taper(fine.vertices)
+    margins = _margin_preference(config, fine.vertices, sources, budgets)
+    if margins is not None:
+        preference += margins
     envelope = assemble_terranes(fine, sources.seeds, preference=preference).envelope
-    atlas = place_crust(envelope, sources, config.radius_km)
+    return place_crust(envelope, sources, config.radius_km)
+
+
+def _authored_atlas(
+    config: TerrainPipelineConfig, fine: MaterialMesh, raster: np.ndarray | None
+) -> TerraneAtlas:
+    """Cut the continuous score first. Fit source identities inside the resulting land."""
+    from .elevation_codec import lon_lat_to_pixel
+    from .geography import plate_geography_at_xyz
+    from .pipeline_types import xyz_to_lonlat
+
+    spec = config.geography
+    assert spec is not None
+    bias = None
+    if raster is not None and spec.raster_weight:
+        height, width = raster.shape
+        coordinates = np.column_stack(xyz_to_lonlat(*fine.vertices.T))
+        pixels = np.array([lon_lat_to_pixel(lon, lat, width, height) for lon, lat in coordinates])
+        bias = raster[pixels[:, 1], pixels[:, 0]]
+    _, score = plate_geography_at_xyz(fine.vertices, config, raster_bias=bias)
+    target = spec.land_fraction_target or config.target_land_fraction
+    try:
+        level = fine.threshold(score, target)
+    except ValueError:
+        if config.effective_anchor_weight < 1:
+            raise
+        tied = replace(config, anchor_weight=1 - np.finfo(float).eps ** 0.25)
+        _, score = plate_geography_at_xyz(fine.vertices, tied, raster_bias=bias)
+        level = fine.threshold(score, target)
+    partition = fine.cut(score, level)
+    land = partition.continental
+    points = partition.geometry.centres[land]
+    indices = continent_seed_indices(
+        points,
+        np.random.default_rng([config.seed, _CRUST_STREAM, 1]),
+        min(config.continent_count, len(points)),
+        strategy="farthest",
+        farthest_jitter=0,
+        sampling=None,
+    )
+    centres = points[indices]
+    mesh = partition.mesh
+    areas = triangle_area_sr(mesh.vertices[mesh.triangles[land]]) / (4 * np.pi)
+    shares = np.bincount((points @ centres.T).argmax(axis=1), weights=areas, minlength=len(centres))
+    cores = ContinentalCores(centres, shares, float(shares.sum()))
+    sources = crust_sources(config, cores, shares)
+    owner = np.zeros(len(land), dtype=np.intp)
+    owner[land] = sources.seeds.costs(points).argmin(axis=1) + 1
+    actual = np.bincount(owner[land], weights=areas, minlength=len(sources.names) + 1)[1:]
+    sources = replace(sources, seeds=replace(sources.seeds, shares=actual))
+    return anchored_crust(partition, sources, owner)
+
+
+def initialize_tectonics(
+    config: TerrainPipelineConfig, xyz: np.ndarray, *, geography_raster: np.ndarray | None = None
+) -> InitialTectonics:
+    """Fit the continuous world before sampling plate and crust ownership independently."""
+    outlines = propose_plates(config)
+    fine = outlines.refine(CONTACT_SPACING_KM / config.radius_km)
+    spec = config.geography
+    if spec and (
+        spec.features
+        or spec.hemisphere_land_bias
+        or spec.land_fraction_target
+        or (geography_raster is not None and spec.raster_weight)
+    ):
+        atlas = _authored_atlas(config, fine, geography_raster)
+    else:
+        atlas = _automatic_atlas(replace(config, geography=None) if spec else config, fine)
     omega = _fit_motion(config, fine, atlas)
     codes = atlas.plates_at(xyz)
     owner, core, reworked = atlas.sample(xyz)

@@ -9,7 +9,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
-from .cube_grid import solid_angle
+from .cube_grid import face_areas_km2
 from .display_raster import _encode_dem
 from .fold_fronts import fold_exchange, rank_exchange, shortening_fronts
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
@@ -47,13 +47,12 @@ def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -
             cap = min(np.pi, np.hypot(reach, (right - left) / 2) / radius)
             candidates = _window(centre, cap, shape)
             slots, height, across = section_load(
-                sources, row, _positions(candidates, shape), radius
+                sources, row, _positions(candidates, shape), radius, strip=(left, right)
             )
-            valid = (across >= left) & (across < right)
-            pixels.append(candidates[slots[valid]])
-            owners.append(np.full(valid.sum(), row, dtype=np.int32))
-            loads.append(height[valid])
-            directions.append(np.where(across[valid] < 0, -1, 1).astype(np.int8))
+            pixels.append(candidates[slots])
+            owners.append(np.full(len(slots), row, dtype=np.int32))
+            loads.append(height)
+            directions.append(np.where(across < 0, -1, 1).astype(np.int8))
     if not pixels:
         return Receipts(np.empty(0, int), np.empty(0, int), np.empty(0), np.empty(0))
     return Receipts(*(np.concatenate(parts) for parts in (pixels, owners, loads, directions)))
@@ -66,20 +65,27 @@ def _material_limit(surface: RidgeSurface, points: np.ndarray, pitch: float) -> 
     coast = atlas.margin_samples(pitch / radius)
     if not len(coast):
         return np.full(len(points), np.inf if atlas.source.any() else 0.0)
-    distance = cKDTree(coast).query(points)[0] * radius
-    return np.asarray(
-        np.where(
-            atlas.sources_at(points) > 0, distance * 1000 * np.tan(np.radians(_PRO_SLOPE_DEG)), 0
-        )
-    )
+    sources = surface.seafloor.mountains
+    assert sources is not None
+    slope = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG))
+    reach = float(sources.cap_m.max()) / slope
+    land = atlas.sources_at(points) > 0
+    distance = cKDTree(coast).query(points[land], distance_upper_bound=reach / radius)[0]
+    limit = np.zeros(len(points))
+    limit[land] = distance * radius * slope
+    return limit
 
 
 def _candidates(query: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """Seed a separated network in the footprint, rather than its whole bounding rectangle."""
     spacing = _FOLD_SPACING_KM / 1.5
-    cells = np.unique(np.floor(query / spacing).astype(int), axis=0)
-    offsets = np.mgrid[-1:2, -1:2].reshape(2, -1).T
-    cover = np.unique((cells[:, None] + offsets).reshape(-1, 2), axis=0)
+    cells = np.floor(query / spacing).astype(np.int64)
+    origin = cells.min(axis=0) - 1
+    stride = cells[:, 1].max() - origin[1] + 2
+    packed = np.unique((cells - origin) @ np.array([stride, 1]))
+    offsets = np.arange(-1, 2)
+    covered = np.unique(packed[:, None, None] + offsets[:, None] * stride + offsets)
+    cover = np.column_stack(np.divmod(covered, stride)) + origin
     grid: dict[tuple[int, int], list[np.ndarray]] = {}
     vertices = []
     for index in rng.permutation(len(cover) * 12):
@@ -240,7 +246,7 @@ def apply_mountains(
     points = _positions(pixel, codes.shape)
     if codes.ndim == 3:
         size = codes.shape[1]
-        area = solid_angle(pixel % size, pixel // size % size, size) * radius**2
+        area = face_areas_km2(size, radius).ravel()[pixel % (size * size)]
     else:
         area = pitch**2 * np.sqrt(np.maximum(0, 1 - points[:, 1] ** 2))
     limit = _material_limit(surface, points, pitch)
@@ -266,10 +272,14 @@ def apply_mountains(
     fronts = 0
     residual = 0.0
     if config.orogen_relief_strength > 0:
-        for code in np.unique(group):
-            selected = np.flatnonzero((group[rows] == code) & (load > 0))
-            if not len(selected):
+        eligible = np.flatnonzero(load > 0)
+        labels = group[rows[eligible]]
+        order = np.argsort(labels, kind="stable")
+        for indices in np.split(order, np.flatnonzero(np.diff(labels[order])) + 1):
+            if not len(indices):
                 continue
+            code = labels[indices[0]]
+            selected = eligible[indices]
             slots, local = np.unique(index[selected], return_inverse=True)
             change, lines = _folds(
                 surface,

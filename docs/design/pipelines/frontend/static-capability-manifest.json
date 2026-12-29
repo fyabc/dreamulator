@@ -159,7 +159,7 @@
       "static": "可（浏览器自建的模板与高度图世界运行完整五层管线，≤20 万格，地质不导出 truth；已发布世界只读）",
       "api": "可",
       "cli": "可",
-      "notes": "浏览器经 Pyodide 运行同一 Python 管线，气候计算调用共享的 TypeScript 核心。构建前按实际输出检查栅格尺寸。浏览器世界在同一标签页内切换站内页面时继续构建，刷新后需重新开始。",
+      "notes": "浏览器经 Pyodide 运行同一 Python 管线，气候计算调用共享的 TypeScript 核心。两种板块算法都能读取已有的 geography.yaml，网页不提供轮廓编辑器。构建前按实际输出检查栅格尺寸。浏览器世界在同一标签页内切换站内页面时继续构建，刷新后需重新开始。",
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "src/dreamulator/browser_build.py",
@@ -185,6 +185,7 @@
         "tests/test_world_creation.py",
         "frontend/src/climate-core/climateGrid.test.ts",
         "tests/test_map/test_elevation_import_build.py",
+        "tests/test_map/test_tectonic_initialization.py",
         "frontend/src/projects/worldCreation.test.ts",
         "frontend/src/projects/browserBuildTask.test.ts",
         "tests/test_api/test_build_jobs.py"

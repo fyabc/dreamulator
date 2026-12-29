@@ -34,7 +34,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .models import VoronoiCell
 
 # Minimum area (km²) for an enclosed water body to be treated as "ocean-like"
@@ -219,7 +223,7 @@ def classify_ocean_land(
     return land
 
 
-def compute_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.ndarray:
+def compute_land_mask(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) -> np.ndarray:
     """Land mask via ocean connectivity (flood-fill from the global ocean).
 
     The land/ocean split cannot be a bare ``elevation >= 0`` test: endorheic
@@ -240,7 +244,7 @@ def compute_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.
         Boolean land mask, shape (N,).  True = land, False = ocean.
     """
     n = len(cells)
-    is_water = [c.elevation <= sea_level_m for c in cells]
+    is_water = cell_column(cells, "elevation") <= sea_level_m
 
     visited = [False] * n
     largest: list[int] = []
@@ -363,7 +367,7 @@ def graph_distance_to_coast(
     return np.asarray(dist, dtype=np.float64), np.asarray(val) if val is not None else None
 
 
-def upgrade_large_endorheic_lakes(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> int:
+def upgrade_large_endorheic_lakes(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) -> int:
     """Reclassify large endorheic lakes as ocean-like (Caspian analogues).
 
     Procedural-world counterpart of the GSHHG size split (see
@@ -386,8 +390,8 @@ def upgrade_large_endorheic_lakes(cells: list[VoronoiCell], sea_level_m: float =
         Number of cells reclassified to "ocean".
     """
     n = len(cells)
-    is_water = np.array([c.elevation <= sea_level_m for c in cells], dtype=bool)
-    is_land = np.array([c.water_class == "land" for c in cells], dtype=bool)
+    is_water = cell_column(cells, "elevation") <= sea_level_m
+    is_land = cell_column(cells, "water_class", object) == "land"
     endorheic = is_water & is_land  # below-sea-level cells outside the global ocean
 
     visited = np.zeros(n, dtype=bool)

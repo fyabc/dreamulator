@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .distance import geodesic_bfs_with_source
+from .grid_columns import cell_column, set_cell_column
 
 if TYPE_CHECKING:
     from .models import SurfaceGrid, TectonicPlate
@@ -486,6 +487,7 @@ def compute_boundary_distance(
     """
     # BFS from all boundary cells simultaneously
     distances = [float("inf")] * mesh.num_cells
+    xyz = mesh.cell_xyz
     queue: deque[int] = deque()
 
     for cid in boundary_cell_ids:
@@ -495,12 +497,11 @@ def compute_boundary_distance(
     while queue:
         cell_id = queue.popleft()
         cell = mesh.cells[cell_id]
-        cell_xyz = np.array([cell.x, cell.y, cell.z])
+        cell_xyz = xyz[cell_id]
 
         for neighbor_id in cell.neighbors:
             if distances[neighbor_id] == float("inf"):
-                neighbor = mesh.cells[neighbor_id]
-                neighbor_xyz = np.array([neighbor.x, neighbor.y, neighbor.z])
+                neighbor_xyz = xyz[neighbor_id]
 
                 # Angular distance
                 dot = np.clip(np.dot(cell_xyz, neighbor_xyz), -1, 1)
@@ -513,8 +514,7 @@ def compute_boundary_distance(
                     queue.append(neighbor_id)
 
     # Write back to cells
-    for i, cell in enumerate(mesh.cells):
-        cell.distance_to_boundary_km = distances[i]
+    set_cell_column(mesh.cells, "distance_to_boundary_km", np.asarray(distances))
 
 
 # ---------------------------------------------------------------------------
@@ -585,14 +585,12 @@ def ridge_source_ids(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> list[i
     """The influence zone of a continuous spreading axis is not itself newborn crust."""
     from .plate_generator import uses_material_plates
 
-    axis_only = uses_material_plates(config)
-    return [
-        cell.id
-        for cell in mesh.cells
-        if cell.crust_type == "oceanic"
-        and cell.boundary_type == "divergent"
-        and (not axis_only or cell.distance_to_boundary_km == 0.0)
-    ]
+    source = (cell_column(mesh.cells, "crust_type", object) == "oceanic") & (
+        cell_column(mesh.cells, "boundary_type", object) == "divergent"
+    )
+    if uses_material_plates(config):
+        source &= cell_column(mesh.cells, "distance_to_boundary_km") == 0.0
+    return [mesh.cells[index].id for index in np.flatnonzero(source)]
 
 
 def _assign_quick_history(
@@ -608,7 +606,8 @@ def _assign_quick_history(
     from .distance import geodesic_bfs_with_source
 
     n = mesh.num_cells
-    oceanic = np.array([c.crust_type == "oceanic" for c in mesh.cells], dtype=np.bool_)
+    crust = cell_column(mesh.cells, "crust_type", object)
+    oceanic = crust == "oceanic"
     ridges = ridge_source_ids(mesh, config)
     ages = np.full(n, np.nan, dtype=np.float64)
     age_sources = np.full(n, -1, dtype=np.int32) if fields is not None else None
@@ -620,10 +619,11 @@ def _assign_quick_history(
             can_expand=lambda cid: bool(oceanic[cid]),
         )
         max_age = max(0.0, float(config.ocean_crust_max_age_myr))
+        rates = cell_column(mesh.cells, "convergence_rate_cm_yr")
         for cid, (src, distance_km) in reached.items():
             if not oceanic[cid]:
                 continue
-            rate_cm_yr = abs(float(mesh.cells[src].convergence_rate_cm_yr or 0.0))
+            rate_cm_yr = abs(float(rates[src]))
             if age_sources is not None:
                 age_sources[cid] = src
             half_rate_km_myr = max(0.05, 0.5 * rate_cm_yr) * 10.0
@@ -636,19 +636,16 @@ def _assign_quick_history(
 
         capture_source_field(fields, "boundaries.age_source_cell_id", age_sources)
         capture_source_field(fields, "boundaries.age_myr", ages)
-    for cid, age in enumerate(ages):
-        if np.isfinite(age):
-            mesh.cells[cid].crust_age_myr = float(age)
+    existing = cell_column(mesh.cells, "crust_age_myr")
+    set_cell_column(mesh.cells, "crust_age_myr", np.where(np.isfinite(ages), ages, existing))
 
     # Margin types and ages on continental coast cells.
-    for _cid, cell in enumerate(mesh.cells):
-        if cell.crust_type != "continental":
-            if cell.convergent_duration_my > 0.0:
-                cell.orogen_age_myr = float(cell.convergent_duration_my)
-            continue
-        if cell.convergent_duration_my > 0.0:
-            cell.orogen_age_myr = float(cell.convergent_duration_my)
-        ocean_neighbours = [nb for nb in cell.neighbors if mesh.cells[nb].crust_type == "oceanic"]
+    duration = cell_column(mesh.cells, "convergent_duration_my")
+    existing = cell_column(mesh.cells, "orogen_age_myr")
+    set_cell_column(mesh.cells, "orogen_age_myr", np.where(duration > 0.0, duration, existing))
+    for index in np.flatnonzero(crust == "continental"):
+        cell = mesh.cells[index]
+        ocean_neighbours = [nb for nb in cell.neighbors if oceanic[nb]]
         if not ocean_neighbours:
             continue
         across = [

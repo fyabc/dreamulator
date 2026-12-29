@@ -33,6 +33,38 @@ Braun–Willett 的线性更新在下游基岩高于上游基岩时可能产生�
 Landlab 的 `StreamPowerEroder` 提供 `erode_flooded_nodes` 以声明淹没格的处理；
 其文档也要求瞬态解核对时间步收敛。共用核的复用以这些适用条件为接口约束。
 
+## 一次搬运中的沉积和输出
+
+在固定的单向排水图上，每格的来沙量等于本格剥蚀量加所有直接上游格的输出量。应先将各格的厚度乘以实际面积，
+再合并体积。直接累加厚度会在格子大小不等的球面网格上破坏收支。
+
+设来沙体积为 $L$，溢流面以下可容纳的体积为 $C$。一次搬运可以用 $D=LC/(L+C)$ 估计沉积量；
+任一项为零时取零。这个经验近似保证 $0\le D\le\min(L,C)$，余量 $L-D$ 传给下游。来沙不足时沉积受供给限制，
+来沙充足时沉积受空间限制。它没有求解含沙浓度、颗粒沉速或再次冲刷，不能从中推断真实的湖泊寿命。
+
+单向排水图只给出沿程输运，不能确定沉积带的宽度。对共享溢流面的相邻洼地格，可以用剩余填深之差近似横向输运的驱动力。
+设格子 $i$ 的面积为 $A_i$，泥沙体积为 $V_i$，剩余可容纳体积为 $R_i$，则剩余填深是 $r_i=R_i/A_i$。
+若只在一条共边两侧交换，使两格填深相等所需的有符号体积为 $(r_j-r_i)/(1/A_i+1/A_j)$，正值表示从 $i$ 流向 $j$。
+先将它限制在 $[-\min(V_j,R_i),\min(V_i,R_j)]$ 内，再取四分之一作为实际交换量。这样即使四条边同时转出或转入，
+也不会透支泥沙或超过容量。每条边两端的体积变化大小相等、符号相反。若两格的溢流面不同，填深差不等于床面高差。
+
+在等面积、平底且没有触发限幅的方格上，每步每个邻格的权重为八分之一，沿每个轴的方差增加四分之一格的平方。
+因此 16 步对应的单轴标准差为两个格距。这是控制沉积带宽度的数值近似，不代表实测扩散距离或演化时间。
+
+把所有格相加，内部输运项相互抵消，剥蚀量等于沉积量与越过边界的输出量之和。
+卸载导致的地壳回弹改变高程，但不提供可搬运的颗粒。若再把高程改变量插值到另一套网格，或限制其不能穿过海面，
+原网格的体积等式不能证明输出网格也守恒。后者需要按实际面积另算残差。
+
+## 湖盆铺积与河流漫滩
+
+泥沙经过哪些格子与泥沙最终沉在哪里是两个问题。填洼面上的一条排水路径可以把入流送到溢口，但路径经过的格子并不等于沉积区。若把所有截留量留在这条路径上，即使各格都不高于溢流面，也可能在盆底堆出高于两侧的狭长土埂。
+
+Gailleton 等（2024）在 CHONK 的第 4.1.5 节采用简化的湖底铺积模型。以下是按统一填充比例分配体积的推导。设一个连通水体的水面为 $H$，第 $i$ 格床面为 $z_i$，水深为 $d_i=\max(H-z_i,0)$，容量为 $C=\sum_i A_i d_i$。已知本次截留体积 $0\le D\le C$，当 $C>0$ 时取 $f=D/C$，每格沉积厚度为 $f d_i$。体积之和正好是 $D$。在水面以下，新床面为 $(1-f)z_i+fH$，两格原有高差缩小为原来的 $1-f$ 倍，深浅次序不会反转。此性质只适用于同一水面下的原计算格，不是后续回弹、重采样或重新排水的保证。溢流面给出可能淹没的上限，并不证明洼地实际蓄满水。
+
+goSPL 的内陆洼地模型区分两种情形。小或浅的洼地从低处向上填。大而深的洼地按目标水位下的深度分配一部分泥沙，另一部分留在入水口附近，然后在盆内扩散并校核体积。入口附近的堆积可表示三角洲前伸。只有流路而没有水深、来沙粒径和入口信息时，不能反推各部分的真实比例。
+
+河流漫滩是另一种过程。Cabezas 等（2010）在西班牙埃布罗河中游一次漫滩洪水中发现，河道与滩地的形态以及局部微地形会影响沉积的空间分布。漫滩范围需要结合洪水位和连通性确定；把所有低海拔地面合并成同一个沉积面，会越过不被淹没的分水岭。
+
 ## 支谷纵剖面的尺度
 
 当侵蚀速率近似正比于汇水面积的 $m$ 次方和坡度，且沿程抬升与侵蚀效率均匀时，稳态坡度与 $A^{-m}$ 成正比。
@@ -47,6 +79,9 @@ Landlab 的 `StreamPowerEroder` 提供 `erode_flooded_nodes` 以声明淹没格�
 
 参考资料：
 
+- Gailleton, B. 等（2024）。CHONK 1.0，第 4.1.5 节讨论湖底铺积。*Geoscientific Model Development*，doi:10.5194/gmd-17-71-2024。
+- goSPL 技术手册，*Inland depressions & deposition*，第 2026.7.14 版，`tech_guide/dep` 介绍盆内沉积分布与入口偏置。
+- Cabezas, A. 等（2010）。*Spatial variability in floodplain sedimentation*。*Hydrology and Earth System Sciences*，doi:10.5194/hess-14-1655-2010。
 - Braun, J. & Willett, S. D. (2013). A very efficient O(n), implicit and parallel method to solve the stream power equation governing fluvial incision and landscape evolution. *Geomorphology*, 180–181, 170–179. doi:10.1016/j.geomorph.2012.10.008。
 - Perron, J. T. & Royden, L. (2013). An integral approach to bedrock river profile analysis. *Earth Surface Processes and Landforms*. doi:10.1002/esp.3302。
 - Roering, J. J., Kirchner, J. W. & Dietrich, W. E. (1999). Evidence for nonlinear, diffusive sediment transport on hillslopes and implications for landscape morphology. *Water Resources Research*, 35(3), 853–870. doi:10.1029/1998WR900090。

@@ -1,18 +1,10 @@
 """Authored geography — continent anchoring via a land-bias field.
 
 Worldbuilding settings (e.g. the demo world's ``geography.yaml``) name landmasses and
-oceans anchored to lon/lat.  This module turns that spec into a per-cell
-**land-bias field** on the CVT mesh ([-1, 1]: positive = land, negative =
-ocean) which ``plate_generator.assign_crust_types`` consumes through a global
-threshold instead of its usual per-plate random fractions.
-
-Design precedent (see roadmap / plan): Gleba's custom landmass-probability-map
-import; Azgaar's heightmap templates.  Without a spec, the pipeline behaves
-exactly as before (per-plate fractions).
-
-Determinism: all randomness derives from ``config.seed`` offsets (mesh=seed,
-plates=seed+1, geography noise=seed+500), so the initial crust assignment and
-the post-tectonics re-anchor produce identical land patterns.
+oceans anchored to lon/lat. Both plate algorithms evaluate the same seeded
+land-bias field (positive for land, negative for ocean). Grid tectonics
+assigns crust to simulation cells, while Material cuts the spherical mesh
+at the requested crust area. Terrain overlays do not affect either partition.
 """
 
 from __future__ import annotations
@@ -604,7 +596,7 @@ def plate_geography_at_xyz(
         raster_bias,
         feature_noise_seed(int(config.seed)),
     )
-    weight = float(np.clip(config.anchor_weight, 0.0, 1.0))
+    weight = float(np.clip(config.effective_anchor_weight, 0.0, 1.0))
     return field, _land_score(px, py, pz, field, config.seed, weight)
 
 
@@ -633,7 +625,7 @@ def compute_geography_land_mask(
 
     n = len(mesh.cells)
 
-    weight = config.anchor_weight if anchor_weight is None else anchor_weight
+    weight = config.effective_anchor_weight if anchor_weight is None else anchor_weight
     weight = float(min(max(weight, 0.0), 1.0))
     target_fraction = spec.land_fraction_target or config.target_land_fraction
 

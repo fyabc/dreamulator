@@ -9,13 +9,12 @@ moments gives the true spherical area mean and standard deviation.
 from __future__ import annotations
 
 import hashlib
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .models import sanitize_nonfinite
+from .grid_columns import cell_column, set_cell_column
 
 if TYPE_CHECKING:
     from .models import SurfaceGrid
@@ -144,15 +143,9 @@ def sample_truth_to_mesh(
 def truth_mesh_sha256(mesh: SurfaceGrid) -> str:
     """Hash the elevation/relief/peak columns the truth derivation changed."""
     digest = hashlib.sha256()
-    for values in (
-        [cell.elevation for cell in mesh.cells],
-        [cell.relief_std_m if cell.relief_std_m is not None else math.nan for cell in mesh.cells],
-        [
-            cell.peak_elevation_m if cell.peak_elevation_m is not None else math.nan
-            for cell in mesh.cells
-        ],
-    ):
-        digest.update(np.asarray(sanitize_nonfinite(values), dtype=np.float64).tobytes())
+    for name in ("elevation", "relief_std_m", "peak_elevation_m"):
+        values = cell_column(mesh.cells, name)
+        digest.update(np.where(np.isfinite(values), values, np.nan).tobytes())
     return digest.hexdigest()
 
 
@@ -171,20 +164,17 @@ def apply_truth_stats(
     """
     from .water_bodies import compute_land_mask
 
-    for cell, value in zip(mesh.cells, stats.elevation, strict=True):
-        cell.elevation = float(value)
-    land = np.asarray(compute_land_mask(mesh.cells, sea_level_m), dtype=bool)
-    for i, cell in enumerate(mesh.cells):
-        cell.water_class = "land" if land[i] else "ocean"
-        if land[i]:
-            cell.relief_std_m = float(stats.relief_std[i])
-            peak = float(stats.peak[i])
-            if preserve_island_peaks and cell.island_peak_m is not None:
-                peak = max(peak, float(cell.island_peak_m))
-            cell.peak_elevation_m = peak
-        else:
-            cell.relief_std_m = None
-            cell.peak_elevation_m = None
+    set_cell_column(mesh.cells, "elevation", stats.elevation)
+    land = compute_land_mask(mesh.cells, sea_level_m)
+    set_cell_column(
+        mesh.cells, "water_class", np.take(np.array(["ocean", "land"], dtype=object), land)
+    )
+    set_cell_column(mesh.cells, "relief_std_m", np.where(land, stats.relief_std, np.nan))
+    peak = stats.peak
+    if preserve_island_peaks:
+        islands = cell_column(mesh.cells, "island_peak_m")
+        peak = np.where(islands > peak, islands, peak)
+    set_cell_column(mesh.cells, "peak_elevation_m", np.where(land, peak, np.nan))
 
 
 def coast_report(

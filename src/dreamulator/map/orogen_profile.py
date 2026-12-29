@@ -22,6 +22,8 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
+from .grid_columns import cell_column, cell_edges, cell_labels
+
 if TYPE_CHECKING:
     from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.orogen_contract import OrogenContract
@@ -209,8 +211,7 @@ def orogen_relief(
         trace["smoothed_km"] = smooth
     smooth_of = dict(zip(src.tolist(), smooth.tolist(), strict=True))
 
-    rows = np.repeat(np.arange(n), [len(c.neighbors) for c in cells])
-    cols = np.array([j for c in cells for j in c.neighbors], dtype=np.int64)
+    rows, cols = cell_edges(cells)
     w = np.arccos(np.clip(np.einsum("ij,ij->i", xyz[rows], xyz[cols]), -1.0, 1.0)) * radius_km
     graph = csr_matrix((w, (rows, cols)), shape=(n, n))
     # Each land-crust cell takes the highest profile over all segments, each measured
@@ -222,8 +223,8 @@ def orogen_relief(
     sp = float(np.tan(np.radians(_PRO_SLOPE_DEG)))  # km per km
     sr = float(np.tan(np.radians(_RETRO_SLOPE_DEG)))
     half_inv = 0.5 * (1.0 / sp + 1.0 / sr)  # triangle area = P² · half_inv
-    plate_arr = np.array([c.plate_id or "" for c in cells])
-    land_crust = np.array([c.crust_type != "oceanic" for c in cells])
+    plate_arr = cell_labels(cells, "plate_id")
+    land_crust = cell_column(cells, "crust_type", object) != "oceanic"
     seg_src: dict[str, list[int]] = {}
     for b in src:
         seg_src.setdefault(seg_of[int(b)].id, []).append(int(b))

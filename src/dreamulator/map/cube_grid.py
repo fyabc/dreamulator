@@ -5,9 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import sys
 from bisect import bisect_right
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
+from functools import lru_cache
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
@@ -76,6 +80,15 @@ def _triangle(first: np.ndarray, second: np.ndarray, third: np.ndarray) -> np.nd
     return np.asarray(2 * np.arctan2(numerator, denominator))
 
 
+def _quadrilateral(
+    top_left: np.ndarray, top_right: np.ndarray, bottom_left: np.ndarray, bottom_right: np.ndarray
+) -> np.ndarray:
+    return np.asarray(
+        _triangle(top_left, top_right, bottom_right)
+        + _triangle(top_left, bottom_right, bottom_left)
+    )
+
+
 def solid_angle(col: int | np.ndarray, row: int | np.ndarray, size: int) -> np.ndarray:
     """Cell areas in steradians, identical on each face. Multiply by radius squared."""
     if (
@@ -90,10 +103,44 @@ def solid_angle(col: int | np.ndarray, row: int | np.ndarray, size: int) -> np.n
     top_right = direction(0, (col + 1) / size, row / size)
     bottom_left = direction(0, col / size, (row + 1) / size)
     bottom_right = direction(0, (col + 1) / size, (row + 1) / size)
-    return np.asarray(
-        _triangle(top_left, top_right, bottom_right)
-        + _triangle(top_left, bottom_right, bottom_left)
-    )
+    return _quadrilateral(top_left, top_right, bottom_left, bottom_right)
+
+
+_area_tables: ContextVar[dict[tuple[int, float], np.ndarray] | None] = ContextVar(
+    "cube_area_tables", default=None
+)
+
+
+@contextmanager
+def shared_face_areas() -> Iterator[None]:
+    """Share read-only area tables within a single terrain build."""
+    token = _area_tables.set({})
+    try:
+        yield
+    finally:
+        _area_tables.reset(token)
+
+
+def face_areas_km2(size: int, radius: float) -> np.ndarray:
+    tables = _area_tables.get()
+    key = (size, radius)
+    if tables is not None and key in tables:
+        return tables[key]
+    columns = np.arange(size + 1) / size
+    areas = np.empty((size, size))
+    for start in range(0, size, 64):
+        stop = min(size, start + 64)
+        nodes = direction(0, columns, np.arange(start, stop + 1)[:, None] / size)
+        areas[start:stop] = (
+            _quadrilateral(nodes[:-1, :-1], nodes[:-1, 1:], nodes[1:, :-1], nodes[1:, 1:])
+            * radius**2
+        )
+    if not abs(areas.sum() * 6 / (4 * np.pi * radius**2) - 1) < 1e-12:
+        raise ValueError("Invalid cube surface area")
+    if tables is not None:
+        areas.setflags(write=False)
+        tables[key] = areas
+    return areas
 
 
 class Edge(IntEnum):
@@ -182,25 +229,34 @@ def interpolate(
     coordinates: np.ndarray,
     size: int,
     sample: Callable[[np.ndarray], np.ndarray],
+    *,
+    channels: int | None = None,
 ) -> np.ndarray:
     """Bilinear samples in the local face frame with stencils rotated over seams."""
-    col, row = np.moveaxis(coordinates * size, -1, 0)
-    result = np.empty(faces.shape)
-    for face in np.unique(faces):
-        mask = faces == face
-        left = np.floor(col[mask] - 0.5).astype(np.int64)
-        top = np.floor(row[mask] - 0.5).astype(np.int64)
-        offset = col[mask] - 0.5 - left
-        down = row[mask] - 0.5 - top
-        elevation = np.zeros(len(left))
-        for horizontal, vertical in ((0, 0), (0, 1), (1, 0), (1, 1)):
-            side, across, along = unfolded_pixels(
-                int(face), size, left + horizontal, top + vertical
+    if size < 1 or np.any((faces < 0) | (faces >= 6)):
+        raise ValueError("Invalid face or size")
+    shape = faces.shape
+    faces = faces.ravel().astype(np.int64, copy=False)
+    col, row = (coordinates.reshape(-1, 2) * size).T
+    trailing = () if channels is None else (channels,)
+    left = np.floor(col - 0.5).astype(np.int64)
+    top = np.floor(row - 0.5).astype(np.int64)
+    offset = col - 0.5 - left
+    down = row - 0.5 - top
+    border = np.flatnonzero((left < 0) | (top < 0) | (left + 1 >= size) | (top + 1 >= size))
+    strips = [(int(side), border[faces[border] == side]) for side in np.unique(faces[border])]
+    base = (faces * size + top) * size + left
+    result = np.zeros((len(left), *trailing))
+    for horizontal, vertical in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        address = base + vertical * size + horizontal
+        for side, ids in strips:
+            target, across, along = unfolded_pixels(
+                side, size, left[ids] + horizontal, top[ids] + vertical
             )
-            weight = (offset if horizontal else 1 - offset) * (down if vertical else 1 - down)
-            elevation += weight * sample((side * size + along) * size + across)
-        result[mask] = elevation
-    return result
+            address[ids] = (target * size + along) * size + across
+        weight = (offset if horizontal else 1 - offset) * (down if vertical else 1 - down)
+        result += (weight[:, None] if channels is not None else weight) * sample(address)
+    return result.reshape((*shape, *trailing))
 
 
 def cap_candidates(center: np.ndarray, angle: float, size: int) -> Iterator[np.ndarray]:
@@ -232,17 +288,59 @@ def cap_candidates(center: np.ndarray, angle: float, size: int) -> Iterator[np.n
             yield cells
 
 
+@lru_cache(maxsize=8)
+def _pixel_tangents(size: int) -> np.ndarray:
+    return np.asarray(np.tan(((np.arange(size) + 0.5) / size - 0.5) * (np.pi / 2)))
+
+
+def _directions(ids: np.ndarray, tangent: np.ndarray) -> np.ndarray:
+    size = len(tangent)
+    vectors = np.empty((len(ids), 3))
+    for index, pixel in enumerate(ids):
+        face = pixel // (size * size)
+        horizontal = tangent[pixel % size]
+        vertical = tangent[pixel // size % size]
+        squared = 0.0
+        for axis in range(3):
+            component = (
+                FRAMES[face, 0, axis]
+                + horizontal * FRAMES[face, 1, axis]
+                + vertical * FRAMES[face, 2, axis]
+            )
+            vectors[index, axis] = component
+            squared += component * component
+        norm = math.sqrt(squared)
+        for axis in range(3):
+            vectors[index, axis] /= norm
+    return vectors
+
+
+if sys.platform != "emscripten":
+    from numba import njit
+
+    _directions = njit(cache=True)(_directions)
+
+
 def pixel_directions(ids: np.ndarray, size: int) -> np.ndarray:
     """Return cube-frame directions for a batch of flat pixel IDs."""
-    if size < 1 or ids.ndim != 1 or np.any((ids < 0) | (ids >= 6 * size**2)):
+    if (
+        size < 1
+        or ids.ndim != 1
+        or ids.dtype.kind not in "iu"
+        or np.any((ids < 0) | (ids >= 6 * size**2))
+    ):
         raise ValueError("Invalid cube pixel addresses")
-    faces, local = np.divmod(ids, size**2)
-    rows, cols = np.divmod(local, size)
-    vectors = np.empty((len(ids), 3))
-    for face in np.unique(faces):
-        mask = faces == face
-        vectors[mask] = direction(int(face), (cols[mask] + 0.5) / size, (rows[mask] + 0.5) / size)
-    return vectors
+    if size > DEFAULT_FACE_PIXELS or sys.platform == "emscripten":
+        faces, local = np.divmod(ids, size**2)
+        rows, cols = np.divmod(local, size)
+        vectors = np.empty((len(ids), 3))
+        for face in np.unique(faces):
+            mask = faces == face
+            vectors[mask] = direction(
+                int(face), (cols[mask] + 0.5) / size, (rows[mask] + 0.5) / size
+            )
+        return vectors
+    return np.asarray(_directions(ids.astype(np.int64, copy=False), _pixel_tangents(size)))
 
 
 def pixel_stencils(ids: np.ndarray, size: int) -> np.ndarray:

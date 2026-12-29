@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import GridColumns, cell_column
+
 if TYPE_CHECKING:
     from .models import SurfaceGrid
 
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
 def priority_flood_fill(
     elevation: np.ndarray,
     is_land: np.ndarray,
-    neighbors: list[list[int]],
+    neighbors: list[list[int]] | np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Priority-flood depression fill (Barnes et al. 2014).
 
@@ -66,7 +68,7 @@ def priority_flood_fill(
 def detect_closed_basins(
     elevation: np.ndarray,
     sea_level: float,
-    neighbors: list[list[int]],
+    neighbors: list[list[int]] | np.ndarray,
 ) -> np.ndarray:
     """Detect closed below-sea-level depressions (endorheic lakes).
 
@@ -122,7 +124,12 @@ def mark_closed_basin_lakes(mesh: SurfaceGrid, sea_level_m: float) -> int:
     """
     if mesh.num_cells == 0:
         return 0
-    elevation = np.array([c.elevation for c in mesh.cells], dtype=np.float64)
+    elevation = cell_column(mesh.cells, "elevation")
+    if isinstance(mesh.cells, GridColumns):
+        lakes = mesh.cells.column("is_lake")
+        additions = detect_closed_basins(elevation, sea_level_m, mesh.cells.neighbors) & ~lakes
+        lakes[additions] = True
+        return int(additions.sum())
     neighbors = [c.neighbors for c in mesh.cells]
     is_lake = detect_closed_basins(elevation, sea_level_m, neighbors)
     marked = 0

@@ -74,6 +74,8 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 
+from .grid_columns import GridColumns, cell_column, cell_edges, set_cell_column
+
 if TYPE_CHECKING:
     from .models import SurfaceGrid, VoronoiCell
     from .pipeline_types import TerrainPipelineConfig
@@ -121,8 +123,9 @@ def _edge_angles(mesh: SurfaceGrid, rows: np.ndarray, cols: np.ndarray) -> np.nd
     return angles
 
 
-def _adjacency_graph(mesh: SurfaceGrid) -> tuple[csr_matrix, np.ndarray]:
-    """Symmetric adjacency CSR and per-cell mean neighbour angle in radians."""
+def _symmetric_edges(mesh: SurfaceGrid) -> tuple[np.ndarray, np.ndarray]:
+    if isinstance(mesh.cells, GridColumns):
+        return cell_edges(mesh.cells)
     rows: list[int] = []
     cols: list[int] = []
     seen: set[tuple[int, int]] = set()
@@ -136,8 +139,14 @@ def _adjacency_graph(mesh: SurfaceGrid) -> tuple[csr_matrix, np.ndarray]:
             cols.append(j)
             rows.append(j)
             cols.append(i)
+    return np.asarray(rows, dtype=int), np.asarray(cols, dtype=int)
+
+
+def _adjacency_graph(mesh: SurfaceGrid) -> tuple[csr_matrix, np.ndarray]:
+    """Symmetric adjacency CSR and per-cell mean neighbour angle in radians."""
+    rows, cols = _symmetric_edges(mesh)
     n = len(mesh.cells)
-    dists = _edge_angles(mesh, np.asarray(rows, dtype=int), np.asarray(cols, dtype=int))
+    dists = _edge_angles(mesh, rows, cols)
     graph = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(n, n)).tocsr()
     edge_dist = coo_matrix((dists, (rows, cols)), shape=(n, n)).tocsr()
     deg = np.asarray(graph.sum(axis=1)).ravel()
@@ -194,10 +203,12 @@ def apply_polar_ice_sheets(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> 
         return getattr(c, "ice_thickness_m", None) or 0.0
 
     # the unloaded bed: surface minus ice, plus the depression the ice had caused
-    old_ice = np.array([_old_ice(c) for c in mesh.cells], dtype=np.float64)
-    bed = np.array([c.elevation for c in mesh.cells], dtype=np.float64) - old_ice * (
-        1.0 - ICE_LOAD_DEPRESSION
-    )
+    if isinstance(mesh.cells, GridColumns):
+        thickness = mesh.cells.column("ice_thickness_m")
+        old_ice = np.where(np.isnan(thickness), 0.0, thickness)
+    else:
+        old_ice = np.array([_old_ice(c) for c in mesh.cells], dtype=np.float64)
+    bed = cell_column(mesh.cells, "elevation") - old_ice * (1.0 - ICE_LOAD_DEPRESSION)
     land = bed > 0.0
 
     # ---- Thermal gate: annual-mean insolation ----
@@ -206,17 +217,15 @@ def apply_polar_ice_sheets(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> 
         * config.stellar_luminosity_sol
         / max(config.orbital_distance_au, 1e-6) ** 2
     )
-    lat_rad = np.radians(np.array([c.lat for c in mesh.cells]))
+    lat_rad = np.radians(mesh.cell_lat)
     qbar = annual_mean_insolation(lat_rad, config.axial_tilt_deg, solar_constant)
     qbar_eq = float(qbar[np.argmin(np.abs(lat_rad))])
     cold = qbar < config.ice_sheet_insolation_fraction * qbar_eq
     eligible = land & cold
     if not np.any(eligible):
-        for c in mesh.cells:
-            c.ice_thickness_m = None
+        set_cell_column(mesh.cells, "ice_thickness_m", np.full(n, np.nan))
         if old_ice.any():
-            for c, b in zip(mesh.cells, bed, strict=True):
-                c.elevation = float(b)
+            set_cell_column(mesh.cells, "elevation", bed)
         return stats
 
     # ---- Maritime proxy: distance to the nearest sea (dome/cap split) ----
@@ -273,13 +282,8 @@ def apply_polar_ice_sheets(mesh: SurfaceGrid, config: TerrainPipelineConfig) -> 
     dome_mask = dome_zone & (ice > 0.0)
     if dome_mask.any():
         stats["dome_mean_surface_m"] = float(surface[dome_mask].mean())
-    for i, c in enumerate(mesh.cells):
-        if ice[i] > 0.0:
-            c.ice_thickness_m = float(ice[i])
-            c.elevation = float(surface[i])
-        else:
-            c.ice_thickness_m = None
-            c.elevation = float(bed[i])
+    set_cell_column(mesh.cells, "ice_thickness_m", np.where(ice > 0, ice, np.nan))
+    set_cell_column(mesh.cells, "elevation", np.where(ice > 0, surface, bed))
 
     logger.info(
         "  Polar ice: %d dome cells (peak %.0f m, mean surface %.0f m), %d cap cells "

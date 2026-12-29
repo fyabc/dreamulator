@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import ndtr
 
+from .grid_columns import cell_column
 from .orogen_contract import (
     _RUN_TRANSFER_KM,
     DEFAULT_BREAKOFF_MY,
@@ -145,6 +146,25 @@ def _histories(
     return retained, escape
 
 
+def _distributed_section(
+    retained: np.ndarray, collision: np.ndarray, limit: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Share collision strain with the hinterland at fixed Airy cross-sectional area."""
+    front = np.tan(np.radians(_PRO_SLOPE_DEG))
+    rear = np.tan(np.radians(_RETRO_SLOPE_DEG))
+    half = 0.5 / front + 0.5 / rear
+    area = retained * _REFERENCE_CRUST_KM / _AIRY_THICKENING_PER_ELEVATION
+    peak = np.minimum(np.sqrt(area / half), limit)
+    plateau = np.divide(
+        np.maximum(0, area - peak**2 * half), limit, out=np.zeros_like(area), where=limit > 0
+    )
+    width = 2 * (half * peak + plateau)
+    strain = np.divide(retained, width, out=np.zeros_like(area), where=collision & (width > 0))
+    scale = np.sqrt(1 + strain / (2 * rear * half))
+    peak /= scale
+    return peak, peak / front, plateau * scale, (1 + strain) * peak / rear
+
+
 def mountain_sources(
     mesh: SurfaceGrid,
     contacts: ContactRegister,
@@ -174,8 +194,8 @@ def mountain_sources(
     rate = np.add.reduceat(lengths * contacts.closing_cm_yr[rows], starts) / length
     retained, escape = _histories(mesh, contract, config, centre, upper, lower, collision, rate)
     toe = np.zeros_like(length)
-    ocean = np.array([cell.crust_type == "oceanic" for cell in mesh.cells])
-    plates = np.array([cell.plate_id for cell in mesh.cells])
+    ocean = cell_column(mesh.cells, "crust_type", object) == "oceanic"
+    plates = cell_column(mesh.cells, "plate_id", object)
     sites = mesh.cell_xyz
     for code in np.unique(lower[~collision]):
         index = np.flatnonzero((lower == code) & ~collision)
@@ -190,16 +210,9 @@ def mountain_sources(
         collision, collision_cap_m(config.gravity_m_s2), andean_cap_m(config.gravity_m_s2)
     )
     limit = np.maximum(0, cap - config.continental_elevation_m) / 1000
-    front = np.tan(np.radians(_PRO_SLOPE_DEG))
-    rear = np.tan(np.radians(_RETRO_SLOPE_DEG))
-    half = 0.5 / front + 0.5 / rear
-    area = retained * _REFERENCE_CRUST_KM / _AIRY_THICKENING_PER_ELEVATION
-    peak = np.minimum(np.sqrt(area / half), limit)
-    plateau = np.divide(
-        np.maximum(0, area - peak**2 * half), limit, out=np.zeros_like(area), where=limit > 0
-    )
-    toe[collision] = -peak[collision] / front
-    spread = _angular_spread(centre, normal, length, peak / rear, lower, upper, config.radius_km)
+    peak, front, plateau, rear = _distributed_section(retained, collision, limit)
+    toe[collision] = -front[collision]
+    spread = _angular_spread(centre, normal, length, rear, lower, upper, config.radius_km)
     return MountainSources(
         first,
         stop,
@@ -214,9 +227,9 @@ def mountain_sources(
         toe,
         cap,
         peak * 1000,
-        peak / front,
+        front,
         plateau,
-        peak / rear,
+        rear,
         spread,
     )
 
@@ -226,21 +239,30 @@ def section_load(
     row: int,
     points: np.ndarray,
     radius_km: float,
+    *,
+    strip: tuple[float, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Integrate a finite section with lateral transport through a bend."""
     centre, normal = sources.centre[row], sources.normal[row]
     tangent = np.cross(normal, centre)
     across = radius_km * np.arcsin(np.clip(points @ normal, -1, 1))
-    along = radius_km * np.arctan2(points @ tangent, points @ centre)
-    width = np.hypot(_REFERENCE_CRUST_KM, across * sources.angular_spread[row])
-    half = sources.length_km[row] / 2
     end = sources.extent_km[row]
     valid = (across > sources.toe_km[row]) & (across < end)
-    slots = np.flatnonzero(valid & (abs(along) < half + 4 * width))
+    if strip is not None:
+        valid &= (across >= strip[0]) & (across < strip[1])
+    selected = np.flatnonzero(valid)
+    inside = points[selected]
+    along = radius_km * np.arctan2(inside @ tangent, inside @ centre)
+    width = np.hypot(_REFERENCE_CRUST_KM, across[selected] * sources.angular_spread[row])
+    half = sources.length_km[row] / 2
+    active = np.flatnonzero(abs(along) < half + 4 * width)
+    slots = selected[active]
     inland = across[slots] - sources.toe_km[row]
     rise = np.minimum(1, inland / sources.front_km[row])
     fall = (end - across[slots]) / sources.rear_km[row]
-    mass = ndtr((along[slots] + half) / width[slots]) - ndtr((along[slots] - half) / width[slots])
+    mass = ndtr((along[active] + half) / width[active]) - ndtr(
+        (along[active] - half) / width[active]
+    )
     return slots, sources.peak_m[row] * mass * np.minimum(rise, fall), across[slots]
 
 
@@ -252,8 +274,8 @@ def native_mountains(
     """Supply the native terrain stages with the load resolved later on the raster."""
     sites = mesh.cell_xyz
     tree = cKDTree(sites)
-    plates = np.asarray([cell.plate_id for cell in mesh.cells])
-    land = np.asarray([cell.crust_type != "oceanic" for cell in mesh.cells])
+    plates = cell_column(mesh.cells, "plate_id", object)
+    land = cell_column(mesh.cells, "crust_type", object) != "oceanic"
     load = np.zeros(len(sites))
     capacity = np.zeros_like(load)
     for row in np.flatnonzero(sources.peak_m > 0):

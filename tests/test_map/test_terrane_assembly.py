@@ -20,6 +20,17 @@ def frames():
     )
 
 
+def test_satellites_continue_tips_but_primary_assembly_is_unchanged():
+    data = frames()
+    data["positions"][-1] = 0.0
+    original = attach_terranes(**data)
+    trial = attach_terranes(**data, primary=np.array([True, True, True, False]))
+    np.testing.assert_array_equal(original.axes[:-1], trial.axes[:-1])
+    np.testing.assert_array_equal(original.centres, trial.centres)
+    assert abs(original.axes[-1] @ trial.axes[-1]) < 0.99
+    np.testing.assert_allclose(np.sum(trial.axes * trial.centres, axis=1), 0, atol=1e-12)
+
+
 def test_attached_centres_are_exposed_and_geometry_is_rotation_equivariant():
     data = frames()
     seeds = attach_terranes(**data)

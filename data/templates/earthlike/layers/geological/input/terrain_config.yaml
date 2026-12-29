@@ -171,8 +171,11 @@ plates:
   internal_heating_fraction: 0.37
   # In quick mode, material fits curved plates and assembles continental fragments
   # before sampling the grid. Select cortial2019 for the original grid-based shapes.
-  # Authored geography and evolving mode use the grid-based solver.
+  # Both algorithms accept geography.yaml. Evolving mode uses the grid-based solver.
   plate_algorithm: cortial2019
+  # Use null for the solver default (quick Material: 0.35, grid: 0.6) or raise toward 1 for closer outlines.
+  # Lower it toward 0 to allow more seed-driven islands and shifts of the main landmasses.
+  anchor_weight: null
   plate_cut_warp: 0.1
   plate_cut_warp_scale_km: 2500
   tectonic_mode: quick

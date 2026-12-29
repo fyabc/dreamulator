@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
     from .models import SurfaceGrid
 
@@ -126,7 +128,7 @@ def build_continent_framework(
     above sea level. It replaces the distance proxy even for submerged cores.
     """
     n = mesh.num_cells
-    continental = np.array([c.crust_type == "continental" for c in mesh.cells])
+    continental = cell_column(mesh.cells, "crust_type", object) == "continental"
     if land_mask is None:
         land = continental
     else:
@@ -141,7 +143,8 @@ def build_continent_framework(
         if land[cid] and any(not land[nb] for nb in cell.neighbors):
             coast[cid] = True
 
-    active_boundary = np.array([c.boundary_type in {"convergent", "transform"} for c in mesh.cells])
+    boundary = cell_column(mesh.cells, "boundary_type", object)
+    active_boundary = (boundary == "convergent") | (boundary == "transform")
     active_dist = _bfs_distance(
         mesh, active_boundary, np.ones(n, dtype=bool), step_km, active_margin_km
     )

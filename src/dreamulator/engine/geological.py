@@ -66,6 +66,7 @@ class GeologicalEngine(BaseEngine):
         "terrain_config.yaml",
         "planets.yaml",
         "geography.yaml",
+        "geography_raster.png",
         "tidal_heat_history.yaml",
         "elevation_imports.yaml",
     ]

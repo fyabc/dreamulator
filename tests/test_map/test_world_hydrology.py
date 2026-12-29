@@ -332,11 +332,21 @@ def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
     path.write_text(json.dumps(meta), encoding="utf-8")
     ground = planet / "terrain/truth.cube.npy"
     np.save(ground, values, allow_pickle=False)
+    exchange = planet / "terrain/truth.tif"
+    exchange.unlink()
     revision = build_world_hydrology(planet)
     store = TerrainPyramid(planet)
+    assert not exchange.exists()
     assert store.revision == revision and store.meta["registration"] == "native-eac-v1"
     assert store.meta["pixels_sha256"] == meta["cube"]["sha256"]
     np.testing.assert_array_equal(store.elevation_m, values)
+    meta["mountain_surface"] = {"fold_residual_km3": 1.0e-9}
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    assert TerrainPyramid(planet).revision == build_world_hydrology(planet) == revision
+    path.write_text(json.dumps(dict(meta, sea_level_m=20)), encoding="utf-8")
+    with pytest.raises(ValueError, match="Stale"):
+        TerrainPyramid(planet, revision)
+    path.write_text(json.dumps(meta), encoding="utf-8")
     with pytest.raises(ValueError, match="resized"):
         build_world_hydrology(planet, cube_size=128)
     values[2, 3, 4] = 8

@@ -83,6 +83,8 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "plate_max_wedges",
             "plate_min_area",
             "plate_algorithm",
+            "anchor_weight",
+            "target_land_fraction",
             "plate_speed_mean_cm_yr",
             "continental_plate_speed_factor",
             "coherent_motion",
@@ -246,6 +248,7 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
 
     # sort keys for deterministic serialisation
     cfg_dict = asdict(config)
+    cfg_dict["anchor_weight"] = config.effective_anchor_weight
     relevant: dict[str, Any] = {}
     for stage in stages:
         fields = stage_fields.get(stage, [])
@@ -483,7 +486,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
     # (nucleated thickness field, random-world tectonics P1); v6: constrained random
     # continent sampling with field-level supercontinent rejection.
-    "plates": 9,
+    "plates": 11,
     # v3: + elevation / crust_type; v4: full-distance rotation (debt 33);
     # v5: continental slowdown re-evaluated and rates renormalised every
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
@@ -516,8 +519,8 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v49: large-scale hillslope diffusion before the basin fill.
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
-    "terrain": 58,
-    "truth": 8,
+    "terrain": 60,
+    "truth": 15,
 }
 
 

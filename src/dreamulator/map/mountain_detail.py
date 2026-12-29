@@ -1,0 +1,220 @@
+"""Concentrate short ridges on exposed ranges, protecting resolved drainage corridors."""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+
+from . import cube_grid, cube_hydrology, material_landscape
+from ._material_relief import Packets, blur, expand, padded, smoothstep
+from .mountain_relief import LIMIT_M, SPACING_KM, BeltFields, Exchange, reduce_cube
+from .noise_kernels import fbm_on_points
+from .prog_erosion import flow_accumulation
+
+
+def _valleys(height: np.ndarray, area: np.ndarray, radius: float) -> np.ndarray:
+    """Use contributing area on the settled surface, not the later climate water budget."""
+    size = height.shape[1] // 2
+    areas, directions = cube_hydrology.geometry(size, radius)
+    level = (reduce_cube(height * area, 2) / areas).ravel()
+    ocean = level <= 0
+    if not ocean.any() or ocean.all():
+        return np.full((6, size, size), SPACING_KM, np.float32)
+    _, order, receiver = cube_hydrology.flood(level, ocean, cube_hydrology.halo(size), directions)
+    flux = flow_accumulation(order, receiver, np.tile(areas.ravel(), 6) * ~ocean)
+    channels = ((flux >= (SPACING_KM / 2) ** 2) & ~ocean).reshape(6, size, size)
+    pitch = np.sqrt(areas.mean())
+    pad = min(size, int(np.ceil(SPACING_KM / pitch)) + 2)
+    distance = np.empty_like(channels, dtype=np.float32)
+    for face in range(6):
+        field = distance_transform_edt(~padded(channels, face, pad)) * pitch
+        distance[face] = np.minimum(field[pad:-pad, pad:-pad], SPACING_KM)
+    return distance
+
+
+def _context(
+    height: np.ndarray, area: np.ndarray, fields: BeltFields
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    mass = area * (height > 0)
+    pixels = reduce_cube(mass, 4)
+    first = reduce_cube(mass * height, 4)
+    second = reduce_cube(mass * height**2, 4)
+    sigma = SPACING_KM / (8 * np.sqrt(area.mean()))
+    support = np.maximum(blur(pixels, sigma), 1e-5)
+    average = blur(first, sigma) / support
+    spread = np.sqrt(np.maximum(blur(second, sigma) / support - average**2, 0))
+    local = first / np.maximum(pixels, 1e-5) - average
+    energy = blur(pixels * local**2, sigma / 2) / np.maximum(blur(pixels, sigma / 2), 1e-5)
+    active = 1 - np.exp(-fields.pressure / LIMIT_M - fields.density)
+    inherited = (1 + fields.damage - fields.core) / 2
+    source = active + (1 - active) * inherited
+    presence = smoothstep(spread / LIMIT_M) * np.sqrt(np.maximum(source, 0))
+    reserve = LIMIT_M / np.hypot(np.sqrt(energy), LIMIT_M)
+    focus = smoothstep(0.5 + local / (2 * LIMIT_M))
+    envelope = blur(energy, 4 * sigma)
+    concentration = (energy - envelope) / np.maximum(energy + envelope, 1e-5)
+    presence *= 1 + active * concentration
+    return average, presence * reserve, focus
+
+
+def _contours(points: np.ndarray, surface: np.ndarray) -> np.ndarray:
+    """Estimate tangent directions from the two local cube axes, including seam stencils."""
+    sides, coords = cube_grid.inverse(points)
+    size = surface.shape[1]
+    gradients = []
+    basis = []
+    for offset in np.eye(2) / size:
+        ends = [
+            cube_grid.interpolate(sides, coords + sign * offset, size, surface.ravel().__getitem__)
+            for sign in (-1, 1)
+        ]
+        gradients.append(ends[1] - ends[0])
+        vectors = np.empty_like(points)
+        for face in range(6):
+            indices = sides == face
+            vectors[indices] = cube_grid.direction(
+                face, *(coords[indices] + offset).T
+            ) - cube_grid.direction(face, *(coords[indices] - offset).T)
+        basis.append(vectors)
+    return np.asarray(gradients[0][:, None] * basis[1] - gradients[1][:, None] * basis[0])
+
+
+def _pattern(
+    ids: np.ndarray,
+    size: int,
+    seed: int,
+    radius: float,
+    wave: float,
+    *,
+    strike: np.ndarray | None = None,
+    surface: np.ndarray | None = None,
+) -> np.ndarray:
+    """Smooth the phase cusp and suppress isolated phase singularities."""
+    rng = np.random.default_rng([seed, 35, int(wave)])
+    frequency = min(radius / wave, size / 2)
+    count = round(0.4 * 4 * np.pi * frequency**2)
+    points = rng.normal(size=(count, 3))
+    points /= np.linalg.norm(points, axis=1, keepdims=True)
+    if strike is not None:
+        along = material_landscape.sample_fields(strike, points, size // 4)
+        normal = np.cross(points, along)
+    else:
+        assert surface is not None
+        normal = _contours(points, surface)
+    norm = np.linalg.norm(normal, axis=1)
+    missing = norm < 1e-8
+    normal[missing] = np.cross(points[missing], rng.normal(size=(missing.sum(), 3)))
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    packets = Packets.build(points, normal, frequency)
+    output = np.empty(len(ids), np.float32)
+    for start in range(0, len(ids), 150000):
+        block = slice(start, start + 150000)
+        field = packets.evaluate(cube_grid.pixel_directions(ids[block], size))
+        angle = np.abs(np.angle(field)) / np.pi
+        rounded = np.sqrt((1 + 2 * np.sqrt(0.1)) * angle**2 + 0.1) - np.sqrt(0.1)
+        radial = np.arctan(24 * np.abs(field)) * (2 / np.pi)
+        output[block] = 0.5 + radial * (rounded - 0.5)
+    return output
+
+
+def _requests(
+    height: np.ndarray,
+    area: np.ndarray,
+    fields: BeltFields,
+    seed: int,
+    radius: float,
+    distance: np.ndarray,
+    trend: np.ndarray,
+    rms: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    size = height.shape[1]
+    average, capacity, focus = _context(height, area, fields)
+    valley = smoothstep((distance - np.sqrt(area.mean())) / (SPACING_KM / 4))
+    strength = expand(expand(capacity)) * smoothstep(height / LIMIT_M) * valley
+    ids = np.flatnonzero(strength > 1e-3)
+    slope = strength.ravel()[ids]
+    del strength, valley
+    shoulders = expand(expand(focus)).ravel()[ids]
+    relief = height.ravel()[ids] - expand(expand(average)).ravel()[ids]
+    residual = height.ravel()[ids] - trend.ravel()[ids]
+    slope *= 3 * (1 - smoothstep(rms.ravel()[ids] / LIMIT_M))
+    phase = _pattern(ids, size, seed, radius, SPACING_KM / 2, strike=fields.strike)
+    belts = slope * LIMIT_M * (2 * (phase - 0.4) + shoulders - 0.5)
+    gain = slope * (0.5 + shoulders)
+    contrast = gain * LIMIT_M * np.tanh((relief + 2 * residual) / LIMIT_M)
+    finer = _pattern(ids, size, seed, radius, SPACING_KM / 4, surface=trend)
+    return ids, belts + contrast, gain * LIMIT_M * (finer - 0.4) * 3, gain
+
+
+def _spur_relief(ids: np.ndarray, trend: np.ndarray, radius: float, seed: int) -> np.ndarray:
+    """Break up repeated downslope spurs with two octaves of spherical rock roughness."""
+    size = trend.shape[1]
+    phase = _pattern(ids, size, seed, radius, SPACING_KM / 3, surface=trend)
+    frequency = min(radius / (SPACING_KM / 4), size / 2)
+    for start in range(0, len(ids), 150000):
+        block = slice(start, start + 150000)
+        points = cube_grid.pixel_directions(ids[block], size)
+        first, east, north = (points * frequency).T
+        roughness = fbm_on_points(first, east, north, seed + 38, 2, persistence=np.sqrt(0.5))
+        phase[block] = 2 * (phase[block] - 0.4) + 6 * roughness
+    return phase
+
+
+def delineate(
+    codes: np.ndarray,
+    fields: BeltFields,
+    radius: float,
+    offset: float,
+    step: float,
+    seed: int,
+    strength: float,
+) -> float:
+    """Balance the belt-scale deficit separately from relief on dissected slopes."""
+    height = (codes * step + offset).astype(np.float32)
+    area = cube_hydrology.face_areas_km2(codes.shape[1], radius)
+    pitch = np.sqrt(area.mean())
+    sigma = (SPACING_KM / 5) / pitch
+    distance = expand(_valleys(height, area, radius))
+    ground = np.maximum(height, 0)
+    trend = blur(ground, sigma)
+    rms = np.sqrt(blur((ground - trend) ** 2, sigma))
+    ids, broad, fine, gain = _requests(height, area, fields, seed, radius, distance, trend, rms)
+    cells = max(1, round(radius * np.pi / (4 * SPACING_KM)))
+    budget = Exchange.build(ids, area, cells)
+    floor = -height.ravel()[ids] * 0.8
+    ceiling = (65535 - codes.ravel()[ids]) * step
+
+    contrast, ravines = (
+        budget.balance(np.clip(budget.recenter(request, gain) * strength, floor, ceiling))
+        for request in (broad, broad + fine)
+    )
+    del broad, fine, gain, floor, ceiling
+    ground.ravel()[ids] += contrast
+    detail = ground - blur(ground, sigma)
+    del ground
+    remaining = np.sqrt(blur(detail**2, sigma).ravel()[ids])
+    del detail
+    missing = 1 - smoothstep(np.sqrt(2) * remaining / LIMIT_M)
+    delta = contrast + budget.balance(missing * (ravines - contrast))
+    moved = budget.apply(codes, ids, delta, step)
+    del contrast, ravines, delta, budget, ids, remaining, missing
+    shoulders = trend - blur(trend, SPACING_KM / (2 * pitch))
+    local = np.sqrt(rms**2 + blur(shoulders**2, sigma))
+    del rms, shoulders
+    access = smoothstep((distance - pitch) / (SPACING_KM / 8)) * smoothstep(height / LIMIT_M)
+    del distance, height
+    exposure = local / np.hypot(LIMIT_M / 2, local)
+    support = access * exposure * smoothstep(local / (LIMIT_M / 2))
+    del access, exposure, local
+    sites = np.flatnonzero(support > 0.01)
+    if not len(sites):
+        return moved
+    weights = support.ravel()[sites]
+    del support
+    request = weights * LIMIT_M * _spur_relief(sites, trend, radius, seed)
+    spurs = Exchange.build(sites, area, cells)
+    present = codes.ravel()[sites].astype(float)
+    lower = -0.8 * (present * step + offset)
+    upper = (65535 - present) * step
+    change = np.clip(spurs.recenter(request, weights) * strength, lower, upper)
+    return moved + spurs.apply(codes, sites, spurs.balance(change), step)

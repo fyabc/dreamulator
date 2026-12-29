@@ -797,8 +797,8 @@
       "same": "The plate algorithm matches this template.",
       "optional": "Trying material requires rebuilding from geology onward. Coastlines, climate, ecosystems and cities may move. Saved camera positions may no longer frame the same scene.",
       "imported": "This terrain uses imported elevation. Changing the plate algorithm would not replace it.",
-      "unsupported": "Changing the algorithm alone would not work. This trial needs a terrain configuration, quick mode, at least four plates and no geographic anchors.",
-      "inactive": "Material is specified but inactive because of the mode, plate count or geographic anchors.",
+      "unsupported": "Changing the algorithm alone would not work. This trial needs a terrain configuration, quick mode and at least four plates.",
+      "inactive": "Material is specified but inactive because of the mode or plate count.",
       "custom": "Keep the current algorithm. This template offers no applicable plate upgrade."
     },
     "observer": {

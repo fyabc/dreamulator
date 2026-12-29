@@ -9,11 +9,16 @@ or imposes conservation of cell averages.
 from __future__ import annotations
 
 import hashlib
+import sys
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial import ConvexHull, cKDTree
 
 from dreamulator.map.terrain_source import SphericalProjection, SphericalSegmentGeometry
+
+if TYPE_CHECKING:
+    from ._spherical_index import TriangleIndex
 
 
 class SphericalPointTerrainField:
@@ -23,6 +28,8 @@ class SphericalPointTerrainField:
     coordinates, for tightly spaced control curves. The established global
     inverse path remains the default for previously frozen source fields.
     """
+
+    _index: TriangleIndex | None = None
 
     def __init__(
         self, xyz: np.ndarray, values: np.ndarray, *, stable_weights: bool = False
@@ -43,12 +50,13 @@ class SphericalPointTerrainField:
             raise ValueError("source points must enclose the centre of the sphere")
         self.points, self.values = points, data
         self.faces = hull.simplices.copy()
+        self._neighbours = hull.neighbors.copy()
+        del hull
         vertices = points[self.faces]
         self._inverse = (
             np.empty((0, 3, 3)) if stable_weights else np.linalg.inv(vertices.transpose(0, 2, 1))
         )
         self._stable_weights = stable_weights
-        self._neighbours = hull.neighbors.copy() if stable_weights else np.empty((0, 3), dtype=int)
         self._origin = self._normal = self._dual0 = self._dual1 = np.empty((0, 3))
         if stable_weights:
             self._origin = vertices[:, 0].copy()
@@ -84,6 +92,15 @@ class SphericalPointTerrainField:
             self._neighbours,
         ):
             arr.setflags(write=False)
+
+    def index_triangles(self) -> None:
+        """Accelerate large batches without changing the tie rule at triangle boundaries."""
+        if sys.platform == "emscripten":
+            return
+        from ._spherical_index import TriangleIndex
+
+        if not self._stable_weights and self._index is None:
+            self._index = TriangleIndex(self.points[self.faces], self._tree.data, self._inverse)
 
     def __call__(self, xyz: np.ndarray) -> np.ndarray:
         vertices, weights = self.basis(xyz)
@@ -162,6 +179,12 @@ class SphericalPointTerrainField:
                 unresolved = unresolved[~found]
                 return weights, found
 
+            if self._index is not None:
+                face = self._index.find(q, 1e-9)
+                interior = np.flatnonzero(face >= 0)
+                unresolved = interior
+                resolve(face[interior, None], q, start)
+                unresolved = np.concatenate([unresolved, np.flatnonzero(face < 0)])
             for count in (8,) if self._stable_weights else (8, 32, 128):
                 count = min(count, len(self.faces))
                 if not len(unresolved):
@@ -295,7 +318,6 @@ class SphericalC1Field:
         self.linear = SphericalPointTerrainField(xyz, values)
         points, data = self.linear.points, self.linear.values
         flat = data.reshape(len(points), -1)
-        hull_neighbours = ConvexHull(points).neighbors
         faces = self.linear.faces
         edges = np.unique(
             np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0
@@ -306,23 +328,23 @@ class SphericalC1Field:
         east = np.cross(helper, points)
         east /= np.linalg.norm(east, axis=1, keepdims=True)
         north = np.cross(points, east)
-        offset = points[pairs[:, 1]] - points[pairs[:, 0]]
-        d = np.stack(
-            [np.sum(offset * east[pairs[:, 0]], 1), np.sum(offset * north[pairs[:, 0]], 1)], 1
-        )
         normal = np.zeros((len(points), 2, 2))
-        np.add.at(normal, pairs[:, 0], d[:, :, None] * d[:, None, :])
         rhs = np.zeros((len(points), 2, flat.shape[1]))
-        np.add.at(
-            rhs, pairs[:, 0], d[:, :, None] * (flat[pairs[:, 1]] - flat[pairs[:, 0]])[:, None, :]
-        )
+        for start in range(0, len(pairs), 65536):
+            source, target = pairs[start : start + 65536].T
+            offset = points[target] - points[source]
+            basis = np.stack(
+                [np.sum(offset * east[source], 1), np.sum(offset * north[source], 1)], 1
+            )
+            np.add.at(normal, source, basis[:, :, None] * basis[:, None, :])
+            np.add.at(rhs, source, basis[:, :, None] * (flat[target] - flat[source])[:, None, :])
         local = np.linalg.solve(normal, rhs)
         self.gradient = east[:, :, None] * local[:, None, 0] + north[:, :, None] * local[:, None, 1]
+        del pairs, source, target, edges, normal, rhs, local
         # Barycentric position of each neighbour's centroid fixes the linear
         # cross-boundary derivative shared by the two faces of an edge.
-        inverse = np.linalg.inv(points[faces].transpose(0, 2, 1))
-        centroid = points[faces[hull_neighbours]].mean(axis=2)
-        c = np.einsum("fij,fkj->fki", inverse, centroid)
+        centroid = points[faces].mean(axis=1)[self.linear._neighbours]
+        c = np.einsum("fij,fkj->fki", self.linear._inverse, centroid)
         c /= c.sum(axis=2, keepdims=True)
         self.edge_shape = np.stack(
             [

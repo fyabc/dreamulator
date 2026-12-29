@@ -25,12 +25,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
-from PIL import Image
 from scipy.spatial import cKDTree
 
 from .export import find_mesh_file, load_climate_monthly, load_cvt_mesh_model
 from .layout import PlanetLayout
 from .region_inputs import conditioning_fields, td_temperature_lapse_c_per_m
+from .terrain_truth import read_truth
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -290,14 +290,13 @@ def _sample_bilinear(
 
 
 def _load_truth_elevation(planet_dir: Path) -> tuple[np.ndarray, float, str]:
-    terrain_dir = planet_dir / "terrain"
-    truth_json = terrain_dir / "truth.json"
-    truth_tif = terrain_dir / "truth.tif"
-    if not truth_json.is_file() or not truth_tif.is_file():
-        raise FileNotFoundError(f"Authoritative terrain truth not found in {terrain_dir}")
-    meta = json.loads(truth_json.read_text(encoding="utf-8"))
-    Image.MAX_IMAGE_PIXELS = None
-    raw = np.asarray(Image.open(truth_tif), dtype=np.float32)
+    truth = read_truth(planet_dir)
+    if truth is None:
+        raise FileNotFoundError(
+            f"Authoritative terrain truth not found in {planet_dir / 'terrain'}"
+        )
+    meta = truth.meta
+    raw = truth.values.astype(np.float32)
     enc = meta["encoding"]
     elev_m = raw * float(enc["scale_m"]) + float(enc["offset_m"])
     return elev_m, float(meta["radius_km"]), str(meta["sha256"])
@@ -605,10 +604,12 @@ def _truth_identity_fast(planet_dir: Path) -> tuple[float, str]:
     """Read truth identity from its metadata without decoding the raster."""
     terrain_dir = planet_dir / "terrain"
     truth_json = terrain_dir / "truth.json"
-    truth_tif = terrain_dir / "truth.tif"
-    if not truth_json.is_file() or not truth_tif.is_file():
+    if not truth_json.is_file():
         raise FileNotFoundError(f"Authoritative terrain truth not found in {terrain_dir}")
     meta = json.loads(truth_json.read_text(encoding="utf-8"))
+    source = "truth.cube.npy" if "cube" in meta else "truth.tif"
+    if not (terrain_dir / source).is_file():
+        raise FileNotFoundError(f"Authoritative terrain truth not found in {terrain_dir}")
     return float(meta["radius_km"]), str(meta["sha256"])
 
 

@@ -36,6 +36,7 @@ from .boundary_detector import detect_boundaries
 from .cvt_mesh import generate_cvt_mesh
 from .export import export_equirectangular, save_outputs
 from .geography import sample_raster_at_cells
+from .grid_columns import GridColumns, cell_column, set_cell_column
 from .plate_generator import generate_plate_state, uses_material_plates
 from .terrain_cache import (
     CacheConfig,
@@ -214,18 +215,28 @@ _BOUNDARIES_CELL_FIELDS = (
 # in-place fields of their stage (schema versions bumped to invalidate the
 # old pickles).
 _PLATES_CELL_FIELDS = ("crust_type", "crust_thickness_km", "crust_density_kg_m3")
+_TERRAIN_CELL_FIELDS = (
+    "elevation",
+    "crust_type",
+    "boundary_type",
+    "landform",
+    "hotspot_id",
+    "is_lake",
+    "sediment_thickness_m",
+)
 
 
 def _cell_field_arrays(mesh: SurfaceGrid, fields: tuple[str, ...]) -> dict[str, np.ndarray]:
     """Snapshot per-cell field values for the stage cache (pickle-safe arrays)."""
+    if isinstance(mesh.cells, GridColumns):
+        return {name: mesh.cells.column(name).copy() for name in fields}
     return {f: np.array([getattr(c, f) for c in mesh.cells]) for f in fields}
 
 
 def _replay_cell_fields(mesh: SurfaceGrid, arrays: dict[str, np.ndarray]) -> None:
     """Re-apply cached per-cell field values onto the live mesh cells."""
-    for f, arr in arrays.items():
-        for cell, value in zip(mesh.cells, arr, strict=False):
-            setattr(cell, f, value)
+    for name, values in arrays.items():
+        set_cell_column(mesh.cells, name, values)
 
 
 def run_terrain_pipeline(
@@ -361,7 +372,8 @@ def run_terrain_pipeline(
             "mesh", config, geography_hash="material-eac-v1" if independent else ""
         )
         upstream_fps["mesh"] = mesh_fp
-        if tc is not None and tc.has_valid("mesh", mesh_fp):
+        mesh_cache_key = f"{mesh_fp}-columns-v1" if independent else mesh_fp
+        if tc is not None and tc.has_valid("mesh", mesh_cache_key):
             _console.print("  [dim]mesh: cache hit, loading…[/dim]")
             t = time.time()
             result.mesh = tc.load("mesh")
@@ -382,7 +394,7 @@ def run_terrain_pipeline(
             result.stage_timings["mesh"] = time.time() - t
             _stage_end(result.stage_timings["mesh"])
             if tc is not None:
-                tc.save("mesh", result.mesh, mesh_fp)
+                tc.save("mesh", result.mesh, mesh_cache_key)
 
     if result.mesh is None:
         raise RuntimeError(
@@ -404,6 +416,11 @@ def run_terrain_pipeline(
     # The terrain stage below still consumes the full spec + full-file hash.
     if config.geography is not None:
         _plates_geo_hash = config.geography.plates_fingerprint()
+        if geography_raster is not None and config.geography.raster_weight:
+            raster_hash = hashlib.sha256(
+                np.ascontiguousarray(geography_raster).tobytes()
+            ).hexdigest()
+            _plates_geo_hash += f":{geography_raster.shape}:{geography_raster.dtype}:{raster_hash}"
         _config_plates = replace(config, geography=config.geography.plate_view())
     else:
         _plates_geo_hash = geography_hash
@@ -436,7 +453,11 @@ def run_terrain_pipeline(
             _stage_begin("plates", on_progress)
             t = time.time()
             result.plates, cell_plate_map, result.initial_tectonics = generate_plate_state(
-                result.mesh, _config_plates, raster_bias=raster_bias, fields=trace
+                result.mesh,
+                _config_plates,
+                raster_bias=raster_bias,
+                geography_raster=geography_raster,
+                fields=trace,
             )
             result.stages_completed.append("plates")
             result.stage_timings["plates"] = time.time() - t
@@ -529,7 +550,11 @@ def run_terrain_pipeline(
 
             # Re-anchor crust to authored geography (plate view — terrain-only
             # overlays must not restamp crust here; they act at terrain stage)
-            if config.geography is not None and config.geography.reapply_after_tectonics:
+            if (
+                result.initial_tectonics is None
+                and config.geography is not None
+                and config.geography.reapply_after_tectonics
+            ):
                 from .geography import apply_geography_crust
 
                 apply_geography_crust(result.mesh, _config_plates, raster_bias=raster_bias)
@@ -557,8 +582,14 @@ def run_terrain_pipeline(
     # plates.json (written from result.plates) stays intact.  Idempotent on
     # fresh runs (the map matches the in-place values).
     if cell_plate_map:
-        for _cid, _pid in cell_plate_map.items():
-            result.mesh.cells[_cid].plate_id = _pid
+        if isinstance(result.mesh.cells, GridColumns):
+            indices = np.fromiter(cell_plate_map, dtype=np.intp)
+            result.mesh.cells.column("plate_id")[indices] = np.fromiter(
+                cell_plate_map.values(), dtype=object
+            )
+        else:
+            for _cid, _pid in cell_plate_map.items():
+                result.mesh.cells[_cid].plate_id = _pid
 
     # ---- Stage 4: Boundary Detection ----
     if "boundaries" in ordered:
@@ -675,18 +706,16 @@ def run_terrain_pipeline(
             t = time.time()
             cached_arrays = tc.load("terrain")
             if cached_arrays is not None:
-                _el, _cr, _bt, _lf, _hs, _lk, _sd, _cat, result.seafloor = cached_arrays
+                *cached_fields, _cat, result.seafloor = cached_arrays
                 from .island_catalog import remember_synthesis_catalog
 
                 remember_synthesis_catalog(_cat)
-                for _i in range(len(result.mesh.cells)):
-                    result.mesh.cells[_i].elevation = float(_el[_i])
-                    result.mesh.cells[_i].crust_type = str(_cr[_i])
-                    result.mesh.cells[_i].boundary_type = str(_bt[_i]) if _bt[_i] else None
-                    result.mesh.cells[_i].landform = str(_lf[_i]) if _lf[_i] else None
-                    result.mesh.cells[_i].hotspot_id = str(_hs[_i]) if _hs[_i] else None
-                    result.mesh.cells[_i].is_lake = bool(_lk[_i])
-                    result.mesh.cells[_i].sediment_thickness_m = float(_sd[_i])
+                terrain_fields = dict(zip(_TERRAIN_CELL_FIELDS, cached_fields, strict=True))
+                for name in ("boundary_type", "landform", "hotspot_id"):
+                    values = terrain_fields[name]
+                    if values.dtype == object:
+                        values[values == ""] = None
+                _replay_cell_fields(result.mesh, terrain_fields)
                 from .orogen_contract import resolve_contract_polarities
 
                 resolve_contract_polarities(
@@ -751,29 +780,12 @@ def run_terrain_pipeline(
             if tc is not None:
                 # Only cache the fields that terrain synthesis modifies
                 # (not the full CVTMesh with 200k Pydantic cells).
-                _n = len(result.mesh.cells)
-                _elev = np.array([c.elevation for c in result.mesh.cells], dtype=np.float64)
-                _crust = np.array([c.crust_type for c in result.mesh.cells], dtype=object)
-                _btype = np.array([c.boundary_type or "" for c in result.mesh.cells], dtype=object)
-                _landform = np.array([c.landform or "" for c in result.mesh.cells], dtype=object)
-                _hotspot = np.array([c.hotspot_id or "" for c in result.mesh.cells], dtype=object)
-                # deposition fill leaves some closed basins as lakes
-                _lake = np.array([c.is_lake for c in result.mesh.cells], dtype=bool)
-                _sediment = np.array(
-                    [c.sediment_thickness_m for c in result.mesh.cells], dtype=np.float64
-                )
                 from .island_catalog import peek_synthesis_catalog
 
                 tc.save(
                     "terrain",
                     (
-                        _elev,
-                        _crust,
-                        _btype,
-                        _landform,
-                        _hotspot,
-                        _lake,
-                        _sediment,
+                        *_cell_field_arrays(result.mesh, _TERRAIN_CELL_FIELDS).values(),
                         peek_synthesis_catalog(),
                         result.seafloor,
                     ),
@@ -787,8 +799,11 @@ def run_terrain_pipeline(
         from .water_bodies import compute_land_mask
 
         _is_land = compute_land_mask(result.mesh.cells, config.sea_level_offset_m)
-        for _i, _c in enumerate(result.mesh.cells):
-            _c.water_class = "land" if bool(_is_land[_i]) else "ocean"
+        set_cell_column(
+            result.mesh.cells,
+            "water_class",
+            np.take(np.array(["ocean", "land"], dtype=object), _is_land),
+        )
 
         # Sub-grid relief and peak elevation of land cells (knowledge/geology/
         # orogen_topography.md §1): a deterministic function of the cell-mean field,
@@ -796,9 +811,8 @@ def run_terrain_pipeline(
         from .subgrid_relief import subgrid_relief
 
         _std, _peak = subgrid_relief(result.mesh, config.radius_km, config.sea_level_offset_m)
-        for _i, _c in enumerate(result.mesh.cells):
-            _c.relief_std_m = None if np.isnan(_std[_i]) else float(_std[_i])
-            _c.peak_elevation_m = None if np.isnan(_peak[_i]) else float(_peak[_i])
+        set_cell_column(result.mesh.cells, "relief_std_m", _std)
+        set_cell_column(result.mesh.cells, "peak_elevation_m", _peak)
 
         # Trench axis point depth (knowledge/geology/orogen_topography.md §5): the axis
         # offset of the flexure profile below the final cell mean, ocean axis cells only.
@@ -819,9 +833,9 @@ def run_terrain_pipeline(
                     config.radius_km,
                     config.gravity_m_s2,
                 )
-            for _i, _c in enumerate(result.mesh.cells):
-                _ok = not np.isnan(_axis[_i]) and _c.elevation <= config.sea_level_offset_m
-                _c.trench_axis_elevation_m = _c.elevation + float(_axis[_i]) if _ok else None
+            elevation = cell_column(result.mesh.cells, "elevation")
+            axis_depth = np.where(elevation <= config.sea_level_offset_m, elevation + _axis, np.nan)
+            set_cell_column(result.mesh.cells, "trench_axis_elevation_m", axis_depth)
 
         # Sub-grid island catalogue (island-catalog.md): the catalogue of terrain synthesis (kept
         # in the terrain cache), summits and emergent areas on the final surface, summaries.
@@ -841,18 +855,20 @@ def run_terrain_pipeline(
             _isl = summarise_islands(
                 result.mesh, result.island_catalog, _contrib, config.sea_level_offset_m
             )
-            for _i, _c in enumerate(result.mesh.cells):
-                _c.island_count = int(_isl["island_count"][_i])
-                _c.island_area_frac = float(_isl["island_area_frac"][_i])
-                _pk = _isl["island_peak_m"][_i]
-                _c.island_peak_m = None if np.isnan(_pk) else float(_pk)
-                if _contrib[_i] > 0.0 and _c.peak_elevation_m is not None:
-                    # on a volcanic edifice the highest point is the catalogue summit, not the
-                    # slope statistics calibrated on continental relief
-                    _c.peak_elevation_m = max(
-                        _c.elevation, _c.island_peak_m if _c.island_peak_m is not None else -1e9
-                    )
-                _c.hotspot_id = None
+            for name in ("island_count", "island_area_frac", "island_peak_m"):
+                set_cell_column(result.mesh.cells, name, _isl[name])
+            peaks = cell_column(result.mesh.cells, "peak_elevation_m")
+            volcanic = (_contrib > 0) & ~np.isnan(peaks)
+            summits = np.fmax(_isl["island_peak_m"], -1e9)
+            surface = cell_column(result.mesh.cells, "elevation")
+            set_cell_column(
+                result.mesh.cells,
+                "peak_elevation_m",
+                np.where(volcanic, np.maximum(surface, summits), peaks),
+            )
+            set_cell_column(
+                result.mesh.cells, "hotspot_id", np.full(len(peaks), None, dtype=object)
+            )
             for _v in result.island_catalog.volcanoes:
                 if _v.kind == "hotspot":
                     result.mesh.cells[_v.cell].hotspot_id = _v.source
@@ -881,28 +897,26 @@ def run_terrain_pipeline(
             trace = material_source_fields(result.mesh, result.seafloor)
             source_fields = trace
         if trace is not None:
-            capture_source_field(
-                trace, "before_ice_m", np.array([cell.elevation for cell in result.mesh.cells])
-            )
+            capture_source_field(trace, "before_ice_m", cell_column(result.mesh.cells, "elevation"))
             capture_source_field(
                 trace,
                 "sediment_m",
-                np.array([cell.sediment_thickness_m for cell in result.mesh.cells]),
+                cell_column(result.mesh.cells, "sediment_thickness_m"),
             )
         apply_polar_ice_sheets(result.mesh, config)
         if trace is not None:
             capture_source_field(
-                trace, "provisional_m", np.array([cell.elevation for cell in result.mesh.cells])
+                trace, "provisional_m", cell_column(result.mesh.cells, "elevation")
             )
             capture_source_field(
                 trace,
                 "ice_m",
-                np.array([cell.ice_thickness_m for cell in result.mesh.cells], dtype=float),
+                cell_column(result.mesh.cells, "ice_thickness_m"),
             )
             capture_source_field(
                 trace,
                 "provisional_relief_m",
-                np.array([cell.relief_std_m for cell in result.mesh.cells], dtype=float),
+                cell_column(result.mesh.cells, "relief_std_m"),
             )
         result.stages_completed.append("ice")
         result.stage_timings["ice"] = time.time() - t
@@ -942,10 +956,12 @@ def run_terrain_pipeline(
             cached = tc.load("truth")
             if cached is not None:
                 meta, elev, relief, peak, water_fraction, report, cached_folds = cached
-                truth_path = layout.read_path("truth_tif")
-                if truth_path is not None:
+                try:
                     truth = read_truth(output_dir)
-                    if truth is not None and cube_size is not None:
+                except (ValueError, KeyError, OSError):
+                    truth = None
+                if truth is not None:
+                    if cube_size is not None:
                         try:
                             read_cube_codes(output_dir, truth.meta)
                             if truth.meta["cube"] != meta.get("cube"):
@@ -985,7 +1001,9 @@ def run_terrain_pipeline(
                 "fields": "C1 channels and detail",
                 "blocks": "rendering blocks",
                 "contacts": "resolving plate contacts",
+                "ranges": "organizing mountain ranges",
                 "landscape": "shaping regional relief",
+                "range_detail": "distributing short ridges",
                 "write": "writing truth",
             }
 

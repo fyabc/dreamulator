@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -22,8 +23,10 @@ from dreamulator.map.terrain_truth import (
     ensure_truth_png,
     exchange_metres,
     materialize_truth,
+    project_codes,
     read_cube_codes,
     read_truth,
+    truth_pixel_sha256,
 )
 from dreamulator.map.truth_sampling import apply_truth_stats, sample_truth_to_mesh
 
@@ -330,6 +333,42 @@ def _write_truth(planet: Path, values: np.ndarray, encoding: dict[str, object]) 
     tifffile.imwrite(tiff, values)
     (terrain / "truth.json").write_text(json.dumps({"encoding": encoding}), encoding="utf-8")
     return tiff
+
+
+def test_missing_exchange_is_restored_only_from_a_verified_native_source(tmp_path: Path) -> None:
+    terrain = tmp_path / "terrain"
+    terrain.mkdir()
+    faces = np.arange(6 * 16**2, dtype=np.uint16).reshape(6, 16, 16)
+    expected = project_codes(faces, 32)
+    meta = {
+        "width": 64,
+        "height": 32,
+        "encoding": {"dtype": "uint16"},
+        "source": "generated",
+        "sha256": truth_pixel_sha256(expected),
+        "cube": {"projection": "eac-v1", "face_pixels": 16, "sha256": truth_pixel_sha256(faces)},
+    }
+    manifest = terrain / "truth.json"
+    manifest.write_text(json.dumps(meta), encoding="utf-8")
+    cube = terrain / "truth.cube.npy"
+    exchange = terrain / "truth.tif"
+    with pytest.raises(ValueError, match="Missing native cube"):
+        read_truth(tmp_path)
+    np.save(cube, faces + 1)
+    with pytest.raises(ValueError, match="Corrupt native cube"):
+        read_truth(tmp_path)
+    np.save(cube, faces)
+    manifest.write_text(json.dumps(dict(meta, sha256="invalid")), encoding="utf-8")
+    with pytest.raises(ValueError, match="projection disagrees"):
+        read_truth(tmp_path)
+    assert not exchange.exists()
+    manifest.write_text(json.dumps(meta), encoding="utf-8")
+    with ThreadPoolExecutor(2) as workers:
+        paths = list(workers.map(ensure_truth_png, [tmp_path, tmp_path]))
+    assert paths[0] == paths[1] == terrain / "truth.png"
+    np.testing.assert_array_equal(tifffile.imread(exchange), expected)
+    np.testing.assert_array_equal(np.asarray(Image.open(paths[0])), expected)
+    assert len(list(terrain.iterdir())) == 4
 
 
 def test_ensure_truth_png_keeps_the_codes_and_follows_the_tiff(tmp_path: Path) -> None:

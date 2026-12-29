@@ -15,6 +15,7 @@ dreamulator init another-world --template minimal
 dreamulator init sketch --quality draft
 dreamulator init archipelago --preset ocean --parameters '{"planet.axial_tilt_deg":40}' --seed 42
 dreamulator init custom --cells 75000
+dreamulator init atlas --template earthlike --seed 42 --plate-algorithm material
 dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 ```
 
@@ -43,7 +44,7 @@ dreamulator build demo-trial
 
 第一条命令只读。第二条用新 ID 创建副本，保留种子和当前生效的各层输入，不复制分支树或构建结果。副本 ID 已存在时命令会停止。第三条才开始构建。
 
-- `--plates` 在适用时将 `cortial2019` 换成 `material`，保留网格和其余地质输入。从地质层开始的结果需要重算，海岸、气候、生态、城市位置以及已有镜头看到的景观都可能改变。导入高程、地理锚点、演化模式或少于四块板块的配置不提供这个选项。
+- `--plates` 在适用时将 `cortial2019` 换成 `material`，保留网格和其余地质输入。从地质层开始的结果需要重算，海岸、气候、生态、城市位置以及已有镜头看到的景观都可能改变。导入高程、演化模式或少于四块板块的配置不提供这个选项。
 - `--orientation` 从模板补齐未填的自转轴黄经和纪元本初子午线相位，保留已有角度。需要从天文层重建。同步自转天体的天空朝向由轨道决定，不套用类地行星的角度。
 
 两个选项可以同时使用，都必须指定 `--copy-to`。本机网页调用 `GET /api/worlds/{world_name}/upgrade?template=earthlike` 检查。创建副本时向同一路径发送 POST，正文包含新 ID `name`、参照 `template`、检查结果中的 `revision` 和勾选的 `options`。分支名通过查询参数 `branch` 传入。检查后相关输入变化时，需重新核对。
@@ -1401,10 +1402,38 @@ truth_block_px: 2048
 
 | 配置项 | 可选值 |
 |--------|--------|
-| `plate_algorithm` | `material` 在无地理锚定、至少四块板块的快速模式下生成连续几何。`cortial2019` 使用网格剖分，地理锚定和正向演化也使用网格方案。 |
+| `plate_algorithm` | `material` 在至少四块板块的快速模式下生成连续几何。`cortial2019` 和正向演化使用网格剖分。两种算法都支持地理锚定。 |
 | `terrain_algorithm` | `cortial2019_gaussian`, `cortial2019_asymmetric` |
 | `tectonic_mode` | `quick`（现状快照 t=0）, `evolving`（正向演化到时长或快照时刻） |
 | `tectonic_algorithm` | `cortial2019`（正向模拟）, `""`（跳过构造阶段） |
+
+### 指定海陆的大致轮廓
+
+例如，创建 `atlas` 后，在 `data/worlds/atlas/layers/geological/input/geography.yaml` 写入以下内容，再运行 `dreamulator build atlas --force`：
+
+```yaml
+version: 1
+land_fraction_target: 0.32
+features:
+  - name: 西大陆
+    polygon: [[-123, 21], [-100, 57], [-47, 62], [-17, 31], [-65, -44]]
+    edge_deg: 10
+  - name: 东岸海湾
+    lon: -40
+    lat: 18
+    radius_deg: 13
+    strength: -2.5
+```
+
+多边形顶点按经度、纬度排列，单位为度。`strength` 默认为 1，正值偏向陆地，负值偏向海洋，绝对值越大影响越强。
+`material` 用 `land_fraction_target` 分配陆壳面积，包括可能淹没的陆架。最终海岸由地形和海平面决定，不会精确描边。
+
+在同目录的 `terrain_config.yaml` 中，用 `plates.anchor_weight` 控制轮廓约束。省略此项或填写 `null` 时，Material 快速模式采用 0.35，网格板块算法采用 0.6。显式填写 0 到 1 的数值时，两种算法都以该值为准。
+调低时，种子生成的起伏对陆壳位置影响更大，轮廓外更容易出现岛屿，指定的大陆也可能偏移或断开。
+调高时，海陆更贴近设定，未指定区的独立陆块通常更少。这个权重不直接规定岛屿数量，也不锁定海岸线。
+如果只想保留一片海域，建议明确写入负强度的特征，不要仅仅留白。
+
+只想局部调整地形时，把特征写入 `overlays`，不改变板块和地体分区。更多选项见[地理锚定](../design/pipelines/geology/grid-tectonics.md#44-地理锚定geographyyaml)。
 
 ---
 

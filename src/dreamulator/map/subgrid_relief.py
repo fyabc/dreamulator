@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import cell_column, cell_edges
+
 if TYPE_CHECKING:
     from dreamulator.map.models import SurfaceGrid
 
@@ -41,10 +43,9 @@ def subgrid_relief(
     cells = mesh.cells
     n = len(cells)
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
-    z = np.array([c.elevation for c in cells], dtype=np.float64)
+    z = cell_column(cells, "elevation")
     land = z > sea_level_m
-    rows = np.repeat(np.arange(n), [len(c.neighbors) for c in cells])
-    cols = np.array([j for c in cells for j in c.neighbors], dtype=np.int64)
+    rows, cols = cell_edges(cells)
     dist_m = (
         np.arccos(np.clip(np.einsum("ij,ij->i", xyz[rows], xyz[cols]), -1.0, 1.0))
         * radius_km

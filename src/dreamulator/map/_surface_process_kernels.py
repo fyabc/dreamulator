@@ -27,6 +27,7 @@ def _spl(
     m: float,
     px_m: float,
     receiver_distance_m: np.ndarray | None = None,
+    erodibility: np.ndarray | None = None,
 ) -> int:
     w = hf.shape[1]
     f = hf.reshape(-1)
@@ -48,6 +49,8 @@ def _spl(
         else:
             dist = receiver_distance_m[i]
         c = k * dt * q[i] ** m / dist
+        if erodibility is not None:
+            c *= erodibility[i]
         f[i] = (f[i] + c * hr) / (1.0 + c)
         n += 1
     return n

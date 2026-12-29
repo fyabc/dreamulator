@@ -41,6 +41,8 @@ import numpy as np
 from dreamulator.map.orogen_profile import _PRO_SLOPE_DEG
 from dreamulator.map.paleo_sutures import polyline_geometry
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
     from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.paleo_sutures import AuthorSuture
@@ -80,7 +82,7 @@ def paleo_orogen_relief(
     """
     cells = mesh.cells
     relief = np.zeros(len(cells), dtype=np.float64)
-    land_crust = np.array([c.crust_type != "oceanic" for c in cells])
+    land_crust = cell_column(cells, "crust_type", object) != "oceanic"
     if not sutures or not land_crust.any():
         return relief
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)

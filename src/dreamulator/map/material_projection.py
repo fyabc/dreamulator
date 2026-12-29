@@ -11,6 +11,7 @@ from scipy.spatial import cKDTree
 
 from .boundary_detector import detect_boundaries
 from .continent_framework import build_continent_framework
+from .grid_columns import cell_column, set_cell_column
 from .hydrology import mark_closed_basin_lakes
 from .layout import PlanetLayout
 from .orogen_contract import build_orogen_contract, resolve_contract_polarities
@@ -82,13 +83,15 @@ def project_to_simulation(
     )
     resolve_contract_polarities(mesh, plates, contract, config.radius_km, stage="terrain-crust")
     nearest = cKDTree(work.cell_xyz).query(mesh.cell_xyz)[1]
-    for cell, index in zip(mesh.cells, nearest, strict=True):
-        source = work.cells[index]
-        cell.elevation = source.elevation
-        cell.sediment_thickness_m = source.sediment_thickness_m
-        cell.landform = source.landform
-        cell.trench_axis_elevation_m = source.trench_axis_elevation_m
-        cell.ice_thickness_m = source.ice_thickness_m
+    for name in (
+        "elevation",
+        "sediment_thickness_m",
+        "landform",
+        "trench_axis_elevation_m",
+        "ice_thickness_m",
+    ):
+        values = cell_column(work.cells, name, object if name == "landform" else float)
+        set_cell_column(mesh.cells, name, values[nearest])
     if result.island_catalog is not None:
         _project_islands(mesh, result.island_catalog)
     previous = compute_land_mask(mesh.cells, config.sea_level_offset_m)

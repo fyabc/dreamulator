@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
     from dreamulator.map.models import SurfaceGrid
 
@@ -44,6 +46,6 @@ def dynamic_topography(mesh: SurfaceGrid, poloidal_axis: np.ndarray) -> np.ndarr
     axis = np.asarray(poloidal_axis, dtype=np.float64)
     c = xyz @ (axis / np.linalg.norm(axis))
     p2 = 0.5 * (3.0 * c * c - 1.0)
-    oceanic = np.array([cell.crust_type == "oceanic" for cell in mesh.cells])
+    oceanic = cell_column(mesh.cells, "crust_type", object) == "oceanic"
     out: np.ndarray = np.where(oceanic, AMPLITUDE_WATER_M, AMPLITUDE_AIR_M) * p2
     return out

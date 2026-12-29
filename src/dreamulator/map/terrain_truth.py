@@ -14,18 +14,20 @@ import hashlib
 import json
 import math
 import multiprocessing
+import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from .cube_grid import shared_face_areas
 from .layout import PlanetLayout
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from .models import SurfaceGrid
     from .ridge_surface import RidgeSurface
 
@@ -70,9 +72,7 @@ class TruthRaster:
         return cast("dict[str, float]", self.meta["encoding"])
 
     def metres(self, values: np.ndarray | None = None) -> np.ndarray:
-        encoding = self.encoding
-        source = self.values if values is None else values
-        return encoding["offset_m"] + source.astype(np.float64) * encoding["scale_m"]
+        return decode_metres(self.values if values is None else values, self.meta)
 
     def sample(self, lon_deg: np.ndarray, lat_deg: np.ndarray) -> np.ndarray:
         """Bilinear sample in metres at pixel centres of the raster grid."""
@@ -95,20 +95,61 @@ class TruthRaster:
         return np.asarray(self.metres(values))
 
 
+def decode_metres(values: np.ndarray, meta: dict[str, Any]) -> np.ndarray:
+    encoding = meta["encoding"]
+    return np.asarray(encoding["offset_m"] + values.astype(np.float64) * encoding["scale_m"])
+
+
 def truth_pixel_sha256(values: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(values, dtype="<u2").tobytes()).hexdigest()
 
 
+def _write_exchange(target: Path, values: np.ndarray) -> None:
+    import tifffile
+
+    with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        tifffile.imwrite(
+            temporary,
+            values,
+            bigtiff=True,
+            tile=(512, 512),
+            compression="deflate",
+            photometric="minisblack",
+        )
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def project_codes(codes: np.ndarray, height: int) -> np.ndarray:
+    from .cube_remap import back_project
+
+    return np.asarray(np.rint(back_project(codes, height)), dtype=np.uint16)
+
+
 def read_truth(planet_dir: Path) -> TruthRaster | None:
-    """Load a truth raster when one exists; legacy worlds return None."""
+    """Load the exchange grid or restore it from registered, verified native faces."""
     layout = PlanetLayout.for_planet(planet_dir)
     tiff = layout.read_path("truth_tif")
     meta_path = layout.read_path("truth_json")
-    if tiff is None or meta_path is None:
+    if meta_path is None:
         return None
     import tifffile
 
     meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    if tiff is None:
+        if "cube" not in meta or meta.get("source") != "generated":
+            return None
+        values = project_codes(read_cube_codes(planet_dir, meta), meta["height"])
+        if (
+            values.shape != (meta["height"], meta["width"])
+            or truth_pixel_sha256(values) != meta["sha256"]
+        ):
+            raise ValueError("Native projection disagrees with registered pixels; rebuild geology")
+        _write_exchange(layout.path("truth_tif", for_write=True), values)
+        return TruthRaster(values=values, meta=meta)
     return TruthRaster(values=tifffile.imread(tiff), meta=meta)
 
 
@@ -144,7 +185,10 @@ def ensure_truth_png(planet_dir: Path, truth: TruthRaster | None = None) -> Path
     layout = PlanetLayout.for_planet(planet_dir)
     tiff = layout.read_path("truth_tif")
     if tiff is None:
-        return None
+        truth = read_truth(planet_dir)
+        tiff = layout.read_path("truth_tif")
+        if tiff is None:
+            return None
     png = layout.path("truth_png", for_write=True)
     try:
         if png.stat().st_mtime_ns >= tiff.stat().st_mtime_ns:
@@ -166,13 +210,15 @@ def ensure_truth_png(planet_dir: Path, truth: TruthRaster | None = None) -> Path
         import tifffile
 
         values = tifffile.imread(tiff).astype(np.uint16)
-    import os
-
     from PIL import Image
 
-    partial = png.with_name(f"{png.name}.{os.getpid()}.tmp")
-    Image.fromarray(values).save(partial, format="PNG", compress_level=TRUTH_PNG_COMPRESS_LEVEL)
-    os.replace(partial, png)
+    with NamedTemporaryFile(dir=png.parent, delete=False) as stream:
+        partial = Path(stream.name)
+    try:
+        Image.fromarray(values).save(partial, format="PNG", compress_level=TRUTH_PNG_COMPRESS_LEVEL)
+        os.replace(partial, png)
+    finally:
+        partial.unlink(missing_ok=True)
     return png
 
 
@@ -209,6 +255,7 @@ def _truth_worker(task: tuple[int, int, int, int, int | None]) -> tuple[int, int
     )
 
 
+@shared_face_areas()
 def materialize_truth(
     mesh: SurfaceGrid,
     out_dir: Path,
@@ -264,6 +311,9 @@ def materialize_truth(
     xyz, values, has_climate = full_channels
     if ridge_surface is not None and ridge_surface.seafloor.subduction is not None:
         values[:, CHANNEL_ORDER.index("elevation_m")] -= ridge_surface.seafloor.subduction.edifice_m
+        hotspot = ridge_surface.seafloor.subduction.hotspot_m
+        if hotspot is not None:
+            values[:, CHANNEL_ORDER.index("elevation_m")] -= hotspot
     channel_index = [CHANNEL_ORDER.index(name) for name in TRUTH_CHANNELS]
     channels = (xyz, values[:, channel_index], has_climate)
     _stage("fields")
@@ -314,7 +364,7 @@ def materialize_truth(
                     initializer=_init_worker,
                     initargs=(str(arrays_path), str(meta_path)),
                 ) as pool:
-                    futures = [pool.submit(_truth_worker, task) for task in tasks]
+                    futures = (pool.submit(_truth_worker, task) for task in tasks)
                     for completed, future in enumerate(as_completed(futures), start=1):
                         face, row, col, block = future.result()
                         if on_progress is not None:
@@ -338,8 +388,12 @@ def materialize_truth(
     fault_stats = None
     subduction_stats = None
     mountain_stats = None
+    if fold_fields is None:
+        fold_fields = {}
     if ridge_surface is not None:
         _stage("contacts")
+        if cube_size:
+            fields.c1.linear.index_triangles()
         if ridge_surface.config.ocean_age_depth_enabled:
             contact_stats = ridge_surface.apply(mesh, full, fields)
         if ridge_surface.seafloor.faults is not None:
@@ -354,33 +408,47 @@ def materialize_truth(
 
     landscape = None
     if isinstance(mesh, CubeWorkGrid) and cube_size and ridge_surface is not None:
+        from . import material_drainage, mountain_detail, mountain_relief
         from .material_landscape import apply_landscape
 
+        folds = fold_fields.get("fold_xyz")
+        belts = None
+        strength = ridge_surface.config.orogen_relief_strength
+        offset = fields.elevation_min_m - sea_level_m
+        step = (fields.elevation_max_m - fields.elevation_min_m) / 65535
+        if folds is not None and len(folds) and cube_size % 4 == 0 and strength > 0:
+            _stage("ranges")
+            belts = mountain_relief.structure(mesh, ridge_surface, folds, cube_size // 4)
+            moved = mountain_relief.organize(full, belts, radius_km, offset, step, strength)
         _stage("landscape")
         landscape = apply_landscape(mesh, ridge_surface, full, fields)
+        if belts is not None:
+            _stage("range_detail")
+            before = full.copy()
+            landscape["range_exchange_km3"] = moved
+            landscape["ridge_exchange_km3"] = mountain_detail.delineate(
+                full, belts, radius_km, offset, step, seed, strength
+            )
+            landscape["tributary_exchange_km3"] = material_drainage.reconnect(
+                full, before, radius_km, offset, step
+            )
+            del before
+        _stage("outlets")
+        landscape["spill_export_km3"] = material_drainage.lower_outlets(
+            full, radius_km, offset, step
+        )
     _stage("write")
     cube_meta = None
     if cube_size:
-        from .cube_remap import back_project
-
         cube_meta = {
             "projection": "eac-v1",
             "face_pixels": cube_size,
             "sha256": truth_pixel_sha256(full),
         }
         np.save(out_dir / "truth.cube.npy", full, allow_pickle=False)
-        full = np.rint(back_project(full, height)).astype(np.uint16)
+        full = project_codes(full, height)
     truth_path = out_dir / "truth.tif"
-    import tifffile
-
-    tifffile.imwrite(
-        truth_path,
-        full,
-        bigtiff=True,
-        tile=(512, 512),
-        compression="deflate",
-        photometric="minisblack",
-    )
+    _write_exchange(truth_path, full)
     meta: dict[str, Any] = {
         "version": TRUTH_VERSION,
         "generator": GENERATOR,

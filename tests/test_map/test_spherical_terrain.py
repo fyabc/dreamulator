@@ -32,6 +32,29 @@ def test_spherical_interpolation_preserves_vertices_and_convex_combinations() ->
     np.testing.assert_allclose(field(q), expected, atol=1e-8)
 
 
+def test_bucket_index_preserves_face_ties_and_interpolation_weights() -> None:
+    from dreamulator.map._spherical_index import TriangleIndex
+    from dreamulator.map.terrane import MaterialMesh
+    from dreamulator.map.terrane_atlas import locate_faces
+
+    points = globe_points(1400)
+    field = SphericalPointTerrainField(points, points)
+    geometry = MaterialMesh(points, field.faces, np.zeros(len(field.faces), int)).partition()
+    edges = points[geometry.endpoints].sum(axis=1)
+    query = np.vstack(
+        [points, edges / np.linalg.norm(edges, axis=1, keepdims=True), globe_points(8000)]
+    )
+    index = TriangleIndex(
+        geometry.points.reshape(-1, 3, 3), geometry.centres, geometry.normals.reshape(-1, 3, 3)
+    )
+    np.testing.assert_array_equal(index.find(query, -1e-13), locate_faces(geometry, query))
+    original, weights = field.locate(query)
+    field.index_triangles()
+    faces, indexed = field.locate(query)
+    np.testing.assert_array_equal(original, faces)
+    np.testing.assert_array_equal(weights, indexed)
+
+
 def test_source_contour_is_on_the_same_reconstructed_surface() -> None:
     xyz = globe_points()
     field = SphericalPointTerrainField(xyz, xyz[:, 0] * 3000)

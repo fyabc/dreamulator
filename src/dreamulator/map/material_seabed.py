@@ -8,6 +8,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import cube_grid, island_catalog
+from ._material_relief import Packets, blur, expand, smoothstep
 from .material_landscape import sample_fields
 from .noise_kernels import noise_on_points
 from .ridge_surface import _positions, _window
@@ -56,8 +57,41 @@ def seabed_delta(
     if not config.ocean_age_depth_enabled or pole_scale <= 0:
         return np.zeros(height.size, dtype=np.float32), 0
     change, count = abyssal_cones(height, surface.contacts.centres, radius, seed)
-    add_spreading_relief(change, height, poles, mesh.face_size, radius, seed, pole_scale)
+    add_spreading_relief(change, height, poles, mesh.face_size, radius, seed)
     return change, count
+
+
+def _faults(poles: np.ndarray, size: int, frequency: float, seed: int) -> Packets:
+    """Use longer offsets along motion and shorter faults across it, with local scatter."""
+    generator = np.random.PCG64([seed, 0x41425953])
+    rng = np.random.Generator(generator)
+    count = round(1.6 * 4 * np.pi * frequency**2)
+    centres = rng.normal(size=(count, 3))
+    centres /= np.linalg.norm(centres, axis=1, keepdims=True)
+    motion = np.cross(sample_fields(poles, centres, size), centres)
+    normals = motion / np.maximum(np.linalg.norm(motion, axis=1, keepdims=True), 1e-15)
+    generator.advance(count)
+    aspect = np.exp2(rng.uniform(-0.5, 2, count))
+    long = aspect < 1.5
+    normals[long] = np.cross(centres[long], normals[long])
+    normals += np.cross(centres, normals) * rng.normal(size=(count, 1)) / 3
+    normals *= rng.choice([-1, 1], size=(count, 1))
+    normals *= (6 * np.where(long, aspect, aspect * 1.25))[:, None]
+    return Packets.build(centres, normals, frequency)
+
+
+def _exposure(height: np.ndarray, frequency: float, relief: float) -> np.ndarray:
+    """Use pre-existing relief as a proxy for exposure above sediment cover."""
+    size = height.shape[1]
+    if size % 4:
+        return np.full(height.size, 1 / 3, np.float32)
+    block = size // 4
+    floor = np.minimum(0, height).reshape(6, block, 4, block, 4).mean((2, 4))
+    sigma = block / (frequency * np.sqrt(4 * np.pi / 6))
+    broad = blur(floor, sigma)
+    rough = np.sqrt(np.maximum(0, blur((floor - broad) ** 2, sigma)))
+    exposed = rough / np.hypot(rough, relief / 4)
+    return expand(expand((1 + exposed) / 3)).ravel()
 
 
 def add_spreading_relief(
@@ -67,28 +101,26 @@ def add_spreading_relief(
     face_size: int,
     radius: float,
     seed: int,
-    pole_scale: float,
 ) -> None:
-    """Blend a subdued cone field with hills aligned across the local motion."""
+    """A single paired displacement per fault avoids periodic ridges in quiet basins."""
     minimum = island_catalog._SEAMOUNT_MIN_FLOOR_DEPTH_M
     deep = np.flatnonzero(height.ravel() < -minimum)
-    exposure = np.clip(-height.ravel() / minimum - 1, 0, 1)
-    change *= exposure**2 * (3 - 2 * exposure) / 3
-    scale = island_catalog._SEAMOUNT_MIN_M / (1000 * np.tan(np.radians(island_catalog._FLANK_DEG)))
+    relief = island_catalog._SEAMOUNT_MIN_M
+    scale = relief / (1000 * np.tan(np.radians(island_catalog._FLANK_DEG)))
+    frequency = min(radius / (8 * scale), height.shape[1] / 2)
+    packets = _faults(poles, face_size, frequency, seed)
+    cover = _exposure(height, frequency, relief)
+    change *= np.sqrt(cover)
     for start in range(0, len(deep), 150000):
         pixel = deep[start : start + 150000]
         points = cube_grid.pixel_directions(pixel, height.shape[1])
-        motion = np.cross(sample_fields(poles, points, face_size), points)
-        speed = np.linalg.norm(motion, axis=1)
-        across = np.cross(points, motion) / np.maximum(1e-15, speed[:, None])
-        waves = np.zeros(len(pixel))
-        for shift in (-1, 0, 1):
-            shifted = points * (radius / (2 * scale)) + shift * across * 0.5
-            waves += noise_on_points(shifted[:, 0], shifted[:, 1], shifted[:, 2], seed + 17) / 3
-        first, east, north = (points * (radius / (20 * scale))).T
-        cover = noise_on_points(first, east, north, seed + 41)
-        ratio = speed / pole_scale
-        activity = np.sqrt(ratio) / (1 + ratio)
-        change[pixel] += (
-            waves * island_catalog._SEAMOUNT_MIN_M * (1 + cover) * exposure[pixel] * activity
-        )
+        first, east, north = (points * (radius / (2 * scale))).T
+        warp = noise_on_points(first, east, north, seed + 17)
+        displacement = packets.evaluate(points, warp).real
+        roughness = noise_on_points(2 * first, 2 * east, 2 * north, seed + 41)
+        field = displacement / np.sqrt(2) + (warp + roughness) * (abs(displacement) + 0.25)
+        change[pixel] += relief * (field.astype(np.float32) * cover[pixel])
+    del cover, deep, packets
+    for ground, layer in zip(height, change.reshape(height.shape), strict=True):
+        layer *= smoothstep(-ground / minimum - 1).astype(np.float32)
+        np.clip(layer, -minimum, np.maximum(0, -ground - minimum), out=layer)

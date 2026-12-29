@@ -7,13 +7,24 @@ from scipy.spatial import cKDTree
 
 from .cube_grid import FRAMES, direction, to_engine_xyz
 from .cube_hydrology import components, geometry, halo
-from .models import CubeWorkGrid, VoronoiCell
+from .grid_columns import GridColumns
+from .models import CubeWorkGrid
 from .pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
 
 WORK_FACE_SIZE = 192
 
 
-def _corners(size: int) -> tuple[list[list[float]], list[list[int]]]:
+def shared_edges(mesh: CubeWorkGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Pair west, east, north and south neighbours with corners ordered NW, NE, SE, SW."""
+    neighbors = mesh.cells.neighbors
+    origin, side = np.nonzero(neighbors > np.arange(mesh.num_cells)[:, None])
+    target = neighbors[origin, side]
+    first = mesh.regions[origin, np.array([0, 1, 0, 3])[side]]
+    second = mesh.regions[origin, np.array([3, 2, 1, 2])[side]]
+    return origin, target, first, second
+
+
+def _corners(size: int) -> tuple[np.ndarray, np.ndarray]:
     col, row = np.meshgrid(np.arange(size + 1), np.arange(size + 1))
     keys = np.concatenate(
         [
@@ -33,7 +44,7 @@ def _corners(size: int) -> tuple[list[list[float]], list[list[int]]]:
     vertices = np.concatenate(
         [direction(face, col / size, row / size).reshape(-1, 3) for face in range(6)]
     )
-    return to_engine_xyz(vertices[indices]).tolist(), regions.reshape(-1, 4).tolist()
+    return to_engine_xyz(vertices[indices]), regions.reshape(-1, 4).astype(np.int32)
 
 
 def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> CubeWorkGrid:
@@ -49,20 +60,11 @@ def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> 
         axis=-1,
     ).reshape(-1, 4)
     vertices, regions = _corners(size)
-    records = zip(
-        points.tolist(),
-        np.asarray(lon).tolist(),
-        np.asarray(lat).tolist(),
-        np.tile(areas.ravel(), 6).tolist(),
-        neighbours.tolist(),
-        strict=True,
+    vertices.setflags(write=False)
+    regions.setflags(write=False)
+    cells = GridColumns(
+        points, np.asarray(lon), np.asarray(lat), np.tile(areas.ravel(), 6), neighbours
     )
-    cells = [
-        VoronoiCell(
-            id=index, lon=lng, lat=phi, x=first, y=north, z=last, area_km2=area, neighbors=adjacent
-        )
-        for index, ((first, north, last), lng, phi, area, adjacent) in enumerate(records)
-    ]
     return CubeWorkGrid(
         seed=config.seed,
         num_cells=len(cells),
@@ -77,7 +79,7 @@ def coast_distance(
     mesh: CubeWorkGrid, ocean: np.ndarray, radius_km: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Measure from shared coastal edge midpoints, not four-connected grid paths."""
-    neighbours = np.asarray([cell.neighbors for cell in mesh.cells])
+    neighbours = mesh.cells.neighbors
     land, column = np.nonzero(~ocean[:, None] & ocean[neighbours])
     sea = neighbours[land, column]
     distance = np.full(len(ocean), np.inf)
@@ -118,8 +120,10 @@ def shelf_widths(
     width[coast] = np.minimum(sampled, radius)
     width[ocean] = width[source[ocean]]
     if margin.any():
+        apron = width.copy()
         width[margin] = np.maximum(width[margin], distance[margin] + np.sqrt(area[margin] / np.pi))
         exterior = ocean & ~margin
         to_margin, _, _ = coast_distance(mesh, exterior, config.radius_km)
         width[exterior] = np.maximum(width[exterior], distance[exterior] - to_margin[exterior])
+        width[ocean] = np.minimum(width[ocean], apron[ocean] + config.tectonic_margin_width_km)
     return width

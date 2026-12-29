@@ -72,6 +72,21 @@ def _attachment(
     return int(owner[index]), midpoint[index], _unit(end[index] - start[index])
 
 
+def _satellite_axis(
+    origin: np.ndarray, axis: np.ndarray, aspect: float, centre: np.ndarray, tangent: np.ndarray
+) -> np.ndarray:
+    """Continue the parent's parallel-transported strike only on its two axial tips."""
+    along = float(centre @ axis)
+    across = float(centre @ np.cross(origin, axis)) * aspect
+    if abs(along) <= abs(across):
+        return tangent
+    weight = along**2 / (along**2 + across**2)
+    inherited = axis - along / (1 + origin @ centre) * (origin + centre)
+    if inherited @ tangent < 0:
+        inherited = -inherited
+    return _unit(tangent * (1 - weight) + inherited * weight)
+
+
 def attach_terranes(
     cores_xyz: np.ndarray,
     axes_xyz: np.ndarray,
@@ -81,8 +96,9 @@ def attach_terranes(
     positions: np.ndarray,
     *,
     samples: int,
+    primary: np.ndarray | None = None,
 ) -> TerraneSeeds:
-    """Propose successive tangential contacts along the exposed perimeter of each group."""
+    """Keep primary contacts tangential; peripheral accretion may continue axial tips."""
     cores, axes, shares, aspects, positions = (
         np.asarray(value, dtype=float)
         for value in (cores_xyz, axes_xyz, shares, aspects, positions)
@@ -109,6 +125,8 @@ def attach_terranes(
         raise ValueError("Terranes must fit the equal-area chart and leave some ocean")
     if samples < 4 or np.any((positions < 0) | (positions >= 1)):
         raise ValueError("Invalid perimeter sampling or position")
+    if primary is not None and primary.shape != groups.shape:
+        raise ValueError("Expected one primary flag per source")
     centres = np.empty((len(groups), 3))
     tangents = np.empty_like(centres)
     parents = np.full(len(groups), -1, dtype=np.int64)
@@ -125,7 +143,10 @@ def attach_terranes(
                 positions[index],
                 samples,
             )
-            centres[index], tangents[index], parents[index] = centre, axis, prior[parent]
+            host = prior[parent]
+            if primary is not None and not primary[index]:
+                axis = _satellite_axis(centres[host], tangents[host], aspects[host], centre, axis)
+            centres[index], tangents[index], parents[index] = centre, axis, host
     return TerraneSeeds(centres, tangents, aspects, shares, parents)
 
 

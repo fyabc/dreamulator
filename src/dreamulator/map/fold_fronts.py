@@ -143,10 +143,10 @@ def shortening_fronts(
     normals = np.column_stack([-tangent[:, 1], tangent[:, 0]])
     tree = cKDTree(query)
     radius = spacing_km / 2
-    for index, centre in enumerate(centres):
-        slots = tree.query_ball_point(centre, radius)
-        if not slots:
+    for index, neighbours in enumerate(tree.query_ball_point(centres, radius, return_sorted=False)):
+        if not neighbours:
             continue
+        slots = np.asarray(neighbours, dtype=np.intp)
         weight = amount[slots]
         tensor = weight @ moment[slots]
         normal = normals[index]
@@ -163,7 +163,7 @@ def shortening_fronts(
     for index in np.flatnonzero(keep).tolist():
         centre = centres[index]
         length = lengths[index]
-        slots = tree.query_ball_point(centre, length / 2 + 8 * sigma)
+        slots = np.asarray(tree.query_ball_point(centre, length / 2 + 8 * sigma), dtype=np.intp)
         relative = query[slots] - centre
         along = relative @ tangent[index]
         across = relative @ normals[index]

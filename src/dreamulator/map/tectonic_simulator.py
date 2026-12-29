@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .grid_columns import cell_column, set_cell_column
 from .models import EulerPole, SurfaceGrid, TectonicPlate
 
 if TYPE_CHECKING:
@@ -211,11 +212,11 @@ def _accumulate_convergence(
     """
     n = mesh.num_cells
     if cell_xyz is None:
-        cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
+        cell_xyz = mesh.cell_xyz
     if adj_offsets is None or adj_nbrs is None:
-        counts = np.array([len(c.neighbors) for c in mesh.cells], dtype=np.int64)
-        adj_offsets = np.concatenate([[0], np.cumsum(counts)])
-        adj_nbrs = np.array([nid for c in mesh.cells for nid in c.neighbors], dtype=np.int64)
+        from .plate_generator import mesh_adjacency_csr
+
+        adj_offsets, adj_nbrs = mesh_adjacency_csr(mesh)
     plate_index = {p.id: k for k, p in enumerate(plates)}
     code = _codes_from_map(n, cell_plate_map, plate_index, missing=-1, assign_new=False)
     src = np.repeat(np.arange(n), np.diff(adj_offsets).astype(np.intp, copy=False))
@@ -750,7 +751,7 @@ def _remove_plate_necks(
     from .plate_generator import mesh_adjacency_csr
 
     n = mesh.num_cells
-    area = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64)
+    area = cell_column(mesh.cells, "area_km2")
     total = float(area.sum())
     offsets, neighbors = mesh_adjacency_csr(mesh)
     origins = np.repeat(np.arange(n, dtype=np.intp), np.diff(offsets).astype(np.intp))
@@ -1024,34 +1025,28 @@ def _evolve_cortial2019(
     from scipy.spatial import cKDTree
 
     _n = mesh.num_cells
-    _cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
+    _cell_xyz = mesh.cell_xyz
     _tree = cKDTree(_cell_xyz)
     # Start from the shared t=0 state instead of zero: the inherited
     # convergence/divergence is the history before t=0, and the run fields
     # let the orogen contract treat the boundary as already active.
-    s_arr = np.array([c.cumulative_convergence_km for c in mesh.cells], dtype=np.float64)
-    e_arr = np.array([c.cumulative_divergence_km for c in mesh.cells], dtype=np.float64)
+    s_arr = cell_column(mesh.cells, "cumulative_convergence_km").copy()
+    e_arr = cell_column(mesh.cells, "cumulative_divergence_km").copy()
     # Continuous convergent stretch per cell (history contract §3.3): time and
     # convergence since the cell last became a convergent boundary; reset when
     # the boundary leaves it.
-    run_my = np.array([c.convergent_duration_my for c in mesh.cells], dtype=np.float64)
-    run_km = np.array([c.convergent_run_km for c in mesh.cells], dtype=np.float64)
+    run_my = cell_column(mesh.cells, "convergent_duration_my").copy()
+    run_km = cell_column(mesh.cells, "convergent_run_km").copy()
 
     # Pre-build CSR adjacency for fast BFS (trench-arc relaxation).
     # Flattened neighbour lists: offsets[i]..offsets[i+1]-1 index into nbrs_flat.
-    _adj_offsets = np.zeros(_n + 1, dtype=np.int64)
-    for i, c in enumerate(mesh.cells):
-        _adj_offsets[i + 1] = _adj_offsets[i] + len(c.neighbors)
-    _adj_nbrs = np.zeros(_adj_offsets[-1], dtype=np.int64)
-    _pos = 0
-    for i, c in enumerate(mesh.cells):
-        for nid in c.neighbors:
-            if 0 <= nid < _n:
-                _adj_nbrs[_pos] = nid
-                _pos += 1
-        _adj_offsets[i + 1] = _pos
-    # Trim if any invalid neighbors were skipped
-    _adj_nbrs = _adj_nbrs[: _adj_offsets[-1]]
+    from .plate_generator import mesh_adjacency_csr
+
+    _adj_offsets, _adj_nbrs = mesh_adjacency_csr(mesh)
+    valid = (_adj_nbrs >= 0) & (_adj_nbrs < _n)
+    if not valid.all():
+        _adj_offsets = np.concatenate(([0], np.cumsum(valid)))[_adj_offsets]
+        _adj_nbrs = _adj_nbrs[valid]
     _cell_km = np.sqrt(4.0 * np.pi * radius_km**2 / _n)
 
     logger.info(
@@ -1306,11 +1301,10 @@ def _evolve_cortial2019(
             )
 
     # Finalise — write the accumulated convergence / divergence back to cells
-    for c, s_km, e_km, r_my, r_km in zip(mesh.cells, s_arr, e_arr, run_my, run_km, strict=True):
-        c.cumulative_convergence_km = float(s_km)
-        c.cumulative_divergence_km = float(e_km)
-        c.convergent_duration_my = float(r_my)
-        c.convergent_run_km = float(r_km)
+    set_cell_column(mesh.cells, "cumulative_convergence_km", s_arr)
+    set_cell_column(mesh.cells, "cumulative_divergence_km", e_arr)
+    set_cell_column(mesh.cells, "convergent_duration_my", run_my)
+    set_cell_column(mesh.cells, "convergent_run_km", run_km)
     logger.info(
         "Tectonic evolution complete: %d steps, %d plates, %d cells",
         num_steps,

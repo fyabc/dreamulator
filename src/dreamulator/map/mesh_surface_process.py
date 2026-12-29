@@ -43,6 +43,9 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse import linalg as spla
 
+from .grid_columns import cell_column
+from .models import CubeWorkGrid
+
 if TYPE_CHECKING:
     from .models import SurfaceGrid
 
@@ -76,22 +79,13 @@ def gravity_scaled_diffusivity(base_diffusivity_m2_yr: float, gravity_m_s2: floa
     return float(base_diffusivity_m2_yr) * (gravity_m_s2 / EARTH_GRAVITY_M_S2)
 
 
-def _edge_conductances(
-    mesh: SurfaceGrid,
-    areas_m2: np.ndarray,
-    radius_m: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Shared-edge conductance geometry for every undirected cell pair.
-
-    Returns ``(i, j, k)`` with ``i < j`` and ``k = l_ij / d_ij`` (m), the
-    geometric factor that turns a height difference into a volume flux.
-    """
+def _shared_edges(mesh: SurfaceGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return ordered cell pairs and the two endpoints of their common edge."""
     n = len(mesh.cells)
-    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
-    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
-    verts = np.asarray(mesh.vertices, dtype=np.float64)
-    if verts.size:
-        verts = verts / np.maximum(np.linalg.norm(verts, axis=1, keepdims=True), 1e-12)
+    if isinstance(mesh, CubeWorkGrid):
+        from .material_grid import shared_edges
+
+        return shared_edges(mesh)
     regions = (
         [frozenset(r) for r in mesh.regions]
         if len(mesh.regions) == n
@@ -108,7 +102,7 @@ def _edge_conductances(
             if j <= i or j >= n:
                 continue
             shared = ri.intersection(regions[j])
-            if len(shared) == 2 and verts.size:
+            if len(shared) == 2 and len(mesh.vertices):
                 a, b = shared
             else:
                 a = b = -1
@@ -117,12 +111,32 @@ def _edge_conductances(
             edge_a.append(a)
             edge_b.append(b)
 
-    ei = np.asarray(edge_i, dtype=np.int64)
-    ej = np.asarray(edge_j, dtype=np.int64)
+    return (
+        np.asarray(edge_i, dtype=np.intp),
+        np.asarray(edge_j, dtype=np.intp),
+        np.asarray(edge_a, dtype=np.intp),
+        np.asarray(edge_b, dtype=np.intp),
+    )
+
+
+def _edge_conductances(
+    mesh: SurfaceGrid,
+    areas_m2: np.ndarray,
+    radius_m: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Shared-edge conductance geometry for every undirected cell pair.
+
+    Returns ``(i, j, k)`` with ``i < j`` and ``k = l_ij / d_ij`` (m), the
+    geometric factor that turns a height difference into a volume flux.
+    """
+    xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    if verts.size:
+        verts = verts / np.maximum(np.linalg.norm(verts, axis=1, keepdims=True), 1e-12)
+    ei, ej, va, vb = _shared_edges(mesh)
     if ei.size == 0:
         return ei, ej, np.zeros(0, dtype=np.float64)
-    va = np.asarray(edge_a, dtype=np.intp)
-    vb = np.asarray(edge_b, dtype=np.intp)
     has_vertices = va >= 0
     # The cell-size scale also handles legacy meshes without Voronoi vertices.
     length = np.sqrt(np.maximum(areas_m2[ei] * areas_m2[ej], 0.0))
@@ -169,7 +183,7 @@ def hillslope_diffusion(
     if not np.isfinite(elapsed_myr) or elapsed_myr < 0:
         raise ValueError("elapsed time must be finite and nonnegative")
 
-    areas_m2 = np.array([c.area_km2 for c in mesh.cells], dtype=np.float64) * 1e6
+    areas_m2 = cell_column(mesh.cells, "area_km2") * 1e6
     if not np.isfinite(areas_m2).all() or np.any(areas_m2 <= 0.0):
         raise ValueError("every cell must have a positive area")
 

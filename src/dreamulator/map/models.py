@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, InstanceOf, TypeAdapter, model_validator
 
 from dreamulator.result_contract import result_metadata
 
-if TYPE_CHECKING:
-    import numpy as np
+from .grid_columns import GridColumns
 
 # ---------------------------------------------------------------------------
 # JSON safety
@@ -706,10 +706,7 @@ class SurfaceGrid(BaseModel):
     seed: int = Field(description="RNG seed used for generation")
     num_cells: int = Field(gt=0, description="Number of cells in the mesh")
 
-    cells: list[VoronoiCell] = Field(
-        default_factory=list,
-        description="All Voronoi cells",
-    )
+    cells: list[VoronoiCell] | InstanceOf[GridColumns] = Field(default_factory=list)
     land_mean_elevation_m: list[float | None] | None = Field(
         default=None,
         description="Land-only area-mean elevation in cell order, when the source provides it",
@@ -720,14 +717,8 @@ class SurfaceGrid(BaseModel):
     )
 
     # SphericalVoronoi vertex data for polygon rendering
-    vertices: list[list[float]] = Field(
-        default_factory=list,
-        description="Voronoi vertices as [x, y, z] on unit sphere",
-    )
-    regions: list[list[int]] = Field(
-        default_factory=list,
-        description="Per-cell vertex indices (cell i → vertices[regions[i][j]])",
-    )
+    vertices: list[list[float]] | np.ndarray = Field(default_factory=list)
+    regions: list[list[int]] | np.ndarray = Field(default_factory=list)
 
     # ---- lazily cached coordinate arrays (set via property) ----
     _xyz: np.ndarray | None = None
@@ -737,27 +728,27 @@ class SurfaceGrid(BaseModel):
     @property
     def cell_xyz(self) -> np.ndarray:
         """(n, 3) array of cell positions on the unit sphere, computed once."""
+        if isinstance(self.cells, GridColumns):
+            return self.cells.xyz
         if self._xyz is None:
-            import numpy as np
-
             self._xyz = np.array([[c.x, c.y, c.z] for c in self.cells], dtype=np.float64)
         return self._xyz
 
     @property
     def cell_lon(self) -> np.ndarray:
-        """(n,) array of cell longitudes (radians), computed once."""
+        """(n,) array of cell longitudes in degrees."""
+        if isinstance(self.cells, GridColumns):
+            return self.cells.column("lon")
         if self._lon is None:
-            import numpy as np
-
             self._lon = np.array([c.lon for c in self.cells], dtype=np.float64)
         return self._lon
 
     @property
     def cell_lat(self) -> np.ndarray:
-        """(n,) array of cell latitudes (radians), computed once."""
+        """(n,) array of cell latitudes in degrees."""
+        if isinstance(self.cells, GridColumns):
+            return self.cells.column("lat")
         if self._lat is None:
-            import numpy as np
-
             self._lat = np.array([c.lat for c in self.cells], dtype=np.float64)
         return self._lat
 
@@ -765,6 +756,14 @@ class SurfaceGrid(BaseModel):
 class CVTMesh(SurfaceGrid):
     """Centroidal Voronoi grid for downstream simulation and map exchange."""
 
+    cells: list[VoronoiCell] = Field(default_factory=list, description="All Voronoi cells")
+    vertices: list[list[float]] = Field(
+        default_factory=list, description="Voronoi vertices as [x, y, z] on unit sphere"
+    )
+    regions: list[list[int]] = Field(
+        default_factory=list,
+        description="Per-cell vertex indices (cell i → vertices[regions[i][j]])",
+    )
     jitter_sigma: float = Field(default=0.3, description="Jitter applied to initial lattice")
     lloyd_iterations: int = Field(default=8, description="Number of Lloyd relaxation iterations")
 
@@ -773,6 +772,9 @@ class CubeWorkGrid(SurfaceGrid):
     """Geological solver sites in native face, row and column order."""
 
     face_size: int = Field(ge=2)
+    cells: InstanceOf[GridColumns]
+    vertices: np.ndarray
+    regions: np.ndarray
 
 
 # ---------------------------------------------------------------------------

@@ -5,9 +5,95 @@ from __future__ import annotations
 import heapq
 
 import numpy as np
-from numba import njit
 
-from .cube_hydrology import _stencil, flood
+from ._kernel_runtime import njit
+from .cube_hydrology import _stencil, flood, halo
+
+
+def disperse_outflow(terminal: np.ndarray, ocean: np.ndarray, size: int) -> np.ndarray:
+    """Diffuse terminal load only across submerged shared edges, with a two-cell sigma."""
+    table = halo(size)
+    load = terminal.copy()
+    for _ in range(16):
+        cells = np.flatnonzero(load > 0)
+        if not len(cells):
+            break
+        face, local = divmod(cells, size**2)
+        row, col = divmod(local, size)
+        share = load[cells] / 8
+        for down, across in ((0, 1), (1, 0), (2, 1), (1, 2)):
+            other = table[face, row + down, col + across]
+            sent = np.where(ocean[other], share, 0)
+            np.add.at(load, other, sent)
+            load[cells] -= sent
+    return load
+
+
+def spread_deposit(
+    deposit: np.ndarray,
+    space: np.ndarray,
+    weights: np.ndarray,
+    active: np.ndarray,
+    size: int,
+) -> np.ndarray:
+    """Exchange trapped volume across wet edges; 16 steps give a two-cell flat-bed sigma."""
+    eligible = active & (space > 0)
+    cells = np.flatnonzero(eligible)
+    if not np.any(deposit[cells]):
+        return deposit
+    table = halo(size)
+    face, local = divmod(cells, size**2)
+    row, col = divmod(local, size)
+    pairs = []
+    for vertical, across in ((0, 1), (1, 0), (2, 1), (1, 2)):
+        other = table[face, row + vertical, col + across]
+        valid = (cells < other) & eligible[other]
+        pairs.append((cells[valid], other[valid]))
+    left, right = (
+        np.searchsorted(cells, np.concatenate(group)) for group in zip(*pairs, strict=True)
+    )
+    area = weights[cells]
+    volume = deposit[cells] * area
+    capacity = space[cells] * area
+    scale = 1 / (1 / area[left] + 1 / area[right])
+    for _ in range(16):
+        room = capacity - volume
+        drop = room[right] / area[right] - room[left] / area[left]
+        transfer = (
+            np.clip(
+                drop * scale,
+                -np.minimum(volume[right], room[left]),
+                np.minimum(volume[left], room[right]),
+            )
+            / 4
+        )
+        np.add.at(volume, left, -transfer)
+        np.add.at(volume, right, transfer)
+    result = deposit.copy()
+    result[cells] = volume / area
+    return result
+
+
+@njit(cache=True)
+def transport(
+    order: np.ndarray,
+    receiver: np.ndarray,
+    area_km2: np.ndarray,
+    cut_m: np.ndarray,
+    space_m: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Route solid volume, retaining only what fits below the original spill surface."""
+    load = cut_m * area_km2
+    deposit = np.zeros_like(cut_m)
+    for cell in order[::-1]:
+        capacity = space_m[cell] * area_km2[cell]
+        if capacity > 0 and load[cell] > 0:
+            trapped = capacity * (load[cell] / (capacity + load[cell]))
+            deposit[cell] = trapped / area_km2[cell]
+            load[cell] -= trapped
+        load[receiver[cell]] += load[cell]
+        load[cell] = 0
+    return deposit, load
 
 
 @njit(cache=True)

@@ -76,6 +76,8 @@ from scipy.spatial import cKDTree
 
 from dreamulator.map.trench_flexure import flexural_parameter_km
 
+from .grid_columns import cell_column, cell_edges, cell_labels
+
 if TYPE_CHECKING:
     from dreamulator.map.models import SurfaceGrid, TectonicPlate
     from dreamulator.map.orogen_contract import OrogenContract
@@ -277,7 +279,7 @@ def _build_island_catalog(
     cells = mesh.cells
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
     tree = cKDTree(xyz)
-    oceanic = np.array([c.crust_type == "oceanic" for c in cells])
+    oceanic = cell_column(cells, "crust_type", object) == "oceanic"
     plate_of = {p.id: p for p in plates}
     radius_km = config.radius_km
     g = config.gravity_m_s2
@@ -560,7 +562,7 @@ def _heat_pipe_volcanoes(
         burial_km += (1.0 - _HEAT_PIPE_EDIFICE_SHARE) * column
 
     out: list[Volcano] = []
-    area = np.array([c.area_km2 for c in cells], dtype=np.float64)
+    area = cell_column(cells, "area_km2")
     cell_km = np.sqrt(area) / radius_km  # cell size (rad) for jittering vents
     m = 0
     for ci in np.flatnonzero(best > 0.0):
@@ -624,11 +626,10 @@ def _arc_geometry(
     if not over_contact.any():
         return dist, age, over_contact
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
-    rows = np.repeat(np.arange(n), [len(c.neighbors) for c in cells])
-    cols = np.array([j for c in cells for j in c.neighbors], dtype=np.int64)
+    rows, cols = cell_edges(cells)
     w = np.arccos(np.clip(np.einsum("ij,ij->i", xyz[rows], xyz[cols]), -1.0, 1.0)) * radius_km
-    plate_arr = np.array([c.plate_id or "" for c in cells])
-    oceanic = np.array([c.crust_type == "oceanic" for c in cells])
+    plate_arr = cell_labels(cells, "plate_id")
+    oceanic = cell_column(cells, "crust_type", object) == "oceanic"
     same = (plate_arr[rows] == plate_arr[cols]) & oceanic[rows] & oceanic[cols]
     graph = csr_matrix((w[same], (rows[same], cols[same])), shape=(n, n))
     src = np.flatnonzero(over_contact)
@@ -640,7 +641,7 @@ def _arc_geometry(
         return_predecessors=True,
     )
     dist = d
-    run = np.array([c.convergent_duration_my for c in cells])
+    run = cell_column(cells, "convergent_duration_my")
     had = np.flatnonzero(run > 0.0)
     src_age = np.zeros(n)
     if had.size:
@@ -702,7 +703,7 @@ def volcano_cell_mean(mesh: SurfaceGrid, cat: IslandCatalog, radius_km: float) -
     cells = mesh.cells
     n = len(cells)
     out = np.zeros(n, dtype=np.float64)
-    area = np.array([c.area_km2 for c in cells], dtype=np.float64)
+    area = cell_column(cells, "area_km2")
     xyz = mesh.cell_xyz / np.linalg.norm(mesh.cell_xyz, axis=1, keepdims=True)
     tree = cKDTree(xyz)
     tallest = np.zeros(n, dtype=np.float64)
@@ -746,8 +747,8 @@ def summarise_islands(
     """
     cells = mesh.cells
     n = len(cells)
-    z = np.array([c.elevation for c in cells], dtype=np.float64)
-    area = np.array([c.area_km2 for c in cells], dtype=np.float64)
+    z = cell_column(cells, "elevation")
+    area = cell_column(cells, "area_km2")
     count = np.zeros(n, dtype=np.int64)
     land_km2 = np.zeros(n, dtype=np.float64)
     peak = np.full(n, np.nan)

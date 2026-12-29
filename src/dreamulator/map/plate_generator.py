@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .grid_columns import GridColumns
 from .models import (
     EulerPole,
     PlateType,
@@ -1579,6 +1580,9 @@ def build_cell_cost(
 
 def mesh_adjacency_csr(mesh: SurfaceGrid) -> tuple[np.ndarray, np.ndarray]:
     """Neighbour lists as CSR arrays: ``nbrs[offsets[i]:offsets[i + 1]]`` are cell i's."""
+    if isinstance(mesh.cells, GridColumns):
+        neighbors = mesh.cells.neighbors
+        return np.arange(len(neighbors) + 1, dtype=np.int64) * neighbors.shape[1], neighbors.ravel()
     rows = [cell.neighbors for cell in mesh.cells]
     counts = np.fromiter(map(len, rows), dtype=np.int64, count=len(rows))
     offsets = np.zeros(len(counts) + 1, dtype=np.int64)
@@ -3856,7 +3860,10 @@ def _fit_rotation_vector(points: np.ndarray, velocities: np.ndarray) -> np.ndarr
 
 def _plate_type_from_cells(mesh: SurfaceGrid, cell_ids: list[int]) -> PlateType:
     """Plate type from majority crust (continental / oceanic / mixed)."""
-    n_cont = sum(1 for c in cell_ids if mesh.cells[c].crust_type == "continental")
+    if isinstance(mesh.cells, GridColumns):
+        n_cont = int(np.count_nonzero(mesh.cells.column("crust_type")[cell_ids] == "continental"))
+    else:
+        n_cont = sum(1 for c in cell_ids if mesh.cells[c].crust_type == "continental")
     n_ocean = len(cell_ids) - n_cont
     if n_cont > 2 * n_ocean:
         return PlateType.CONTINENTAL
@@ -4082,10 +4089,9 @@ _PLATE_ALGORITHMS: dict[str, str] = {
 
 
 def uses_material_plates(config: TerrainPipelineConfig) -> bool:
-    """Authored coasts and time evolution still use their native moving-cell solver."""
+    """Quick worlds can use a continuous crust with or without geographic anchors."""
     return (
         config.plate_algorithm == "material"
-        and config.geography is None
         and config.tectonic_mode == "quick"
         and config.num_plates >= 4
     )
@@ -4135,6 +4141,7 @@ def generate_plate_state(
     config: TerrainPipelineConfig,
     *,
     raster_bias: np.ndarray | None = None,
+    geography_raster: np.ndarray | None = None,
     fields: dict[str, np.ndarray] | None = None,
 ) -> tuple[list[TectonicPlate], dict[int, str], InitialTectonics | None]:
     """Preserve the surface model alongside its solver-grid projection when available."""
@@ -4146,7 +4153,7 @@ def generate_plate_state(
     if uses_material_plates(config):
         from .tectonic_initialization import initialize_tectonics
 
-        state = initialize_tectonics(config, mesh.cell_xyz)
+        state = initialize_tectonics(config, mesh.cell_xyz, geography_raster=geography_raster)
         plates, mapping = state.assign(mesh)
         return plates, mapping, state
     plates, mapping = _generate_cortial2019(mesh, config, raster_bias=raster_bias, fields=fields)

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -170,7 +172,7 @@ def material_source_fields(mesh: SurfaceGrid, surface: SeafloorInputs) -> Terrai
     """Keep the same compact native sources on a fresh synthesis and on a cache hit."""
     fields = TerrainSourceTrace()
     capture_source_field(fields, "xyz", mesh.cell_xyz)
-    capture_source_field(fields, "cell_area_km2", np.array([cell.area_km2 for cell in mesh.cells]))
+    capture_source_field(fields, "cell_area_km2", cell_column(mesh.cells, "area_km2"))
     capture_source_field(fields, "crust_base_m", surface.base_m)
     capture_source_field(fields, "before_shelf_m", surface.floor_m)
     capture_source_field(fields, "shelf_platform_mask", surface.platform)
@@ -182,6 +184,8 @@ def material_source_fields(mesh: SurfaceGrid, surface: SeafloorInputs) -> Terrai
         capture_source_field(fields, "native_subduction_m", surface.subduction.native_m)
         capture_source_field(fields, "trench_axis_offset_m", surface.subduction.axis_offset_m)
         capture_source_field(fields, "arc_edifice_m", surface.subduction.edifice_m)
+        if surface.subduction.hotspot_m is not None:
+            capture_source_field(fields, "hotspot_edifice_m", surface.subduction.hotspot_m)
     return fields
 
 

@@ -38,7 +38,7 @@ def trace_boundary_paths(
     """Trace actual contacts without crossing junctions or joining nearby parallel arms."""
     if not math.isfinite(radius_km) or radius_km <= 0:
         raise ValueError("radius_km must be finite and positive")
-    if cell_map and (len(mesh.regions) != mesh.num_cells or not mesh.vertices):
+    if cell_map and (len(mesh.regions) != mesh.num_cells or not len(mesh.vertices)):
         raise ValueError("Boundary paths require Voronoi regions and vertices")
     contacts: dict[tuple[int, int], tuple[int, int]] = {}
     links: dict[int, list[int]] = {}
@@ -49,7 +49,7 @@ def trace_boundary_paths(
             shared = set(mesh.regions[cid]).intersection(mesh.regions[neighbor])
             if len(shared) != 2:
                 raise ValueError(f"Cells {cid} and {neighbor} do not share a unique edge")
-            start, end = sorted(shared)
+            start, end = sorted(map(int, shared))
             if start < 0 or end >= len(mesh.vertices):
                 raise ValueError(f"Missing contact vertices {start}, {end}")
             if (start, end) in contacts:

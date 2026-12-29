@@ -670,7 +670,7 @@ class TerrainPipelineConfig:
     # Blend weight of the authored land-bias field vs fBm texture when
     # geography is present: score = w*field + (1-w)*fbm.
     # 1.0 = hard anchors (sharp), 0.0 = pure noise (anchors ignored).
-    anchor_weight: float = 0.6
+    anchor_weight: float | None = None
     # Low-frequency stochastic modulation of divergent-ridge and island-arc
     # uplift (0 = deterministic).  Multiplier range [1−v, 1+v]: some ridge/arc
     # segments emerge as main islands, neighbours stay submerged or become
@@ -1470,6 +1470,14 @@ class TerrainPipelineConfig:
     # gullies; river carving belongs to the final Gaea local-refinement step
     # (metre scale).  River networks are routed on the high-resolution canvas
     # chain (media/canvas_hydrology.py), not on this mesh.
+
+    @property
+    def effective_anchor_weight(self) -> float:
+        from dreamulator.map.plate_generator import uses_material_plates
+
+        if self.anchor_weight is not None:
+            return self.anchor_weight
+        return 0.35 if uses_material_plates(self) else 0.6
 
     @classmethod
     def from_yaml(cls, path: Path, *, world_seed: int | None = None) -> TerrainPipelineConfig:

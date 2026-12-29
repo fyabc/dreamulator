@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import ndtr
 
+from .grid_columns import cell_column
 from .island_catalog import (
     _ARC_EXTRUSIVE_SHARE,
     _ARC_GROWTH_KM3_KM_MY,
@@ -46,6 +47,26 @@ def _front(contacts: ContactRegister, config: TerrainPipelineConfig) -> np.ndarr
     )
 
 
+def _arc_feed(contacts: ContactRegister, active: np.ndarray) -> np.ndarray:
+    """Redistribute an arc pair's fixed supply by local normal convergence."""
+    selected = np.flatnonzero(active)
+    feed = np.zeros(len(active))
+    if not len(selected):
+        return feed
+    upper = contacts.upper_side[selected]
+    ordered = np.take_along_axis(
+        contacts.sides[selected], np.column_stack((upper, 1 - upper)), axis=1
+    )
+    group = np.unique(ordered, axis=0, return_inverse=True)[1]
+    speed = np.maximum(contacts.closing_cm_yr[selected], 0)
+    length = contacts.length_km[selected]
+    total = np.bincount(group, weights=length)
+    mean = np.bincount(group, weights=speed * length) / total
+    relative = np.divide(speed, speed + mean[group], out=np.ones_like(speed), where=mean[group] > 0)
+    feed[selected] = relative * (total / np.bincount(group, weights=length * relative))[group]
+    return feed
+
+
 def arc_edifices(
     mesh: SurfaceGrid, contacts: ContactRegister, config: TerrainPipelineConfig
 ) -> IslandCatalog:
@@ -58,21 +79,28 @@ def arc_edifices(
     age = config.initial_boundary_age_my
     if age <= 0 or config.island_arc_density <= 0:
         return catalog
-    selected = np.flatnonzero(_front(contacts, config))
+    active = _front(contacts, config)
+    selected = np.flatnonzero(active)
+    feed = _arc_feed(contacts, active)
     plates = contacts.sides[selected]
     upper = contacts.upper_side[selected]
     ordered = np.take_along_axis(plates, np.column_stack((upper, 1 - upper)), axis=1)
     pairs, group = np.unique(ordered, axis=0, return_inverse=True)
-    hosts = np.array([cell.plate_id for cell in mesh.cells])
-    ocean = np.array([cell.crust_type == "oceanic" for cell in mesh.cells])
+    hosts = cell_column(mesh.cells, "plate_id", object)
+    ocean = cell_column(mesh.cells, "crust_type", object) == "oceanic"
     for number, (over, down) in enumerate(pairs):
         receivers = np.flatnonzero((hosts == f"plate_{over:03d}") & ocean)
         if not len(receivers):
             continue
         index = selected[group == number]
-        length = contacts.length_km[index]
+        length = contacts.length_km[index] * feed[index]
         rng = np.random.default_rng([config.seed, 0x415243, int(over), int(down)])
         rates = length * config.island_arc_density / _ARC_SPACING_KM
+        centres = np.flatnonzero(rng.poisson(length / _ARC_HALF_WIDTH_KM))
+        if len(centres):
+            distance = cKDTree(contacts.arc_xyz[index[centres]]).query(contacts.arc_xyz[index])[0]
+            focus = 1 / (1 + (distance * config.radius_km / _ARC_SPACING_KM) ** 2)
+            rates *= focus / np.average(focus, weights=length)
         vents = np.flatnonzero(rng.poisson(rates))
         if not len(vents):
             continue
@@ -144,11 +172,13 @@ def subduction_bands(
     tree = cKDTree(sites) if sites is not None else None
     dtype = np.float64 if sites is not None else np.float32
     trench, platform, support = np.zeros((3, count), dtype=dtype)
+    overlap = np.zeros_like(platform)
     footprint = np.zeros(count, dtype=bool)
     axis = np.full(count if sites is not None else 0, np.nan)
     alpha = flexural_parameter_km(config.gravity_m_s2)
     slope = 1000 * np.tan(np.radians(FOREARC_SLOPE_DEG))
     active = _front(contacts, config)
+    feed = _arc_feed(contacts, active)
     rise = 1000 * _SUBMARINE_AIRY * (1 - _ARC_EXTRUSIVE_SHARE) * _ARC_GROWTH_KM3_KM_MY
     rise *= max(0.0, config.initial_boundary_age_my) / _ARC_HALF_WIDTH_KM
     distance = config.island_arc_center_offset_km
@@ -193,9 +223,12 @@ def subduction_bands(
             footprint[index] = True
         if front:
             mass = ndtr((along + half) / spread) - ndtr((along - half) / spread)
-            platform[index] += mass * np.maximum(0, 1 - abs(across - distance) / _ARC_HALF_WIDTH_KM)
+            intensity = np.average(feed[section], weights=contacts.length_km[section])
+            column = mass * np.maximum(0, 1 - abs(across - distance) / _ARC_HALF_WIDTH_KM)
+            platform[index] += column * intensity
+            overlap[index] += column
     trench /= np.maximum(1, support)
-    np.minimum(platform, 1, out=platform)
+    platform /= np.maximum(1, overlap)
     platform *= rise
     if sites is not None:
         axis -= trench
@@ -207,6 +240,7 @@ class SubductionInputs:
     native_m: np.ndarray
     axis_offset_m: np.ndarray
     edifice_m: np.ndarray
+    hotspot_m: np.ndarray | None = None
 
     def apply(
         self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields
@@ -219,7 +253,7 @@ class SubductionInputs:
         height = np.zeros_like(target)
         radius = surface.config.radius_km
         vents = 0
-        if surface.catalog is not None:
+        if surface.catalog is not None and self.hotspot_m is None:
             for volcano in surface.catalog.volcanoes:
                 if volcano.kind != "arc":
                     continue
@@ -249,6 +283,11 @@ class SubductionInputs:
             result = _encode_dem(original * step + offset + change + height[pixel], fields)
             codes.flat[pixel] = result
             changed += int(np.count_nonzero(result != original))
+        if self.hotspot_m is not None and surface.catalog is not None:
+            from .volcanic_complexes import apply_complexes
+
+            vents = sum(vent.kind == "arc" for vent in surface.catalog.volcanoes)
+            changed += apply_complexes(surface, codes, fields, surface.catalog, height)
         return {
             "pixels": changed,
             "trench_pixels": int(np.count_nonzero(bands.trench_m)),

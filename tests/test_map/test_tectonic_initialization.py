@@ -14,6 +14,7 @@ import pytest
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.map.fault_surface import fault_bands, shear_response
 from dreamulator.map.fold_fronts import fold_exchange, joined_ends
+from dreamulator.map.geography import GeographyFeature, GeographySpec
 from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.mountain_raster import _front_endpoints, _receipts
 from dreamulator.map.orogen_surface import mountain_sources
@@ -30,7 +31,7 @@ from dreamulator.map.ridge_surface import (
     join_gradients,
 )
 from dreamulator.map.subduction_polarity import SubductionPolarity
-from dreamulator.map.subduction_surface import arc_edifices, subduction_bands
+from dreamulator.map.subduction_surface import _arc_feed, arc_edifices, subduction_bands
 from dreamulator.map.tectonic_archive import ARCHIVE_VERSION
 from dreamulator.map.tectonic_contacts import (
     ContactKind,
@@ -58,6 +59,7 @@ def test_earthlike_defaults_to_fast_plates():
     template = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
     config = TerrainPipelineConfig.from_yaml(template, world_seed=0)
     assert config.seed == 0 and config.plate_algorithm == "cortial2019"
+    assert config.effective_anchor_weight == TerrainPipelineConfig().effective_anchor_weight == 0.6
     assert not uses_material_plates(config)
 
 
@@ -72,6 +74,8 @@ def material_input(tmp_path):
 def test_earthlike_material_plates_independent_of_grid_and_truth(material_input):
     config = TerrainPipelineConfig.from_yaml(material_input / "terrain_config.yaml", world_seed=0)
     assert config.seed == 0 and uses_material_plates(config)
+    assert config.effective_anchor_weight == 0.35
+    assert replace(config, tectonic_mode="evolving").effective_anchor_weight == 0.6
     assert uses_material_plates(replace(config, num_nodes=1000, truth_enabled=False))
     assert not uses_material_plates(replace(config, tectonic_mode="evolving"))
     assert not uses_material_plates(replace(config, plate_algorithm="cortial2019"))
@@ -107,6 +111,84 @@ def test_continental_budget_samples_radius_and_preserves_total_area():
     assert ordinary.shares.sum() == pytest.approx(ordinary.target)
 
 
+def test_material_anchor_defaults_follow_solver_and_cache_explicit_weights():
+    config = TerrainPipelineConfig.from_dict(
+        {"plates": {"plate_algorithm": "material", "tectonic_mode": "quick"}}
+    )
+    assert config.effective_anchor_weight == 0.35
+    fingerprint = build_stage_fingerprint("plates", config)
+    assert build_stage_fingerprint("plates", replace(config, anchor_weight=0.35)) == fingerprint
+    for weight in (0.0, 0.6, 1.0):
+        custom = replace(config, anchor_weight=weight)
+        assert custom.effective_anchor_weight == weight
+        assert build_stage_fingerprint("plates", custom) != fingerprint
+
+
+def test_authored_material_anchors_keep_their_frame_and_measure_actual_areas():
+    land = GeographyFeature(name="west", lon=0, lat=0, radius_deg=70)
+    sea = GeographyFeature(name="east", lon=180, lat=0, radius_deg=70, strength=-1)
+    spec = GeographySpec(features=[land, sea], land_fraction_target=0.32)
+    config = TerrainPipelineConfig(
+        seed=7,
+        radius_km=1100,
+        num_plates=9,
+        continent_count=3,
+        plate_algorithm="material",
+        geography=spec,
+        tectonic_mode="quick",
+        anchor_weight=0.85,
+    )
+    assert uses_material_plates(config)
+    points = np.array([[1.0, 0, 0], [-1.0, 0, 0]])
+    first = initialize_tectonics(config, points)
+    np.testing.assert_array_equal(first.owner > 0, [True, False])
+    atlas = first.atlas
+    assert not len(atlas.margin.angles) and not len(atlas.joints.angles)
+    np.testing.assert_array_equal(atlas.rotation, np.eye(3))
+    areas = triangle_area_sr(atlas.mesh.vertices[atlas.mesh.triangles]) / (4 * np.pi)
+    shares = np.bincount(atlas.source, weights=areas, minlength=len(atlas.sources.names) + 1)
+    np.testing.assert_allclose(shares[1:], atlas.sources.seeds.shares, atol=1e-12)
+    assert shares[0] == pytest.approx(0.68)
+    overlay = spec.model_copy(update={"overlays": [sea.model_copy(update={"lon": 0})]})
+    other = initialize_tectonics(replace(config, num_nodes=900, geography=overlay), np.eye(3))
+    np.testing.assert_array_equal(atlas.mesh.vertices, other.atlas.mesh.vertices)
+    np.testing.assert_array_equal(atlas.source, other.atlas.source)
+    np.testing.assert_array_equal(first.omega_rad_yr, other.omega_rad_yr)
+
+
+def test_material_raster_cut_survives_flat_scores_and_cache_changes(tmp_path):
+    config = TerrainPipelineConfig(
+        seed=7,
+        radius_km=1100,
+        num_nodes=300,
+        lloyd_iterations=1,
+        num_plates=9,
+        continent_count=2,
+        plate_algorithm="material",
+        geography=GeographySpec(),
+        tectonic_mode="quick",
+        anchor_weight=1,
+    )
+    raster = np.ones((8, 16))
+    raster[:, :8] = -1
+    states = []
+    for image in (raster, -raster):
+        result = run_terrain_pipeline(
+            config,
+            tmp_path,
+            stages=["mesh", "plates", "tectonics"],
+            cache=CacheConfig(enabled=True),
+            geography_raster=image,
+        )
+        state = result.initial_tectonics
+        assert state is not None
+        land = np.array([cell.crust_type == "continental" for cell in result.mesh.cells])
+        np.testing.assert_array_equal(land, state.owner > 0)
+        assert land.any()
+        states.append(result.mesh.cell_xyz[land, 2].mean())
+    assert states[0] > 0 and states[1] < 0
+
+
 def test_material_margins_precede_sampling_and_conserve_each_source():
     config = TerrainPipelineConfig(
         seed=7,
@@ -120,7 +202,10 @@ def test_material_margins_precede_sampling_and_conserve_each_source():
     )
     sample = np.eye(3)
     first = initialize_tectonics(config, sample)
-    other = initialize_tectonics(replace(config, num_nodes=999), np.vstack((sample, -sample)))
+    overlay = GeographySpec(overlays=[GeographyFeature(name="bay", lat=0, radius_deg=9)])
+    other = initialize_tectonics(
+        replace(config, num_nodes=999, geography=overlay), np.vstack((sample, -sample))
+    )
     np.testing.assert_array_equal(first.owner, other.owner[:3])
     np.testing.assert_array_equal(first.atlas.mesh.vertices, other.atlas.mesh.vertices)
     atlas = first.atlas
@@ -134,6 +219,9 @@ def test_material_margins_precede_sampling_and_conserve_each_source():
     cores = continental_cores(config)
     sources = crust_sources(config, cores, cores.shares)
     vertices = first.outlines.vertices
+    taper = sources.taper(vertices)
+    np.testing.assert_array_equal(taper[:, sources.is_core], 0)
+    assert taper.min() < 0 < taper.max()
     quiet = replace(config, crust_nucleus_edge_warp=0, crust_nucleus_coast_meander=0)
     assert _margin_preference(quiet, vertices, sources, cores.shares) is None
     unwarped = initialize_tectonics(quiet, sample)
@@ -479,6 +567,19 @@ def test_polarity_follows_plate_identity_and_respects_explicit_slab():
     assert build_stage_fingerprint("boundaries", changed) != build_stage_fingerprint(
         "boundaries", config
     )
+
+
+def test_arc_supply_preserves_length_per_directed_pair_and_excludes_inactive_segments():
+    contacts = SimpleNamespace(
+        sides=np.array([[0, 1], [1, 0], [0, 1], [1, 0], [0, 1]]),
+        upper_side=np.array([0, 1, 1, 0, 0]),
+        length_km=np.array([2.0, 5.0, 6.0, 3.0, 20.0]),
+        closing_cm_yr=np.array([1.0, 4.0, 0.0, 0.0, 10.0]),
+    )
+    feed = _arc_feed(contacts, np.array([True, True, True, True, False]))
+    assert feed[0] < 1 < feed[1]
+    np.testing.assert_allclose(feed[:2] @ contacts.length_km[:2], 7.0)
+    np.testing.assert_array_equal(feed[2:], [1.0, 1.0, 0.0])
 
 
 def test_oceanic_front_is_directed_finite_and_has_one_magma_budget():

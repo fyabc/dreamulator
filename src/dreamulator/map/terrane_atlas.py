@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.spatial import cKDTree
 
+from ._kernel_runtime import njit
 from .cvt_mesh import fibonacci_sphere
 from .paleo_kinematics import rotation_matrices
 from .pipeline_types import lonlat_to_xyz
@@ -17,9 +19,10 @@ from .spherical_terrain import SphericalCoastGeometry
 from .terrane_placement import _transport, atlas_crossings
 
 if TYPE_CHECKING:
+    from ._spherical_index import TriangleIndex
     from .plate_transport import SphericalPartition
     from .tectonic_initialization import CrustSources
-    from .terrane import MaterialEnvelope, MaterialMesh
+    from .terrane import MaterialEnvelope, MaterialMesh, TerranePartition
     from .terrane_assembly import TerraneSeeds
 
 
@@ -40,6 +43,17 @@ def locate_faces(geometry: SphericalPartition, points: np.ndarray) -> np.ndarray
     return result
 
 
+@njit(cache=True)
+def _inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarray:
+    selected = np.empty(len(points), dtype=np.int64)
+    count = 0
+    for index, point in enumerate(points):
+        if point[0] * pole[0] + point[1] * pole[1] + point[2] * pole[2] > bound:
+            selected[count] = index
+            count += 1
+    return selected[:count]
+
+
 @dataclass(frozen=True)
 class LocalRotations:
     """Each compact rotation preserves area by shifting longitude at fixed polar height."""
@@ -52,13 +66,13 @@ class LocalRotations:
         result = points.copy()
         for index in range(len(self.poles))[:: -1 if inverse else 1]:
             pole = self.poles[index]
-            height = result @ pole
+            local = _inside_cap(result, pole, 1 - self.sizes[index] ** 2 / 2)
+            height = result[local] @ pole
             distance = 2 * (1 - height) / self.sizes[index] ** 2
-            local = distance < 1
-            phase = self.angles[index] * (1 - distance[local, None]) ** 2
+            phase = self.angles[index] * (1 - distance[:, None]) ** 2
             if inverse:
                 phase = -phase
-            radial = result[local] - height[local, None] * pole
+            radial = result[local] - height[:, None] * pole
             result[local] += (
                 np.sin(phase) * np.cross(pole, radial) - 2 * np.sin(phase / 2) ** 2 * radial
             )
@@ -202,11 +216,30 @@ class TerraneAtlas:
     def geometry(self) -> SphericalPartition:
         return self.mesh.partition()
 
+    @cached_property
+    def _index(self) -> TriangleIndex:
+        from ._spherical_index import TriangleIndex
+
+        geometry = self.geometry
+        return TriangleIndex(
+            geometry.points.reshape(-1, 3, 3), geometry.centres, geometry.normals.reshape(-1, 3, 3)
+        )
+
+    def _locate(self, points: np.ndarray) -> np.ndarray:
+        if sys.platform == "emscripten":
+            return locate_faces(self.geometry, points)
+        faces = self._index.find(points, -1e-13)
+        if np.any(faces < 0):
+            raise ArithmeticError("Material triangles do not cover the sample directions")
+        return faces
+
     def __getstate__(self) -> dict[str, object]:
-        return {key: value for key, value in vars(self).items() if key != "geometry"}
+        return {
+            key: value for key, value in vars(self).items() if key not in ("geometry", "_index")
+        }
 
     def plates_at(self, points: np.ndarray) -> np.ndarray:
-        return np.take(self.mesh.plate, locate_faces(self.geometry, points))
+        return np.take(self.mesh.plate, self._locate(points))
 
     def margin_samples(self, spacing_rad: float) -> np.ndarray:
         """Sample continental margins in their present-day positions."""
@@ -223,7 +256,7 @@ class TerraneAtlas:
         return np.asarray(self.margin.apply(self.joints.apply(samples)) @ self.rotation.T)
 
     def sources_at(self, points: np.ndarray) -> np.ndarray:
-        return np.take(self.source, locate_faces(self.geometry, self.origin(points)))
+        return np.take(self.source, self._locate(self.origin(points)))
 
     def origin(self, points: np.ndarray, *, before_margin: bool = False) -> np.ndarray:
         local = points @ self.rotation
@@ -233,10 +266,24 @@ class TerraneAtlas:
 
     def sample(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         original = self.origin(points)
-        owner = self.source[locate_faces(self.geometry, original)]
+        owner = self.source[self._locate(original)]
         core = np.r_[False, self.sources.is_core][owner]
         changed = _reworked(self.interfaces, self.neighbours, self.sources.seeds, original, owner)
         return owner, core, changed
+
+
+def anchored_crust(
+    partition: TerranePartition, sources: CrustSources, owner: np.ndarray
+) -> TerraneAtlas:
+    """Keep the author's contour in geographic coordinates, without placement rotations."""
+    geometry = partition.geometry
+    pairs = owner[geometry.neighbours]
+    contact = (pairs[:, 0] != pairs[:, 1]) & (pairs > 0).all(axis=1)
+    interfaces = partition.mesh.vertices[geometry.endpoints[contact]]
+    fixed = LocalRotations(np.empty((0, 3)), np.empty(0), np.empty(0))
+    return TerraneAtlas(
+        partition.mesh, owner, sources, fixed, np.eye(3), fixed, interfaces, pairs[contact] - 1
+    )
 
 
 def place_crust(

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
+from dreamulator.map.grid_columns import cell_column
 from dreamulator.map.noise_kernels import PERLIN_ABS_BOUND, fbm_on_points
 from dreamulator.map.palettes import (
     build_adaptive_terrain_lut,
@@ -39,6 +40,8 @@ from dreamulator.map.spherical_terrain import SphericalC1Field
 from dreamulator.utils.resources import MEMORY_FRACTION, available_memory_bytes, cpu_quota
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dreamulator.map.models import SurfaceGrid
 
 DEFAULT_WIDTH = 16_384
@@ -145,6 +148,7 @@ class DisplayFields:
     # path requests only the four channels elevation needs, which cuts the C1
     # evaluation roughly in half.
     channel_names: tuple[str, ...] = CHANNEL_ORDER
+    material_surface: bool = False
 
 
 def _hex_rgb(value: str) -> tuple[float, float, float]:
@@ -152,17 +156,13 @@ def _hex_rgb(value: str) -> tuple[float, float, float]:
     return tuple(int(text[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
 
 
-def _channel(values: list[float | None], *, default: float = 0.0) -> np.ndarray:
-    return np.asarray([default if v is None else v for v in values], dtype=np.float64)
+def _channel(cells: Sequence[Any], name: str, default: float = 0.0) -> np.ndarray:
+    values = cell_column(cells, name)
+    return np.where(np.isnan(values), default, values)
 
 
-def _coast_distance(cells: list[Any]) -> np.ndarray:
-    values = [cell.distance_to_coast_km for cell in cells]
-    if any(value is not None for value in values):
-        return _channel(values, default=1.0e6)
-    # No climate-derived coast distance: taper only at real coastlines, which
-    # the detail amplitude already handles through the land mask.
-    return np.full(len(cells), 1.0e6, dtype=np.float64)
+def _coast_distance(cells: Sequence[Any]) -> np.ndarray:
+    return _channel(cells, "distance_to_coast_km", 1.0e6)
 
 
 #: Natural low-saturation surface reflectance colours (NASA Blue Marble style)
@@ -171,7 +171,7 @@ def _coast_distance(cells: list[Any]) -> np.ndarray:
 # Read per call so settings saves take effect without a server restart.
 
 
-def _biome_rgb(cells: list[Any]) -> np.ndarray:
+def _biome_rgb(cells: Sequence[Any]) -> np.ndarray:
     reflectance = satellite_reflectance()
     whittaker = {key: _hex_rgb(value) for key, value in whittaker_colors().items()}
     fallback = (0.44, 0.40, 0.32)
@@ -298,34 +298,20 @@ def collect_channels(
     # before the spherical hull (which requires exact unit vectors).
     xyz = np.array(mesh.cell_xyz, dtype=np.float64, copy=True)
     xyz /= np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
-    elevation = _channel([cell.elevation for cell in cells])
-    relief = np.clip(_channel([cell.relief_std_m for cell in cells]), 0.0, None)
-    ice = np.clip(_channel([cell.ice_thickness_m for cell in cells]), 0.0, None)
-    crust = [cell.crust_type for cell in cells]
-    continental = np.asarray(
-        [
-            1.0 if value == "continental" else 0.5 if value == "transitional" else 0.1
-            for value in crust
-        ],
-        dtype=np.float64,
-    )
-    lake = np.asarray([1.0 if cell.is_lake else 0.0 for cell in cells], dtype=np.float64)
+    elevation = cell_column(cells, "elevation")
+    relief = np.clip(_channel(cells, "relief_std_m"), 0.0, None)
+    ice = np.clip(_channel(cells, "ice_thickness_m"), 0.0, None)
+    crust = cell_column(cells, "crust_type", object)
+    continental = np.where(crust == "continental", 1.0, np.where(crust == "transitional", 0.5, 0.1))
+    lake = cell_column(cells, "is_lake")
     # Authoritative land/ocean split.  The elevation sign is only a fallback for
     # meshes without water_class.  Closed below-sea basins on land carry
     # water_class "land"; they must keep the lake colour instead of the ocean
     # colour even though their bed is below the datum.
-    has_land_class = any(cell.water_class == "land" for cell in cells)
-    land_fraction = np.asarray(
-        [
-            1.0 if (cell.water_class == "land" if has_land_class else cell.elevation > 0.0) else 0.0
-            for cell in cells
-        ],
-        dtype=np.float64,
-    )
-    has_climate = any(cell.temperature_C is not None for cell in cells)
-    biome = _biome_rgb(cells)
-    if not has_climate:
-        biome = np.zeros_like(biome)
+    land = cell_column(cells, "water_class", object) == "land"
+    land_fraction = (land if land.any() else elevation > 0.0).astype(float)
+    has_climate = bool(np.any(~np.isnan(cell_column(cells, "temperature_C"))))
+    biome = _biome_rgb(cells) if has_climate else np.zeros((len(cells), 3))
     coast = _coast_distance(cells) if coast_km is None else np.asarray(coast_km, dtype=np.float64)
     values = np.column_stack(
         [
@@ -384,6 +370,9 @@ def build_display_fields(
     at every pixel; ``mesh_fingerprint_value`` lets it keep the fingerprint of
     the full display channels for the truth manifest.
     """
+    from .models import CubeWorkGrid
+
+    material_surface = isinstance(mesh, CubeWorkGrid)
     if channels is None:
         channels = collect_channels(mesh)
     names = tuple(channel_names or CHANNEL_ORDER)
@@ -435,10 +424,14 @@ def build_display_fields(
         if config.ridge_share:
             ridge_bound = max(1.0, (1.0 - noise_bound) ** 2) - ridge_offset
             noise_bound += config.ridge_share * (ridge_bound - noise_bound)
+        lower = min(float(face_min[:, col["elevation_m"]].min()), sea_level_m)
+        if material_surface:
+            minimum = np.maximum(face_min[:, col["elevation_m"]], sea_level_m)
+            trough = np.where(upper > sea_level_m, minimum - amplitude * noise_bound, minimum)
+            lower = min(lower, float(trough.min()))
         upper = np.where(
             upper > sea_level_m, np.maximum(upper + amplitude * noise_bound, sea_level_m + 1), upper
         )
-        lower = min(float(face_min[:, col["elevation_m"]].min()), sea_level_m)
         elevation_min = float(np.floor((lower - 50.0) / 10.0) * 10.0)
         elevation_max = float(np.ceil((upper.max() + 50.0) / 10.0) * 10.0)
     lut = build_adaptive_terrain_lut(elevation_min, elevation_max, sea_level_m, config.palette)
@@ -462,6 +455,7 @@ def build_display_fields(
         seed=int(seed if seed is not None else config.seed),
         mesh_fingerprint=mesh_fingerprint_value or mesh_fingerprint(xyz, values, has_climate),
         channel_names=names,
+        material_surface=material_surface,
     )
 
 
@@ -695,8 +689,10 @@ def elevation_block(
                 lon_grid.reshape(-1),
                 lat_grid.reshape(-1),
             ).reshape(height_px, padded_cols)
-            land = base > fields.sea_level_m
-            final = np.where(land, np.maximum(base + detail, fields.sea_level_m + 1.0), base)
+            final = base + detail
+            if not fields.material_surface:
+                land = base > fields.sea_level_m
+                final = np.where(land, np.maximum(final, fields.sea_level_m + 1.0), base)
         interior = (
             slice(HALO_PX, HALO_PX + rows),
             slice(HALO_PX, HALO_PX + block_px),
@@ -751,6 +747,7 @@ def _write_worker_inputs(
         "seed": fields.seed,
         "mesh_fingerprint": fields.mesh_fingerprint,
         "channel_names": list(fields.channel_names),
+        "material_surface": fields.material_surface,
         "truth_path": truth_path,
     }
     meta.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
@@ -797,6 +794,7 @@ def _init_worker(arrays_path: str, meta_path: str) -> None:
         seed=int(payload["seed"]),
         mesh_fingerprint=str(payload["mesh_fingerprint"]),
         channel_names=tuple(payload.get("channel_names") or CHANNEL_ORDER),
+        material_surface=bool(payload.get("material_surface", False)),
     )
 
 

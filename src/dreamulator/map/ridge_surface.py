@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -22,6 +23,7 @@ from .cube_grid import (
 )
 from .display_raster import _bilinear, _encode_dem, _smoothstep
 from .fault_surface import FaultInputs
+from .grid_columns import cell_column
 from .opening_strip import _profile
 from .pipeline_types import lonlat_to_xyz, xyz_to_lonlat
 from .plate_transport import _unit
@@ -87,7 +89,10 @@ class SeafloorInputs:
         if "arc_edifice_m" in fields:
             native = fields["trench_m"] + fields["arc_platform_m"]
             subduction = SubductionInputs(
-                native, fields["trench_axis_offset_m"], fields["arc_edifice_m"]
+                native,
+                fields["trench_axis_offset_m"],
+                fields["arc_edifice_m"],
+                fields.get("hotspot_edifice_m"),
             )
         native = fields.get("active_orogen_m") if mountains is not None else None
         return cls(
@@ -123,13 +128,22 @@ def _window(centre: np.ndarray, reach: float, shape: tuple[int, ...]) -> np.ndar
     return np.asarray((np.arange(top, end)[:, None] * width + columns).ravel())
 
 
+@lru_cache(maxsize=4)
+def _grid_axes(height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    longitude = (np.arange(width) + 0.5) * (360 / width) - 180
+    latitude = 90 - (np.arange(height) + 0.5) * (180 / height)
+    first, _, east = lonlat_to_xyz(longitude, 0.0)
+    scale, north, _ = lonlat_to_xyz(0.0, latitude)
+    return np.asarray(first), np.asarray(east), np.asarray(scale), np.asarray(north)
+
+
 def _positions(pixel: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     if len(shape) == 3:
         return to_engine_xyz(pixel_directions(pixel, shape[1]))
     row, column = np.divmod(pixel, shape[1])
-    longitude = (column + 0.5) * (360 / shape[1]) - 180
-    latitude = 90 - (row + 0.5) * (180 / shape[0])
-    return np.column_stack(lonlat_to_xyz(longitude, latitude))
+    first, east, scale, north = _grid_axes(shape[0], shape[1])
+    parallel = scale[row]
+    return np.column_stack((parallel * first[column], north[row], parallel * east[column]))
 
 
 def _exchange(
@@ -443,12 +457,21 @@ class RidgeSurface:
             return {"pixels": 0}
         base = SphericalC1Field(mesh.cell_xyz, self.seafloor.base_m)
         faces = base.linear.faces
-        marine = np.isfinite(np.array([cell.crust_age_myr for cell in mesh.cells], dtype=float))
+        locator = base.linear
+        if (
+            codes.ndim == 3
+            and np.array_equal(faces, fields.c1.linear.faces)
+            and np.array_equal(base.linear.points, fields.c1.linear.points)
+        ):
+            locator = fields.c1.linear
+        elif codes.ndim == 3:
+            locator.index_triangles()
+        marine = np.isfinite(cell_column(mesh.cells, "crust_age_myr"))
         valid = marine[faces].all(axis=1)
         source = np.zeros(shape, dtype=float)
         for start in range(0, len(active), 65536):
             pixel = active[start : start + 65536]
-            local, bary = base.linear.locate(_positions(pixel, shape))
+            local, bary = locator.locate(_positions(pixel, shape))
             keep = valid[local]
             hosts = self.state.codes[faces[local]]
             sides = pairs[chain.flat[pixel]]
@@ -463,7 +486,7 @@ class RidgeSurface:
             original = np.clip(original, values.min(axis=1), values.max(axis=1))
             source.flat[pixel] = -original
         self._cool(age, chain, source, pairs)
-        del age
+        del age, active
         change = join_gradients(source, chain, config.radius_km, self.contacts.probe_km[-1])
         del source
         if codes.ndim == 3:
@@ -482,12 +505,13 @@ class RidgeSurface:
         step = (fields.elevation_max_m - offset) / 65535
         trough = _troughs(self.ridges, change, codes, offset, step, config.radius_km, chain, pairs)
         change += trough
+        del trough
         sea = config.sea_level_offset_m
         changed = 0
         affected = np.flatnonzero(abs(change) >= step / 2)
         for start in range(0, len(affected), 65536):
             pixel = affected[start : start + 65536]
-            local, bary = base.linear.locate(_positions(pixel, codes.shape))
+            local, bary = locator.locate(_positions(pixel, codes.shape))
             nodes = faces[local]
             delta = change.flat[pixel]
             response = self.seafloor.response(nodes, bary, delta)

@@ -10,7 +10,8 @@ from numba import njit
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from .cube_grid import Edge, direction, edge_indices, from_engine_xyz, pixel_directions, solid_angle
+from .cube_grid import Edge, direction, edge_indices, from_engine_xyz, pixel_directions
+from .cube_grid import face_areas_km2 as face_areas_km2
 from .prog_erosion import LAKE_MIN_FILL_M
 from .world_hydrology import classify_lakes, lake_levels, route_world_water
 
@@ -161,16 +162,6 @@ def flood(
             raise ValueError("Invalid downstream order on cube")
         visited[source] = True
     return filled, order, receiver
-
-
-def face_areas_km2(size: int, radius: float) -> np.ndarray:
-    areas = np.empty((size, size))
-    for start in range(0, size, 64):
-        rows = np.arange(start, min(size, start + 64))[:, None]
-        areas[start : start + 64] = solid_angle(np.arange(size), rows, size) * radius**2
-    if not abs(areas.sum() * 6 / (4 * np.pi * radius**2) - 1) < 1e-12:
-        raise ValueError("Invalid cube surface area")
-    return areas
 
 
 def geometry(size: int, radius: float) -> tuple[np.ndarray, np.ndarray]:

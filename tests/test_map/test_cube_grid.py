@@ -14,15 +14,65 @@ from dreamulator.map.cube_grid import (
     Tile,
     direction,
     edge_indices,
+    face_areas_km2,
     from_engine_xyz,
+    interpolate,
     inverse,
+    pixel_directions,
     pixel_stencils,
+    shared_face_areas,
     solid_angle,
     unfolded_pixels,
 )
 from dreamulator.map.cube_refinement import adoption_tiles
 from dreamulator.map.native_adoption import corner_field
 from dreamulator.map.pipeline_types import lonlat_to_xyz
+from dreamulator.map.ridge_surface import _positions
+
+
+def test_rectangular_axes_match_direct_spherical_positions():
+    shape = (97, 194)
+    pixels = np.arange(np.prod(shape))
+    rows, cols = np.divmod(pixels, shape[1])
+    direct = lonlat_to_xyz(
+        (cols + 0.5) * (360 / shape[1]) - 180, 90 - (rows + 0.5) * (180 / shape[0])
+    )
+    np.testing.assert_array_equal(_positions(pixels, shape), np.column_stack(direct))
+
+
+def test_mixed_faces_only_rotate_border_stencils():
+    size = 7
+    faces = np.arange(6)[:, None].repeat(25, axis=1)
+    coords = np.array(np.meshgrid(*([np.linspace(0, 1, 5)] * 2))).reshape(2, -1).T
+    coordinates = np.broadcast_to(coords, (*faces.shape, 2))
+    values = np.random.default_rng(22).normal(size=(6 * size**2, 2))
+    expected = np.zeros((*faces.shape, 2))
+    for face in range(6):
+        positions = coords * size - 0.5
+        left, top = np.floor(positions).astype(int).T
+        for across, down in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            side, col, row = unfolded_pixels(face, size, left + across, top + down)
+            delta = positions - np.column_stack((left + across, top + down))
+            weight = np.prod(1 - np.abs(delta), axis=1)
+            expected[face] += weight[:, None] * values[(side * size + row) * size + col]
+    actual = interpolate(faces, coordinates, size, values.__getitem__, channels=2)
+    np.testing.assert_array_equal(expected, actual)
+
+
+def test_indexed_centres_and_multichannel_stencils_are_exact():
+    size = 37
+    pixels = np.arange(6 * size**2)
+    row, col = np.divmod(pixels[: size**2], size)
+    expected = np.vstack(
+        [direction(face, (col + 0.5) / size, (row + 0.5) / size) for face in range(6)]
+    )
+    np.testing.assert_array_equal(pixel_directions(pixels, size), expected)
+    faces, coords = inverse(expected)
+    joined = interpolate(faces, coords, 9, expected.__getitem__, channels=3)
+    for axis in range(3):
+        np.testing.assert_array_equal(
+            joined[:, axis], interpolate(faces, coords, 9, expected[:, axis].take)
+        )
 
 
 @pytest.mark.parametrize("depth", [2, 3, 4])
@@ -203,6 +253,24 @@ def test_area_orientation_and_closure() -> None:
         for col, row in [(0, 0), (size // 2, 0), (size - 1, size - 1)]:
             sub = solid_angle(col * 3 + axis[:3], row * 3 + axis[:3, None], size * 3)
             assert sub.sum() / solid_angle(col, row, size) == pytest.approx(1, rel=1e-8)
+
+
+def test_shared_area_tables_preserve_pixel_geometry_and_build_scope() -> None:
+    size = 67
+    radius = 6371.25
+    expected = solid_angle(np.arange(size), np.arange(size)[:, None], size) * radius**2
+    with shared_face_areas():
+        table = face_areas_km2(size, radius)
+        np.testing.assert_array_equal(table.view(np.uint64), expected.view(np.uint64))
+        assert not table.flags.writeable
+        assert face_areas_km2(size, radius) is table
+        assert face_areas_km2(size, radius / 2) is not table
+        assert face_areas_km2(size + 1, radius).shape == (size + 1, size + 1)
+        with pytest.raises(RuntimeError), shared_face_areas():
+            assert face_areas_km2(size, radius) is not table
+            raise RuntimeError("interrupted build")
+        assert face_areas_km2(size, radius) is table
+    assert face_areas_km2(size, radius) is not table
 
 
 def test_reject_invalid_grid_and_coordinates() -> None:
