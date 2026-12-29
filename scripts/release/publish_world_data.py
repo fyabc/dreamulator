@@ -13,7 +13,8 @@ This script performs the whole "rebuild + publish" loop in one command:
      (the default data dir; the output is gitignored, so it does not dirty the
      working tree), plus every published branch of those worlds.  Procedural
      worlds run ``dreamulator build``; imported (real-data) worlds such as
-     ``earth`` run their importer scripts instead.  Each successful build writes
+     ``earth`` run their importer scripts instead. In a clean staging tree,
+     --earth-reference can supply the reviewed observation maps. Each build writes
      a ``maps/_publish_stamp.json`` recording the code digest it was built with.
   2. Package the generated maps and derived directories into a tarball.  Only
      bundled worlds are collected; local scratch worlds, ``refinement`` caches
@@ -89,7 +90,9 @@ def _stamp_path(worlds_dir: Path, world: str, branch: str | None) -> Path:
     return base / "maps" / "_publish_stamp.json"
 
 
-def _write_stamp(worlds_dir: Path, world: str, branch: str | None = None) -> None:
+def _write_stamp(
+    worlds_dir: Path, world: str, branch: str | None = None, *, earth_reference: str | None = None
+) -> None:
     path = _stamp_path(worlds_dir, world, branch)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -99,6 +102,7 @@ def _write_stamp(worlds_dir: Path, world: str, branch: str | None = None) -> Non
                 "built_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "world": world,
                 "branch": branch,
+                **({"earth_reference_sha256": earth_reference} if earth_reference else {}),
             },
             ensure_ascii=False,
         ),
@@ -133,14 +137,42 @@ def _check_stamps(worlds_dir: Path) -> None:
                 stale.append(f"{label}: no build stamp (never built by publish)")
                 continue
             stamp = json.loads(path.read_text(encoding="utf-8"))
-            if stamp.get("code_digest") != digest:
+            if stamp.get("world") != world or stamp.get("branch") != branch:
+                stale.append(f"{label}: stamp belongs to a different world or branch")
+            elif stamp.get("code_digest") != digest:
                 stale.append(f"{label}: products predate the current code")
+            elif "earth_reference_sha256" in stamp:
+                from earth_reference import check_reference
+
+                if world != "earth" or branch is not None:
+                    stale.append(f"{label}: only the earth root may reuse observations")
+                    continue
+                check_reference(worlds_dir / world, stamp["earth_reference_sha256"])
     if stale:
         print("Refusing to package stale products:", file=sys.stderr)
         for line in stale:
             print(f"  {line}", file=sys.stderr)
         print("Run a full publish (default) or pass --allow-stale to override.", file=sys.stderr)
         sys.exit(1)
+
+
+def _stale_city_siting(scope: Path) -> bool:
+    """Check the siting evidence before resolving city IDs, which may themselves be stale."""
+    from dreamulator.city.catalog import city_catalog_from_derived_dir
+    from dreamulator.engine.civilization_water import with_water_revision
+
+    derived = scope / "layers/civilization/derived"
+    parents = {
+        entry["tile"].get("parent")
+        for entry in city_catalog_from_derived_dir(derived)["cities"]
+        if "window" in entry["tile"] and not entry["settlement_key"].startswith("_")
+    }
+    if not parents:
+        return False
+    if len(parents) != 1 or not all(parents):
+        raise ValueError(f"Missing or conflicting city hydrology versions: {scope}")
+    document = json.loads((derived / "settlements.json").read_bytes())
+    return bool(with_water_revision(document, parents.pop()).get("water_update_available"))
 
 
 def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> None:
@@ -152,6 +184,19 @@ def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> Non
     cmd = [str(cli), *args] if cli.exists() else ["uv", "run", "dreamulator", *args]
     print(f"Building '{world}'" + (f" branch '{branch}'" if branch else "") + " ...")
     subprocess.run(cmd, check=True)
+    scope = worlds_dir / world
+    if branch:
+        scope = scope / "branches" / branch
+    if _stale_city_siting(scope):
+        # The hydrology root fingerprints the final mesh, including habitability.
+        # On a cold build those columns are written after the first siting pass.
+        # Re-enter only civilization, whose normal reader validates the full root.
+        print("Rechecking city siting against the completed mesh ...")
+        subprocess.run([*cmd, "--only", "civilization"], check=True)
+        if _stale_city_siting(scope):
+            raise ValueError(
+                f"City hydrology still mismatched after rebuilding civilization: {scope}"
+            )
     _write_stamp(worlds_dir, world, branch)
 
 
@@ -161,7 +206,8 @@ def _build_world(world: str, worlds_dir: Path, branch: str | None = None) -> Non
 #   "output-dir" — scripts/earth importers take ``--output-dir <maps/<planet_id>>``
 #   "data-dir"   — scripts/solar importers take ``--data-dir <worlds root>`` and
 #                  register their own planet_id (import_solar_common.register_solar_planet)
-# The raw data is cached (system temp dir for earth; ``<workdir>/solar/`` for
+# The raw data is cached (``earth/`` and ``climatology/`` under the work directory;
+# ``solar/`` under the same directory for
 # the solar bodies).  DEMs auto-download when missing; the climate sources
 # (MCD/VCD ASCII slices, Diviner GCP bands, TAM nc) do NOT — they must be
 # pre-fetched per docs/knowledge/planetary_science/solar_system_data_sources.md.
@@ -288,7 +334,7 @@ def _is_scratch(path: Path) -> bool:
     """Dev-scratch / backup artifacts that must not be published (climate_diff
     baselines like ``_baseline``, pickle caches like ``_cache``, ``*.bak`` and
     dated backups like ``plates.json.bak-2026-10-16``)."""
-    if path.suffix == ".bak" or path.suffix.startswith(".bak-"):
+    if path.suffix in {".bak", ".prev"} or path.suffix.startswith(".bak-"):
         return True
     return any(part.startswith("_") for part in path.parts)
 
@@ -370,6 +416,8 @@ def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, .
         for branch in [None, *_published_branches(worlds_dir, name)]:
             scope = world / "branches" / branch if branch else world
             pins = city_pins(scope)
+            if pins and _stale_city_siting(scope):
+                raise ValueError(f"Settlements do not use the pinned city hydrology: {scope}")
             prefix = scope.relative_to(worlds_dir).as_posix() + "/maps/"
             if not pins and not any(path.startswith(prefix) for path in extra):
                 continue
@@ -450,6 +498,13 @@ def main() -> None:
         help="Worlds directory (default: data/worlds)",
     )
     parser.add_argument(
+        "--earth-reference",
+        type=Path,
+        metavar="MAPS_DIR",
+        help="Copy reviewed Earth observation maps from a previous release into a clean "
+        "--worlds-dir. Still rebuild astronomy and all public branches.",
+    )
+    parser.add_argument(
         "--include-window",
         action="append",
         default=[],
@@ -482,15 +537,27 @@ def main() -> None:
     root = _project_root()
     worlds_dir = (args.worlds_dir or (root / "data" / "worlds")).resolve()
 
+    if args.earth_reference and (args.skip_build or args.allow_stale or "earth" not in args.worlds):
+        parser.error("--earth-reference requires an Earth build with all source checks enabled")
+
     if args.skip_build and not args.allow_stale:
         parser.error(
             "--skip-build reuses on-disk products that may predate the current code; "
             "run a full publish (default) or pass --allow-stale to accept the risk"
         )
 
+    if args.earth_reference:
+        from earth_reference import install_reference
+
+        reference = install_reference(worlds_dir / "earth", args.earth_reference)
+        print(f"Verified Earth observation maps from release SHA-256 {reference}")
+
     if not args.skip_build:
         for world in args.worlds:
-            if world in _IMPORTED_WORLDS:
+            if world == "earth" and args.earth_reference:
+                _build_layers(world, _IMPORT_DERIVED_LAYERS[world], worlds_dir)
+                _write_stamp(worlds_dir, world, earth_reference=reference)
+            elif world in _IMPORTED_WORLDS:
                 _import_world(world, worlds_dir, proxy=args.proxy)
             else:
                 _build_world(world, worlds_dir)

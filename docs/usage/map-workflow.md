@@ -728,6 +728,20 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 `uv run python scripts/release/publish_world_data.py` 一条命令完成构建 + 打包 +
 上传（GitHub Releases 的 `worlds-data` tag），GitHub Pages 从 release 做静态导出。
 
+### 用已核验的观测地图演练发布
+
+默认发布会从原始资料导入地球、火星、金星、月球和泰坦。若本机缺少原始资料，可用 `--earth-reference` 指向上一份已发布数据解包后的 `earth/maps`，也可指向内容相同的本机地图目录。此模式只复用固定版本的观测地图。地球天文目录和公开分支仍用当前代码构建。根世界保留观测气候，模型输出只写到分支。
+
+先在仓库外准备独立的世界目录，复制 Git 跟踪的 demo 和 earth 输入及分支定义。earth 不能带已有地图和衍生成果。若要保留 demo 的正式城市，还要在副本中备齐已验收的城市计划和对应的本机地形水文仓库。以下 PowerShell 示例中的两个路径分别指向这份独立副本和已发布的观测地图。
+
+```powershell
+uv run python scripts/release/publish_world_data.py --worlds-dir D:/release/worlds --earth-reference D:/reference/earth/maps --dry-run
+```
+
+脚本按仓库内的 `scripts/release/earth-reference.json` 检查根世界输入和每个地图文件的 SHA-256，只复制清单内的文件。分支构建后再次检查观测地图的内容和文件集合。输入变化、缺少文件或摘要不符时应恢复对应版本，或从原始资料完整导入。更新观测快照需单独核对来源归档、地图版本和静态导出结果，再更新清单。此模式不能与 `--skip-build` 或 `--allow-stale` 一起使用。
+
+`--dry-run` 将归档写入 `exports/release/worlds-data.tar.gz`，不上传。解包时使用另一份只含 Git 跟踪输入的干净目录，避免本机缓存掩盖缺失文件。
+
 ### 精选窗口发布
 
 区域细化教程优先打开与示例城市版本匹配的 30 米窗口。全球细化仓库只统计本地细化的瓦片，已发布窗口不占用这个计数。发布包不带完整细化仓时，静态导出按已校验的同一星球的精选窗口父版本核对聚落选址水文。
@@ -736,7 +750,7 @@ git、不走 LFS**（`.gitignore` 已忽略）。发版由
 
 正式城市计划通过 `city build --window` 绑定一个使用简化水文或严格验水的 30 米窗口。打包脚本自动收录计划引用的窗口。若还要展示其他地貌，可重复传入 `--include-window`，每次提供一个已登记的六面联合窗口。基础世界使用 `demo/maps/planet_gaia/<窗口的完整 SHA-256>` 这样的路径，分支使用 `demo/branches/<分支名>/maps/<行星 ID>/<窗口的完整 SHA-256>`。路径应与实际世界和行星目录一致。
 
-用 `uv run python scripts/release/publish_world_data.py --dry-run` 在本机重新构建并打包，不上传。正式发布前核对各行星的窗口数量和字节数。简化水文窗口只随引用它的正式城市发布，保留未严格验水的标识。单独增选的地貌窗口仍要求严格验水。展示水文、降档结果和原始细化缓存不会进入公开包。重建导致根版或聚落变化时，需要在当前版本重新核验窗口和城市计划。
+用 `uv run python scripts/release/publish_world_data.py --dry-run` 在本机重新构建并打包，不上传。正式发布前核对各行星的窗口数量和字节数。简化水文窗口只随引用它的正式城市发布，保留未严格验水的标识。单独增选的地貌窗口仍要求严格验水。展示水文、降档结果和原始细化缓存不会进入公开包。全量构建时，首轮聚落选址可能早于宜居度字段写回网格。若正式城市的窗口和选址所用的水文版本不一致，发布脚本会在网格写完后单独重算一次文明层。重算后仍不一致时会停止发布。若根版或聚落确实变化，需要在当前版本重新核验窗口和城市计划。
 
 GitHub Pages 解包后执行 `uv run python scripts/release/export_static.py --release`。要在本机复验，可在独立工作副本解包后运行同一命令。普通本机静态导出仍可查看本地登记的试绘窗口。
 
