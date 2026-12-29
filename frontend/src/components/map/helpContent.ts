@@ -515,7 +515,7 @@ export function helpChapters(t: TFunc): HelpChapter[] {
     chapter('explore-controls', 'exploreControls', ['camera', 'settlements', 'entry', 'shortcuts', 'debug']),
     chapter('sky-viewer', 'skyViewer', ['overview', 'orientation', 'time', 'events', 'culture']),
     chapter('civmap', 'civmap', ['overview', 'controls']),
-    chapter('packs', 'packs', ['open', 'export', 'layers', 'inspect', 'download', 'local', 'compute', 'browser']),
+    chapter('packs', 'packs', ['open', 'refinement', 'export', 'layers', 'inspect', 'download', 'local', 'compute', 'browser']),
     {
       id: 'concepts', title: t('help:section.concepts.title'),
       entries: CONCEPT_HELP.map(c => ({

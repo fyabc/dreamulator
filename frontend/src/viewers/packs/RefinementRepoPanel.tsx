@@ -151,11 +151,11 @@ export default function RefinementRepoPanel({
   }, [data, lat, lon, spanKm, spanY])
 
   if (!data) return isError ? (
-    <div role="alert" className="space-y-2 pb-3 text-sm text-amber-200">
+    <div role="alert" data-tutorial-anchor="repoFailed" className="space-y-2 pb-3 text-sm text-amber-200">
       <p>{t('loadFailed')}</p>
       <button type="button" className="atlas-tool-button" onClick={() => void refetch()}>{t('retryLoad')}</button>
     </div>
-  ) : <p role="status" className="pb-3 text-sm text-space-muted">{t('loadingTiles')}</p>
+  ) : <p role="status" data-tutorial-anchor="repoLoading" className="pb-3 text-sm text-space-muted">{t('loadingTiles')}</p>
 
   const coverageLabel = coverage >= 0.995
     ? t('selectionCovered')
@@ -174,8 +174,8 @@ export default function RefinementRepoPanel({
   const conditionStale = requestedConditioning?.stale ?? false
 
   return (
-    <div data-tutorial-anchor="repoPanel" className="space-y-2 text-xs text-gray-300">
-      {!explore && <div className="flex items-center justify-between gap-2">
+    <div className="space-y-2 text-xs text-gray-300">
+      {!explore && <div data-tutorial-anchor="repoPanel" className="flex items-center justify-between gap-2">
         <span className="atlas-parameter-heading font-medium text-gray-100">{t('title')}</span>
         <span className="flex items-center gap-2">
           <span

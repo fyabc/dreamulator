@@ -155,6 +155,19 @@ export default function WorldList() {
         </Link>
       </div>
     </header>
+    {staticMode && <details className="-mt-2 mb-4 rounded-lg border border-space-border px-4 text-sm text-gray-300 open:bg-space-panel">
+      <summary className="cursor-pointer py-2.5 text-neon-cyan">
+        {t(local.length ? 'library.moveWorlds' : 'library.missingWorlds')}
+      </summary>
+      <p>{t('library.siteStorage')}</p>
+      <ol className="list-decimal space-y-1 pb-3 pl-5 pt-2">
+        <li>{t('library.beforeMove')}</li>
+        <li>{t('library.afterMove')}</li>
+      </ol>
+      <div className="pb-3 sm:hidden">
+        <WorldImportButton restore={restore} disabled={busy || projects.isError} />
+      </div>
+    </details>}
     {preview && <Suspense fallback={<p role="status">{t('library.loadingMap')}</p>}>
       <ProjectPreview close={() => setPreview(false)} />
     </Suspense>}

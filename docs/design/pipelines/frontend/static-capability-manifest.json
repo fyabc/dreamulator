@@ -26,12 +26,14 @@
       "static": "可",
       "api": "可",
       "cli": "不适用",
-      "notes": "帮助页按正文生成可折叠目录，可查找标题并直达小节。地图里的帮助链接沿用当前站点的路由。分层地图教程按步骤切换图层，支持平面和球面视图，并在窄屏上指向折叠入口。",
+      "notes": "基础教程支持使用「群岛与海湾」高度图或自选地图构建世界、看图、导出分层 ZIP 和备份恢复指引。示例可下载原始高度图和同源黑白轮廓，原图自动匹配高程范围。基础教程分别等待用户确认收到图层 ZIP 和世界备份，出图可跳过。静态站的世界管理页提供换站迁移指引。基础流程无需 WebGPU。帮助页按正文生成可折叠目录，可查找标题并直达小节。地图里的帮助链接沿用当前站点的路由。进阶教程覆盖聚落、分层地图、分支、区域细化和探索器。示例地点取自当前世界，缺少数据时可以重试或返回。地图支持平面和球面视图，窄屏有折叠入口和设备说明。",
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "frontend/src/pages/HelpPage.tsx",
         "frontend/src/components/HelpContents.tsx",
         "frontend/src/tutorial/WorkflowTutorial.tsx",
+        "frontend/src/tutorial/tutorialTopics.ts",
+        "frontend/src/tutorial/topicExample.ts",
         "frontend/src/components/map/helpContent.ts"
       ],
       "static_evidence": [

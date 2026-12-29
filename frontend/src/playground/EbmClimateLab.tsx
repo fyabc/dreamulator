@@ -6,7 +6,6 @@ import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { ClimateAdoption } from '../components/map/ClimateAdoption'
-import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { isStaticMode } from '../api/mode'
 import type { ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
@@ -174,7 +173,6 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
         parameters={lastResult && { ...lastResult, ...(!submission?.co2Specified && { co2Ppm: null }) }}
         baseline={inputs.data && { ...fastTrialDefaults(inputs.data), ...(!hasWorldCo2(inputs.data) && { co2Ppm: null }) }}
         onSavingChange={setAdopting} onAdopted={onAdopted}
-        onBranchSaved={name => tutorialMilestone({ type: 'forked', world, planet, base: branch, branch: name })}
         beforeActions={<>{startButton}{clearButton}</>} afterActions={showButton}
         save={async (newBranch, saveParameters) => {
           if (!id) throw new Error('trial_not_finished')

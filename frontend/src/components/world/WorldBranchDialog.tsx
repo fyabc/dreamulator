@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { isWorldBranchName, worldBranchesKey } from '../../api/worldBranches'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import HoverHelp from '../HoverHelp'
 import { ParameterDifferences } from './ParameterDifferences'
@@ -60,7 +59,6 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
         writeWorkspaceDraft(draft.storageKey, null)
         onDraftSaved?.(draft)
       }
-      if (planet) tutorialMilestone({ type: 'forked', world, planet, base: parent, branch: name })
       dialog.current?.close()
       onCreated(name)
       onClose()

@@ -6,6 +6,11 @@
   bottom: max(12px, env(safe-area-inset-bottom));
 }
 
+/* The modal contains its own receipt action. Keep the guide in place behind it. */
+body:has(dialog[open][aria-labelledby="map-export-title"]) .workflow-guide {
+  visibility: hidden;
+}
+
 .workflow-guide {
   width: min(21rem, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -48,6 +53,8 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.workflow-guide-progress { display: flex; gap: 4px; margin-top: 10px; }
+.workflow-guide-progress span { height: 3px; flex: 1; border-radius: 3px; }
 .workflow-guide p { margin-top: 8px; color: #d1dfe4; font-size: 14px; line-height: 1.6; }
 .workflow-guide-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .workflow-guide-actions:not(:empty) { margin-top: 12px; }

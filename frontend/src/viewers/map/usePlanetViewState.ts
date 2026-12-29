@@ -30,7 +30,6 @@ import type { ImportElevationResult } from '../../components/map/ImportElevation
 import type { ImportedState } from '../../api/elevationImport'
 import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import { civilizationOverlays, syncCivilizationOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
@@ -276,8 +275,7 @@ export function usePlanetViewState(
   const handleMonthlyModeChange = useCallback((monthly: boolean) => {
     if (setTrialTime) setTrialTime({ monthly, month: monthlyMonth })
     else setOfficialMonthlyMode(monthly)
-    if (monthly && worldName) tutorialMilestone({ type: 'monthly', world: worldName })
-  }, [setTrialTime, monthlyMonth, worldName])
+  }, [setTrialTime, monthlyMonth])
   const selectMonth = useCallback((index: number) => {
     if (setTrialTime) setTrialTime({ monthly: true, month: index })
     else {

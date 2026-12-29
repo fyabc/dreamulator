@@ -338,7 +338,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
             {invalidNative && <p id={`${helpId}-reason`} aria-live="polite" className="text-amber-200">
               {t('method.invalidSpacing')}</p>}
           </>}
-          <label className="flex items-center justify-between gap-1"
+          <label data-tutorial-anchor="regionMethod" className="flex items-center justify-between gap-1"
             title={`${t(`method.help.${method ?? 'choose'}`)} ${t(`method.reason.${recommendation?.reason ?? 'unknown'}`)}`}>
             <span>{t('method.label')}</span>
             <select className={`${button} min-w-0`} value={choice && methodSupported(backend, choice) ? choice : ''}

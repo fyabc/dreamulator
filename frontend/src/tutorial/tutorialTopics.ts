@@ -1,3 +1,6 @@
+import { encodeRegionWindow } from '../viewers/map/regionWindow'
+import type { TopicExample } from './topicExample'
+
 export type TutorialFlow = 'local' | 'browser'
 
 export const TOPIC_TOURS = ['settlements', 'layers', 'branches', 'refinement', 'explorer'] as const
@@ -19,194 +22,204 @@ export interface TopicStepDef {
 export interface TopicTourDef {
   id: TopicTour
   world: string
-  planet: string
+  planet?: string
   steps: readonly TopicStepDef[]
 }
 
-const demoMap = '/worlds/demo/globe/satellite_demo'
-const demoSettlement = '124018'
-const demoRegionQuery = { world: 'demo', planet: 'satellite_demo', window: '0,0,60' } as const
-
-export const TOPIC_TOUR_DEFS: Record<TopicTour, TopicTourDef> = {
-  settlements: {
-    id: 'settlements',
-    world: 'demo',
-    planet: 'satellite_demo',
-    steps: [
-      {
-        id: 'layer',
-        path: demoMap,
-        query: { layer: 'settlements' },
-        ignoreQuery: ['layer'],
-        anchors: ['layer-settlements', 'layerPanel', 'openLayers'],
-        hintKey: 'topics.settlements.steps.layer',
-      },
-      {
-        id: 'filters',
-        path: demoMap,
-        query: { layer: 'settlements' },
-        ignoreQuery: ['layer'],
-        anchors: ['settlementControls', 'layer-group-civilization', 'openLayers'],
-        hintKey: 'topics.settlements.steps.filters',
-      },
-      {
-        id: 'deepLink',
-        path: demoMap,
-        query: { layer: 'settlements', settlement: demoSettlement },
-        ignoreQuery: ['layer'],
-        anchors: ['settlementInspector', 'inspector', 'cellDetails'],
-        hintKey: 'topics.settlements.steps.deepLink',
-      },
-    ],
-  },
-  layers: {
-    id: 'layers',
-    world: 'demo',
-    planet: 'satellite_demo',
-    steps: [
-      {
-        id: 'panel',
-        path: demoMap,
-        query: { layer: 'terrain' },
-        anchors: ['openLayers', 'layerPanel'],
-        hintKey: 'topics.layers.steps.panel',
-      },
-      {
-        id: 'switch',
-        path: demoMap,
-        query: { layer: 'koppen' },
-        anchors: ['layer-koppen', 'layer-group-climate', 'openLayers', 'switchView'],
-        hintKey: 'topics.layers.steps.switch',
-      },
-      {
-        id: 'inspector',
-        path: demoMap,
-        query: { layer: 'temperature' },
-        anchors: ['inspector', 'cellDetails'],
-        hintKey: 'topics.layers.steps.inspector',
-      },
-      {
-        id: 'time',
-        path: demoMap,
-        query: { layer: 'temperature' },
-        anchors: ['monthly', 'cellDetails'],
-        hintKey: 'topics.layers.steps.time',
-      },
-    ],
-  },
-  branches: {
-    id: 'branches',
-    world: 'demo',
-    planet: 'satellite_demo',
-    steps: [
-      {
-        id: 'context',
-        path: '/worlds/demo',
-        anchors: ['branchContext'],
-        hintKey: 'topics.branches.steps.context',
-      },
-      {
-        id: 'parameters',
-        path: '/worlds/demo',
-        query: { tab: 'parameters' },
-        anchors: ['parameters', 'parameterFields'],
-        hintKey: 'topics.branches.steps.parameters',
-      },
-      {
-        id: 'saveAsBranch',
-        path: '/worlds/demo',
-        query: { tab: 'parameters' },
-        anchors: ['branchSave', 'branchContext'],
-        hintKey: 'topics.branches.steps.saveAsBranch',
-        hintBrowserKey: 'topics.branches.steps.saveAsBranchBrowser',
-      },
-      {
-        id: 'existingBranch',
-        path: '/worlds/earth',
-        query: { branch: 'climate-dev', tab: 'parameters' },
-        anchors: ['branchContext', 'parameters', 'parameterFields'],
-        hintKey: 'topics.branches.steps.existingBranch',
-        hintBrowserKey: 'topics.branches.steps.existingBranchBrowser',
-      },
-    ],
-  },
-  refinement: {
-    id: 'refinement',
-    world: 'demo',
-    planet: 'satellite_demo',
-    steps: [
-      {
-        id: 'selection',
-        path: demoMap,
-        query: { window: '0,0,60' },
-        anchors: ['region', 'regionPreset', 'regionForm', 'regionOpen'],
-        hintKey: 'topics.refinement.steps.selection',
-      },
-      {
-        id: 'open',
-        path: '/packs',
-        query: demoRegionQuery,
-        anchors: ['tierSwitch', 'regionTools'],
-        hintKey: 'topics.refinement.steps.open',
-      },
-      {
-        id: 'refine',
-        path: '/packs',
-        query: demoRegionQuery,
-        anchors: ['refine', 'refineRun', 'browserRefine', 'browserRefineRun'],
-        hintKey: 'topics.refinement.steps.refine',
-      },
-      {
-        id: 'repo',
-        path: '/packs',
-        query: demoRegionQuery,
-        anchors: ['regionMore', 'repoOpen', 'repoPanel'],
-        hintKey: 'topics.refinement.steps.repo',
-      },
-    ],
-  },
-  explorer: {
-    id: 'explorer',
-    world: 'demo',
-    planet: 'satellite_demo',
-    steps: [
-      {
-        id: 'explore',
-        path: '/worlds/demo/explore/satellite_demo',
-        query: { world: 'demo', planet: 'satellite_demo', radius: '6817' },
-        anchors: ['exploreRegime', 'exploreTools'],
-        hintKey: 'topics.explorer.steps.explore',
-      },
-      {
-        id: 'exploreTools',
-        path: '/worlds/demo/explore/satellite_demo',
-        query: { world: 'demo', planet: 'satellite_demo', radius: '6817' },
-        anchors: ['exploreRepo', 'explorePlaceInfo', 'exploreTime', 'exploreTools'],
-        hintKey: 'topics.explorer.steps.exploreTools',
-      },
-      {
-        id: 'sky',
-        path: '/worlds/demo/sky',
-        anchors: ['skyControls', 'skyTime', 'skyChart'],
-        hintKey: 'topics.explorer.steps.sky',
-      },
-      {
-        id: 'skyPanels',
-        path: '/worlds/demo/sky',
-        query: { panels: 'almanac' },
-        anchors: ['skyPanels', 'skyChart'],
-        hintKey: 'topics.explorer.steps.skyPanels',
-      },
-    ],
-  },
+export function topicTourDef(tour: TopicTour, example: TopicExample = {}): TopicTourDef {
+  const { planet, place, branch } = example
+  const body = planet ? '/' + encodeURIComponent(planet) : ''
+  const demoMap = '/worlds/demo/globe' + body
+  const location = place ? { lat: String(place.lat), lon: String(place.lon) } : undefined
+  const selection = place ? { window: encodeRegionWindow({ lat: place.lat, lon: place.lon, spanKm: 60 }) } : undefined
+  const demoRegionQuery = { world: 'demo', ...(planet && { planet }), ...selection,
+    ...(place && { radius: String(place.radius) }) }
+  // The sample world's epoch is night on the example coast. Start the tour
+  // later in the day, then let the user move the sky clock freely.
+  const explore = { ...location, at: '1.6', ...(place && { radius: String(place.radius),
+    ...(place.city ? { city: place.key } : { height: String(Math.round(place.radius / 5)) }) }) }
+  const sky = { ...location, ...(planet && { from: planet }) }
+  const definitions: Record<TopicTour, TopicTourDef> = {
+    settlements: {
+      id: 'settlements',
+      world: 'demo',
+      planet,
+      steps: [
+        {
+          id: 'layer',
+          path: demoMap,
+          query: { layer: 'terrain', overlays: 'settlements' },
+          ignoreQuery: ['layer'],
+          anchors: ['layer-settlements', 'layerPanel', 'openLayers'],
+          hintKey: 'topics.settlements.steps.layer',
+        },
+        {
+          id: 'filters',
+          path: demoMap,
+          query: { layer: 'terrain', overlays: 'settlements' },
+          ignoreQuery: ['layer'],
+          anchors: ['settlementControls', 'layer-group-civilization', 'openLayers'],
+          hintKey: 'topics.settlements.steps.filters',
+        },
+        {
+          id: 'deepLink',
+          path: demoMap,
+          query: { layer: 'terrain', overlays: 'settlements', ...(place && { settlement: place.key }) },
+          ignoreQuery: ['layer'],
+          anchors: ['closeLayers', 'settlementInspector', 'cellDetails'],
+          hintKey: 'topics.settlements.steps.deepLink',
+        },
+      ],
+    },
+    layers: {
+      id: 'layers',
+      world: 'demo',
+      planet,
+      steps: [
+        {
+          id: 'panel',
+          path: demoMap,
+          query: { layer: 'terrain' },
+          anchors: ['openLayers', 'layerPanel'],
+          hintKey: 'topics.layers.steps.panel',
+        },
+        {
+          id: 'switch',
+          path: demoMap,
+          query: { layer: 'koppen' },
+          anchors: ['layer-koppen', 'layer-group-climate', 'openLayers', 'switchView'],
+          hintKey: 'topics.layers.steps.switch',
+        },
+        {
+          id: 'inspector',
+          path: demoMap,
+          query: { layer: 'temperature' },
+          anchors: ['closeLayers', 'inspector', 'cellDetails'],
+          hintKey: 'topics.layers.steps.inspector',
+        },
+        {
+          id: 'time',
+          path: demoMap,
+          query: { layer: 'temperature' },
+          anchors: ['closeLayers', 'monthly', 'cellDetails'],
+          hintKey: 'topics.layers.steps.time',
+        },
+      ],
+    },
+    branches: {
+      id: 'branches',
+      world: 'demo',
+      planet,
+      steps: [
+        {
+          id: 'context',
+          path: '/worlds/demo',
+          anchors: ['branchContext'],
+          hintKey: 'topics.branches.steps.context',
+        },
+        {
+          id: 'parameters',
+          path: '/worlds/demo',
+          query: { tab: 'parameters' },
+          anchors: ['parameterFields', 'parameters', 'parametersMenu'],
+          hintKey: 'topics.branches.steps.parameters',
+        },
+        {
+          id: 'saveAsBranch',
+          path: '/worlds/demo',
+          query: { tab: 'parameters' },
+          anchors: ['branchSave', 'branchContext'],
+          hintKey: 'topics.branches.steps.saveAsBranch',
+          hintBrowserKey: 'topics.branches.steps.saveAsBranchBrowser',
+        },
+        {
+          id: 'existingBranch',
+          path: '/worlds/earth',
+          query: { ...(branch && { branch }), tab: 'parameters' },
+          anchors: ['branchContext', 'parameters', 'parameterFields'],
+          hintKey: 'topics.branches.steps.existingBranch',
+          hintBrowserKey: 'topics.branches.steps.existingBranchBrowser',
+        },
+      ],
+    },
+    refinement: {
+      id: 'refinement',
+      world: 'demo',
+      planet,
+      steps: [
+        {
+          id: 'selection',
+          path: demoMap,
+          query: selection,
+          anchors: ['regionOpen', 'region'],
+          hintKey: 'topics.refinement.steps.selection',
+        },
+        {
+          id: 'open',
+          path: '/packs',
+          query: demoRegionQuery,
+          anchors: ['tierSwitch', 'regionTools'],
+          hintKey: 'topics.refinement.steps.open',
+        },
+        {
+          id: 'refine',
+          path: '/packs',
+          query: demoRegionQuery,
+          anchors: ['regionMethod', 'regionChecking', 'regionDevice', 'refine', 'browserRefine', 'regionAdvanced', 'regionTools'],
+          hintKey: 'topics.refinement.steps.refine',
+        },
+        {
+          id: 'repo',
+          path: '/packs',
+          query: demoRegionQuery,
+          anchors: ['repoPanel', 'repoLoading', 'repoFailed', 'repoOpen', 'regionMore'],
+          hintKey: 'topics.refinement.steps.repo',
+        },
+      ],
+    },
+    explorer: {
+      id: 'explorer',
+      world: 'demo',
+      planet,
+      steps: [
+        {
+          id: 'explore',
+          path: '/worlds/demo/explore' + body,
+          query: explore,
+          ignoreQuery: ['at'],
+          anchors: ['exploreRegime', 'exploreTools'],
+          hintKey: 'topics.explorer.steps.explore',
+        },
+        {
+          id: 'exploreTools',
+          path: '/worlds/demo/explore' + body,
+          query: explore,
+          ignoreQuery: ['at'],
+          anchors: ['explorePlaceInfo', 'exploreTime', 'exploreRepo', 'exploreTools'],
+          hintKey: 'topics.explorer.steps.exploreTools',
+        },
+        {
+          id: 'sky',
+          path: '/worlds/demo/sky',
+          query: sky,
+          anchors: ['skyControls', 'skyTime', 'skyChart'],
+          hintKey: 'topics.explorer.steps.sky',
+        },
+        {
+          id: 'skyPanels',
+          path: '/worlds/demo/sky',
+          query: { ...sky, panels: 'almanac' },
+          anchors: ['skyPanels', 'skyChart'],
+          hintKey: 'topics.explorer.steps.skyPanels',
+        },
+      ],
+    },
+  }
+  return definitions[tour]
 }
 
 export function isTopicTour(value: unknown): value is TopicTour {
   return typeof value === 'string' && (TOPIC_TOURS as readonly string[]).includes(value)
-}
-
-export function topicTourDef(tour: TopicTour): TopicTourDef {
-  return TOPIC_TOUR_DEFS[tour]
 }
 
 export function topicStep(tour: TopicTour, stepId: string): TopicStepDef | undefined {
@@ -221,8 +234,23 @@ export function topicStepRoute(step: TopicStepDef): string {
 export function topicStepMatches(step: TopicStepDef, pathname: string, search: string): boolean {
   if (pathname !== step.path) return false
   const current = new URLSearchParams(search)
+  if (current.get('branch') && !step.query?.branch) return false
   const ignored = new Set(step.ignoreQuery ?? [])
-  return Object.entries(step.query ?? {}).every(([key, value]) => ignored.has(key) || current.get(key) === value)
+  return Object.entries(step.query ?? {}).every(([key, value]) => ignored.has(key) ||
+    (key === 'overlays' ? current.get(key)?.split(',').includes(value) : current.get(key) === value))
+}
+
+// A collapsed menu can point the way, but it is not the content of the lesson.
+export function topicStepReady(step: string, anchor: string, pressed?: boolean) {
+  if (anchor === 'closeLayers') return false
+  switch (step) {
+    case 'filters': return anchor === 'settlementControls'
+    case 'deepLink': return anchor === 'settlementInspector'
+    case 'time': return anchor === 'monthly' && pressed === true
+    case 'refine': return anchor === 'regionMethod' || anchor === 'regionDevice'
+    case 'repo': return anchor === 'repoPanel'
+    default: return true
+  }
 }
 
 export function topicStepHintKey(step: TopicStepDef, flow: TutorialFlow): string {

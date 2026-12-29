@@ -478,7 +478,7 @@ export default function RegionDesk({
             <div hidden={panel !== 'refine'} className="space-y-3">
               {jointTools}
               <details className="rd-advanced" open={!d.parent || isStaticMode()}>
-                <summary>{t('joint.advanced')}</summary>
+                <summary data-tutorial-anchor="regionAdvanced">{t('joint.advanced')}</summary>
                 <p>{t('desk.compute')}</p>
                 {repositoryControls}
                 {regionTools}

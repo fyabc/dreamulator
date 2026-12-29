@@ -77,6 +77,11 @@
     }
   },
   "library": {
+    "moveWorlds": "换网址、浏览器或设备前，怎样备份世界？",
+    "missingWorlds": "换了网址、浏览器或设备，找不到原来的世界？",
+    "siteStorage": "自建世界保存在创建时使用的浏览器和网站中。换到新网址后，世界不会自动出现。",
+    "beforeMove": "在原设备和原浏览器打开旧网址，进入自建世界的「世界数据」，选择「下载世界备份」，确认文件已下载。",
+    "afterMove": "在新网址的「世界管理」选择「导入世界备份」，打开 .tar 文件。确认恢复成功后，再清理原站数据。图层 ZIP 只能用于绘图。",
     "loadingList": "正在读取世界列表…",
     "loadingMap": "正在查找地图…",
     "loadingOverview": "正在读取世界信息…",
@@ -580,6 +585,7 @@
     "validationPassed": "基础设定检查通过。",
     "validationFailed": "基础设定有以下问题：",
     "validationError": "无法检查设定：{{error}}",
+    "retryBackup": "重新下载备份",
     "downloadSnapshot": "下载世界备份",
     "snapshotScope": "备份所有分支、已有图层和世界内保存的区域成果。",
     "snapshotAfterBuild": "当前不能下载世界备份，请等待构建状态确认。",

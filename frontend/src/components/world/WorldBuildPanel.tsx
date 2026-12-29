@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { buildPlanKey } from '../../api/buildJobs'
 import { worldParametersKey } from '../../api/worldParameters'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
+import { tutorialBuildId, tutorialMilestone } from '../../tutorial/tutorialProgress'
 import WorldBuildCard, { buildPrimaryAction, buildSecondaryAction, WorldBuildGridStatus } from './WorldBuildCard'
 import WorldBuildProgress from './WorldBuildProgress'
 import { useBuildJob } from './useBuildJob'
@@ -25,7 +25,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
   const tracker = useBuildJob(world, branch, { full: true }, {
     enabled: !readOnly,
     onFinished: (job) => {
-      if (job?.state === 'succeeded') tutorialMilestone({ type: 'built', world, branch })
+      if (job?.state === 'succeeded') tutorialMilestone({ type: 'built', world, branch, id: job.id })
     },
   })
   const { job, statusError } = tracker
@@ -62,7 +62,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
     role={snapshotWaiting ? 'link' : undefined}
     aria-disabled={snapshotWaiting || undefined}
     data-tutorial-anchor={snapshotWaiting ? undefined : 'snapshot'}
-    onClick={() => { if (!snapshotWaiting) tutorialMilestone({ type: 'backup', world }) }}
+    onClick={() => { if (!snapshotWaiting) tutorialMilestone({ type: 'backupRequested', world, branch, buildId: tutorialBuildId() }) }}
     title={t(snapshotWaiting ? 'build.snapshotAfterBuild' : 'build.snapshotScope')}
     target="_blank" rel="noopener"
     className={snapshotWaiting ? 'inline-flex min-h-11 cursor-not-allowed items-center text-sm font-medium text-gray-400' : buildSecondaryAction}>

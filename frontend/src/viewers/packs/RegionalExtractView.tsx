@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { spanToHeightKm } from '../map/crossScaleZoom'
 import { useDeveloperMode } from '../../stores/devModeStore'
@@ -50,7 +51,6 @@ import type { TerrainRecipe } from './terrainRecommendation'
 import type { RegionRefinementPlan } from './types'
 import { useSettlements } from '../map/useSettlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
 interface Props {
   meta: UseQueryResult<MapResultMetadata>
@@ -142,12 +142,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const localJobs = useLocalRegionJob(localSource)
   const jointJobs = useLocalRegionJob(localSource, 'joint:')
   const localJob = localJobs.job.data
-  const tutorialJob = useRef<string | null>(null)
-  useEffect(() => {
-    if (localJob?.state !== 'succeeded' || tutorialJob.current === localJob.id) return
-    tutorialJob.current = localJob.id
-    tutorialMilestone({ type: 'regionResult', world, planet, branch })
-  }, [localJob, world, planet, branch])
   const [browserRunning, setBrowserRunning] = useState(false)
   // A run computes on the selection it was started for, so the frame is locked until it ends.
   const refining = jointJobs.start.isPending || jointJobs.ongoing || localJobs.start.isPending || localJobs.ongoing || browserRunning
@@ -545,6 +539,14 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     previousBrowserRunning.current = browserRunning
   }, [browserRunning, queryClient, world, planet, branch, climateResult])
   const [repoOpen, setRepoOpen] = useState(false)
+  const guidedStep = useWorkflowTutorial(({ progress: p }) => p?.tour === 'refinement' && !p.muted &&
+    !branch && p.world === world && p.planet === planet ? p.step : undefined)
+  const showPanel = desk.show
+  useEffect(() => {
+    if (guidedStep !== 'refine' && guidedStep !== 'repo' && guidedStep !== 'open') return
+    setRepoOpen(false)
+    showPanel(guidedStep === 'refine' ? 'refine' : guidedStep === 'repo' ? 'more' : '')
+  }, [guidedStep, showPanel])
   const [autoSavedId, setAutoSavedId] = useState<string | null>(null)
   const [saveWarning, setSaveWarning] = useState<string | null>(null)
   // The static site prepares its conditioning in the browser and keeps it in the
@@ -751,7 +753,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
               if (result.repository) {
                 invalidateRepo()
                 void queryClient.invalidateQueries({ queryKey: browserTileQueryKey({ world, planet, branch, climateResult }) })
-                tutorialMilestone({ type: 'regionResult', world, planet, branch })
                 return
               }
               // Persist the product so it survives reloads and lists in the repository.
@@ -768,7 +769,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
                 .then((id) => {
                   setAutoSavedId(id)
                   invalidateRepo()
-                  tutorialMilestone({ type: 'regionResult', world, planet, branch })
                 })
                 .catch((error: unknown) => setSaveWarning(error instanceof Error ? error.message : String(error)))
             } }} selectionKey={selectionKey} jobs={localJobs} onBrowserRunning={setBrowserRunning}

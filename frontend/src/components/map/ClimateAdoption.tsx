@@ -37,7 +37,7 @@ function trialParameterDifferences(
   })
 }
 
-export function ClimateAdoption({ world, branch, available, year, parameters, baseline, save, onAdopted, onShow, showLabel, onSavingChange, onBranchSaved,
+export function ClimateAdoption({ world, branch, available, year, parameters, baseline, save, onAdopted, onShow, showLabel, onSavingChange,
   beforeActions, afterActions, mixture, worldMixture }: {
   mixture?: Record<string, number>
   worldMixture?: Record<string, number>
@@ -52,7 +52,6 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
   onShow?: () => void
   showLabel?: string
   onSavingChange?: (saving: boolean) => void
-  onBranchSaved?: (branch: string) => void
   beforeActions?: ReactNode
   afterActions?: ReactNode
 }) {
@@ -101,7 +100,6 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
       if (startedHere && job?.state === 'succeeded') {
         setSaved({ year: submittedYear, branch: job.branch })
         if (job.branch === branch) onAdopted()
-        else if (job.branch) onBranchSaved?.(job.branch)
       }
     },
   })

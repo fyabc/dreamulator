@@ -335,7 +335,7 @@
       "backup": "Before switching devices, export a browser data archive from World data and import it from the worlds list on the other device. The archive does not include published maps or cached models."
     },
     "topicsTitle": "Learn by topic",
-    "topicsIntro": "Choose Next to follow the guide. Drag the title to move it or minimize and resume it later. Exiting clears tutorial progress in this tab."
+    "topicsIntro": "The five chapters cover importing the Islands and Bays heightmap or your own map, building, exploring, exporting layers and backing up. Try each topic separately. Settlements, regions and the explorer share a sample location. You can inspect refinement without running a model. Drag the title to move the guide. Progress stays in this tab. Resume your project after a topic tour."
   },
   "section": {
     "cli": {
@@ -380,7 +380,7 @@
         },
         {
           "title": "Find and open a world",
-          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site, choose Import world backup in Worlds, New World or World data. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds. If your browser blocks site storage, you can still browse published worlds and export their maps. Allow storage for this site and retry. Back up your worlds before freeing space. Clearing site data removes browser worlds."
+          "content": "Search by name or ID in Worlds. Resume the most recent map in flat or globe view. On the static site, choose Import world backup in Worlds, New World or World data. Before changing sites, browsers or devices, download a world backup from the original site. In the tutorial, check your downloads before confirming receipt of the layer ZIP and the world backup separately. New archives are checked file by file. Import an older archive and export again to upgrade it. Keep the original. If an ID is taken, compare the two worlds and save a copy or open the existing world. Confirm before merging local data for published worlds. If your browser blocks site storage, you can still browse published worlds and export their maps. Allow storage for this site and retry. Back up your worlds before freeing space. Clearing site data removes browser worlds."
         },
         {
           "title": "World overview",

@@ -77,6 +77,11 @@
     }
   },
   "library": {
+    "moveWorlds": "How do I move my worlds to a different site, browser or device?",
+    "missingWorlds": "Missing worlds after changing sites, browsers or devices?",
+    "siteStorage": "Worlds are stored in the browser and on the site where you created them. They do not appear automatically on a new site.",
+    "beforeMove": "Open the original site on the original device and browser. In World data, choose Download world backup and check your downloads.",
+    "afterMove": "In Worlds on the new site, choose Import world backup and select the .tar file. Check the restored world before clearing the old site’s data. The layer ZIP is only for drawing.",
     "loadingList": "Loading worlds…",
     "loadingMap": "Finding maps…",
     "loadingOverview": "Loading world information…",
@@ -580,6 +585,7 @@
     "validationPassed": "The base settings passed the check.",
     "validationFailed": "The base settings have the following problems:",
     "validationError": "Could not check settings: {{error}}",
+    "retryBackup": "Download backup again",
     "downloadSnapshot": "Download world backup",
     "snapshotScope": "Includes all branches, built layers, and regions saved in this world.",
     "snapshotAfterBuild": "Wait for the build to finish and its status to update before downloading a backup.",

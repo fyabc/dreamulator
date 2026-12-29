@@ -1,3 +1,4 @@
+import { useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +10,6 @@ import type { LonLat } from '../../viewers/map/utils/mapCoords'
 import type { GlobeScale } from '../../viewers/map/utils/globeScale'
 import AtlasIcon from '../AtlasIcon'
 import MapHelpLink from './MapHelpLink'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
 const buttonClass = 'atlas-tool-button'
 const inputClass = 'w-24 rounded border border-space-border bg-space-surface px-2 py-1 text-gray-200'
@@ -41,6 +41,11 @@ export default function RegionWindowPanel({
   const rawWindow = search.get(REGION_WINDOW_PARAM)
   const window = readRegionWindow(rawWindow, radiusKm)
   const [expanded, setExpanded] = useState(false)
+  const guided = useWorkflowTutorial(({ progress: p }) => p?.tour === 'refinement' && p.step === 'selection' &&
+    !p.muted && !branch && p.world === world && p.planet === planet)
+  useEffect(() => {
+    if (guided && rawWindow) setExpanded(true)
+  }, [guided, rawWindow])
   const formId = useId()
   useEffect(() => {
     if (!onPickModeChange) return
@@ -78,10 +83,7 @@ export default function RegionWindowPanel({
           data-tutorial-anchor="region"
           aria-expanded={expanded} aria-controls={expanded ? formId : undefined}
           title={window ? t('regionWindow.summary', { ...window, spanKmY: window.spanKmY ?? window.spanKm }) : t('regionWindow.hint.toggle')}
-          onClick={() => setExpanded((open) => {
-            if (!open) tutorialMilestone({ type: 'regionOpened', world })
-            return !open
-          })}>
+          onClick={() => setExpanded(open => !open)}>
           <AtlasIcon name="frame" className="atlas-region-icon hidden size-4" />
           <span>{t('regionWindow.title')}</span>
         </button>

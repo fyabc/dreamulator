@@ -15,7 +15,6 @@ import { WorldParameterContext, climateLabButtonId, climateLabPanelId, worldPara
   type PlanetEditorLink, type WorkspaceDraft, type WorldParameterSection } from './world/worldParameterWorkspace'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../utils/workspaceDraftStorage'
 import { isStaticMode } from '../api/mode'
-import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { worldParametersKey } from '../api/worldParameters'
@@ -127,8 +126,7 @@ export default function Layout() {
     if (!scopeKey || !worldId) return
     editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setEditorPanel({ key: scopeKey, section: next })
-    if (next !== 'climate' && !map?.view && !scope?.branch) tutorialMilestone({ type: 'parametersOpened', world: worldId })
-  }, [map?.view, preferred, scopeKey, scope?.branch, worldId])
+  }, [preferred, scopeKey, worldId])
   const closeEditor = useCallback(() => {
     setEditorPanel(null)
     const trigger = editorTrigger.current
@@ -143,7 +141,6 @@ export default function Layout() {
   const openClimateLab = useCallback(() => {
     if (!globalMap || !scopeKey || !worldId) return
     setLabScope(scopeKey)
-    tutorialMilestone({ type: 'labOpened', world: worldId })
   }, [globalMap, scopeKey, worldId])
   const closeClimateLab = useCallback(() => {
     setLabScope(null)

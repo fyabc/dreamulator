@@ -3,27 +3,29 @@ import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../components/AtlasIcon'
-import { guideForRoute, observeTutorialRoute, startTopicTour, stepTopicTour, tutorialFlow, tutorialStartPath, useWorkflowTutorial, type TutorialProgress } from './tutorialProgress'
-import { topicStepRoute, topicTourDef, type TopicTour } from './tutorialTopics'
+import { advanceWorkflow, confirmDownload, guideForRoute, previewAnchors, observeTutorialRoute, startTopicTour, stepTopicTour, tutorialFlow, tutorialStartPath, useWorkflowTutorial, type TutorialProgress } from './tutorialProgress'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { loadTopicExample } from './topicExample'
+import { topicStepReady, type TopicTour } from './tutorialTopics'
 import './workflowTutorial.css'
 
 export function TutorialEntry({ restart = false, tour }: { restart?: boolean; tour?: TopicTour }) {
   const { t } = useTranslation('tutorial')
   const navigate = useNavigate()
-  const activeProgress = useWorkflowTutorial(state => state.progress)
+  const activeProgress = useWorkflowTutorial(state => state.suspended ?? state.progress)
   const continuing = !tour && !restart && !!activeProgress && activeProgress.step !== 'done'
   const update = useWorkflowTutorial(state => state.update)
   return <button type="button" className="atlas-text-action workflow-guide-entry" onClick={() => {
     if (tour) {
       const next = startTopicTour(tour, tutorialFlow())
-      update(() => next)
-      navigate(topicStepRoute(topicTourDef(tour).steps[0]))
+      update(() => ({ ...next, launch: true }))
       return
     }
-    const current = useWorkflowTutorial.getState().progress
+    const current = activeProgress
     if (continuing && current) {
-      update(() => ({ ...current, muted: false }))
-      navigate(guideForRoute(current, '', '').to)
+      const topic = !!current.tour && current.tour !== 'workflow'
+      update(() => ({ ...current, muted: false, launch: topic }))
+      if (!topic) navigate(guideForRoute(current, '', '').to)
     } else {
       update(() => ({ flow: tutorialFlow(), step: 'source' }))
       navigate(tutorialStartPath)
@@ -41,16 +43,32 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const update = useWorkflowTutorial(state => state.update)
-  const guide = guideForRoute(progress, pathname, search)
-  const isTopic = Boolean(progress.tour && progress.tour !== 'workflow')
+  const topic = progress.tour && progress.tour !== 'workflow' ? progress.tour : undefined
+  const isTopic = !!topic
+  const client = useQueryClient()
+  const example = useQuery({
+    queryKey: ['tutorialExample', topic],
+    queryFn: ({ queryKey }) => loadTopicExample(client, topic!, !!client.getQueryState(queryKey)?.dataUpdateCount),
+    enabled: isTopic && progress.step !== 'done',
+    retry: false, staleTime: 60_000, refetchOnWindowFocus: false,
+  })
+  const site = example.data
+  const guide = guideForRoute(progress, pathname, search, site)
+  const missing = topic === 'branches' ? !site?.branch : topic === 'layers' ? !site?.planet : !site?.place
+  const blocked = isTopic && progress.step !== 'done' && missing
+  useEffect(() => {
+    if (!topic || blocked || !progress.launch) return
+    update(current => current === progress ? { ...current, launch: false, planet: site?.planet } : current)
+    navigate(guide.to)
+  }, [topic, blocked, progress, update, navigate, guide.to, site])
   const topicStepIndex = guide.stepIndex ?? 0
   const topicStepCount = guide.stepCount ?? 0
   const panel = useRef<HTMLElement>(null)
   const target = useRef<HTMLElement | null>(null)
-  const [layout, setLayout] = useState<{ name?: string; visible?: boolean; offscreen?: boolean; top?: number; left?: number }>({})
+  const [layout, setLayout] = useState<{ name?: string; pressed?: boolean; visible?: boolean; offscreen?: boolean; top?: number; left?: number }>({})
   const [dragPosition, setDragPosition] = useState<{ left: number; top: number } | null>(null)
   const drag = useRef<{ startX: number; startY: number; left: number; top: number; pointerId: number } | null>(null)
-  const anchorKeys = guide.active && !progress.muted ? guide.anchors.join(' ') : ''
+  const anchorKeys = guide.active && !blocked && !progress.muted ? guide.anchors.join(' ') : ''
 
   useEffect(() => {
     const reset = () => setDragPosition(null)
@@ -59,9 +77,12 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     return () => window.removeEventListener('resize', reset)
   }, [progress.step, pathname, progress.muted])
 
+  const lastPath = useRef(pathname)
   useEffect(() => {
-    update(current => current && observeTutorialRoute(current, pathname, search))
-  }, [pathname, search, progress.step, update])
+    const previous = lastPath.current
+    lastPath.current = pathname
+    update(current => current && observeTutorialRoute(current, pathname, search, site, previous))
+  }, [pathname, search, progress.step, update, site])
 
   useEffect(() => {
     const shell = document.querySelector('.atlas-shell')
@@ -72,8 +93,13 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     const measure = () => {
       frame = 0
       const candidates = [...shell.querySelectorAll<HTMLElement>('[data-tutorial-anchor]')]
-      const found = names.map(name => candidates.find(element => element.dataset.tutorialAnchor === name &&
+      let found = names.map(name => candidates.find(element => element.dataset.tutorialAnchor === name &&
         isRendered(element))).find(Boolean) ?? null
+      // On narrow screens the name field and the submit button are a screen apart.
+      if (found?.dataset.tutorialAnchor === 'configure' && !inView(found, found.getBoundingClientRect())) {
+        const save = candidates.find(element => element.dataset.tutorialAnchor === 'saveWorld')
+        if (save && isRendered(save) && inView(save, save.getBoundingClientRect())) found = save
+      }
       const changed = target.current !== found
       if (changed) {
         target.current?.removeAttribute('data-tutorial-highlight')
@@ -88,16 +114,19 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
       found?.toggleAttribute('data-tutorial-highlight', visible)
       // A nested monthly button is only useful if the chart beside it stays visible.
       const toolbar = found?.dataset.tutorialAnchor === 'openLayers' ? shell.querySelector('.atlas-map-toolbar') : null
-      const bounds = (toolbar ?? found?.closest('details[open]'))?.getBoundingClientRect() ?? rect
+      // The map tools menu is absolutely positioned outside its summary's rectangle.
+      const menu = found?.dataset.tutorialAnchor === 'exportMap' ? found.parentElement : null
+      const bounds = (toolbar ?? menu ?? found?.closest('details[open]'))?.getBoundingClientRect() ?? rect
       const position = bounds && visible ? positionGuide(bounds, card.offsetWidth, card.offsetHeight) : { top: undefined, left: undefined }
-      const next = { name: found?.dataset.tutorialAnchor, visible, offscreen: !!found && !visible, ...position }
-      setLayout(previous => previous.name === next.name && previous.visible === next.visible &&
+      const next = { name: found?.dataset.tutorialAnchor, pressed: found?.getAttribute('aria-pressed') === 'true',
+        visible, offscreen: !!found && !visible, ...position }
+      setLayout(previous => previous.name === next.name && previous.pressed === next.pressed && previous.visible === next.visible &&
         previous.offscreen === next.offscreen && previous.top === next.top && previous.left === next.left ? previous : next)
     }
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure) }
     const observer = new MutationObserver(schedule)
     observer.observe(shell, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-tutorial-anchor', 'hidden', 'open', 'aria-expanded'] })
+      attributeFilter: ['data-tutorial-anchor', 'hidden', 'open', 'aria-expanded', 'aria-pressed'] })
     const resize = new ResizeObserver(schedule)
     resize.observe(card)
     resize.observe(shell)
@@ -119,6 +148,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
 
   const toggle = () => update(current => current && { ...current, muted: !current.muted })
   const exit = () => update(() => null)
+  const advance = () => update(current => current && advanceWorkflow(current))
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     const card = panel.current
@@ -148,7 +178,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
   const moveTopic = (delta: -1 | 1) => {
     const next = stepTopicTour(progress, delta)
     if (next === progress) return
-    const nextGuide = guideForRoute(next, pathname, search)
+    const nextGuide = guideForRoute(next, pathname, search, site)
     update(() => next)
     if (next.step !== 'done' && !nextGuide.active) {
       // Let the current page settle before navigating; some map pages sync their
@@ -161,13 +191,11 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     <button type="button" className="atlas-tool-button" onClick={toggle}><AtlasIcon name="help" />{t('resume')}</button>
   </aside>, document.body)
 
-  const name = anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
-  const message = progress.step === 'temperature' || progress.step === 'monthly' ? progress.step
-    : progress.flow === 'browser' && name === 'configure' ? 'configureBrowser'
-      : progress.flow === 'browser' && name === 'build' ? 'browserBuild'
-        : progress.flow === 'browser' && name === 'backup' ? 'browserBackup'
-          : progress.flow === 'browser' && name === 'climate' ? 'climateBrowser'
-            : progress.flow === 'browser' && name === 'refine' ? 'browserRefineRun' : name
+  const name = anchorKeys && layout.name === 'saveWorld' && progress.step === 'source' ? 'saveWorld'
+    : anchorKeys && guide.anchors.find(anchor => anchor === layout.name) || progress.step
+  const message = name === 'configure' && progress.flow === 'browser' ? 'configureBrowser'
+    : progress.step === 'explore' && name !== 'openLayers' && name !== 'parameters' && name !== 'parametersMenu'
+      ? 'explore' : name
   const done = progress.step === 'done'
   const anchored = !!anchorKeys && layout.visible && name === layout.name
   const placed = dragPosition
@@ -176,12 +204,44 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
         top: Math.max(8, Math.min(dragPosition.top, window.innerHeight - 8 - (panel.current?.offsetHeight ?? 0))),
       }
     : null
-  const hint = isTopic
-    ? guide.active && guide.hintKey ? t(guide.hintKey) : t('return.default')
-    : t(guide.active ? `hint.${message}` : `return.${progress.step === 'backup' ? 'backup' : 'default'}`)
+  const confirmZip = !isTopic && progress.step === 'export' && !!progress.pendingZip
+  const confirmBackup = !isTopic && progress.step === 'backup' && progress.backup === 'requested'
+  function hintKey() {
+    if (blocked) {
+      if (example.isFetching) return 'topics.loading'
+      if (example.isError) return 'topics.failed'
+      if (topic === 'branches') return 'topics.noBranch'
+      return topic === 'layers' ? 'topics.noMap' : 'topics.noPlace'
+    }
+    if (isTopic) {
+      if (!guide.active || !guide.hintKey) return 'return.default'
+      if (name === 'closeLayers') return 'topics.closeLayers'
+      if (name === 'cellDetails' && progress.step === 'deepLink') return 'topics.showDetails'
+      if (name === 'repoLoading' || name === 'regionChecking') return 'topics.checking'
+      if (name === 'repoFailed') return 'topics.repoFailed'
+      if (name === 'regionDevice') return 'topics.showDevice'
+      if (name === 'repoPanel') return 'topics.repoVisible'
+      if (progress.step === 'refine' && anchored && name !== 'regionMethod') return 'topics.showRefinement'
+      if (progress.step === 'filters' && name !== 'settlementControls') return 'topics.showSettlements'
+      return guide.hintKey
+    }
+    if (done) {
+      const skipped = progress.layers === 'skipped'
+      if (progress.flow === 'local') return skipped ? 'hint.localOnly' : 'hint.localDone'
+      return skipped ? 'hint.backupOnly' : 'hint.done'
+    }
+    if (confirmBackup) return 'hint.confirm'
+    if (confirmZip) return 'zip.sent'
+    if (!guide.active) return progress.step === 'backup' ? 'return.backup' : 'return.default'
+    return `hint.${message}`
+  }
+  const hint = t(hintKey(), { branch: site?.branch, key: site?.place?.key })
+  const canAdvance = guide.active && anchored && !blocked && topicStepReady(progress.step, name, layout.pressed)
+  const sourceTarget = previewAnchors.includes(name) ? 'configure' : name === 'configure' ? 'saveWorld' : null
+  const nextLabel = progress.step === 'explore' ? 'goExport' : progress.step === 'export' ? 'skipExport' : null
   return createPortal(<aside ref={panel} aria-label={t('label')} className="workflow-guide"
     style={placed ? { left: placed.left, top: placed.top, right: 'auto', bottom: 'auto' }
-      : anchored ? { left: layout.left, top: layout.top, right: 'auto', bottom: 'auto' } : undefined}>
+      : anchored && !(name === 'repoPanel' && window.innerWidth < 768) ? { left: layout.left, top: layout.top, right: 'auto', bottom: 'auto' } : undefined}>
     <div className="workflow-guide-header">
       <div className="workflow-guide-heading" title={t('dragHint')}
         onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
@@ -189,8 +249,8 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
         <div>
           {!done && <span className="workflow-guide-count">{isTopic
             ? t('stepCount', { current: topicStepIndex + 1, total: topicStepCount })
-            : t('chapterCount', { chapter: guide.chapter, total: 4 })}</span>}
-          <strong>{t(done ? 'complete' : isTopic && guide.titleKey ? guide.titleKey : `chapters.${progress.flow}.${guide.chapter}`)}</strong>
+            : t('chapterCount', { chapter: guide.chapter, total: 5 })}</span>}
+          <strong>{t(done ? 'complete' : isTopic && guide.titleKey ? guide.titleKey : `chapters.${guide.chapter}`)}</strong>
         </div>
       </div>
       {!done && <>
@@ -202,15 +262,36 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
         </button>
       </>}
     </div>
+    {!isTopic && !done && <div className="workflow-guide-progress" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map(n => <span key={n} className={n <= (guide.chapter ?? 0) ? 'bg-neon-cyan' : 'bg-space-border'} />)}
+    </div>}
     <p aria-live="polite" aria-atomic="true">{hint}</p>
+    {!isTopic && done && progress.flow === 'local' && <code className="mt-2 block break-all rounded bg-space-bg p-2 text-xs text-neon-cyan">
+      uv run dreamulator snapshot restore "{progress.world}.dreamulator.tar.gz" --data-dir ./restored-worlds
+    </code>}
     <div className="workflow-guide-actions">
-      {!guide.active && <Link className="workflow-guide-action" to={guide.to}>{t(isTopic ? 'openStep'
-        : progress.step === 'backup' ? progress.flow === 'browser' ? 'openData' : 'openOverview' : 'openStep')}</Link>}
+      {!isTopic && guide.active && sourceTarget && <button type="button" className="workflow-guide-next"
+        onClick={() => locateTarget(document.querySelector(`[data-tutorial-anchor="${sourceTarget}"]`))}>
+        {t(sourceTarget === 'configure' ? 'goName' : 'goSave')}
+      </button>}
+      {!isTopic && guide.active && nextLabel && <button type="button" onClick={advance}
+        className={progress.step === 'explore' ? 'workflow-guide-next' : undefined}>{t(nextLabel)}</button>}
+      {(confirmBackup || confirmZip) && <button type="button" className="workflow-guide-next"
+        onClick={() => update(current => current && confirmDownload(current, confirmZip ? 'layers' : 'backup'))}>
+        {t(confirmZip ? 'zip.confirm' : 'confirmBackup')}
+      </button>}
+      {!isTopic && done && progress.flow === 'browser' && <Link className="workflow-guide-action" to="/worlds" onClick={exit}>{t('restore')}</Link>}
+      {blocked && !example.isFetching && <>
+        <button type="button" onClick={() => { void example.refetch() }}>{t('topics.retry')}</button>
+        <Link className="workflow-guide-action" to="/help" onClick={exit}>{t('topics.back')}</Link>
+      </>}
+      {!blocked && !guide.active && <Link className="workflow-guide-action" to={guide.to}>{t(isTopic ? 'openStep'
+        : progress.step === 'backup' ? 'openData' : 'openStep')}</Link>}
       {!!anchorKeys && layout.offscreen && name === layout.name && <button type="button" className="workflow-guide-action"
         onClick={() => locateTarget(target.current)}>{t('locate')}</button>}
-      {isTopic && !done && <>
+      {isTopic && !done && !blocked && <>
         {topicStepIndex > 0 && <button type="button" onClick={() => moveTopic(-1)}>{t('previous')}</button>}
-        <button type="button" className="workflow-guide-next" onClick={() => moveTopic(1)}>
+        <button type="button" className="workflow-guide-next disabled:opacity-50" disabled={!canAdvance} onClick={() => moveTopic(1)}>
           {t(topicStepIndex < topicStepCount - 1 ? 'next' : 'finish')}
         </button>
       </>}

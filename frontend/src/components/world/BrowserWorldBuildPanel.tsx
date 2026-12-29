@@ -78,8 +78,11 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
       ...[...mapBuildOutputs, 'mapPlanets', 'settlements', 'systemCatalog', 'astronomy', 'climate', 'ecology'].map(key =>
         queryClient.invalidateQueries({ queryKey: [key, id] })),
     ])
-    tutorialMilestone({ type: 'built', world: id })
   }
+  const savedAt = project.build?.savedAt
+  useEffect(() => {
+    if (savedAt) tutorialMilestone({ type: 'built', world: id, id: savedAt })
+  }, [savedAt, id])
   const map = Object.values(project.build?.maps ?? {})[0]
   const beyondLimit = (grid.data?.num_cells ?? 0) > maxWorldGridCells
 
@@ -92,7 +95,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
       <button type="button" disabled={!!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
-        className={buildPrimaryAction} data-tutorial-anchor="browserBuild" title={t('browserBuild.scope')}
+        className={buildPrimaryAction} data-tutorial-anchor={pending ? 'browserBuilding' : 'browserBuild'} title={t('browserBuild.scope')}
         onClick={build}>{t(task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
     {missing.length > 0 && <BuildCompatibility missing={missing} />}
