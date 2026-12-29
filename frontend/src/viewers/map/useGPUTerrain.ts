@@ -38,7 +38,8 @@ import type { CellIdMap } from './useCellIdMap'
 import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, makeTexture, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
-import type { NamingRegion } from '../../api/settlements'
+import { sitingGLSL, sitingUniforms, waterTexture } from './sitingWater'
+import type { NamingRegion, SitingWater } from '../../api/settlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { namingColors } from './namingRegions'
 import { bakeCellLayer } from './terrainBuffers'
@@ -61,6 +62,7 @@ void main() {
 /** Composite pass: blend layer textures in kind z-order. */
 const compositeFragmentShader = /* glsl */ `
 precision highp float;
+${sitingGLSL}
 uniform sampler2D u_base;       // pre-rendered terrain picture (display raster or truth)
 uniform float u_hasBase;        // 1 = use u_base as the terrain base
 uniform float u_baseOp;         // terrain opacity when u_base is active
@@ -158,6 +160,7 @@ void main() {
   color = blendLayer(color, texture2D(u_fill, vUv), u_fillOp);
   color = blendLayer(color, texture2D(u_feature, vUv), u_featureOp);
   color = mix(color, u_strokeColor, (u_rasterCoast ? coast.r : coast.a) * u_coastlinesOp);
+  if (u_waterSize.z > 0.0) color = sitingColor(vUv, color);
   gl_FragColor = vec4(color, 1.0);
 }
 `
@@ -237,6 +240,7 @@ interface UseGPUTerrainOptions {
   cellIdMap?: CellIdMap | null
   scalarThematic?: ScalarTexture | null
   namingRegions?: NamingRegion[]
+  sitingWater?: SitingWater
   koppenTexture?: THREE.DataTexture | null
   /** UCC classification thematic texture (UCC-01 step 4a), baked by the caller
    *  from `bakeUccLayer`.  Null while the yearly file is missing or predates
@@ -331,6 +335,7 @@ export default function useGPUTerrain({
   cellIdMap,
   scalarThematic = null,
   namingRegions,
+  sitingWater,
   koppenTexture = null,
   uccTexture = null,
   flipHorizontal = false,
@@ -357,6 +362,10 @@ export default function useGPUTerrain({
   useEffect(() => inputs ? prepareBase(inputs, refresh) : undefined, [inputs])
   const baked = useMemo(() => inputs ? cachedLayers(inputs, needed) : null, [inputs, needed, revision])
 
+  const showWater = useMapDisplaySettings(s => s.showSitingWater)
+  const visibleWater = showWater && layers.settlements > 0 ? sitingWater : undefined
+  const water = useMemo(() => visibleWater ? waterTexture(visibleWater) : null, [visibleWater])
+  useEffect(() => () => water?.texture.dispose(), [water])
   const namingView = useMapDisplaySettings(s => s.namingView)
   const visibleRegions = layers.namingRegions > 0 ? namingRegions : undefined
   const namingTexture = useMemo(() => {
@@ -452,6 +461,7 @@ export default function useGPUTerrain({
       vertexShader,
       fragmentShader: compositeFragmentShader,
       uniforms: {
+        ...sitingUniforms(),
         u_base: { value: baseImage ?? b.terrainThematic },
         u_hasBase: { value: baseImage ? 1 : 0 },
         u_baseOp: { value: layers.terrain ?? 1 },
@@ -516,6 +526,7 @@ export default function useGPUTerrain({
   const isReliefLayer = (layers.satellite ?? 0) > 0 || (layers.terrain ?? 0) > 0
   const hillshadeActive = Boolean(hillshade && elevTexture && isReliefLayer)
   const needsFboForGlobe =
+    !!water ||
     hillshadeActive ||
     layers.namingRegions > 0 || (layers.koppen ?? 0) > 0 || (layers.ucc ?? 0) > 0 || (layers.landsea ?? 0) > 0 ||
     (layers.plates ?? 0) > 0 || (layers.boundaries ?? 0) > 0 ||
@@ -595,6 +606,11 @@ export default function useGPUTerrain({
         break
       }
     }
+    u.u_water.value = water?.texture ?? null
+    if (water) {
+      u.u_waterSize.value.copy(water.size)
+      u.u_waterBasis.value = water.basis
+    } else u.u_waterSize.value.set(0, 0, 0)
     u.u_base.value = baseImage ?? baked.terrainThematic
     u.u_hasBase.value = baseImage ? 1 : 0
     u.u_baseOp.value = terrainOpacity
@@ -634,7 +650,7 @@ export default function useGPUTerrain({
     composite.target.texture.magFilter = activeThematic === koppenTexture ? THREE.NearestFilter : THREE.LinearFilter
     uniformVersion.current++
   }, [composite, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
-      namingTexture, koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
+      water, namingTexture, koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
 
   // --- Sun uniforms on the display material (smooth slider, no re-composite) ---
   useEffect(() => {

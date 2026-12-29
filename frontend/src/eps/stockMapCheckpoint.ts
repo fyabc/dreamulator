@@ -1,3 +1,4 @@
+import type { RunPlan } from './runControl'
 import type { EpsGlobalMeans, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsEnergyYear } from './stockMapBalance'
 import type { EpsClimateMeansCheckpoint } from './stockMapClimateMeans'
@@ -27,6 +28,8 @@ export interface StockMapCheckpoint {
   readonly environment?: EpsMapEnvironment
   /** The effective initialization reconstructs the solver request checksum. */
   readonly initialization?: GcmInitialization
+  /** Execution policy is portable but not part of the solver input digest. */
+  readonly runPlan?: RunPlan
   readonly state: string
   readonly monthlySums: Float32Array | null
   /** Surface diagnostics for a partial month. Older checkpoints lack this field. */

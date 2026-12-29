@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { selectExplorerCity } from './exploreCitySelection'
+import type { CityCatalogEntry, CityPlan } from '../../api/city'
+import { cityWindows, compatibleCityPlan, selectExplorerCity } from './exploreCitySelection'
 
 const radius = 6816.97
 const degree = 180 / (Math.PI * radius)
@@ -48,5 +49,42 @@ describe('explorer city selection', () => {
     expect(pick(4.9, 'B')).toBe('B')
     expect(pick(8, 'A')).toBe('B')
     expect(pick(1, 'B')).toBe('A')
+  })
+})
+
+describe('joint city windows', () => {
+  const tile = { parent: 'root', pair: 'pair', window: 'window', tier_id: '30m' }
+  const row = {
+    tier: '30m', requested_tier: '30m', fallback: null, pair: tile.pair,
+    view: { lat: 0, lon: 0, span_km: 6, span_km_y: 6 },
+  }
+  const catalog = { ...city('A', 0), tile, settlement_id: 'A', content_sha256: 'plan' } as CityCatalogEntry
+  const plan = {
+    settlement_id: 'A', content_sha256: 'plan', tile: { ...tile, sha256: tile.window },
+    hydrology: { source: 'joint-window', water_mode: 'strict', strict_verified: true },
+  } as CityPlan
+
+  it('preserves other cities when prioritising the entry city', () => {
+    const other = { ...catalog, settlement_key: 'B', tile: { ...tile, window: 'other' } }
+    const directory = { planet: 'home', parent: 'root', windows: { window: row, other: row } }
+    const priorities = cityWindows([other, catalog], directory, 'A')
+    expect(priorities.get('window')).toBeGreaterThan(priorities.get('other')!)
+    expect(priorities.get('other')).toBeGreaterThan(0)
+    expect(cityWindows([catalog], { ...directory, parent: 'elsewhere' }).size).toBe(0)
+  })
+
+  it('requires a strict matching window, plan and catalog; permits legacy plans', () => {
+    expect(compatibleCityPlan(plan, catalog, 'root', row)).toBe(true)
+    expect(compatibleCityPlan({ tile: {} } as CityPlan, undefined, undefined, undefined)).toBe(true)
+    expect(compatibleCityPlan(plan, catalog, 'root', undefined)).toBe(false)
+    expect(compatibleCityPlan(plan, catalog, 'wrong', row)).toBe(false)
+    expect(compatibleCityPlan(plan, { ...catalog, content_sha256: 'old' }, 'root', row)).toBe(false)
+    expect(compatibleCityPlan(plan, { ...catalog, tile: { ...tile, window: 'old' } }, 'root', row)).toBe(false)
+    for (const mismatch of [
+      { pair: 'other' }, { tier: '90m' }, { requested_tier: '90m' }, { fallback: '90m' },
+      { water_mode: 'simple' as const }, { water_mode: 'display' as const }, { strict_verified: false as const },
+    ]) {
+      expect(compatibleCityPlan(plan, catalog, 'root', { ...row, ...mismatch })).toBe(false)
+    }
   })
 })

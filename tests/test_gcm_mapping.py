@@ -94,7 +94,7 @@ def test_greenhouse_modes() -> None:
     # none: uncompensated + warning recorded
     params = map_planet(green, STAR, ORBIT)
     assert params.flux == pytest.approx(1361.0)
-    assert any("greenhouse_factor 62.0" in w for w in params.warnings)
+    assert not any("greenhouse_factor" in w for w in params.warnings)
     assert params.pco2 is None
     # flux_boost: explicit factor + warning
     params = map_planet(green, STAR, ORBIT, greenhouse_mode="flux_boost", flux_boost_factor=2.0)
@@ -172,7 +172,7 @@ def test_map_world_demo() -> None:
     assert params.year == pytest.approx(99.8, abs=0.5)  # year-locked scaling
     assert params.pressure == pytest.approx(1.0 * ATM_TO_BAR)
     assert params.pco2 == pytest.approx(0.0014 * ATM_TO_BAR)
-    assert any("greenhouse" in w for w in params.warnings)
+    assert not any("greenhouse_factor" in w for w in params.warnings)
     # K6 star (route-1 recalibration): the explicit temperature field drives
     # ExoPlaSim's spectral partition (visible fraction ~0.33 at 4365 K vs the
     # 5772 K default's 0.52) — without it the greenhouse is computed for a

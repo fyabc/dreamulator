@@ -12,8 +12,8 @@ export function ParameterNote({ icon, warning, children }: {
   </p>
 }
 
-export function ParameterRow({ id, label, help, restriction, value, hint, unit, modified, badge, children }: {
-  id: string; label: string; help: string; restriction?: string; value?: string; hint?: string
+export function ParameterRow({ id, label, help, effect, restriction, value, hint, unit, modified, badge, children }: {
+  id: string; label: string; help: string; effect?: string; restriction?: string; value?: string; hint?: string
   unit?: string; modified?: boolean; badge?: ReactNode; children?: ReactNode
 }) {
   const { t } = useTranslation('worlds')
@@ -24,7 +24,7 @@ export function ParameterRow({ id, label, help, restriction, value, hint, unit, 
         {children ? <label htmlFor={id} data-parameter-label-modified={modified || undefined}>{label}</label>
           : <span>{label}</span>}
         <button type="button" aria-label={t('parameters.helpFor', { label })} aria-controls={`${id}-help`}
-          title={expanded ? undefined : [help, restriction].filter(Boolean).join(' ')}
+          title={expanded ? undefined : [help, effect, restriction].filter(Boolean).join(effect ? '\n' : ' ')}
           aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
           onKeyDown={event => {
             if (expanded && event.key === 'Escape') {
@@ -45,7 +45,8 @@ export function ParameterRow({ id, label, help, restriction, value, hint, unit, 
     {hint && <span id={`${id}-hint`} className="col-span-full text-xs leading-5 text-space-muted">{hint}</span>}
     <div id={`${id}-help`} className={expanded ? 'col-span-full mt-1 text-[13px] leading-relaxed text-gray-300' : 'sr-only'}>
       <p>{help}</p>
-      {restriction && <p>{restriction}</p>}
+      {effect && <p className="mt-1 text-neon-cyan">{effect}</p>}
+      {restriction && <p className={effect ? 'mt-1 text-xs leading-5 text-space-muted' : undefined}>{restriction}</p>}
     </div>
   </div>
 }

@@ -60,10 +60,10 @@ def test_earth_like_values_pass_through():
     assert config.radius_km == 6371.0
 
 
-def test_greenhouse_from_atmosphere():
+def test_legacy_greenhouse_does_not_reach_climate():
     planet = _make_planet(atmosphere={"greenhouse_factor": 21.0})
     config = _build(planet, None, None)
-    assert config.greenhouse_warming_K == 21.0
+    assert not hasattr(config, "greenhouse_warming_K")
 
 
 def test_none_stellar_forcing_leaves_defaults():
@@ -80,7 +80,7 @@ def test_radius_in_earth_units_is_converted():
     assert config.radius_km == pytest.approx(1.07 * 6371.0)
 
 
-def test_planet_albedo_gravity_and_pressure_are_applied():
+def test_planet_gravity_and_pressure_are_applied():
     planet = _make_planet(
         mass=1.2,
         radius=1.07,
@@ -88,7 +88,6 @@ def test_planet_albedo_gravity_and_pressure_are_applied():
         atmosphere={"surface_pressure_atm": 1.5, "greenhouse_factor": 40.0},
     )
     config = _build(planet, None, None)
-    assert config.albedo == 0.25
+    assert not hasattr(config, "albedo")
     assert config.gravity_m_s2 == pytest.approx(9.81 * 1.2 / 1.07**2)
     assert config.surface_pressure_hpa == pytest.approx(1.5 * 1013.25)
-    assert config.greenhouse_warming_K == 40.0

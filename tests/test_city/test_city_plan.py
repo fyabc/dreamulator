@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from shapely import STRtree
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from dreamulator.city import plan as city_plan
 from dreamulator.city.city_hydrology import (
@@ -36,6 +36,49 @@ DX_M = 10.0
 def test_city_does_not_route_local_water_by_default(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="jointly accepted 30m terrain and water"):
         build_city_plan(tmp_path, {"site": {"lat": 0.0, "lon": 0.0}})
+
+
+def test_bridge_joins_both_banks_on_a_bending_road() -> None:
+    river = {"points_m": [[-500, 0], [500, 0]], "width_m": [180, 180]}
+    points = [[0, 300], [0, 40], [-60, -70], [-200, -250], [-3000, -4000]]
+    road = {"class": "main", "width_m": 15, "points": points}
+    (bridge,) = city_plan._detect_bridges([road], [river], 500)
+    start, end = city_plan._bridge_ends(bridge)
+    assert start.y >= 98.8 and end.y <= -98.8
+    assert bridge["length_m"] > 198
+    for point in (start, end):
+        assert LineString(points).distance(point) < 0.2
+        assert LineString(road["points"]).distance(point) < 0.2
+    assert LineString(road["points"]).distance(Point(bridge["center"])) < 0.2
+
+
+def test_road_ending_in_wide_channel_gets_no_bridge() -> None:
+    river = {"points_m": [[-500, 0], [500, 0]], "width_m": [180, 180]}
+    road = {"class": "main", "width_m": 15, "points": [[0, 200], [0, -40]]}
+    assert not city_plan._detect_bridges([road], [river], 500)
+
+
+def test_native_rivers_preserve_confluences_and_regime(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.city import joint
+
+    lines = np.array(
+        [
+            [[0, 0], [1, 1]],
+            [[2, 0], [1, 1]],
+            [[1, 1], [1, 2]],
+            [[1, 2], [1, 3]],
+            [[1, 3], [2, 4]],
+        ]
+    )
+    flow = np.array([1, 2, 3, 4, 5])
+    regimes = np.array([0, 1, 0, 0, 1])
+    monkeypatch.setattr(joint, "river_segments", lambda _: (lines, flow, regimes))
+    rivers = joint._river_chains({"view": {"span_km": 4}})
+    assert [r["perennial"] for r in rivers] == [True, False, True, False]
+    assert sum(len(r["points_m"]) - 1 for r in rivers) == len(lines)
+    assert rivers[2]["points_m"][0] == rivers[1]["points_m"][-1] == [-1000, -1000]
+    assert rivers[2]["discharge_m3s"] == [3, 4, 4]
+    np.testing.assert_allclose(rivers[2]["width_m"], hydraulic_width_m(np.array([3, 4, 4])))
 
 
 def _chart():

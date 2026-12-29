@@ -27,7 +27,7 @@ export function orbitFrameRadius(orbit: OrbitalElements, bodyRadiusAU: number, p
 }
 
 export function orbitFrameNormal(orbit: OrbitalElements): Vector3 {
-  const inclination = MathUtils.degToRad(orbit.inclination_deg)
+  const inclination = MathUtils.degToRad(orbit.inclination_deg ?? 0)
   const ascendingNode = MathUtils.degToRad(orbit.longitude_ascending_node_deg ?? 0)
   return new Vector3(
     -Math.sin(ascendingNode) * Math.sin(inclination),

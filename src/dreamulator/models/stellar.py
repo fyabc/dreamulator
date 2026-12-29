@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_validator
 
@@ -86,11 +86,36 @@ class Star(BaseModel):
         return self
 
 
+class FixedPeriod(BaseModel):
+    basis: Literal["period"]
+    period: FiniteFloat = Field(gt=0, description="Orbital period in 24-hour days")
+
+
+class FixedInstellation(BaseModel):
+    basis: Literal["flux"]
+    flux: FiniteFloat = Field(gt=0, description="Flux at the semimajor axis in Earth units")
+
+
+class FixedApsides(BaseModel):
+    basis: Literal["apsides"]
+    near: FiniteFloat = Field(gt=0, description="Periapsis distance in AU")
+    far: FiniteFloat = Field(gt=0, description="Apoapsis distance in AU")
+
+    @model_validator(mode="after")
+    def ordered(self) -> FixedApsides:
+        if self.near > self.far:
+            raise ValueError("Reversed apsides")
+        return self
+
+
 class OrbitalElements(BaseModel):
     """Keplerian orbital elements for a body orbiting another body."""
 
     body_id: str = Field(description="ID of the orbiting body")
     parent_id: str = Field(description="ID of the central body being orbited")
+    orbit_constraint: FixedPeriod | FixedInstellation | FixedApsides | None = Field(
+        default=None, description="Editor constraint used to update the canonical orbital elements"
+    )
     semi_major_axis_au: AU
     eccentricity: float = Field(ge=0, lt=1, description="Orbital eccentricity (0 = circle)")
     inclination_deg: float = Field(default=0, ge=0, le=180, description="Orbital inclination")

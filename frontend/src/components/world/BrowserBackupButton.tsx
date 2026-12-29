@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { busy, useBrowserBuild } from '../../projects/browserBuildTask'
 import type { LocalProject } from '../../projects/elevationProject'
 import { downloadWorldBackup } from '../../projects/worldDataArchive'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
+import { tutorialMilestone, useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import AtlasIcon from '../AtlasIcon'
 import { BackupErrorMessage } from './WorldArchiveImport'
 
@@ -23,6 +23,8 @@ export default function BrowserBackupButton({ project, disabled, dataPage }: {
 }) {
   const { t } = useTranslation('worlds')
   const building = useBrowserBuild(({ task }) => task?.job.world === project.id && busy(task))
+  const retry = useWorkflowTutorial(({ progress }) => progress?.world === project.id &&
+    progress.step === 'backup' && progress.backup === 'requested' && progress.buildId === project.build?.savedAt)
   const mutationKey = ['world-backup', project.id]
   const packing = useIsMutating({ mutationKey }) > 0
   const backup = useMutation({
@@ -30,7 +32,7 @@ export default function BrowserBackupButton({ project, disabled, dataPage }: {
     mutationFn: () => downloadWorldBackup(project),
     gcTime: 0,
     onSuccess: () => {
-      if (project.creationSnapshot) tutorialMilestone({ type: 'backup', world: project.id })
+      if (project.build) tutorialMilestone({ type: 'backupRequested', world: project.id, buildId: project.build.savedAt })
     },
   })
   return <>
@@ -39,7 +41,8 @@ export default function BrowserBackupButton({ project, disabled, dataPage }: {
       data-tutorial-anchor={dataPage && project.creationSnapshot ? 'browserBackup' : undefined}
       title={t(building ? 'build.snapshotAfterBuild' : backupScope(project))}>
       <AtlasIcon name="download" className="size-4" />
-      {t(packing ? 'worldData.packing' : project.published ? 'worldData.attachmentsBackup' : 'build.downloadSnapshot')}
+      {t(packing ? 'worldData.packing' : project.published ? 'worldData.attachmentsBackup'
+        : retry ? 'build.retryBackup' : 'build.downloadSnapshot')}
     </button>
     {backup.isError && <p role="alert" className="text-sm text-red-300">
       <BackupErrorMessage error={backup.error}>{t('worldData.exportFailed')}</BackupErrorMessage>

@@ -53,10 +53,7 @@ def refine_anchor(
     when available (ranking travel from the site plus distance to the shore),
     and fall back to river-bank candidates otherwise.
     """
-    elev = frame.elevation_m
-    land = elev > 0
-    lakes = chyd.region.lakes.astype(bool)
-    dry_land = land & ~lakes
+    dry_land = chyd.land_mask(frame)
     site_col, site_row = site_px
     site_x, site_y = frame.px_to_local(site_col, site_row)
     site_x_f = float(np.asarray(site_x).item())

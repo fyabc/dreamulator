@@ -177,16 +177,16 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
 }
 
 /** RGBA bytes of the satellite surface picture, row 0 = north (as the truth). */
-export function composeSurface(input: SurfaceComposerInput): Uint8Array {
-  return renderSurface(input)
+export function composeSurface(input: SurfaceComposerInput, useLandMask = false): Uint8Array {
+  return renderSurface(input, useLandMask)
 }
 
-function renderSurface(input: SurfaceComposerInput | (SurfaceRaster & { iceCover: Float32Array })): Uint8Array {
+function renderSurface(input: SurfaceComposerInput | (SurfaceRaster & { iceCover: Float32Array }), useLandMask = false): Uint8Array {
   const { width, height, finalM, baseM, landMask, lake, biomeRgb, seaLevelM, iceBlend } = input
   const out = new Uint8Array(width * height * 4)
   for (let i = 0; i < width * height; i++) {
     const base = baseM[i]
-    const land = base > seaLevelM ? 1 : 0
+    const land = useLandMask ? landMask[i] : base > seaLevelM ? 1 : 0
     const depth = Math.max(seaLevelM - base, 0)
     let r: number
     let g: number

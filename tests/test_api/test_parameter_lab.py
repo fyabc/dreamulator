@@ -45,11 +45,25 @@ def test_read_lab_returns_registry_values(setup) -> None:
     state = _lab(client)
     assert state["planet"] == "planet_terra"
     assert state["read_only"] is False
-    assert len(state["parameters"]) == 5
+    assert len(state["parameters"]) == 24
+    assert _value(state, "eps.mixed_layer_depth_m") == 50
+    assert _value(state, "eps.soil_water_capacity_mm") == 500
     assert _value(state, "planet.axial_tilt_deg") == 23.4
     assert _value(state, "planet.substellar_longitude_at_epoch_deg") == 0.0
     assert _value(state, "planet.albedo") == 0.3
-    assert _value(state, "planet.greenhouse_warming_k") == 33.0
+    assert _value(state, "planet.surface_pressure_atm") == 1.0
+
+
+def test_save_pressure_only_invalidates_climate_and_downstream(setup) -> None:
+    client, _ = setup
+    state = _lab(client)
+    response = client.put(
+        "/api/worlds/sample/parameter-lab?planet=planet_terra",
+        json={"revision": state["revision"], "values": {"planet.surface_pressure_atm": 1.25}},
+    )
+    assert response.status_code == 200, response.text
+    assert _value(_lab(client), "planet.surface_pressure_atm") == 1.25
+    assert response.json()["start_layer"] == "climate"
 
 
 def test_save_lab_writes_the_planet_file(setup) -> None:
@@ -63,7 +77,7 @@ def test_save_lab_writes_the_planet_file(setup) -> None:
     assert response.status_code == 200, response.text
     updated = response.json()
     assert _value(updated, "planet.albedo") == 0.35
-    assert updated["affected"] == ["astronomy", "climate"]
+    assert updated["affected"] == ["astronomy"]
     assert updated["start_layer"] == "astronomy"
 
     path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
@@ -164,23 +178,22 @@ def test_save_as_branch_for_climate_only_parameter_forks_at_climate(setup) -> No
     response = client.post(
         "/api/worlds/sample/parameter-lab/branch",
         params={"planet": "planet_terra"},
-        json={"name": "warm-greenhouse", "values": {"planet.greenhouse_warming_k": 40.0}},
+        json={"name": "thicker-air", "values": {"planet.surface_pressure_atm": 1.4}},
     )
     assert response.status_code == 200, response.text
     state = response.json()
     assert state["fork_layer"] == "climate"
-    assert _value(state, "planet.greenhouse_warming_k") == 40.0
+    assert _value(state, "planet.surface_pressure_atm") == 1.4
     branch_file = (
-        manager.world_dir("sample")
-        / "branches/warm-greenhouse/layers/geological/input/planets.yaml"
+        manager.world_dir("sample") / "branches/thicker-air/layers/geological/input/planets.yaml"
     )
     assert (
         yaml.safe_load(branch_file.read_text(encoding="utf-8"))["planets"][0]["atmosphere"][
-            "greenhouse_factor"
+            "surface_pressure_atm"
         ]
-        == 40.0
+        == 1.4
     )
-    assert _value(_lab(client, "warm-greenhouse"), "planet.greenhouse_warming_k") == 40.0
+    assert _value(_lab(client, "thicker-air"), "planet.surface_pressure_atm") == 1.4
 
 
 def test_branch_blocks_parameters_before_its_fork_layer(setup) -> None:
@@ -190,11 +203,11 @@ def test_branch_blocks_parameters_before_its_fork_layer(setup) -> None:
     BranchManager(manager.world_dir("sample")).create_branch("climate-dev", "climate")
     state = _lab(client, "climate-dev")
     tilt = next(item for item in state["parameters"] if item["id"] == "planet.axial_tilt_deg")
-    greenhouse = next(
-        item for item in state["parameters"] if item["id"] == "planet.greenhouse_warming_k"
+    pressure = next(
+        item for item in state["parameters"] if item["id"] == "planet.surface_pressure_atm"
     )
     assert tilt["editable"] is False and tilt["reason"] == "fork"
-    assert greenhouse["editable"] is True
+    assert pressure["editable"] is True
 
     response = client.put(
         "/api/worlds/sample/parameter-lab",
@@ -276,10 +289,10 @@ def test_read_lab_reports_status_and_branch_inheritance(setup) -> None:
     assert tilt["editable"] is False and tilt["reason"] == "fork"
     assert tilt["status"] == "fork"
     assert tilt["inherited"] is True
-    greenhouse = by_id["planet.greenhouse_warming_k"]
-    assert greenhouse["editable"] is True
-    assert greenhouse["status"] == "inherited"
-    assert greenhouse["inherited"] is True
+    pressure = by_id["planet.surface_pressure_atm"]
+    assert pressure["editable"] is True
+    assert pressure["status"] == "inherited"
+    assert pressure["inherited"] is True
 
 
 def test_missing_parameter_reports_missing_and_rejects_save(setup) -> None:
@@ -333,41 +346,41 @@ def test_saving_inherited_branch_parameter_creates_override_and_conflicts(setup)
     BranchManager(world).create_branch("climate-dev", "climate")
     params = {"planet": "planet_terra", "branch": "climate-dev"}
     original = _lab(client, "climate-dev")
-    greenhouse = next(
-        item for item in original["parameters"] if item["id"] == "planet.greenhouse_warming_k"
+    pressure = next(
+        item for item in original["parameters"] if item["id"] == "planet.surface_pressure_atm"
     )
-    assert greenhouse["status"] == "inherited"
-    assert greenhouse["editable"] is True
+    assert pressure["status"] == "inherited"
+    assert pressure["editable"] is True
 
     response = client.put(
         "/api/worlds/sample/parameter-lab",
         params=params,
         json={
             "revision": original["revision"],
-            "values": {"planet.greenhouse_warming_k": 40.0},
+            "values": {"planet.surface_pressure_atm": 1.4},
         },
     )
     assert response.status_code == 200, response.text
     updated = response.json()
     assert updated["revision"] != original["revision"]
     saved = next(
-        item for item in updated["parameters"] if item["id"] == "planet.greenhouse_warming_k"
+        item for item in updated["parameters"] if item["id"] == "planet.surface_pressure_atm"
     )
-    assert saved["value"] == 40.0
+    assert saved["value"] == 1.4
     assert saved["status"] == "editable"
     assert saved["inherited"] is False
     assert saved["source"].startswith("branches/climate-dev/")
     branch_file = world / "branches/climate-dev/layers/geological/input/planets.yaml"
     document = yaml.safe_load(branch_file.read_text(encoding="utf-8"))
-    assert document["planets"][0]["atmosphere"]["greenhouse_factor"] == 40.0
-    assert _value(_lab(client), "planet.greenhouse_warming_k") == 33.0
+    assert document["planets"][0]["atmosphere"]["surface_pressure_atm"] == 1.4
+    assert _value(_lab(client), "planet.surface_pressure_atm") == 1.0
 
     stale = client.put(
         "/api/worlds/sample/parameter-lab",
         params=params,
         json={
             "revision": original["revision"],
-            "values": {"planet.greenhouse_warming_k": 41.0},
+            "values": {"planet.surface_pressure_atm": 1.41},
         },
     )
     assert stale.status_code == 409
@@ -378,8 +391,80 @@ def test_saving_inherited_branch_parameter_creates_override_and_conflicts(setup)
         params=params,
         json={
             "revision": reloaded["revision"],
-            "values": {"planet.greenhouse_warming_k": 41.0},
+            "values": {"planet.surface_pressure_atm": 1.41},
         },
     )
     assert saved_again.status_code == 200, saved_again.text
-    assert _value(saved_again.json(), "planet.greenhouse_warming_k") == 41.0
+    assert _value(saved_again.json(), "planet.surface_pressure_atm") == 1.41
+
+
+def test_carbon_balances_nitrogen_and_preserves_other_gases(setup) -> None:
+    client, manager = setup
+    path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
+    url = "/api/worlds/sample/parameter-lab?planet=planet_terra"
+    key = "planet.co2_mole_fraction"
+    assert _value(_lab(client), key) is None
+    response = client.put(url, json={"values": {key: 0.0008}, "revision": _lab(client)["revision"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["start_layer"] == "climate"
+    mixture = yaml.safe_load(path.read_text(encoding="utf-8"))["planets"][0]["atmosphere"][
+        "composition"
+    ]
+    assert mixture == {"CO2": 0.0008, "N2": 0.7792, "O2": 0.21, "Ar": 0.01}
+    assert _value(_lab(client), key) == 0.0008
+    before = path.read_bytes()
+    response = client.put(url, json={"values": {key: 0.8}, "revision": _lab(client)["revision"]})
+    assert response.status_code in (400, 422)
+    assert path.read_bytes() == before
+
+
+def test_atmosphere_changes_are_atomic_and_balance_after_all_edits(setup) -> None:
+    client, manager = setup
+    path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
+    url = "/api/worlds/sample/parameter-lab?planet=planet_terra"
+    request = {"planet.co2_mole_fraction": 0.8, "planet.o2_mole_fraction": 0.1}
+    response = client.put(url, json={"values": request, "revision": _lab(client)["revision"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["composition"] == pytest.approx(
+        {"CO2": 0.8, "O2": 0.1, "Ar": 0.01, "N2": 0.09}
+    )
+    before = path.read_bytes()
+    response = client.put(url, json={"values": {"planet.h2_mole_fraction": 0.2}})
+    assert response.status_code in (400, 422)
+    assert path.read_bytes() == before
+
+
+def test_eps_surface_inheritance_and_limits(setup) -> None:
+    client, manager = setup
+    url = "/api/worlds/sample/parameter-lab"
+    state = _lab(client)
+
+    def update(values):
+        return client.put(
+            url,
+            params={"planet": state["planet"]},
+            json={"revision": state["revision"], "values": values},
+        )
+
+    assert update({"eps.melting_snow_albedo": 0.95}).status_code == 422
+    assert update({"eps.mixed_layer_depth_m": 0}).status_code == 422
+    assert update({"eps.land_roughness_m": 1, "eps.mixed_layer_depth_m": 35}).status_code == 200
+    assert update({"eps.land_roughness_m": 3}).status_code == 409
+    state = _lab(client)
+    response = client.post(
+        url + "/branch",
+        params={"planet": state["planet"]},
+        json={
+            "name": "shallow",
+            "revision": state["revision"],
+            "values": {"eps.mixed_layer_depth_m": 10},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["fork_layer"] == "climate"
+    assert _value(_lab(client, "shallow"), "eps.land_roughness_m") == 1
+    assert _value(_lab(client, "shallow"), "eps.mixed_layer_depth_m") == 10
+    assert _value(_lab(client), "eps.mixed_layer_depth_m") == 35
+    assert (
+        manager.world_dir("sample") / "branches/shallow/layers/climate/input/eps.yaml"
+    ).is_file()

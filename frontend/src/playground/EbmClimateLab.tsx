@@ -1,12 +1,13 @@
+import { fastTrialDefaults, fastTrialForcing, hasWorldCo2, type FastTrialValues } from './trialParameterSync'
+import { epsTrialFields, validTrialField } from '../eps/mapTrialParameters'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
 import { ClimateAdoption } from '../components/map/ClimateAdoption'
-import { tutorialMilestone } from '../tutorial/tutorialProgress'
 import { isStaticMode } from '../api/mode'
-import type { ClimateTrialForcing, ClimateTrialOptions, ClimateTrialParameters, ClimateTrialProducts, ClimateTrialResult } from '../api/climateTrials'
+import type { ClimateTrialOptions, ClimateTrialProducts, ClimateTrialResult } from '../api/climateTrials'
 import { savedClimateMapPath, validClimateTrialParameters } from '../api/climateTrials'
 import type { ClimateTrialSave } from '../viewers/map/useTemperatureTrialPreview'
 import { EbmTrialProgress } from './EbmTrialProgress'
@@ -38,7 +39,7 @@ function fastClimateMeans({ mesh, yearly }: ClimateTrialProducts) {
 }
 
 export default function EbmClimateLab({ search, open, onResult, onTrialStart, onDiscard, onShow, onBusyChange,
-  inputs, blocker, parameters, save, settings, viewing, onAdopted }: {
+  inputs, blocker, parameters, explicitCO2, save, settings, viewing, onAdopted }: {
   search: URLSearchParams
   open: boolean
   onResult: (result: ClimateTrialResult, jobId: string) => void
@@ -48,9 +49,10 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   onBusyChange: (busy: boolean) => void
   inputs: UseQueryResult<ClimateTrialOptions>
   blocker: string | null
-  parameters: ClimateTrialParameters | null
+  parameters: FastTrialValues | null
+  explicitCO2: boolean
   save: ClimateTrialSave
-  settings: ReactNode
+  settings: (run?: FastTrialValues) => ReactNode
   viewing: boolean
   onAdopted: () => void
 }) {
@@ -60,7 +62,7 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
   const shownId = useRef<string | null>(null)
-  const [lastResult, setLastResult] = useState<ClimateTrialForcing | null>(null)
+  const [lastResult, setLastResult] = useState<FastTrialValues | null>(null)
   const [cancelled, setCancelled] = useState(false)
   const [adopting, setAdopting] = useState(false)
   const controller = useRef<AbortController | null>(null)
@@ -73,12 +75,11 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
     onError: error => {
       if (errorCode(error) === 'memory_budget') void inputs.refetch()
     },
-    mutationFn: async ({ forcing, signal }: { forcing: ClimateTrialForcing; signal: AbortSignal }) => ({
-      job: await api.startClimateTrial(world, planet, branch, {
-        axial_tilt_deg: forcing.axial_tilt_deg,
-        rotation_period_days: forcing.rotation_period_days,
-      }, signal), forcing,
-    }),
+    mutationFn: async ({ values, signal }: { values: FastTrialValues; signal: AbortSignal }) => {
+      const forcing = fastTrialForcing(values, inputs.data!, explicitCO2)
+      const co2Specified = hasWorldCo2(inputs.data!) || explicitCO2
+      return { job: await api.startClimateTrial(world, planet, branch, forcing, signal), forcing, values, co2Specified }
+    },
   })
   const id = start.data?.job.id
   const status = useQuery({
@@ -97,14 +98,15 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   useEffect(() => {
     if (!submission || !products.data || shownId.current === submission.job.id) return
     shownId.current = submission.job.id
-    setLastResult(submission.forcing)
+    setLastResult(submission.values)
     onResult({ ...products.data, forcing: submission.forcing }, submission.job.id)
   }, [submission, products.data, onResult])
 
-  const current = inputs.data && parameters ? { ...inputs.data, ...parameters } : null
-  const valid = current && validClimateTrialParameters(current)
-  const previousResult = lastResult && (lastResult.axial_tilt_deg !== current?.axial_tilt_deg ||
-    lastResult.rotation_period_days !== current?.rotation_period_days)
+  const current = inputs.data && parameters
+  const valid = current && validClimateTrialParameters(current) &&
+    epsTrialFields.atmosphere.every(field => validTrialField(current[field.key], field))
+  const previousResult = lastResult && (Object.keys(lastResult) as (keyof FastTrialValues)[])
+    .some(key => lastResult[key] !== current?.[key])
   const loadingProducts = job?.state === 'succeeded' && products.isPending
   const running = job?.state === 'queued' || job?.state === 'running'
   const busy = start.isPending || running || loadingProducts
@@ -150,7 +152,7 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
     controller.current?.abort()
     controller.current = new AbortController()
     setCancelled(false)
-    start.mutate({ forcing: current, signal: controller.current.signal })
+    start.mutate({ values: current, signal: controller.current.signal })
   }}>
     <LabRunSection>
       {browser ? <div className="flex flex-wrap items-center gap-1.5">
@@ -168,12 +170,9 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
         }} className="atlas-tool-button atlas-lab-button">{t('ebm.browser.cancel')}</button>}
       </div> : <ClimateAdoption
         key={id} world={world} branch={branch} available={ready}
-        parameters={lastResult} baseline={inputs.data && {
-          axial_tilt_deg: inputs.data.axial_tilt_deg,
-          rotation_period_days: inputs.data.rotation_period_days,
-        }}
+        parameters={lastResult && { ...lastResult, ...(!submission?.co2Specified && { co2Ppm: null }) }}
+        baseline={inputs.data && { ...fastTrialDefaults(inputs.data), ...(!hasWorldCo2(inputs.data) && { co2Ppm: null }) }}
         onSavingChange={setAdopting} onAdopted={onAdopted}
-        onBranchSaved={name => tutorialMilestone({ type: 'forked', world, planet, base: branch, branch: name })}
         beforeActions={<>{startButton}{clearButton}</>} afterActions={showButton}
         save={async (newBranch, saveParameters) => {
           if (!id) throw new Error('trial_not_finished')
@@ -182,8 +181,6 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
       <dl>
         <LabReadoutRow label={t('workspace.runStatus')} status>{t('workspace.runState.' + (shortfall ? 'memory' : state))}</LabReadoutRow>
       </dl>
-      {inputs.data && inputs.data.co2_mole_fraction == null && !blocker &&
-        <p className="text-xs text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
       {current && !valid && <p className="text-xs text-amber-200">{t('ebm.error.params')}</p>}
       {valid && blocker && <p role="status" className="text-xs text-amber-200">{t(`ebm.error.${blocker}`)}</p>}
       {shortfall && <p role={reason ? 'alert' : 'status'} className="text-xs leading-relaxed text-amber-200">
@@ -222,6 +219,6 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
         </p>}
       </>)}
     </section>}
-    {settings}
+    {settings(busy ? start.variables?.values : undefined)}
   </form>
 }

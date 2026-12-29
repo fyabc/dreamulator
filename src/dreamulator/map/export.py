@@ -1215,9 +1215,7 @@ def export_climate_layers(
         "orbital_distance_au": config.orbital_distance_au,
         "orbital_period_days": config.orbital_period_days,
         "axial_tilt_deg": config.axial_tilt_deg,
-        "greenhouse_warming_K": config.greenhouse_warming_K,
         "rotation_period_days": config.rotation_period_days,
-        "albedo": config.albedo,
         "eccentricity": config.eccentricity,
         "perihelion_day": config.perihelion_day,
     }

@@ -98,7 +98,7 @@ export function MapWorkbenchToolbar({ title, subtitle, view, bodies, backTo, bac
         tools.current.open = false
         toolsButton.current?.focus()
       }}>
-        <summary ref={toolsButton} className="atlas-tool-button cursor-pointer list-none text-sm"
+        <summary data-tutorial-anchor="mapTools" ref={toolsButton} className="atlas-tool-button cursor-pointer list-none text-sm"
           aria-label={t('workbench.tools')} title={t('workbench.tools')}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             strokeLinecap="round" strokeLinejoin="round" className="size-4 group-open:rotate-180">
@@ -223,7 +223,7 @@ export function MapLayerDrawer({ onClose, children, persistent = false, open = t
         }} className={`${open ? 'block' : 'hidden'} absolute inset-y-0 left-0 z-50 w-64 max-w-[85%] space-y-4 overflow-y-auto border-r border-space-border bg-space-panel p-3 shadow-xl ${persistent ? `lg:static lg:z-auto lg:block lg:shrink-0 lg:shadow-none ${mapLayerDesktopWidth}` : ''}`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-gray-200">{t('label.layerSettings')}</h2>
-          <button ref={closeButton} type="button" aria-label={t('workbench.closeLayers')} onClick={close}
+          <button ref={closeButton} type="button" data-tutorial-anchor="closeLayers" aria-label={t('workbench.closeLayers')} onClick={close}
             className={`inline-flex size-11 items-center justify-center rounded text-gray-300 hover:bg-space-surface ${persistent ? 'lg:hidden' : ''}`}>
             <AtlasIcon name="close" className="size-4" />
           </button>

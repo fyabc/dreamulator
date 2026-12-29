@@ -9,12 +9,12 @@ describe('world temperature trial inputs', () => {
       bodies: [
         { id: 'planet_giant', parent_id: 'star_demo', orbit: { semi_major_axis_au: 0.3648, period_days: 99.7025 } },
         { id: 'satellite_demo', name: 'Habitable Moon', parent_id: 'planet_giant', orbit: { semi_major_axis_au: 0.004835, period_days: 3.1383 },
-          physical: { axial_tilt_deg: 19.9, rotation_period_days: 3.1336, albedo: 0.3 }, atmosphere: { greenhouse_factor: 35 } },
+          physical: { axial_tilt_deg: 19.9, rotation_period_days: 3.1336, albedo: 0.3 }, atmosphere: { surface_pressure_atm: 1 } },
       ],
     }, 'satellite_demo')
     expect(trial).toMatchObject({ name: 'Habitable Moon', defaults: false, params: {
       luminosity: 0.1260, distanceAu: 0.3648, yearDays: 99.7025, tiltDeg: 19.9,
-      rotationDays: 3.1336, albedo: 0.3, greenhouseK: 35,
+      rotationDays: 3.1336, albedo: 0.3,
     } })
     expect(isTemperatureParams(trial.params)).toBe(true)
   })
@@ -31,10 +31,10 @@ describe('world temperature trial inputs', () => {
     const input = temperatureInputCatalog({ stars: [{ id: 'star', luminosity: 0.8 }],
       orbits: [{ body_id: 'gaia', parent_id: 'star', semi_major_axis_au: 0.9 }] },
     [{ id: 'gaia', name: 'Gaia', albedo: 0.25, axial_tilt_deg: 23.4, rotation_period_days: 1.1,
-      atmosphere: { greenhouse_factor: 30 } }])
+      atmosphere: { surface_pressure_atm: 1 } }])
     expect(worldTemperatureParams(input, 'gaia')).toMatchObject({ name: 'Gaia', defaults: true, params: {
       luminosity: 0.8, distanceAu: 0.9, yearDays: EARTH_PARAMS.yearDays,
-      albedo: 0.25, tiltDeg: 23.4, rotationDays: 1.1, greenhouseK: 30,
+      albedo: 0.25, tiltDeg: 23.4, rotationDays: 1.1,
     } })
   })
 

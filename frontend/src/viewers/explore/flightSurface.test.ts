@@ -1,0 +1,76 @@
+import { it, expect } from 'vitest'
+import { kmToLonLat } from '../packs/packCoords'
+import { flightField, flightWeight } from './flightSurface'
+
+const frame = {
+  centerLat: 30,
+  centerLon: 179.999,
+  radiusKm: 6371,
+  extentKmX: 6,
+  extentKmY: 6,
+  projection: 'azimuthal_equidistant' as const,
+}
+it('keeps a metre-scale bank across the date line and does not extend water into the skirt', () => {
+  const field = flightField({
+    frame,
+    spacing: 30,
+    sea: 0,
+    raster: { width: 2, height: 2, values: Float32Array.of(0, 10, 20, 30) },
+    surround: new Float32Array(16),
+    mask: Uint8Array.of(1, 0, 2, 0),
+    lakeLevels: Float32Array.of(36),
+    widths: [4],
+    rivers: {
+      segs: [
+        [
+          [-1, 1],
+          [1, 1],
+        ],
+      ],
+      flows: [0.18],
+      regimes: [1],
+      flowMax: 0.18,
+    },
+  })
+  const sample = (x: number, y: number, footprint = 0) => {
+    const { lon, lat } = kmToLonLat(x, y, frame)
+    return field.water(lon, lat, footprint)
+  }
+  expect(sample(-2, 1)?.kind).toBe('sea')
+  expect(sample(-2, -1)?.level).toBe(36)
+  expect(sample(1.001, 0.5)).toMatchObject({ kind: 'river', flow: 0.18, seasonal: true, width: 4 })
+  expect(sample(1.003, 0.5)?.kind).toBe('land')
+  expect(sample(1, 0.5, 0.01)?.opacity).toBeCloseTo(0.4)
+  expect(sample(-3.01, 0.5)).toBeUndefined()
+  const weight = flightWeight(field.frame, true)
+  const at = (x: number) => {
+    const { lon, lat } = kmToLonLat(x, 0, frame)
+    return weight(lat, lon)
+  }
+  expect(at(2.99)).toBe(1)
+  expect(at(4.5)).toBeCloseTo(0.5)
+  expect(at(6.1)).toBe(0)
+})
+
+it('uses the nearest segment through a wide channel even when the previous end cap overlaps', () => {
+  const field = flightField({
+    frame,
+    spacing: 90,
+    sea: 0,
+    raster: { width: 2, height: 2, values: new Float32Array(4).fill(-0.3) },
+    mask: new Uint8Array(4),
+    widths: [220, 221],
+    rivers: {
+      segs: [[[0, 0], [0.09, 0]], [[0.09, 0], [0.18, 0]]],
+      flows: [560, 563],
+      regimes: [0, 0],
+      flowMax: 563,
+    },
+  })
+  for (const [y, flow] of [[0.045, 560], [0.135, 563]]) {
+    const { lon, lat } = kmToLonLat(0, y, frame)
+    const sample = field.water(lon, lat, 0.005)
+    expect(sample).toMatchObject({ kind: 'river', flow, opacity: 1 })
+    expect(sample?.bank).toBeCloseTo(0)
+  }
+})

@@ -390,6 +390,7 @@ export default function MapViewer({
     elevMinM: elevMin, elevMaxM: elevMax,
     layers: renderLayers, cvtMesh, cellIdMap,
     namingRegions: settlements?.naming?.regions,
+    sitingWater: settlements?.sitingWater,
     scalarThematic, koppenTexture,
     uccTexture,
     flipHorizontal: false,  // PlaneGeometry, not SphereGeometry
@@ -621,7 +622,7 @@ export default function MapViewer({
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
       setIsDragging(true)
-      mouseDownPosRef.current = { x: e.clientX, y: e.clientY }
+      mouseDownPosRef.current = { x: e.clientX, y: e.clientY, dragged: false }
       dragStart.current = {
         x: e.clientX - rect.left,
         y: e.clientY - rect.top,
@@ -644,6 +645,7 @@ export default function MapViewer({
       if (isDragging) {
         const dx = px - dragStart.current.x
         const dy = py - dragStart.current.y
+        if (mouseDownPosRef.current && Math.hypot(dx, dy) > 6) mouseDownPosRef.current.dragged = true
         const startState: MapViewState = {
           mapCenter: dragStart.current.mapCenter,
           zoom,
@@ -717,7 +719,7 @@ export default function MapViewer({
   } | null>(null)
   const suppressClickRef = useRef(false)
   // Mouse-down position, so a pan that ends with a click does not select or pick.
-  const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null)
+  const mouseDownPosRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null)
 
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     const rect = containerRef.current?.getBoundingClientRect()
@@ -878,24 +880,19 @@ export default function MapViewer({
       const start = mouseDownPosRef.current
       mouseDownPosRef.current = null
       // A pan releases with a click on the same element; treat movement as a drag.
-      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return
+      if (start && (start.dragged || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6)) return
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
       const px = e.clientX - rect.left
       const py = e.clientY - rect.top
+      const ctrl = e.ctrlKey || e.metaKey
+      if (onSettlementClick && !onPickPoint && !ctrl) {
+        const hit = nearestSettlementMarker(settlementMarkers, px, py)
+        if (hit || selectedSettlementId) onSettlementClick(hit?.record ?? null)
+        if (hit) return
+      }
       const ll = unproject(px, py)
       if (!ll) return
-      const settlementHit = settlementMarkers.length
-        ? nearestSettlementMarker(settlementMarkers, px, py)
-        : null
-      if (settlementHit) {
-        onSettlementClick?.(settlementHit.record)
-        return
-      }
-      if (onSettlementClick && !onPickPoint && !e.ctrlKey && !e.metaKey) {
-        onSettlementClick(null)
-      }
-      const ctrl = e.ctrlKey || e.metaKey
       // Ctrl/Cmd+click keeps its cell-selection meaning, so the "Use selected
       // point" workflow still works while the region form is open.
       if (onPickPoint && !ctrl) {
@@ -926,7 +923,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick],
+    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
@@ -935,15 +932,15 @@ export default function MapViewer({
       if (!cellIdMap || !onCellClick) return
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
-      const ll = unproject(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-      )
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top
+      if (!e.ctrlKey && !e.metaKey && nearestSettlementMarker(settlementMarkers, x, y)) return
+      const ll = unproject(x, y)
       if (!ll) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey)
     },
-    [cellIdMap, cellAtLonLat, unproject, onCellClick],
+    [cellIdMap, cellAtLonLat, unproject, onCellClick, settlementMarkers],
   )
 
   /** Right-click clears the selection.  The browser menu is suppressed only

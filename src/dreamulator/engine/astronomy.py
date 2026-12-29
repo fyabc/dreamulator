@@ -15,6 +15,7 @@ from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.physical_inputs import build_system_catalog
 from dreamulator.engine.sky_background import derive_sky_background
 from dreamulator.engine.stellar_physics import (
+    CONSISTENCY_THRESHOLD,
     compute_stellar_parameters,
     condensation_lines,
     habitable_zone_boundaries,
@@ -26,9 +27,6 @@ from dreamulator.models.sky_background import SkyBackgroundDerived, SkyBackgroun
 from dreamulator.models.stellar import StellarSystem
 
 logger = logging.getLogger(__name__)
-
-# Threshold for mass/luminosity consistency warning (fractional deviation)
-_CONSISTENCY_THRESHOLD: float = 0.20
 
 
 class AstronomyEngine(BaseEngine):
@@ -274,7 +272,7 @@ def _compute_star_derived(
     warnings: list[str] = []
     deviation = abs(luminosity - l_predicted_corrected) / l_predicted_corrected
 
-    if deviation > _CONSISTENCY_THRESHOLD:
+    if deviation > CONSISTENCY_THRESHOLD:
         warnings.append(
             f"Star '{star_id}': mass={mass} M☉ predicts L={l_predicted_corrected:.4f} L☉ "
             f"but user provided L={luminosity} L☉ (deviation {deviation:.1%}). "
@@ -286,7 +284,7 @@ def _compute_star_derived(
         # MLR radius — i.e. the temperature the engine would compute unprompted.
         t_predicted = effective_temperature(luminosity, r_predicted)
         t_deviation = abs(temperature - t_predicted) / t_predicted
-        if t_deviation > _CONSISTENCY_THRESHOLD:
+        if t_deviation > CONSISTENCY_THRESHOLD:
             warnings.append(
                 f"Star '{star_id}': L={luminosity} L☉ with MLR radius predicts "
                 f"T_eff={t_predicted:.0f} K but user provided T={temperature} K "

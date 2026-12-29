@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { civilizationOverlays, activeMainLayerId, applyLayerLink, initialLayerState } from './layerStateInit'
+import { civilizationOverlays, activeMainLayerId, applyLayerLink, initialLayerState, syncCivilizationOverlays } from './layerStateInit'
 
 describe('global map layer links', () => {
+  it('drops the marker selection when hiding settlements, without changing other settings', () => {
+    const params = new URLSearchParams('layer=terrain&overlays=roads,settlements&settlement=s12&sun=45')
+    syncCivilizationOverlays(params, 'roads')
+    expect(Object.fromEntries(params)).toEqual({ layer: 'terrain', overlays: 'roads', sun: '45' })
+    syncCivilizationOverlays(params, 'roads,settlements')
+    expect(params.has('settlement')).toBe(false)
+  })
+
+  it('keeps an incoming settlement link until its layer is explicitly hidden', () => {
+    const params = new URLSearchParams('settlement=s12')
+    for (const overlays of ['', 'roads,settlements', 'settlements']) {
+      syncCivilizationOverlays(params, overlays)
+      expect(params.get('settlement')).toBe('s12')
+    }
+    syncCivilizationOverlays(params, '')
+    expect(params.toString()).toBe('')
+  })
+
   it('follows a tutorial on an already mounted map, including backwards', () => {
     let state = initialLayerState('terrain', false)
     state.layers.settlements = 0.42

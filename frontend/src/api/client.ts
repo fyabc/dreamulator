@@ -1,9 +1,12 @@
+import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
+import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
+import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainPreview } from './terrainPreview'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
@@ -23,9 +26,9 @@ import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialOptions, Climate
 import i18n from '../i18n'
 import type { CVTMesh, CVTVertex, CVTRegion, VoronoiCell } from '../viewers/map/types'
 import type { PackHeightSource, PackMeta, PackSummary, ProbeResult, RefinementRepoStatus, RegionDevice, RegionRefinementJob,
-  RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
+  JointRequest, RegionRefinementPlan, RegionRefinementSource, RiverData } from '../viewers/packs/types'
 import type { SkyBackground, SkyCulture, SkyEphemerisResult, SkyProgress, SkyQuery } from '../viewers/sky/types'
-import type { SettlementDocument } from './settlements'
+import { settlementDocument, type SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { TemplateInfo } from '../projects/starterWorld'
 import { resolveStarter, type StarterInput } from '../projects/worldCreation'
@@ -669,6 +672,41 @@ const readApi = {
     return readTerrainPreview(file => readApi.nativeTerrainUrl(world, planet, `preview/${file}`, branch), planet, parent)
   },
 
+  getRegionCandidates: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
+    if (isStaticMode()) return staticApi.getRegionCandidates(world, planet, branch)
+    return readRegionCandidates(readApi.nativeTerrainUrl(world, planet, 'sheets/index.json', branch), planet)
+  },
+
+  flightSheetUrl: (world: string, planet: string, digest: string, branch?: string | null): string => {
+    if (isStaticMode()) return staticApi.flightSheetUrl(world, planet, digest, branch)
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    return new URL(readApi.nativeTerrainUrl(world, planet, `flights/${digest}.msgpack`, branch),document.baseURI).href
+  },
+
+  getRegionSheet: async (world: string, planet: string, digest: string, branch?: string | null): Promise<ArrayBuffer> => {
+    if (isStaticMode()) return staticApi.getRegionSheet(world, planet, digest, branch)
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(readApi.nativeTerrainUrl(world, planet, `sheets/${digest}.msgpack`, branch))
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
+  getRegionOverview: async (world: string, planet: string, parent: string, branch?: string | null, signal?: AbortSignal): Promise<ArrayBuffer> => {
+    if (isStaticMode()) return staticApi.getRegionOverview(world, planet, parent, branch, signal)
+    if (!/^[a-f0-9]{64}$/.test(parent)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(readApi.nativeTerrainUrl(world, planet, `overview/${parent}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
+  getRegionGround: async (world: string, planet: string, digest: string, branch?: string | null, signal?: AbortSignal, tier?: '720m' | '90m' | '30m'): Promise<ArrayBuffer> => {
+    if (isStaticMode()) return staticApi.getRegionGround(world, planet, digest, branch, signal, tier)
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(readApi.nativeTerrainUrl(world, planet, `ground/${digest}${tier ? "." + tier : ""}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
   getTerrainWaterIndex: (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
     if (isStaticMode()) return staticApi.getTerrainWaterIndex(world, planet, branch)
     return readTerrainWaterIndex(readApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
@@ -828,9 +866,9 @@ const readApi = {
     ),
 
   getRegionDevice: () => isStaticMode() ? staticApi.getRegionDevice() : fetchJson<RegionDevice>('/region-refinement/device'),
-  planRegionRefinement: (source: RegionRefinementSource) => isStaticMode() ? staticApi.planRegionRefinement(source)
+  planRegionRefinement: (source: RegionRefinementSource | JointRequest) => isStaticMode() ? staticApi.planRegionRefinement(source)
     : fetchJson<RegionRefinementPlan>('/region-refinement/plan', { method: 'POST', body: JSON.stringify(source) }),
-  startRegionRefinement: (source: RegionRefinementSource) => isStaticMode() ? staticApi.startRegionRefinement(source)
+  startRegionRefinement: (source: RegionRefinementSource | JointRequest) => isStaticMode() ? staticApi.startRegionRefinement(source)
     : fetchJson<RegionRefinementJob>('/region-refinement/jobs', { method: 'POST', body: JSON.stringify(source) }),
   getRegionRefinement: (id: string) => isStaticMode() ? staticApi.getRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}`),
@@ -1125,7 +1163,7 @@ async function getSettlements(
     const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
     throw new Error(error.detail || `HTTP ${response.status}`)
   }
-  return (await response.json()) as SettlementDocument
+  return settlementDocument(await response.json())
 }
 
 export async function fetchSkyFast(
@@ -1358,6 +1396,14 @@ export const api = {
   getBuildGrid: (...args: Parameters<typeof liveOnlyApi.getBuildGrid>) =>
     isStaticMode() ? staticApi.getBuildGrid() : liveOnlyApi.getBuildGrid(...args),
 
+  getStellarParameters: (name: string, branch: string | null) => isStaticMode()
+    ? staticApi.getStellarParameters(name, branch)
+    : fetchJson<StellarSettings>(stellarPath(name, branch), { cache: 'no-store' }),
+
+  saveStellarParameters: (name: string, branch: string | null, update: StellarUpdate | OrbitUpdate | BodyUpdate | Addition | Removal, resolved: OrbitResult[], light?: number, proposal?: Proposal) => isStaticMode()
+    ? staticApi.saveStellarParameters(name, branch, update, resolved, light, proposal)
+    : fetchJson<StellarSettings>(stellarPath(name, branch), { method: 'PUT', body: JSON.stringify(update) }),
+
   getWorldParameters: (name: string, branch: string | null) => isStaticMode()
     ? staticApi.getWorldParameters(name, branch)
     : fetchJson<WorldParameters>(worldParametersPath(name, branch), { cache: 'no-store' }),
@@ -1418,16 +1464,20 @@ export const api = {
 
   getParameterLab: (...args: Parameters<typeof liveOnlyApi.getParameterLab>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.getParameterLab(...args)
       : liveOnlyApi.getParameterLab(...args),
 
   saveParameterLab: (...args: Parameters<typeof liveOnlyApi.saveParameterLab>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.saveParameterLab(...args)
       : liveOnlyApi.saveParameterLab(...args),
 
   saveParameterLabBranch: (...args: Parameters<typeof liveOnlyApi.saveParameterLabBranch>) =>
     isStaticMode()
       ? Promise.reject(new Error('Not available in static mode'))
       : liveOnlyApi.saveParameterLabBranch(...args),
+}
+
+function stellarPath(world: string, branch: string | null) {
+  return '/worlds/' + encodeURIComponent(world) + '/stellar-parameters' + (branch ? '?branch=' + encodeURIComponent(branch) : '')
 }

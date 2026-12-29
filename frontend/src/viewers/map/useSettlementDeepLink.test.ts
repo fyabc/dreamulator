@@ -17,6 +17,10 @@ const document = {
 } as SettlementDocument
 
 describe('settlement deep link resolution', () => {
+  it('releases selection immediately when the URL key and layer data disappear', () => {
+    expect(resolveSettlementDeepLink(null, false, null)).toEqual({ state: 'empty' })
+  })
+
   it('waits while the settlement document is still loading', () => {
     expect(resolveSettlementDeepLink(null, false, '000001')).toEqual({ state: 'wait' })
   })

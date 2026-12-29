@@ -110,7 +110,7 @@
     "range_all_sea": "全图没有陆地：最亮像素只到满刻度的 {{brightest}}，按当前映射是 {{top}} m，低于海平面 {{sea}} m。如果最亮像素应是最高峰，把纯白高程从 {{white}} m 调到约 {{suggested}} m（纯黑保持 {{black}} m）。",
     "range_all_sea_flat": "全图没有陆地：源图是单一灰度，范围映射无法产生陆地。请换一张有明暗变化的图，或改用阈值映射。",
     "range_all_land": "全图都是陆地：最暗像素按当前映射是 {{bottom}} m，高于海平面 {{sea}} m。把纯黑高程降到 {{sea}} m 以下，或把海平面提高到 {{bottom}} m 以上。",
-    "range_grey_use": "源图灰度只用到满刻度的 {{low}}–{{high}}；最亮像素按当前映射是 {{top}} m（纯白是 {{white}} m）。如果最亮像素应是最高峰，把纯白高程调到约 {{suggested}} m（纯黑不动）。",
+    "range_grey_use": "图中灰度占满量程的 {{low}}–{{high}}，最高点为 {{top}} m。若已知原图量程，请沿用原值。只有希望最高点达到 {{white}} m 时，才需将纯白高程调至约 {{suggested}} m，并保持纯黑高程不变。",
     "range_darkest_share": "最深一级灰度（{{level}}/{{levels}}）占画面 {{share}}。如果这些像素是海洋、亮色是陆地，这种图更适合用阈值映射（只画陆地）导入。",
     "threshold_all_sea": "全图没有陆地：最亮像素只到满刻度的 {{brightest}}，不高于海平面阈值 {{thresh}}。把阈值降到 {{brightest}} 以下。",
     "threshold_all_sea_grey": "全图没有陆地：最亮像素只到灰度 {{brightest}}/{{levels}}，不高于海平面阈值 {{thresh}}。把阈值降到 {{brightest}} 以下。",

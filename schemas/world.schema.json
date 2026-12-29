@@ -97,6 +97,76 @@
       "title": "EpochTimeScale",
       "type": "string"
     },
+    "FixedApsides": {
+      "properties": {
+        "basis": {
+          "const": "apsides",
+          "title": "Basis",
+          "type": "string"
+        },
+        "near": {
+          "description": "Periapsis distance in AU",
+          "exclusiveMinimum": 0,
+          "title": "Near",
+          "type": "number"
+        },
+        "far": {
+          "description": "Apoapsis distance in AU",
+          "exclusiveMinimum": 0,
+          "title": "Far",
+          "type": "number"
+        }
+      },
+      "required": [
+        "basis",
+        "near",
+        "far"
+      ],
+      "title": "FixedApsides",
+      "type": "object"
+    },
+    "FixedInstellation": {
+      "properties": {
+        "basis": {
+          "const": "flux",
+          "title": "Basis",
+          "type": "string"
+        },
+        "flux": {
+          "description": "Flux at the semimajor axis in Earth units",
+          "exclusiveMinimum": 0,
+          "title": "Flux",
+          "type": "number"
+        }
+      },
+      "required": [
+        "basis",
+        "flux"
+      ],
+      "title": "FixedInstellation",
+      "type": "object"
+    },
+    "FixedPeriod": {
+      "properties": {
+        "basis": {
+          "const": "period",
+          "title": "Basis",
+          "type": "string"
+        },
+        "period": {
+          "description": "Orbital period in 24-hour days",
+          "exclusiveMinimum": 0,
+          "title": "Period",
+          "type": "number"
+        }
+      },
+      "required": [
+        "basis",
+        "period"
+      ],
+      "title": "FixedPeriod",
+      "type": "object"
+    },
     "JulianEpochDate": {
       "properties": {
         "value": {
@@ -237,6 +307,25 @@
           "description": "ID of the central body being orbited",
           "title": "Parent Id",
           "type": "string"
+        },
+        "orbit_constraint": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixedPeriod"
+            },
+            {
+              "$ref": "#/$defs/FixedInstellation"
+            },
+            {
+              "$ref": "#/$defs/FixedApsides"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Editor constraint used to update the canonical orbital elements",
+          "title": "Orbit Constraint"
         },
         "semi_major_axis_au": {
           "description": "Distance in astronomical units",

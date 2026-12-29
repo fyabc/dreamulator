@@ -35,6 +35,8 @@ export interface ExploreTerrainMesh {
 export class ExploreTileClient {
   readonly ready: Promise<void>
   stats: ExploreTileStats = { ...EMPTY_STATS }
+  readonly flights = new Map<string,boolean>()
+  onFlight: ((digest:string,loaded:boolean)=>void) | null = null
   onStats: ((stats: ExploreTileStats) => void) | null = null
   onError: ((message: string) => void) | null = null
   /** Truth or a new refinement window landed: cached tiles must be recomposed. */
@@ -72,6 +74,11 @@ export class ExploreTileClient {
       if (reply.type === 'fatal') {
         this.readyReject?.(new Error(reply.message))
         this.onError?.(reply.message)
+        return
+      }
+      if(reply.type==='flight'){
+        this.flights.set(reply.digest,reply.loaded)
+        this.onFlight?.(reply.digest,reply.loaded)
         return
       }
       this.stats = reply.stats
@@ -141,8 +148,10 @@ export class ExploreTileClient {
   async probe(job: ExplorePlaceProbeJob): Promise<ExplorePlaceProbe> {
     const values = new Float32Array(await this.request('probe', job))
     return {
+      river: values[4]>0 ? {width:values[4],flow:values[5],seasonal:!!values[6]} : undefined,
       heightM: values[0] ?? 0,
       refined: (values[1] ?? 0) > 0.5,
+      ocean: values[7] === 1,
       lake: (values[2] ?? 0) > 0.5,
       seaLevelM: values[3] ?? 0,
     }

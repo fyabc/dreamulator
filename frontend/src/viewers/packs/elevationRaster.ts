@@ -1,4 +1,4 @@
-import { pxToLonLat, type PackWindow } from './packCoords.ts'
+import { kmToLonLat, pxToLonLat, type PackWindow } from './packCoords.ts'
 
 export interface ElevationRaster {
   width: number
@@ -290,13 +290,16 @@ export function interpolate({ values, width, height }: Omit<ElevationRaster, 'va
   return upper * (1 - fractionY) + lower * fractionY
 }
 
-export function sampleGlobalElevation(source: ElevationRaster, window: PackWindow, size: number, pixelCentres = false): ElevationRaster {
+export function sampleGlobalElevation(source: ElevationRaster, window: PackWindow, size: number, pixelCentres = false,
+  tile?: { x: number; y: number; span: number }): ElevationRaster {
+  if (tile) window = { ...window, extentKmX: tile.span, extentKmY: tile.span }
   const width = Math.max(1, Math.round(size * window.extentKmX / Math.max(window.extentKmX, window.extentKmY)))
   const height = Math.max(1, Math.round(size * window.extentKmY / Math.max(window.extentKmX, window.extentKmY)))
   const values = new Float32Array(width * height)
   for (let row = 0; row < height; row++) {
     for (let col = 0; col < width; col++) {
-      const { lon, lat } = pxToLonLat(col, row, width, height, window)
+      const { lon, lat } = tile ? kmToLonLat(tile.x + (col+.5)*tile.span/width, tile.y - (row+.5)*tile.span/height, window)
+        : pxToLonLat(col, row, width, height, window)
       if (source.bounds) {
         // A crop maps lon/lat into its own pixel-centre rect and clamps at the
         // edges instead of wrapping longitude.  Bounds are pixel-centre

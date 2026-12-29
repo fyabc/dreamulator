@@ -22,7 +22,6 @@ planets:
         Ar: 0.0100
         CO2: 0.0014              # 1,400 ppm。快速气候从总表压和摩尔分数计算 CO₂ 分压。
         CH4: 0.0000001
-      greenhouse_factor: 35.0    # 旧版能量平衡模型采用的等效增温，单位为 K。
     hydrosphere:
       water_coverage: 0.722
       salinity_ppt: 35.0
@@ -92,7 +91,6 @@ planets:
         CO2: 0.90
         SO2: 0.05
         N2: 0.05
-      greenhouse_factor: 248.0    # T_eq 372 K → 实际表面 ~620 K
     volcanic_activity: 5.0        # 极高火山活动
     satellite_ids: []
 
@@ -116,7 +114,6 @@ planets:
         He: 0.135
         CH4: 0.003
         NH3: 0.002
-      greenhouse_factor: 0.0
     magnetic_field_strength: 650.0  # Christensen 2009 标度律估算值（约 1.5× 木星）
     satellite_ids:
       - satellite_demo

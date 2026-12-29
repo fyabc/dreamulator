@@ -35,6 +35,15 @@ from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.planet_catalog import geological_planets
+from dreamulator.stellar_parameters import (
+    Addition,
+    OrbitUpdate,
+    PhysicalUpdate,
+    Removal,
+    StellarUpdate,
+    stellar_settings,
+    write_stellar_settings,
+)
 from dreamulator.world_creation import WorldCreateRequest  # noqa: TC001 — FastAPI request model.
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
 from dreamulator.world_manager import TemplateInfo, WorldManager
@@ -730,6 +739,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
         world_dir = _manager.world_dir(world_name)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    from dreamulator.engine.civilization_water import with_water_status
     from dreamulator.resolver import LayerResolver
 
     derived_dir = LayerResolver(world_dir, branch).find_derived_dir("civilization")
@@ -741,7 +751,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     cached = _SETTLEMENTS.get(key)
     if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
         _SETTLEMENTS.move_to_end(key)
-        return cached[2]
+        return with_water_status(cached[2], world_dir, branch)
     try:
         import json
 
@@ -754,7 +764,7 @@ def get_settlements(world_name: str, branch: str | None = None) -> dict[str, Any
     _SETTLEMENTS.move_to_end(key)
     while len(_SETTLEMENTS) > _SKY_CACHE_CAP:
         _SETTLEMENTS.popitem(last=False)
-    return data
+    return with_water_status(data, world_dir, branch)
 
 
 _CITY_CACHE_CAP = 8
@@ -1189,6 +1199,7 @@ class ParameterLabState(BaseModel):
     read_only_reason: str | None = None
     revision: str
     parameters: list[LabParameter]
+    composition: dict[str, float] = Field(default_factory=dict)
     affected: list[str] = Field(default_factory=list)
     start_layer: str | None = None
 
@@ -1413,6 +1424,39 @@ def get_build_grid(world_name: str, branch: str | None = None) -> BuildGrid:
         raise HTTPException(
             status_code=422, detail="Cannot determine the build grid size"
         ) from error
+
+
+@router.get("/{world_name}/stellar-parameters")
+def get_stellar_parameters(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    config, resolver, _ = _resolve_build_target(world_name, branch)
+    try:
+        return stellar_settings(
+            resolver,
+            reference=branch is None and (config.reference_anchor or world_name == "earth"),
+        )
+    except (ValueError, yaml.YAMLError, RoundTripYAMLError) as error:
+        raise HTTPException(status_code=422, detail="Cannot read stellar inputs") from error
+
+
+@router.put("/{world_name}/stellar-parameters")
+def save_stellar_parameters(
+    world_name: str,
+    update: StellarUpdate | OrbitUpdate | PhysicalUpdate | Addition | Removal,
+    branch: str | None = None,
+) -> dict[str, Any]:
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Another local compute job is already active")
+    try:
+        settings = get_stellar_parameters(world_name, branch)
+        _, resolver, _ = _resolve_build_target(world_name, branch)
+        write_stellar_settings(resolver, settings, update)
+        return get_stellar_parameters(world_name, branch)
+    except PermissionError as error:
+        raise HTTPException(status_code=409, detail="Read-only or stale stellar input") from error
+    except (ValueError, ArithmeticError, TypeError, KeyError, RoundTripYAMLError) as error:
+        raise HTTPException(status_code=422, detail="Invalid stellar input") from error
+    finally:
+        local_compute_slot.release()
 
 
 @router.get("/{world_name}/world-parameters", response_model=WorldParameters)

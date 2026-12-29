@@ -15,12 +15,14 @@ export interface LabParameter {
 
 export interface ParameterLabState {
   planet: string | null
+  planet_name?: string
   branch: string | null
   fork_layer: string | null
   read_only: boolean
   read_only_reason?: string | null
   revision: string
   parameters: LabParameter[]
+  composition?: Record<string, number>
   affected: string[]
   start_layer: string | null
 }

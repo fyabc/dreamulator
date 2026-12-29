@@ -31,13 +31,6 @@
           "default": null,
           "description": "Atmospheric scale height in km (computed if omitted)",
           "title": "Scale Height Km"
-        },
-        "greenhouse_factor": {
-          "default": 0.0,
-          "description": "Additional greenhouse warming in Kelvin",
-          "minimum": 0,
-          "title": "Greenhouse Factor",
-          "type": "number"
         }
       },
       "title": "Atmosphere",

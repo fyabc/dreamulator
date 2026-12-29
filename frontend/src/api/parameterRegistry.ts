@@ -39,9 +39,11 @@ interface RegistryDocument {
   schema: number
   parameters: ParameterSpec[]
   creation_only: ParameterSpec[]
+  eps_surface: (ParameterSpec & { default: number; range: Required<Pick<ParameterRange, 'minimum' | 'maximum'>> })[]
 }
 
 const document = registry as unknown as RegistryDocument
+export const epsSpecs = document.eps_surface
 
 /** The shared registry, in document order. */
 export const parameterRegistry: readonly ParameterSpec[] = document.parameters
@@ -54,6 +56,15 @@ export function inParameterRange(value: number, range: ParameterRange = {}) {
     (range.minimum === undefined || value >= range.minimum) &&
     (range.maximum === undefined || value <= range.maximum) &&
     (range.exclusiveMinimum === undefined || value > range.exclusiveMinimum)
+}
+
+export const carbonId = 'planet.co2_mole_fraction'
+export const toPpm = (fraction: number) => Number((fraction * 1e6).toPrecision(15))
+
+export function carbonBudget(mixture: Record<string, number>) {
+  const other = Object.entries(mixture).reduce((sum, [key, value]) =>
+    key === 'CO2' || key === 'N2' ? sum : sum + value, 0)
+  return Number.isFinite(mixture.N2) && other >= 0 && other <= 1 ? Number((1 - other).toFixed(15)) : undefined
 }
 
 /** Parameters grouped under one UI layer, in document order. */

@@ -6,10 +6,9 @@ import math
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import map_coordinates
 
 from .cube_grid import interpolate, inverse, pixel_directions
-from .region_export import RegionWindow, region_window
+from .region_window import RegionWindow, region_window
 from .td_canvas import unit_vectors
 
 
@@ -90,6 +89,8 @@ def project_view(data: dict[str, Any], width: int, height: int) -> dict[str, np.
             for key, values in chunk.items():
                 output[key][rows] = values
             continue
+        from scipy.ndimage import map_coordinates
+
         row = (grid["north_deg"] - lat) / grid["step_deg"] - 0.5
         col = (lon - grid["west_deg"]) % 360 / grid["step_deg"] - 0.5
         size_y, size_x = native["elevation_m"].shape
@@ -103,6 +104,16 @@ def project_view(data: dict[str, Any], width: int, height: int) -> dict[str, np.
     return output
 
 
+def project_cube_pixels(
+    window: RegionWindow, cells: np.ndarray, size: int
+) -> tuple[np.ndarray, np.ndarray]:
+    vectors = pixel_directions(cells, size)
+    return window.latlon_to_xy(
+        np.degrees(np.arcsin(vectors[:, 2])),
+        np.degrees(np.arctan2(vectors[:, 1], vectors[:, 0])),
+    )
+
+
 def river_segments(data: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Project directed native edges, including reaches entering from outside the view."""
     window = _geometry(data)
@@ -113,16 +124,10 @@ def river_segments(data: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.nda
     if (target < 0).any():
         raise ValueError("Missing global river receiver")
     if "face_pixels" in grid:
-
-        def project(cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-            vectors = pixel_directions(cells, grid["face_pixels"])
-            return window.latlon_to_xy(
-                np.degrees(np.arcsin(vectors[:, 2])),
-                np.degrees(np.arctan2(vectors[:, 1], vectors[:, 0])),
-            )
-
-        start = project(np.asarray(data["pixels"])[locations])
-        end = project(target)
+        start = project_cube_pixels(
+            window, np.asarray(data["pixels"])[locations], grid["face_pixels"]
+        )
+        end = project_cube_pixels(window, target, grid["face_pixels"])
     else:
         rows, cols = locations
         dest_rows, dest_cols = np.divmod(target, data["global_width"])

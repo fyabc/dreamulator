@@ -1,5 +1,5 @@
 import { worldMapPath } from '../projects/worldRoutes'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -12,11 +12,14 @@ import '../components/world/worldPages.css'
 import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
 import { useWorldImport } from '../components/world/useWorldImport'
+import DirectoryTransfer from '../components/world/DirectoryTransfer'
 import { WorldImportButton, WorldImportStatus } from '../components/world/WorldArchiveImport'
 import { LibraryLoading, WorldPlaceholder } from '../components/world/WorldLoading'
 import FeaturedWorld from '../components/world/FeaturedWorld'
 import { loadLastWorld } from '../utils/lastWorld'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
+
+const ProjectPreview = lazy(() => import('../components/world/ProjectPreview'))
 
 const linkClass = 'atlas-tool-button'
 const deleteClass = 'min-h-11 rounded-lg px-3 text-sm text-space-error md:min-h-[38px] hover:underline focus-visible:outline focus-visible:outline-red-300 disabled:opacity-50'
@@ -88,6 +91,7 @@ export default function WorldList() {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const [expandedWorld, setExpandedWorld] = useState<string | null>(null)
+  const [preview, setPreview] = useState(false)
   const [search, setSearch] = useState('')
   const staticMode = isStaticMode()
 
@@ -139,6 +143,11 @@ export default function WorldList() {
     <header className="world-actions mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 className="atlas-page-title">{t('title.list')}</h1>
       <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="atlas-tool-button" title={t('preview.title')}
+          aria-label={t('preview.title')} onClick={() => setPreview(true)}>
+          <AtlasIcon name="folder" className="size-[18px]" />{t('preview.title')}
+        </button>
+        {staticMode && <DirectoryTransfer restore={folder => restore.mutate({ folder })} disabled={busy || projects.isError} />}
         {staticMode && <WorldImportButton restore={restore} disabled={busy || projects.isError} />}
         <Link to="/new-world" className="atlas-primary">
           <AtlasIcon name="plus" className="size-[18px]" />
@@ -146,6 +155,22 @@ export default function WorldList() {
         </Link>
       </div>
     </header>
+    {staticMode && <details className="-mt-2 mb-4 rounded-lg border border-space-border px-4 text-sm text-gray-300 open:bg-space-panel">
+      <summary className="cursor-pointer py-2.5 text-neon-cyan">
+        {t(local.length ? 'library.moveWorlds' : 'library.missingWorlds')}
+      </summary>
+      <p>{t('library.siteStorage')}</p>
+      <ol className="list-decimal space-y-1 pb-3 pl-5 pt-2">
+        <li>{t('library.beforeMove')}</li>
+        <li>{t('library.afterMove')}</li>
+      </ol>
+      <div className="pb-3 sm:hidden">
+        <WorldImportButton restore={restore} disabled={busy || projects.isError} />
+      </div>
+    </details>}
+    {preview && <Suspense fallback={<p role="status">{t('library.loadingMap')}</p>}>
+      <ProjectPreview close={() => setPreview(false)} />
+    </Suspense>}
     <WorldImportStatus restore={restore} />
     {erase.isPending && <p role="status">{t('worldData.deleting')}</p>}
     {eraseBranch.isPending && <p role="status">{t('branches.deleting')}</p>}

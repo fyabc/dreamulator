@@ -120,11 +120,13 @@ export default defineConfig(({ mode, isPreview }) => {
     readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8'),
   ) as { version: string }
 
-  // Both creation journeys take their default atmosphere from the same template.
+  // Keep the imported world on the same stellar, orbital and planetary defaults as Earthlike.
+  const system = parse(readFileSync(
+    path.resolve(__dirname, '../data/templates/earthlike/layers/astronomy/input/stellar.yaml'), 'utf-8',
+  ))
   const earthlike = parse(readFileSync(
     path.resolve(__dirname, '../data/templates/earthlike/layers/geological/input/planets.yaml'), 'utf-8',
-  )) as { planets: { atmosphere: { surface_pressure_atm: number; composition: Record<string, number> } }[] }
-  const { surface_pressure_atm, composition } = earthlike.planets[0].atmosphere
+  ))
 
   return {
     // GitHub Pages serves at /<repo-name>/ — set via VITE_BASE_PATH or default to '/'
@@ -140,7 +142,8 @@ export default defineConfig(({ mode, isPreview }) => {
     // Inject build-time constants so version numbers never go stale.
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
-      __EARTHLIKE_ATMOSPHERE__: JSON.stringify({ surface_pressure_atm, composition }),
+      __EARTHLIKE_SYSTEM__: JSON.stringify(system),
+      __EARTHLIKE_PLANET__: JSON.stringify(earthlike.planets[0]),
       __GIT_COMMIT__: JSON.stringify(gitCommitHash()),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
       __PLAYGROUND_RUNTIME_PATH__: JSON.stringify(playgroundRuntimePath),

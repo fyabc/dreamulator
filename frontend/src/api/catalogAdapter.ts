@@ -70,7 +70,6 @@ export interface CatalogBody {
   atmosphere?: {
     surface_pressure_atm?: number
     composition?: Record<string, number>
-    greenhouse_factor?: number
   }
   hydrosphere?: {
     water_coverage?: number

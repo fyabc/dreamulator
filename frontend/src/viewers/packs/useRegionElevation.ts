@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   ElevationWorkerRequest, ElevationWorkerRequestEnvelope, ElevationWorkerResult,
 } from '../../workers/regionElevation.worker'
@@ -104,14 +104,15 @@ export function useRegionElevation(input: ElevationInput | null) {
   }, [input, attempt])
 
   return {
-    ready, context, failed, exporting, previous: previous.current,
-    sampleWindow: (size: number) => {
+    // Effects run after the children. A new frame must never sample a worker with the old request.
+    ready: latest.current?.input === input ? ready : null, context, failed, exporting, previous: previous.current,
+    sampleWindow: useCallback((size: number, tile?: { x: number; y: number; span: number }) => {
       if (!workerRef.current || latest.current?.input !== input || input?.kind !== 'global' ||
           input.cacheKey === undefined || !ready) throw new Error('Region source unavailable')
       const { port1, port2 } = new MessageChannel()
-      workerRef.current.postMessage({ kind: 'sample', size, window: input.window, cacheKey: input.cacheKey, port: port1 }, [port1])
+      workerRef.current.postMessage({ kind: 'sample', size, tile, window: input.window, cacheKey: input.cacheKey, port: port1 }, [port1])
       return port2
-    },
+    }, [input, ready]),
     retry: () => setAttempt((count) => count + 1),
     download: (name: string, size: number | null, format: ElevationFormat, metadata: Record<string, unknown>, raster?: ElevationRaster) => {
       if (!workerRef.current || !ready || exporting) return

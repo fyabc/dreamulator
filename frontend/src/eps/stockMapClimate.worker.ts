@@ -1,3 +1,4 @@
+import { continuous, pauseAtYear, validRunPlan, type AutomaticPause, type RunPlan } from './runControl'
 import type { EpsDisplayTerrain, EpsKoppenYear, EpsLiveFrame, EpsLiveRun, EpsMeanFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapInput } from './mapSurface'
@@ -5,21 +6,22 @@ import { stockMapCheckpointTimestep, type StockMapCheckpoint } from './stockMapC
 import type { EpsBalance } from './stockMapBalance'
 import { selectStockSpectralGrid, type StockSpectralResolution } from './stockSpectralGrid'
 import { saveEpsCheckpoint } from '../playground/epsCheckpointStore'
-import type { GcmInitialization, GcmInitializationStrategy } from './mapInitialization'
+import type { GcmInitialization, GcmStart } from './mapInitialization'
 import { getWebGpuDevice } from '../compute/webGpuDevice'
 import type { StockMapTimestepMinutes } from './stockMapCalendar'
 
 export type StockMapClimateCommand = { type: 'start'; runId: string; input: EpsMapInput; resolution: StockSpectralResolution;
-  timestepMinutes: StockMapTimestepMinutes; checkpointScope: string; initializationStrategy: GcmInitializationStrategy;
+  timestepMinutes: StockMapTimestepMinutes; checkpointScope: string; initializationStrategy: GcmStart; runPlan: RunPlan;
   restart?: StockMapCheckpoint; persistRestart?: boolean }
-  | { type: 'pause' | 'resume' }
+  | { type: 'pause' }
+  | { type: 'resume'; runPlan: RunPlan }
   | { type: 'exportClimate'; year: number }
 export type StockMapClimateReply =
   | { type: 'ready'; run: EpsLiveRun; terrain: EpsDisplayTerrain; device: string; landCells: number; peakM: number;
       forcing: EpsMapForcing; initialization: GcmInitialization }
   | { type: 'frame'; frame: EpsLiveFrame }
   | { type: 'mean'; frame: EpsMeanFrame }
-  | { type: 'paused' }
+  | { type: 'paused'; automatic?: AutomaticPause | null }
   | { type: 'checkpointSaved'; step: number; year?: number }
   | { type: 'checkpointWriteError' }
   | { type: 'archiveReady'; year: number }
@@ -47,11 +49,12 @@ let nextSnapshotMs = 0
 let batchSteps = maximumBatchSteps
 let stepDurationMs: number | undefined
 let checkpointScope: string
+let runPlan: RunPlan = continuous
 
 /** Store the completed year's state in one replacement transaction without pausing the run. */
 async function persistCheckpoint(value: StockMapCheckpoint | Promise<StockMapCheckpoint>) {
   try {
-    const saved = await saveEpsCheckpoint(checkpointScope, await value)
+    const saved = await saveEpsCheckpoint(checkpointScope, { ...await value, runPlan })
     self.postMessage({ type: 'checkpointSaved', step: saved.step, year: saved.savedYear } satisfies StockMapClimateReply)
   } catch {
     self.postMessage({ type: 'checkpointWriteError' } satisfies StockMapClimateReply)
@@ -72,16 +75,20 @@ async function advanceClimate() {
       stepDurationMs = stepDurationMs === undefined ? observed : 0.75 * stepDurationMs + 0.25 * observed
       batchSteps = Math.max(minimumBatchSteps, Math.min(maximumBatchSteps, Math.round(snapshotIntervalMs / stepDurationMs)))
     }
-    if (climate.completedYear !== null) await persistCheckpoint(climate.checkpoint())
+    const year = climate.completedYear
+    const automatic = year === null ? null : pauseAtYear(runPlan, year, climate.energyBalance())
+    if (automatic) running = false
+    if (year !== null) await persistCheckpoint(climate.checkpoint())
     if (capture) {
       // Keep the publication clock through small changes in GPU batch time.
       nextSnapshotMs = Math.max(nextSnapshotMs, batchStartedMs - snapshotIntervalMs / 2) + snapshotIntervalMs
-    } else if (!running) {
+    } else if (!running && year === null) {
+      // Year-end batches always publish the final frame during advance().
       await climate.publish()
       nextSnapshotMs = performance.now() + snapshotIntervalMs
     }
     if (running) scheduled = setTimeout(advanceClimate, 0)
-    else self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
+    else self.postMessage({ type: 'paused', automatic } satisfies StockMapClimateReply)
   } catch (error) {
     running = false
     fail(error)
@@ -102,6 +109,8 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       // A fresh Worker owns each grid. Evaluate the solver modules only after selecting it.
       selectStockSpectralGrid(data.resolution)
       checkpointScope = data.checkpointScope
+      runPlan = data.runPlan
+      if (!validRunPlan(runPlan)) throw new RangeError('Invalid EPS run plan')
       const { openMapClimate } = await import('./stockMapClimateRuntime')
       const timestep = data.restart ? stockMapCheckpointTimestep(data.restart) : data.timestepMinutes
       climate = await openMapClimate(gpu, data.runId, data.input, data.resolution, timestep, fail, data.restart, data.initializationStrategy)
@@ -117,7 +126,8 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
       }
       if (climate.archiveYear) self.postMessage({ type: 'archiveReady', year: climate.archiveYear } satisfies StockMapClimateReply)
       climate.publishKoppenYear()
-      running = !data.restart
+      const automatic = pauseAtYear(runPlan, climate.completedYear, climate.energyBalance())
+      running = !data.restart && !automatic
       busy = true
       try {
         await climate.publish()
@@ -125,7 +135,7 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         if (data.restart && data.persistRestart) await persistCheckpoint(climate.checkpoint())
         if (!data.restart && climate.completedYear !== null) await persistCheckpoint(climate.checkpoint())
         if (running) scheduled = setTimeout(advanceClimate, 0)
-        else self.postMessage({ type: 'paused' } satisfies StockMapClimateReply)
+        else self.postMessage({ type: 'paused', automatic } satisfies StockMapClimateReply)
       } finally {
         busy = false
       }
@@ -142,6 +152,8 @@ self.onmessage = async ({ data }: MessageEvent<StockMapClimateCommand>) => {
         }
       }
     } else if (data.type === 'resume' && climate && !running && !busy) {
+      if (!validRunPlan(data.runPlan)) throw new RangeError('Invalid EPS run plan')
+      runPlan = data.runPlan
       running = true
       scheduled = setTimeout(advanceClimate, 0)
     } else if (data.type === 'exportClimate') {

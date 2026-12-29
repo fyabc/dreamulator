@@ -54,7 +54,7 @@ export default function WorldImportDialog({ restore, conflict }: {
   const [copy, setCopy] = useState(() => suggestCopy(incoming, occupied, t('importPreview.suffix')))
   const busy = restore.isPending
   const taken = occupied.has(copy.id.toLowerCase()) || (restore.error?.name === 'ConstraintError' &&
-    !(restore.variables instanceof File) && restore.variables?.copy?.id === copy.id)
+    restore.variables && 'copy' in restore.variables && restore.variables.copy?.id === copy.id)
   const valid = merge || (!taken && isCreationWorldId(copy.id) && isCreationTitle(copy.name))
   useEffect(() => {
     const element = dialog.current!

@@ -25,7 +25,7 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--title` 指定显示名，可使用中文。省略时采用 ID。去掉首尾空白后须有 1 到 120 个 Unicode 码点。
 - `--seed` 接受 0 到 2147483647 的整数，省略时随机生成。指定 0 会保留该值。复现世界还需要使用相同的模板输入和引擎版本。
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
-- `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）和 `planet.greenhouse_warming_k`（K）。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
+- `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
 - `--quality draft` 选择 5 万格，`--quality standard` 选择 20 万格。也可以单独用 `--cells` 指定 100 到 200000 之间的整数。两项互斥。省略时使用模板的默认网格，类地行星为 20 万格，最简世界为 10 万格。
 - 类地模板默认使用快速板块算法 `cortial2019`。选择 `--plate-algorithm material` 可联合生成板块和陆壳，计算时间更长。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
@@ -397,6 +397,7 @@ dreamulator guard archive demo --limit 20
 | `region refine` | 全球细化仓库 | 在固定全球格网上按指定档位（`90m` / `30m`）细化窗口并落盘缓存瓦片。 |
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
 | `region export` | 全球细化仓库 | 导出单独的高程预览。正式地形与水文请使用 `region hydrology-export`。 |
+| `region index` | 在指定天体和分支上从已登记窗口重建预览索引。原始窗口和水文资格保持不变。 |
 | `region hydrology-build` | 全球细化仓库 | 从完整地形和月度气候生成同版地形与水文根层。 |
 | `region hydrology-refine` | 全球细化仓库 | 在指定根版上细化内陆、沿海或单个溢流湖的局部矩形。通过验收才输出联合版本。 |
 | `region hydrology-join` | 全球细化仓库 | 合并同一 90 米父版下的 30 米内陆核心，或同一座湖的同档矩形。命令复核水路，不改变各块高程。 |
@@ -418,7 +419,11 @@ dreamulator guard archive demo --limit 20
 
 ### 六面瓦片细化
 
+新登记窗口会自动更新索引。旧工程可运行 `uv run dreamulator region index myworld --planet planet_gaia`，可用 `--branch` 指定分支，或用 `--data-dir` 指定世界目录的上级路径。该命令逐份读取快照并重新生成候选清单，不运行水文模拟，不更改原目录名。
+
 标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。月气候就绪后，`region hydrology-build` 在同一网格计算全球水文并切换当前根版。
+
+切换全球水文版本不会移动已有聚落。要按当前湖海范围重新选址，在同一世界和分支运行 `uv run dreamulator build myworld --layer civilization --force`。该命令同时重算道路、航线和政区。若没有匹配的全球水文，文明层使用地形与模型湖泊，在地图上标明来源。
 若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。
 
 用 `--window` 依次给出纬度、经度和正方形窗宽（千米），程序按球面位置选取覆盖窗口和采样外围的完整瓦片。下例的坐标只是示例，请根据自己的世界选择内陆位置。
@@ -1186,20 +1191,23 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 
 ## 城市街区（city）
 
-根据文明层聚落与已细化的 30m 瓦片生成规则式城市街区计划（`city-plan-v1`）。当前支持
-`city` 与 `metropolis` 等级的聚落；风格预设默认 `voronoi`（Voronoi 有机街块），另有
-`planned_grid`（正交网格）可选，要求该聚落所在的 30m 瓦片已在细化仓库中（先用
-`dreamulator region refine --tier 30m` 细化）。
+`city build` 为文明层的 `city` 和 `metropolis` 聚落生成街区计划（`city-plan-v1`）。
+正式规划使用当前行星上已经通过严格验水的 30 米联合窗口。先围绕聚落的 `site` 坐标运行
+`region hydrology-refine`，再用同一根版本和联合版本运行 `region hydrology-export`。
+导出时指定 `--tier 30m --pair <联合版本> --publish`，将打印的完整窗口摘要传给 `--window`。
+这里的 `--publish` 将窗口登记在本地工程中，供本机接口和静态导出读取。
+窗口要覆盖聚落原址和细化锚点周围的城市生长范围。覆盖不足时需扩大窗口或重新细化。
 
 ```bash
-dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile data/profiles/city/voronoi.yaml --local-preview
-dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile planned_grid --local-preview
+dreamulator city build <世界名> --settlement <聚落完整ID> --profile voronoi --window <窗口摘要>
+dreamulator city build <世界名> --settlement <聚落完整ID> --profile planned_grid --window <窗口摘要> --local-preview
 ```
 
 | 选项 | 说明 | 默认 |
 |------|------|------|
 | `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/sb9f805cd3c9cf89b`） | 必填 |
-| `--local-preview` | 允许在城市瓦片上计算非权威水文。正式规划需要同版 30 米河岸，目前只有根层，省略此选项会说明精度不足。 | 关闭 |
+| `--window` | 传入已登记的正方形联合窗口的完整 SHA-256。降级窗口不能用于规划。 | 正式规划必填 |
+| `--local-preview` | 生成预览，允许使用简化水文或展示水文。省略窗口时只在已有旧格式瓦片上计算局部水文。 | 关闭 |
 | `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
 
 城市生成参数全部保存在 YAML profile 中，profile 字段包括
@@ -1207,7 +1215,7 @@ dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --prof
 `river_min_q_m3s` 以及可选的 `planet`、`branch`、`data_dir`、`output`（相对 profile
 文件目录解析；局部预览在 `output` 为空时写到文明层派生目录 `cities/local-preview/<ID 最后一段>.json`）。
 
-生成内容包含：细化 30m 瓦片的连续样条高程底图、区域水文（溪流门限 0.5 m³/s）与带流量和
+联合窗口直接提供河网，只有旧瓦片预览使用 `river_min_q_m3s`。计划包含连续样条高程底图、带流量和
 宽度的矢量河道、按连通分量输出的湖泊多边形、聚落锚点细化、按地形与近邻聚落方位选线的
 区域主干路、以可达性分数场圈定可建设包络并由面片细分生长出的主干路/次干路/街道三级路网、
 由道路围合面片自然得到的街块、地块与建筑占地（每栋建筑记录由样条曲面求得的底面高程），

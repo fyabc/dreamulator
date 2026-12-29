@@ -1,3 +1,4 @@
+import { EpsRunControls } from '../../playground/EpsRunControls'
 import { useId, useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { defaultStockSpectralResolution, stockSpectralGrids } from '../../eps/stockSpectralGrid'
@@ -51,8 +52,8 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, on
     <LabRunSection>
       <div className="flex flex-wrap items-center gap-1.5">
         <LabStartButton label={running ? t(resume ? 'epsPreview.resume' : 'epsPreview.pause') : undefined}
-          disabled={running ? trial.status === 'loading' || trial.status === 'pausing'
-            : !inputReady || Boolean(inputBlocker) || trial.checkpointPending || trial.uploading || trial.clearing}
+          disabled={running ? trial.status === 'loading' || trial.status === 'pausing' || (resume && !trial.canResume)
+            : !trial.options.valid || !inputReady || Boolean(inputBlocker) || trial.checkpointPending || trial.uploading || trial.clearing}
           onClick={running ? resume ? trial.resume : trial.pause : onRun} />
         {!trial.clearing && (trial.checkpointInfo || canExport) ? <details ref={downloads} className="relative"
           onKeyDown={event => {
@@ -95,6 +96,7 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, on
           title={t('epsPreview.runBar.clearHelp')}>{t(trial.clearing ? 'epsPreview.runBar.clearing' : 'epsPreview.runBar.clear')}</button>
       </div>
       {adoption}
+      <EpsRunControls trial={trial} />
       <dl className="space-y-1">
         <LabReadoutRow label={t('workspace.runStatus')} status>{t('epsPreview.status.' + trial.status)}</LabReadoutRow>
         {trial.device && <LabReadoutRow label="GPU" title={t('epsPreview.runBar.location')} testId="eps-gpu">{trial.device}</LabReadoutRow>}
@@ -146,8 +148,9 @@ export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, on
         <LabReadoutRow label={t('epsPreview.world.landCells')} testId="eps-land-cells">{number(trial.surface.landCells, 0)}</LabReadoutRow>
         <LabReadoutRow label={t('epsPreview.world.peak')} testId="eps-peak">{number(trial.surface.peakM, 0)} m</LabReadoutRow>
         {trial.initialization && <LabReadoutRow label={t('common:settings.gcmInitialization.label')} testId="eps-initialization">
-          {t(`common:settings.gcmInitialization.${trial.initialization.strategy}`)}
-          {trial.initialization.strategy === 'fast' && ` · ${number(trial.initialization.temperatureK - 273.15)} °C`}
+          {trial.initialization.strategy === 'custom' ? t('epsPreview.control.custom')
+            : t(`common:settings.gcmInitialization.${trial.initialization.strategy}`)}
+          {trial.initialization.strategy !== 'fixed288' && ` · ${number(trial.initialization.temperatureK - 273.15)} °C`}
         </LabReadoutRow>}
         {frame && <LabReadoutRow label={t('epsPreview.step')}>{number(frame.step, 0)}</LabReadoutRow>}
       </dl>
@@ -357,7 +360,7 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
       <div className="flex min-h-6 items-center justify-between gap-2">
         <h2 className="font-semibold">{t(trial.seasonalValues ? 'map:legend.fullSeason' : `epsPreview.${period}`)} · EPS</h2>
         {(trial.status === 'running' || paused || pausing) && (
-          <button type="button" disabled={pausing} onClick={paused ? trial.resume : trial.pause}
+          <button type="button" disabled={pausing || (paused && !trial.canResume)} onClick={paused ? trial.resume : trial.pause}
             title={pausing ? t('epsPreview.status.pausing') : undefined}
             className="min-h-6 shrink-0 rounded border border-space-border px-1.5 text-[11px] leading-none text-gray-200
               hover:bg-space-surface focus-visible:outline focus-visible:outline-neon-cyan disabled:opacity-50">

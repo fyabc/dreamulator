@@ -1,4 +1,9 @@
-import { isScalar, parseDocument } from 'yaml'
+import { epsPath, surfaceFromParameters, validSurface } from '../eps/surfaceSettings'
+import { epsSpecs } from '../api/parameterRegistry'
+import { isMap, isScalar, parseDocument } from 'yaml'
+import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
+import { carbonBudget, carbonId, inParameterRange, parameterRegistry } from '../api/parameterRegistry'
+import type { ParameterLabState } from '../api/parameterLab'
 import { validCells } from './worldCreation'
 import { validPlanetValues, type PlanetValues, type WorldParameters, type WorldParameterUpdate } from '../api/worldParameters'
 import { jsonBlob, readCreationSnapshot, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
@@ -30,6 +35,36 @@ async function gridInput(snapshot: Pick<CreationSnapshot, 'files'>) {
   return { document, source, key }
 }
 
+const planetSpecs = parameterRegistry.filter(spec => spec.type === 'number' &&
+  spec.storage.file === planetsPath && spec.storage.path[0] === 'planets' && spec.storage.path[1] === '*')
+const labSpecs = [...planetSpecs, ...epsSpecs]
+const planetPath = (path: (string | number)[]) => ['planets', 0, ...path.slice(2)]
+
+
+function planetValues(planet: PlanetValues & { registered?: Record<string, number> }): Record<string, number> {
+  return { 'planet.rotation_period_days': planet.rotation_period_days, 'planet.albedo': planet.albedo, ...planet.registered }
+}
+
+export function browserParameterLab(settings: WorldParameters, branch: string | null): ParameterLabState {
+  const planet = settings.planet
+  const editable = Boolean(planet?.revision && !planet.read_only && !branch)
+  const values = planet ? planetValues(planet) : {}
+  return {
+    composition: planet?.composition,
+    planet: planet?.id ?? null, planet_name: planet?.name, branch, fork_layer: null, read_only: !editable,
+    read_only_reason: planet?.read_only ?? settings.read_only, revision: planet?.revision ?? '',
+    parameters: labSpecs.filter(spec => (planet && spec.storage.file === epsPath) || Object.prototype.hasOwnProperty.call(values, spec.id) || (gasIds.has(spec.id) && Boolean(planet?.composition && Object.keys(planet.composition).length))).map(spec => ({
+      id: spec.id, group: spec.group, source: spec.storage.file === epsPath ? epsPath : planet!.source,
+      value: values[spec.id] ?? epsSpecs.find(item => item.id === spec.id)?.default ?? null,
+      unit: spec.unit ?? null, range: spec.id === carbonId && planet?.co2Budget != null
+        ? { minimum: 0, maximum: planet.co2Budget } : spec.range ? { ...spec.range } : null,
+      consumers: spec.consumers, editable,
+      reason: !editable ? 'read_only' : null,
+    })),
+    affected: [], start_layer: null,
+  }
+}
+
 async function planetInput(snapshot: CreationSnapshot, defaults: PlanetValues) {
   const document = await inputDocument(snapshot, planetsPath)
   const id = document.getIn(['planets', 0, 'id'])
@@ -39,7 +74,25 @@ async function planetInput(snapshot: CreationSnapshot, defaults: PlanetValues) {
   if (typeof id !== 'string' || typeof name !== 'string' ||
       typeof rotation_period_days !== 'number' || typeof albedo !== 'number' ||
       !validPlanetValues({ rotation_period_days, albedo })) return null
-  return { document, values: { id, name, rotation_period_days, albedo } }
+  const registered: Record<string, number> = {}
+  for (const { id: key, storage } of planetSpecs) {
+    const value = document.getIn(planetPath(storage.path))
+    if (typeof value === 'number' && Number.isFinite(value)) registered[key] = value
+  }
+  const eps = snapshot.files.has(epsPath) ? await inputDocument(snapshot, epsPath) : null
+  if (eps && (eps.getIn(['planets', 0, 'id']) !== id || !isMap(eps.getIn(['planets', 0], true)))) {
+    throw new Error('Invalid EPS planet')
+  }
+  for (const spec of epsSpecs) {
+    const value = eps?.getIn(planetPath(spec.storage.path)) ?? spec.default
+    if (typeof value !== 'number') throw new Error('Invalid EPS input')
+    registered[spec.id] = value
+  }
+  if (!validSurface(surfaceFromParameters([], registered))) throw new Error('Invalid EPS surface settings')
+  const gases = document.getIn(['planets', 0, 'atmosphere', 'composition'], true)
+  const mixture = isMap(gases) ? gases.toJSON() as Record<string, number> : {}
+  const co2Budget = carbonBudget(mixture)
+  return { document, eps, values: { id, name, rotation_period_days, albedo, registered, co2Budget, composition: mixture } }
 }
 
 export async function readBrowserParameters(archive: Blob, defaults: ParameterDefaults, revision: string): Promise<WorldParameters> {
@@ -48,20 +101,76 @@ export async function readBrowserParameters(archive: Blob, defaults: ParameterDe
   const value = document.getIn(key) ?? defaults.num_cells
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid grid size')
   const input = snapshot.files.has(planetsPath) ? await planetInput(snapshot, defaults.planet) : null
-  return { ...defaults, num_cells: value, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
+  return { ...defaults, num_cells: value, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
     imported: snapshot.files.has(heightmapCreationPath),
     planet: input ? { ...input.values, source: planetsPath, read_only: null, revision, needs_rebuild: false } : null }
 }
 
-export async function writeBrowserParameters(archive: Blob, settings: WorldParameterUpdate, defaults: ParameterDefaults) {
+export type BrowserLabUpdate = { planetId: string; changes: Record<string, number>; revision: string }
+
+async function checkHeightmap(snapshot: CreationSnapshot) {
+  if (!snapshot.files.has(heightmapCreationPath)) return
+  const creation = await snapshot.parse(heightmapCreationPath)
+  const { document, key } = await gridInput(snapshot)
+  const world = await inputDocument(snapshot, 'world.yaml')
+  if (creation.meshCells !== document.getIn(key) || creation.seed !== world.getIn(['seed', 'seed']) ||
+      creation.seed !== document.get('seed')) throw new Error('Inconsistent heightmap creation settings')
+}
+
+export async function writeBrowserParameters(archive: Blob, settings: WorldParameterUpdate | BrowserLabUpdate, defaults: ParameterDefaults) {
   const snapshot = await readCreationSnapshot(archive)
-  if ('planet' in settings) {
+  await checkHeightmap(snapshot)
+  if ('planet' in settings || 'changes' in settings) {
     const input = await planetInput(snapshot, defaults.planet)
-    if (!input || !validPlanetValues(settings.planet)) throw new Error('Invalid planet parameters')
-    for (const field of ['rotation_period_days', 'albedo'] as const) {
-      if (input.values[field] !== settings.planet[field]) input.document.setIn(['planets', 0, field], settings.planet[field])
+    if (!input || ('changes' in settings && settings.planetId !== input.values.id)) throw new Error('Invalid planet')
+    if ('planet' in settings && !validPlanetValues(settings.planet)) throw new Error('Invalid planet parameters')
+    const changes = 'changes' in settings ? settings.changes :
+      Object.fromEntries(Object.entries(settings.planet).map(([field, value]) => ['planet.' + field, value]))
+    const current = planetValues(input.values)
+    const epsChanges = Object.entries(changes).filter(([id]) => id.startsWith('eps.'))
+    if (epsChanges.length) {
+      const settings = surfaceFromParameters([], { ...current, ...changes })
+      if (!validSurface(settings)) throw new Error('Invalid EPS surface settings')
+      const eps = input.eps ?? parseDocument('planets: []')
+      if (!input.eps) eps.setIn(['planets', 0], eps.createNode({ id: input.values.id }))
+      for (const [id, value] of epsChanges) {
+        const spec = epsSpecs.find(item => item.id === id)
+        if (!spec) throw new Error('Unknown EPS parameter')
+        eps.setIn(planetPath(spec.storage.path), value)
+      }
+      snapshot.files.set(epsPath, new Blob([eps.toString()], { type: 'application/yaml' }))
     }
-    snapshot.files.set(planetsPath, new Blob([input.document.toString()], { type: 'application/yaml' }))
+    const patches: { start: number; end: number; value: number }[] = []
+    let inserted = false
+    const writeNumber = (path: (string | number)[], value: number) => {
+      if (!input) throw new Error('Invalid planet')
+      const node = input.document.getIn(path, true)
+      if (node === undefined) inserted = true
+      else if (isScalar(node) && node.range && !node.anchor && !node.tag && typeof node.value === 'number') {
+        patches.push({ start: node.range[0], end: node.range[1], value })
+      } else throw new Error('Unsupported planet input')
+      input.document.setIn(path, value)
+    }
+    if (Object.keys(changes).some(id => gasIds.has(id))) {
+      const base = input.values.composition
+      const next = applyGasChanges(base, changes)
+      if (!Object.keys(base).length || !closed(next)) throw new Error('Invalid atmospheric composition')
+      if ('N2' in base) writeNumber(['planets', 0, 'atmosphere', 'composition', 'N2'], next.N2)
+    }
+    for (const [id, value] of Object.entries(changes)) {
+      if (id.startsWith('eps.')) continue
+      const spec = planetSpecs.find(item => item.id === id)
+      if (!spec || !inParameterRange(value, spec.range)) throw new Error('Invalid planet parameter')
+      const path = planetPath(spec.storage.path)
+      if (!gasIds.has(id) && !Object.prototype.hasOwnProperty.call(current, id)) throw new Error('Invalid planet parameter')
+      if (current[id] !== value) writeNumber(path, value)
+    }
+    let text = await snapshot.files.get(planetsPath)!.text()
+    if (inserted) text = input.document.toString()
+    else for (const { start, end, value } of patches.sort((a, b) => b.start - a.start)) {
+      text = text.slice(0, start) + value + text.slice(end)
+    }
+    snapshot.files.set(planetsPath, new Blob([text], { type: 'application/yaml' }))
     return writeCreationSnapshot(snapshot.id, snapshot.files)
   }
   const cells = settings.num_cells

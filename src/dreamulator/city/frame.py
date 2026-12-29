@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from dreamulator.map.refinement_grid import RefinementChartSpec
+    from dreamulator.map.region_window import RegionWindow
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,20 @@ def tile_ref_for_site(
     )
 
 
+@dataclass(frozen=True)
+class WindowRef:
+    """A registered square joint window on the current native cube."""
+
+    planet_dir: Path
+    dx_m: float
+    geometry: RegionWindow
+    parent: str
+    pair: str
+    state: str
+    water_mode: str
+    tier_id: str = "30m"
+
+
 class TileFrame:
     """A loaded tile elevation raster with pixel <-> local metre <-> lat/lon helpers.
 
@@ -92,7 +107,7 @@ class TileFrame:
 
     def __init__(
         self,
-        ref: TileRef,
+        ref: TileRef | WindowRef,
         elevation_m: np.ndarray,
         *,
         tile_sha256: str | None = None,
@@ -127,6 +142,9 @@ class TileFrame:
         self, px_col: float | np.ndarray, px_row: float | np.ndarray
     ) -> tuple[Any, Any]:
         """Convert pixel coordinates (col, row; pixel centres at (+0.5)) to lat/lon."""
+        if isinstance(self.ref, WindowRef):
+            x, y = self.px_to_local(px_col, px_row)
+            return self.ref.geometry.xy_to_latlon(np.asarray(x) / 1000, np.asarray(y) / 1000)
         col = np.asarray(px_col, dtype=np.float64)
         row = np.asarray(px_row, dtype=np.float64)
         r0, c0 = self.ref.r0, self.ref.c0
@@ -140,6 +158,9 @@ class TileFrame:
 
     def latlon_to_px(self, lat: float, lon: float) -> tuple[float, float]:
         """Convert geographic ``(lat, lon)`` to tile pixel coordinates (col, row)."""
+        if isinstance(self.ref, WindowRef):
+            x, y = self.ref.geometry.latlon_to_xy(np.asarray(lat), np.asarray(lon))
+            return self.local_to_px(float(x) * 1000, float(y) * 1000)
         row_cont, col_cont = self.ref.chart.latlon_to_cell(
             np.array([lat], dtype=np.float64), np.array([lon], dtype=np.float64)
         )

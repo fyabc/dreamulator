@@ -24,6 +24,18 @@ describe('EPS map checkpoint files', () => {
     }))).rejects.toThrow()
   })
 
+  it('round-trips a custom start and absolute run limit, rejecting partial or invalid settings', async () => {
+    const saved = { ...checkpoint, runPlan: { mode: 'balance' as const, untilYear: 28 },
+      initialization: { strategy: 'custom' as const, temperatureK: 260 } }
+    expect(await readStockMapCheckpointFile(encodeStockMapCheckpointFile(saved))).toEqual(saved)
+    for (const invalid of [
+      { runPlan: { mode: 'year' as const, untilYear: 0 } },
+      { initialization: { strategy: 'custom' as const, temperatureK: 500 } },
+    ]) {
+      await expect(readStockMapCheckpointFile(encodeStockMapCheckpointFile({ ...saved, ...invalid }))).rejects.toThrow()
+    }
+  })
+
   it('keeps the saved timestep and interprets old checkpoints as 15-minute runs', async () => {
     const old = await readStockMapCheckpointFile(encodeStockMapCheckpointFile(checkpoint))
     const saved = await readStockMapCheckpointFile(encodeStockMapCheckpointFile({ ...checkpoint, timestepMinutes: 45 }))

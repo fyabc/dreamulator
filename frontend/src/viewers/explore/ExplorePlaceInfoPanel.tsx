@@ -44,6 +44,7 @@ export interface ExplorePlaceInfoPanelProps {
   planet: string
   branch: string | null
   radiusKm: number
+  regionalLink?:string
   tier: string
   cam: ExplorePlaceCam
   meta?: MapMetadata
@@ -74,7 +75,7 @@ function biomeKey(biome: string): string {
 }
 
 export default function ExplorePlaceInfoPanel({
-  world, planet, branch, radiusKm, tier, cam, meta, cvtMesh, cellIdMap,
+  world, planet, branch, radiusKm, tier, regionalLink, cam, meta, cvtMesh, cellIdMap,
   skyInfo, probe, onClose,
 }: ExplorePlaceInfoPanelProps) {
   const { t } = useTranslation('map')
@@ -113,17 +114,18 @@ export default function ExplorePlaceInfoPanel({
     ? (cell.water_class != null ? cell.water_class === 'land' : cell.elevation > seaLevelM) && !isLake
     : false
   const coarseSurface = !cell ? null : isLake ? 'lake' : isLand ? 'land' : 'ocean'
-  // The refinement repository only replaces elevation; the coarse CVT cell's
-  // land/water class and biome can disagree with the refined DEM near coasts.
+  // The coarse cell can disagree with a local river or lake even on level terrain.
   // Prefer the refined/truth DEM point probe for the local surface and show
   // the coarse cell fields explicitly labelled as cell statistics.
   const surface = probe
-    ? (probe.lake ? 'lake' : probe.heightM > probe.seaLevelM ? 'land' : 'ocean')
+    ? (probe.lake ? 'lake' : (probe.ocean ?? probe.heightM <= probe.seaLevelM) ? 'ocean' : 'land')
     : coarseSurface
-  const isWaterSurface = surface === 'ocean' || surface === 'lake'
+  const isWaterSurface = !!probe?.river || surface === 'ocean' || surface === 'lake'
   const cellBiomeIsWater = cell?.biome === 'ocean' || cell?.biome === 'lake'
   const showTerrestrialEcology = !isWaterSurface && !cellBiomeIsWater
-  const localBiomeLabel = surface === 'ocean'
+  const localBiomeLabel = probe?.river
+    ? t(probe.river.seasonal ? 'desk.seasonal' : 'desk.perennial')
+    : surface === 'ocean'
     ? t('biome.ocean')
     : surface === 'lake'
       ? t('biome.lake')
@@ -199,7 +201,7 @@ export default function ExplorePlaceInfoPanel({
           <Link to={mapLink} className="atlas-tool-button" title={t('explore.placeInfo.openMap')}>
             <AtlasIcon name="globe" className="size-4" />{t('explore.placeInfo.map')}
           </Link>
-          <Link to={packLink} className="atlas-tool-button" title={t('explore.placeInfo.openRegion')}>
+          <Link to={regionalLink??packLink} className="atlas-tool-button" title={t('explore.placeInfo.openRegion')}>
             <AtlasIcon name="layers" className="size-4" />{t('explore.placeInfo.region')}
           </Link>
           <Link to={skyLink} className="atlas-tool-button" title={t('explore.placeInfo.openSky')}>
@@ -216,6 +218,11 @@ export default function ExplorePlaceInfoPanel({
             <dd>{skyInfo.localClock}</dd>
           </div>}
         </dl>}
+        {probe?.river && <div className="rounded-md bg-space-bg p-2 text-sm leading-6">
+          <div className="text-neon-cyan">{t(probe.river.seasonal ? 'desk.seasonal' : 'desk.perennial')}</div>
+          <div>{t('desk.flowTip', { flow: +probe.river.flow.toPrecision(3) })}</div>
+          <div>{t('desk.widthEstimate', { width: +probe.river.width.toPrecision(3) })}</div>
+        </div>}
       </section>
 
       <FieldGroup icon="compass" label={t('explore.placeInfo.position')} defaultOpen>
@@ -229,7 +236,7 @@ export default function ExplorePlaceInfoPanel({
         <FieldValue label={t('explore.placeInfo.pitch')}>{cam.pitch.toFixed(0)}°</FieldValue>
         {cell && <>
           <FieldValue label={t('explore.placeInfo.surface')}>
-            {surface ? t(`explore.placeInfo.surfaceType.${surface}`) : '—'}
+            {probe?.river ? t(probe.river.seasonal ? 'desk.seasonal' : 'desk.perennial') : surface ? t(`explore.placeInfo.surfaceType.${surface}`) : '—'}
           </FieldValue>
           <FieldValue label={t('explore.placeInfo.cellElevation')}>{fmtNumber(cell.elevation, 1, ' m')}</FieldValue>
           <FieldValue label={t('explore.placeInfo.cell')}>#{cell.id}</FieldValue>

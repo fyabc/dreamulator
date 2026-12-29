@@ -26,7 +26,8 @@ export function shadeTile(input: ShadeInput): ShadedTile {
   const { width: w, height: h, slope, density, snow, seaLevelM, footprint, aoGrid, aoU, aoV } = input
   const n = w * h
   // The explorer uses the sampled terrain for both the coastline and relief.
-  const rgba = composeSurface({ ...input, baseM: input.finalM })
+  // A registered coast can enclose dry depressions below the sea datum.
+  const rgba = composeSurface({ ...input, baseM: input.finalM }, true)
   const crownFade = Math.min(1, 0.016 / Math.max(1e-6, footprint * 4))
   const crownCoarseFade = Math.min(1, 0.055 / Math.max(1e-6, footprint * 4))
   const debrisFade = Math.min(1, 0.42 / Math.max(1e-6, footprint * 4))

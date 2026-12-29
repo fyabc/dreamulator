@@ -4,9 +4,15 @@ export interface TerrainWaterRejection {
   failures: string[]
 }
 
+export type WaterMode = 'strict' | 'display' | 'simple'
+
 interface WaterQuality {
-  water_mode?: 'display' | 'simple'
+  water_mode?: Exclude<WaterMode, 'strict'>
   strict_verified?: false
+}
+
+export function waterQualityKey(mode: WaterQuality['water_mode']) {
+  return mode === 'simple' ? 'joint.simple' : mode === 'display' ? 'desk.display' : 'desk.verified'
 }
 
 export interface TerrainWaterRecord extends WaterQuality {
@@ -18,10 +24,14 @@ export interface TerrainWaterRecord extends WaterQuality {
   rejection?: TerrainWaterRejection
 }
 
+export const WINDOW_INDEX_SCHEMA = 'terrain-window-index-v1'
+
 export interface TerrainWaterIndex {
+  schema?: typeof WINDOW_INDEX_SCHEMA
+  grid_id?: string | null
   planet: string
   parent: string
-  windows: Record<string, TerrainWaterRecord>
+  windows: Record<string, TerrainWaterRecord & { bytes?: number; tiles?: string[] }>
 }
 
 export interface TerrainWaterQuery {
@@ -96,10 +106,21 @@ export type TerrainWaterSnapshot = RegisteredWater & ({
 
 export async function readTerrainWaterIndex(url: string, planet: string): Promise<TerrainWaterIndex | null> {
   const response = await fetch(url, { cache: 'no-cache' })
-  if (response.status === 404) return null
+  if (response.status === 204 || response.status === 404) return null
   if (!response.ok) throw new Error(`terrain_water_index_${response.status}`)
   const index: TerrainWaterIndex = await response.json()
-  if (index.planet !== planet || !/^[a-f0-9]{64}$/.test(index.parent) || !index.windows) {
+  if ((index.schema !== undefined && index.schema !== WINDOW_INDEX_SCHEMA) ||
+      index.planet !== planet || !/^[a-f0-9]{64}$/.test(index.parent) || !index.windows) {
+    throw new Error('terrain_water_invalid_index')
+  }
+  return index
+}
+
+// Both regional sheets and published snapshots use the same candidate metadata.
+export async function readRegionCandidates(url: string, planet: string) {
+  const index = await readTerrainWaterIndex(url, planet)
+  if (index?.schema === WINDOW_INDEX_SCHEMA && Object.values(index.windows).some(record =>
+    !Number.isSafeInteger(record.bytes) || !Array.isArray(record.tiles))) {
     throw new Error('terrain_water_invalid_index')
   }
   return index
@@ -112,7 +133,12 @@ export async function readTerrainWaterWindow(
   const response = await fetch(url, { cache: 'no-cache' })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`terrain_water_window_${response.status}`)
-  const payload = await response.blob()
+  return decodeTerrainWaterWindow(await response.blob(), planet, parent, digest, pair, allowFallback, requireStrict)
+}
+
+export async function decodeTerrainWaterWindow(
+  payload: Blob, planet: string, parent: string, digest: string, pair?: string, allowFallback = false, requireStrict = false,
+): Promise<TerrainWaterSnapshot> {
   const { sha256 } = await import('../projects/creationSnapshot')
   if (await sha256(payload) !== digest) throw new Error('terrain_water_corrupt')
   const data: TerrainWaterSnapshot = JSON.parse(await payload.text())

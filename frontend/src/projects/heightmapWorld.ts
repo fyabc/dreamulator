@@ -103,9 +103,7 @@ export function heightmapEbmSource(
   physical?: CatalogBody['physical'],
 ): BrowserEbmSource {
   const co2MoleFraction = atmosphere?.composition?.CO2
-  const greenhouseK = atmosphere?.greenhouse_factor ?? params.greenhouseK
-  const forcing = { axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays,
-    albedo: params.albedo, greenhouse_warming_k: greenhouseK }
+  const forcing = { axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays }
   const radiusEarth = physical?.radius_earth ?? 1
   const gravityMPerS2 = 9.81 * (physical?.mass_earth ?? 1) / radiusEarth ** 2
   const seaLevelPressurePa = 101_325 * (atmosphere?.surface_pressure_atm ?? 1)
@@ -124,18 +122,15 @@ export function heightmapEbmSource(
     periapsisSolarLongitudeDeg: 0,
     epochMeanAnomalyDeg: null,
     legacySubPlanetWarmingK: 0,
-    legacyAlbedoOverride: params.albedo === EARTH_PARAMS.albedo ? null : params.albedo,
-    legacyGreenhouseOverrideK: greenhouseK === EARTH_PARAMS.greenhouseK ? null : greenhouseK,
   }
   return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
     co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
       sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,
       stellar_luminosity_sol: params.luminosity,
       orbital_distance_au: params.distanceAu, orbital_period_days: params.yearDays, variable_lapse_rate: params.variableLapse,
-      axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays, albedo: params.albedo,
+      axial_tilt_deg: params.tiltDeg, rotation_period_days: params.rotationDays,
       radius_km: climateInput.radiusM / 1000, gravity_m_s2: gravityMPerS2,
-      surface_pressure_hpa: seaLevelPressurePa / 100,
-      greenhouse_warming_K: greenhouseK } }
+      surface_pressure_hpa: seaLevelPressurePa / 100 } }
 }
 
 export async function readHeightmapInput(blob: Blob, name: string): Promise<HeightmapInput> {
@@ -461,15 +456,19 @@ async function worldFiles(world: HeightmapWorld) {
     layers: Object.fromEntries(worldLayers
       .map(layer => [layer, { engine: layer, configured: ['astronomy', 'geological'].includes(layer) }])),
   })
+  const system = __EARTHLIKE_SYSTEM__
+  const primary = system.stars[0]
   put('layers/astronomy/input/stellar.yaml', {
-    name: title,
-    stars: [{ id: star, name: 'Primary', spectral_class: 'G2', luminosity_class: 'V', luminosity: params.luminosity }],
-    orbits: [{ body_id: heightmapPlanet, parent_id: star, semi_major_axis_au: params.distanceAu, eccentricity: 0 }],
+    ...system, name: title,
+    stars: [{ ...primary, id: star, name: 'Primary', luminosity: params.luminosity,
+      radius: params.luminosity === primary.luminosity ? primary.radius : undefined }],
+    orbits: [{ ...system.orbits[0], body_id: heightmapPlanet, parent_id: star, semi_major_axis_au: params.distanceAu }],
+    bodies: [{ ...system.bodies[0], id: heightmapPlanet, name: title }],
   })
   put(`${geologicalInput}/planets.yaml`, { planets: [{
-    id: heightmapPlanet, name: title, orbits: star, planet_type: 'terrestrial', mass: 1, radius: 1,
+    // The imported raster supplies the coastline, not the procedural ocean coverage target.
+    ...__EARTHLIKE_PLANET__, hydrosphere: undefined, id: heightmapPlanet, name: title, orbits: star,
     rotation_period_days: params.rotationDays, axial_tilt_deg: params.tiltDeg, albedo: params.albedo,
-    atmosphere: { ...__EARTHLIKE_ATMOSPHERE__, greenhouse_factor: params.greenhouseK },
   }] })
   put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed })
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {

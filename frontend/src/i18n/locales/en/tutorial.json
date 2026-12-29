@@ -6,75 +6,81 @@
   "exit": "Exit tutorial",
   "locate": "Find control",
   "openStep": "Return to this step",
-  "openOverview": "Open world overview",
   "openData": "Open World data",
   "close": "Close",
   "complete": "Tutorial complete",
   "chapterCount": "Part {{chapter}} of {{total}}",
   "chapters": {
-    "local": {
-      "1": "Import and build a world",
-      "2": "Explore the map and climate",
-      "3": "Refine a region",
-      "4": "Back up the whole world"
-    },
-    "browser": {
-      "1": "Import and build a browser world",
-      "2": "Explore the map and climate",
-      "3": "Refine a region",
-      "4": "Back up the whole world"
-    }
+    "1": "Choose a starting map",
+    "2": "Build your world",
+    "3": "Explore the map",
+    "4": "Export map layers",
+    "5": "Back up and restore"
   },
   "return": {
     "default": "Your progress is saved. Return to this step whenever you’re ready.",
-    "backup": "The refined result is saved in the world. Return to World data to download a backup."
+    "backup": "Map layers are for drawing. Open World data to save a full backup for use on another device."
   },
   "hint": {
-    "source": "Choose a land mask or heightmap, or start with the Earth sample.",
-    "upload": "Upload a global map or use the Earth sample. For a mask, check which color represents land.",
-    "configure": "Check the elevations for pure black and white and the sea level. Name and save your world.",
-    "configureBrowser": "Check the elevation range, name the world, and save it in this browser. The full pipeline build (astronomy, terrain, climate, ecology, and civilization) and terrain refinement run in this browser; climate branches and official branch management need the local app.",
-    "parameters": "Open Edit parameters in the world's sidebar, then check the grid size under Terrain.",
-    "parametersMenu": "Open the menu and find Edit parameters under the current world.",
-    "build": "The default is 200,000 spherical cells. Save any changes before selecting Build.",
-    "building": "Wait for the layers to finish building before opening the map. You can leave this page in the meantime.",
-    "browserBuild": "Select Build. The browser runs the pipeline and saves every layer's results; keep the page open while it runs.",
-    "map": "Your world is built. Open the global map to inspect its layers.",
-    "monthly": "Choose Monthly, then select a bar to view that month. On phones, expand Cells and statistics at the bottom first.",
-    "climate": "Open the Lab from the map toolbar. Edit settings in their groups if needed, then click Start. Open Region refinement when ready.",
-    "region": "Open Region refinement in the top bar and pick a place to inspect in greater detail.",
-    "regionForm": "Set a centre and side length, then choose Move to selection. With the Earth sample, choose Use sample to fill 24.1° N, 121.45° E and a 60 km side automatically.",
-    "regionOpen": "Open the regional map. Use the source switch in its top bar for truth, conditioning or the 90m/30m refined tiers; refinement uses this source elevation and the current climate.",
-    "regionTools": "Choose Refine terrain at the upper right to see the device and refinement options.",
-    "refine": "Expand Refinement settings and check the method, output tier and scale.",
-    "browserRefine": "Expand Refinement settings and check the method, output tier and scale.",
-    "refineRun": "Choose redraw from the input field or Blend, check the output tier, then start refinement. The first run may need to prepare the model.",
-    "browserRefineRun": "Check the method and output tier, then select Start refinement. If Method shows Choose, pick Redraw from the input field or Blend first; for a larger selection, switching the output tier to 90m is much faster. This needs a WebGPU browser; the first run downloads the terrain model and only the selected region is processed.",
-    "browserSave": "When refinement finishes, select Save result to store it back in the world.",
-    "refining": "The terrain tools show progress and let you cancel. On success, the result is saved as a region pack.",
-    "regionResult": "The region pack is saved. Open the result to compare the original and refined terrain.",
-    "backup": "Download the world backup. It includes settings, layers, branches and saved region packs.",
-    "snapshot": "Download the world backup. It includes settings, layers, branches and saved region packs.",
-    "browserMap": "Open the global map to inspect the imported elevation and the built layers.",
-    "browserBackup": "Choose Download world backup. On another device, select Import world backup in Worlds.",
-    "done": "The download has started. Your work stays where you saved it. Keep exploring, or restart the tutorial from Help.",
-    "temperature": "Open Layers, expand Climate and choose Temperature.",
-    "climateBrowser": "Open the Lab from the map toolbar to run and save a quick climate trial. A built browser world can refine directly; an unbuilt world needs a saved trial opened before region refinement."
+    "source": "Try Islands and Bays, or upload a heightmap or a black-and-white outline.",
+    "upload": "Choose “Use Islands and Bays” or upload your own heightmap or black-and-white outline.",
+    "configure": "Name your world, check the grid and save. Try 50,000 cells first.",
+    "configureBrowser": "Name your world, check the grid and save in this browser. Try 50,000 cells first.",
+    "build": "Check the cell count and choose Build to simulate climate, ecology and settlements.",
+    "browserBuild": "Choose Build to simulate climate, ecology and settlements. Keep this page open.",
+    "building": "Building your world. Wait for all layers to finish before opening the map.",
+    "browserBuilding": "Building and saving your world in the browser. Keep this page open until it finishes.",
+    "map": "Open the map and find the coastline you saw in the preview.",
+    "browserMap": "Your world is saved in this browser. Open the map and find the coastline from the preview.",
+    "explore": "Choose Temperature under Climate to compare the coast and interior. Explore vegetation and settlements, or go straight to export.",
+    "openLayers": "Open Layers to compare temperatures along the coast and inland.",
+    "parameters": "Toggle Edit parameters to return to the map layers.",
+    "parametersMenu": "Close the parameters panel and open the map layers.",
+    "export": "Open Map tools and export multiple layers as a ZIP.",
+    "mapTools": "Open Map tools at the top right and choose Export map.",
+    "exportMap": "Choose Export map and select at least two layers to download a ZIP for your image editor.",
+    "backup": "Download a world backup to keep an editable copy.",
+    "browserBackup": "Download the world backup. Keep it before changing browsers, devices or site addresses.",
+    "snapshot": "Download a world backup and check that it finished in your browser.",
+    "confirm": "Check your downloads for the completed backup. If it failed or was canceled, download it again.",
+    "done": "Use the ZIP for drawing. To switch sites, browsers or devices, choose Import world backup in Worlds and select your backup.",
+    "backupOnly": "Map export was skipped. After changing sites, browsers or devices, choose Import world backup in Worlds.",
+    "localDone": "Use the ZIP for drawing. To restore a local snapshot, run this in the project directory with the actual download path.",
+    "localOnly": "Map export was skipped. Run this from the project directory with your download path to restore the local snapshot.",
+    "preview": "Check the coast and elevations against your image. Once the sea level looks right, name your world.",
+    "samplePreview": "Find the islands south of the continent on the left. The elevation scale is set. Name your world when ready.",
+    "outlinePreview": "Check the coastline. If land and sea are reversed, swap black and white in the outline settings before naming your world.",
+    "saveWorld": "Save your world. If Save is disabled, enter a name and check your settings first."
   },
   "previous": "Previous",
   "next": "Next",
   "finish": "Finish",
   "stepCount": "Step {{current}} of {{total}}",
   "topics": {
+    "closeLayers": "Close the Layers drawer to see Cells and statistics below the map.",
+    "checking": "Checking available refinement data. Please wait.",
+    "repoFailed": "The repository could not load. Retry in the panel or go back a step.",
+    "showDevice": "Check the available compute devices here. On a narrow screen or unsupported device, use a compatible desktop for 90 m or 30 m refinement. Continue to the repository.",
+    "showDetails": "Expand Cells and statistics at the bottom to view population and water supply for settlement {{key}}.",
+    "repoVisible": "The repository lists saved tiles by resolution. It may be empty before your first refinement.",
+    "showRefinement": "Expand the highlighted controls to see the method and resolution. You do not need to start a run.",
+    "showSettlements": "Open Layers and expand Civilization to find settlement symbols and filters.",
+    "failed": "Could not load the example. Check your connection or return to Help.",
+    "loading": "Finding an available example…",
+    "noMap": "This example has no map. Return to Help or retry later.",
+    "noBranch": "No Earth branch is available. Return to Help or retry later.",
+    "noPlace": "No settlement with valid coordinates matches the available map. Return to Help or retry after the world is updated.",
+    "retry": "Retry",
+    "back": "Back to help",
     "start": "Start",
     "complete": "This topic tutorial is complete. Keep exploring, or reopen another topic from Help.",
     "settlements": {
-      "title": "Settlements and deep links",
+      "title": "Find and share settlements",
       "summary": "Open the settlement layer, learn the tiers, function filters and labels, then jump straight to one settlement with a link.",
       "steps": {
-        "layer": "Open Layers and find Settlements under Civilization. Marker size and shape show the tier. Adjust opacity with the slider.",
-        "filters": "Under the settlement layer, choose the minimum shown tier, filter by administration, port, agriculture and mining, and turn on Labels. These settings are shared by the 2D map, globe and region map.",
-        "deepLink": "A settlement parameter in the link selects and centres that settlement. Clicking a marker also updates the address bar, and the right panel shows population, water source, hinterland and supported population."
+        "layer": "Find Settlements under Civilization. Marker size and shape indicate settlement tier.",
+        "filters": "Try searching by name, changing the tier or showing labels. The next step locates a settlement.",
+        "deepLink": "Settlement {{key}} is selected. Check population and water supply. Copy the URL to share this location."
       }
     },
     "layers": {
@@ -89,37 +95,62 @@
     },
     "branches": {
       "title": "Branches and parameters",
-      "summary": "Understand what branches do, edit inputs in the parameter panel, and keep a comparison direction with Save as branch.",
+      "summary": "Inspect world parameters and compare alternative settings using branches.",
       "steps": {
         "context": "The branch selector in the world bar switches between the current parent world and its branches. A branch forks at one layer; later layers follow the branch and earlier layers are inherited from upstream.",
-        "parameters": "Open Edit parameters from the sidebar and inspect the Astronomy, Terrain and Climate groups. The panel marks editable, inherited, read-only reference, earlier-layer fork and not-set states; save changes with Save parameters at the top of the panel.",
+        "parameters": "Review astronomy, terrain and climate inputs. Open Parameter sources to see the configuration. No edits are needed.",
         "saveAsBranch": "To keep a comparison set of inputs, choose Save as branch in the top bar. The dialog lists current drafts and starts the new branch at the earliest affected layer; in the local app the parameter drafts are written into the new branch.",
         "saveAsBranchBrowser": "Published worlds on the static site are read-only, so Save as branch is not available here. Create a browser world under New world, then edit and save its inputs under Edit parameters.",
-        "existingBranch": "Switch to the Earth climate-dev branch and open Edit parameters to see inherited upstream values and fork-layer restrictions. Returning to the base world keeps its values; branch changes affect only that branch and its downstream layers.",
-        "existingBranchBrowser": "Switch to the Earth climate-dev branch and open Edit parameters to see the inherited state and read-only notices preserved on the static site. To edit inputs, create your own browser world."
+        "existingBranch": "You are viewing the {{branch}} branch of Earth. Inputs before the fork are inherited from the parent.",
+        "existingBranchBrowser": "This is the {{branch}} branch of Earth. Published inputs are read-only. Create a browser world to edit your own inputs."
       }
     },
     "refinement": {
       "title": "Region refinement and repository",
-      "summary": "Select a region on the global map, learn the precision tiers on the region map, refine terrain and inspect the global refinement repository.",
+      "summary": "Inspect the area around a settlement, refinement options and the repository. No model run is required.",
       "steps": {
-        "selection": "Choose Region refinement in the top bar of the global map, enter the centre latitude and longitude and the side length, or choose Use sample to fill a centre and 60 km side automatically, then choose Move to selection. Once the frame is placed, choose View region to open the region map.",
-        "open": "The source switch in the region map top bar selects the precision tier: truth, conditioning or saved 90m/30m refined tiles. Choose Refine terrain at the upper right to open the refinement panel.",
-        "refine": "Expand Refinement settings, choose a method (redraw from the input field or blend) and an output tier, then start refinement. Switching the output tier to 90m is much faster for a larger selection; Start refinement stays disabled while the method is unset. The local app uses the local graphics card; the static site runs browser refinement, which needs WebGPU and downloads the model on first use.",
-        "repo": "Choose Global refinement repo in the top bar to inspect tile and conditioning status by tier. Stale tiles are marked on the Tiles tab and cannot be jumped to; clear stale tiles there or rebuild conditioning on the Conditioning tab."
+        "selection": "The selection surrounds settlement {{key}}. Open the region or choose Next to continue.",
+        "open": "Check the map source and resolution. Next opens refinement settings without starting a job.",
+        "refine": "Inspect the method and resolution. Try 90 m for a first pass or 30 m for more detail. Choose Next without running a job.",
+        "repo": "Open the global refinement repository under More to inspect tiles by resolution. It may be empty before the first run."
       }
     },
     "explorer": {
       "title": "Explorer and sky view",
       "summary": "Move across space, orbit and ground scales in the seamless explorer, then open the sky view to observe the same world's sky.",
       "steps": {
-        "explore": "The explorer uses one continuous camera across space, orbit, flight and ground. Scroll to zoom and drag to turn; the toolbar offers First person, Orbit, Land, Place info, Sky time and Refinement repo as the scale changes.",
-        "exploreTools": "In orbit or flight mode choose Land to reach the ground. Place info shows terrain and climate at the current place, Sky time sets the sky instant, and Refinement repo lists refined tiles you can jump to.",
-        "sky": "The sky view shows the sky from the current observer. Drag to turn and scroll to zoom; the Observer and Display dialogs at the upper left adjust location, coordinate grids, constellation culture and panels.",
-        "skyPanels": "Click a star or solar-system body to open its info panel. The Rise/set almanac and Below horizon panels list rise and set times and bodies below the horizon. Observation parameters stay in the address bar so the same sky can be shared."
+        "explore": "Start near settlement {{key}}. Zoom and drag to see how terrain changes from the surface to a distant view.",
+        "exploreTools": "Use Place info to inspect terrain and climate, or Sky time to change the light. Next opens the sky over the example location.",
+        "sky": "See the sky from the same example location. Drag to look around and scroll to zoom. Check the coordinates under Observer.",
+        "skyPanels": "Compare rise and set times in the almanac. Copy the URL to share this observing location."
       }
     }
   },
   "minimize": "Minimize",
-  "dragHint": "Drag the title to move the tutorial panel"
+  "dragHint": "Drag the title to move the tutorial panel",
+  "goExport": "Export layers",
+  "skipExport": "Skip export",
+  "confirmBackup": "I have the backup",
+  "restore": "Find import",
+  "sample": {
+    "use": "Use Islands and Bays",
+    "mapping": "Sample heightmap · 2K · 16-bit",
+    "save": "Save heightmap",
+    "outline": "Save outline",
+    "calibrated": "The original elevation scale preserves mountain heights and ocean depths. Sea level is 0 m.",
+    "edited": "You changed the sample mapping. Check the coastline and elevation range.",
+    "adjust": "Adjust elevation mapping",
+    "hide": "Hide elevation mapping",
+    "restore": "Restore sample mapping",
+    "error": "Could not load the sample heightmap. Retry or select your own image."
+  },
+  "zip": {
+    "hint": "Select two or more layers for a ZIP of matching PNGs. Start with terrain and transparent coastlines, then add settlements or roads.",
+    "choose": "Select terrain and coasts",
+    "sent": "Check your downloads for the layer ZIP. If it is missing, download it again.",
+    "confirm": "I have the ZIP",
+    "retry": "Download ZIP again ({{count}} layers)"
+  },
+  "goName": "Name world",
+  "goSave": "Find Save"
 }

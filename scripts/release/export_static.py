@@ -91,6 +91,7 @@ from dreamulator.map.td_world_source import (  # noqa: E402
     terrain_packet,
 )
 from dreamulator.models.planet import Planet  # noqa: E402
+from dreamulator.parameter_lab import read_lab  # noqa: E402
 from dreamulator.planet_catalog import geological_planets  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
@@ -234,7 +235,14 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         settings = _static_world_parameters(settings)
     except (FileNotFoundError, ValueError, yaml.YAMLError):
         settings = WorldParameters(reuses_mesh=False, read_only="published")
-    result["world-parameters"] = settings.model_dump()
+    public_settings = settings.model_dump()
+    if settings.planet is not None:
+        lab = read_lab(world_dir, branch, settings.planet.id, read_only=True)
+        public_settings["planet"]["composition"] = lab["composition"]
+        public_settings["planet"]["registered"] = {
+            item["id"]: item["value"] for item in lab["parameters"] if item["value"] is not None
+        }
+    result["world-parameters"] = public_settings
 
     # Build plan snapshot: the static site renders the same read-only layer
     # strip as the local app from this file; build actions stay local-only.
@@ -249,6 +257,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     render_context = doc_render.load_render_context(world_dir, branch)
 
     # 1. Stellar system (input + derived merged)
+    # The stellar editor reads authored constraints here. Keep computed fields nested.
     stellar_input = resolver.load_layer_yaml("astronomy", "stellar.yaml")
     if stellar_input and isinstance(stellar_input, dict):
         stellar = dict(stellar_input)
@@ -265,6 +274,10 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
                         if star_id and star_id in derived_by_id:
                             star["derived"] = derived_by_id[star_id]
 
+        from dreamulator.stellar_parameters import orbit_bodies
+
+        planets_data = resolver.load_layer_yaml("geological", "planets.yaml")
+        stellar["orbit_bodies"] = orbit_bodies(stellar, planets_data)
         result["stellar"] = stellar
 
         # Normalize bodies (moons, asteroids) to planet-compatible format
@@ -272,7 +285,6 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         if bodies:
             from dreamulator.models.stellar import overlay_planet_physicals
 
-            planets_data = resolver.load_layer_yaml("geological", "planets.yaml")
             if isinstance(planets_data, dict) and isinstance(planets_data.get("planets"), list):
                 overlay_planet_physicals(bodies, planets_data["planets"])
             orbit_lookup = {o["body_id"]: o for o in stellar.get("orbits", []) if "body_id" in o}
@@ -343,7 +355,9 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         try:
             with settlements_path.open("r", encoding="utf-8") as handle:
                 settlements = json.load(handle)
-                result["settlements"] = settlements
+                from dreamulator.engine.civilization_water import with_water_status
+
+                result["settlements"] = with_water_status(settlements, world_dir, branch)
         except (OSError, ValueError):
             pass
 
@@ -501,16 +515,24 @@ def _export_water_windows(directory: Path, windows: dict[str, bytes]) -> None:
         index.unlink(missing_ok=True)
     else:
         payload = windows["windows/index.json"]
-        for revision, record in json.loads(payload).get("windows", {}).items():
+        catalog = json.loads(payload)
+        for revision, record in catalog.get("windows", {}).items():
             if "rejection" in record or "pair" in record or "requested_tier" in record:
-                snapshot = json.loads(windows[f"windows/{revision}.json"])
+                body = windows[f"windows/{revision}.json"]
+                snapshot = json.loads(body)
+                if "bytes" in record and (
+                    record["bytes"] != len(body)
+                    or record.get("tiles") != sorted(snapshot["tiles"])
+                    or catalog.get("grid_id") != snapshot["grid"].get("grid_id")
+                ):
+                    raise ValueError("Mismatched window index")
                 if snapshot.get("schema") == "terrain-water-cube-v1":
                     from dreamulator.map.water_snapshot import WaterSnapshot
 
                     WaterSnapshot(
                         windows[f"windows/{revision}.json"],
                         revision=revision,
-                        parent=json.loads(payload)["parent"],
+                        parent=catalog["parent"],
                     ).registered_view()
                     if any(
                         snapshot.get(key) != record.get(key)
@@ -694,6 +716,47 @@ def _monthly_fields(path: Path | None) -> list[str] | None:
     return sorted(fields)
 
 
+def _export_region_assets(
+    manager: MapManager,
+    planet: str,
+    directory: Path,
+    *,
+    release: bool,
+    pins: dict[str, tuple[str, str]],
+) -> bool:
+    """Install complete sheets first. Update the window index last and drop stale LODs."""
+    from featured_windows import DIRECTORY, products, read_bundle
+
+    from dreamulator.map.published_terrain import published_windows
+
+    scope = manager.world_dir
+    if manager.branch:
+        scope = scope / "branches" / manager.branch
+    source = scope / "maps" / planet
+    written: set[str] = set()
+    if release or ((source / DIRECTORY).is_dir() and not (source / "refinement").exists()):
+        windows, files = read_bundle(source, pins)
+        for name, path in files.items():
+            _write_map_copy(path, directory / name, None)
+            written.add(name)
+    else:
+        windows = published_windows(manager, planet)
+        for key, payload in windows.items():
+            if key == "windows/index.json":
+                continue
+            digest = Path(key).stem
+            for name, body in products(
+                manager, planet, digest, payload, json.loads(payload), written
+            ):
+                _write_map_bytes(body, directory / name, None)
+    _export_water_windows(directory / "windows", windows)
+    for folder in ("ground", "overview", "sheets", "flights"):
+        for path in (directory / folder).glob("*.msgpack"):
+            if f"{folder}/{path.name}" not in written:
+                path.unlink()
+    return bool(windows)
+
+
 def _export_map_data(
     world_dir: Path,
     maps_out_dir: Path,
@@ -703,6 +766,7 @@ def _export_map_data(
     has_network: bool = False,
     has_shipping: bool = False,
     has_naming_regions: bool = False,
+    release: bool = False,
 ) -> list[str]:
     """Export map data for a world or branch.
 
@@ -736,13 +800,19 @@ def _export_map_data(
     from dreamulator.map.published_terrain import (
         PYRAMID_DIRECTORY,
         published_terrain,
-        published_windows,
     )
     from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
     from dreamulator.map.terrain_preview import published_preview
 
     manager = MapManager(world_dir, branch)
     planets_with_maps = manager.list_planets_with_maps()
+    pins = {}
+    if release:
+        from featured_windows import city_pins
+
+        pins = city_pins(world_dir / "branches" / branch if branch else world_dir)
+        if pins.keys() - set(planets_with_maps):
+            raise ValueError("Missing map for a featured city")
     # Branch files omitted because they equal the root copy, as
     # ``<planet>/<filename>``.  Written to maps/shared.json so the static
     # client fetches the root file directly (no 404 round trip).
@@ -918,7 +988,7 @@ def _export_map_data(
                         _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
                         meta["cloud_atlas"] = atlas_metadata()
                 terrain_dir = planet_out / PYRAMID_DIRECTORY
-                terrain = published_terrain(manager, planet_id)
+                terrain = None if release else published_terrain(manager, planet_id)
                 if terrain is not None:
                     for asset in terrain.assets:
                         _write_map_copy(terrain.root / asset, terrain_dir / asset, None)
@@ -927,12 +997,15 @@ def _export_map_data(
                 else:
                     (terrain_dir / "native.json").unlink(missing_ok=True)
                     shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
-                _export_water_windows(
-                    terrain_dir / "windows", published_windows(manager, planet_id)
-                )
+                if _export_region_assets(
+                    manager, planet_id, terrain_dir, release=release, pins=pins.pop(planet_id, {})
+                ):
+                    meta["region_sheets"] = True
+                    meta["flight_sheets"] = True
                 shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
-                for asset, path in published_preview(manager, planet_id).items():
-                    _write_map_copy(path, terrain_dir / asset, None)
+                if not release:
+                    for asset, path in published_preview(manager, planet_id).items():
+                        _write_map_copy(path, terrain_dir / asset, None)
                 for empty in (terrain_dir / "windows", terrain_dir):
                     if empty.is_dir() and not any(empty.iterdir()):
                         empty.rmdir()
@@ -1012,6 +1085,8 @@ def _export_map_data(
     # Write maps index (always, even when empty — the frontend's branch→root
     # fallback requests this path and a missing file is pure 404 noise)
     maps_out_dir.mkdir(parents=True, exist_ok=True)
+    if pins:
+        raise ValueError(f"Missing map metadata for featured cities: {sorted(pins)}")
     with maps_out_dir.joinpath("maps.json").open("w", encoding="utf-8") as f:
         json.dump(planets_with_maps, f, ensure_ascii=False)
 
@@ -1247,6 +1322,11 @@ def main() -> None:
         default=None,
         help="Specific worlds to export (default: all)",
     )
+    parser.add_argument(
+        "--release",
+        action="store_true",
+        help="Use only packaged featured windows and require every city pin to resolve.",
+    )
     args = parser.parse_args()
 
     import os
@@ -1325,6 +1405,7 @@ def main() -> None:
         map_planets = _export_map_data(
             world_dir,
             maps_out_dir,
+            release=args.release,
             has_shipping=bool((data.get("shipping") or {}).get("routes")),
             has_network=bool(data.get("roads") and data.get("districts")),
             has_naming_regions=bool(
@@ -1369,6 +1450,7 @@ def main() -> None:
                 branch_map_planets = _export_map_data(
                     world_dir,
                     branch_maps_out,
+                    release=args.release,
                     branch=branch_name,
                     root_maps_out=maps_out_dir,
                     has_shipping=bool((branch_data.get("shipping") or {}).get("routes")),

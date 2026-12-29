@@ -30,6 +30,7 @@ export default function TerrainCompute({ browser, local, jobs, selectionKey, onB
   const devices = useTerrainDevices({ local: !!local, browser: !!browser })
   const { selection, backend, select } = useComputeChoice('terrain', devices.backends)
   const runnable = !!browser || !!local
+  const checking = desktopLayout && devices.views.some(view => view.pending)
   // The chooser sits in the form's top row, right after the start button; without
   // a runnable form it stands alone.
   const backendSelect = <ComputeBackendSelect title={devices.backends.length > 1 ? t('backend.title') : t('title')} backends={devices.views}
@@ -48,7 +49,7 @@ export default function TerrainCompute({ browser, local, jobs, selectionKey, onB
           const status = devices.backends.find(item => item.id === backend.id)?.status
           return status && 'device' in status ? status.device : null
         })()} />
-      : backendSelect}
+      : <div data-tutorial-anchor={checking ? 'regionChecking' : 'regionDevice'}>{backendSelect}</div>}
   </div>
 }
 

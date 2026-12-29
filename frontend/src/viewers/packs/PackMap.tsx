@@ -39,7 +39,10 @@ import {
 import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
 
+import { usePackBrowse, useRiverPick, type Browse } from './usePackBrowse'
+
 interface PackMapProps {
+  browse?: Browse
   window: PackWindow
   /**
    * Base image URL, or null while loading. `window` is where the picture is
@@ -108,6 +111,8 @@ function riverWeight(flow: number, flowMax: number): number {
 /** Non-perennial dash (px) — the carto pattern scaled for the screen. */
 const RIVER_DASH = '8 1.6 1.2 1.6 1.2 1.6'
 
+const canTouch = () => globalThis.matchMedia?.('(pointer:coarse)').matches
+
 function boundsOf(w: PackWindow): L.LatLngBounds {
   return L.latLngBounds(
     [-w.extentKmY / 2, -w.extentKmX / 2],
@@ -146,6 +151,7 @@ export interface PackMapControl {
 }
 
 export default function PackMap({
+  browse,
   window,
   base,
   context,
@@ -153,7 +159,7 @@ export default function PackMap({
   controlRef,
   loading,
   initialLoading,
-  rivers,
+  rivers: probeRivers,
   riverOpacity = 1,
   graticuleOpacity,
   tileCoverage,
@@ -267,6 +273,7 @@ export default function PackMap({
   const pending = loading || (!!url && painted !== url)
   const [fullArea, setFullArea] = useState(false)
 
+  const browsing = !!browse
   // Init once (survives StrictMode double-mount via the cleanup).
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -280,6 +287,7 @@ export default function PackMap({
       zoomSnap: 0,
       zoomDelta: 0.5,
       preferCanvas: true,
+      ...(browsing && { inertiaMaxSpeed: 800, inertiaDeceleration: 4000 }),
     })
     mapRef.current.createPane('region-context').style.zIndex = '200'
     mapRef.current.createPane('region-boundary').style.zIndex = '410'
@@ -301,8 +309,9 @@ export default function PackMap({
       graticuleRef.current = null
       pinRef.current = null
     }
-  }, [])
+  }, [browsing])
 
+  const editing = browse?.editing ?? true
   // Pointer events — rebound whenever the window (pack) changes so the
   // km → degrees conversion always uses the current geometry.
   useEffect(() => {
@@ -311,23 +320,27 @@ export default function PackMap({
     const bounds = boundsOf(window)
     const container = map.getContainer()
     let frame = 0
-    let pending: L.LatLng | null = null
+    let pending: L.Point | null = null
     let touch = false
-    const point = (latlng: L.LatLng) => bounds.contains(latlng) ? kmToLonLat(latlng.lng, latlng.lat, window) : null
-    const move = (event: PointerEvent) => {
-      if (event.pointerType === 'touch' || event.buttons) return
-      pending = event.target instanceof Element && event.target.closest('.leaflet-control') ? null : map.mouseEventToLatLng(event)
+    const point = (latlng: L.LatLng) => browsing || bounds.contains(latlng) ? kmToLonLat(latlng.lng, latlng.lat, window) : null
+    const refresh = () => {
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0
-        hoverRef.current(pending ? point(pending) : null)
+        hoverRef.current(pending ? point(map.containerPointToLatLng(pending)) : null)
       })
     }
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      pending = event.target instanceof Element && event.target.closest('.leaflet-control') ? null : map.mouseEventToContainerPoint(event)
+      if (!event.buttons) refresh()
+    }
+    if (browsing) map.on('moveend', refresh)
     const lock = (event: L.LeafletMouseEvent) => {
       const location = point(event.latlng)
       if (location) lockRef.current(location)
     }
     const pointerDown = (event: PointerEvent) => { touch = event.pointerType === 'touch' || event.pointerType === 'pen' }
-    const click = (event: L.LeafletMouseEvent) => { if (touch) lock(event) }
+    const click = (event: L.LeafletMouseEvent) => { if (!browsing && touch) lock(event) }
     const leave = () => {
       pending = null
       cancelAnimationFrame(frame)
@@ -338,21 +351,22 @@ export default function PackMap({
     container.addEventListener('pointermove', move, true)
     container.addEventListener('pointerleave', leave)
     map.on('click', click)
-    map.on('dblclick', lock)
+    if (!browsing) map.on('dblclick', lock)
     return () => {
       cancelAnimationFrame(frame)
+      if (browsing) map.off('moveend', refresh)
       container.removeEventListener('pointerdown', pointerDown)
       container.removeEventListener('pointermove', move, true)
       container.removeEventListener('pointerleave', leave)
       map.off('click', click)
       map.off('dblclick', lock)
     }
-  }, [window])
+  }, [window, browsing])
 
   // The surround is expected to cover three times the current selection,
   // whichever selection its picture was last sampled for. Its identity follows
   // the selection only, so that the framing does not rerun on every render.
-  const hasSurround = context !== null
+  const hasSurround = browsing || context != null
   const contextWindow = useMemo(() => hasSurround ? regionContextWindow(window) : null, [hasSurround, window])
   const frameAction: FrameAction = contextWindow ? 'context' : fullArea ? 'fill' : 'fit'
   const hasBase = base !== null
@@ -370,7 +384,7 @@ export default function PackMap({
     const previous = previousView.current
     let from = previous && contextWindow && !sameWindow(previous.window, window)
       ? viewInFrame(previous, window) : null
-    if (framingRef.current?.window !== window) framingRef.current = { window, mode: 'default' }
+    if (framingRef.current?.window !== window || browsing && editing) framingRef.current = { window, mode: 'default' }
     const framing = framingRef.current
     let applyingFrame = false
     const useCustomFrame = () => {
@@ -397,7 +411,7 @@ export default function PackMap({
         cancelAnimationFrame(animation)
         stopGlide.current = null
         applyingFrame = false
-        map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
+        if (!browsing) map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
         map.setMinZoom(minZoom)
         reportScale()
       }
@@ -414,8 +428,8 @@ export default function PackMap({
       const { clientWidth, clientHeight } = container
       if (!clientWidth || !clientHeight) return
       const zooms = regionFrameZooms(window, clientWidth, clientHeight)
-      const contextZoom = contextWindow ? zooms.fit - 0.5 : zooms.fill
-      const minZoom = contextWindow
+      const contextZoom = browsing && !editing ? zooms.fill + .04 : contextWindow ? zooms.fit - 0.5 : zooms.fill
+      const minZoom = browsing ? Math.log2(Math.min(clientWidth,clientHeight)/Math.min(window.radiusKm*2,6000)) : contextWindow
         ? Math.min(contextZoom, regionFrameZooms(contextWindow, clientWidth, clientHeight).fill) : zooms.fit
       applyingFrame = true
       map.invalidateSize({ animate: false })
@@ -434,7 +448,7 @@ export default function PackMap({
       applyingFrame = false
       reportScale()
     }
-    map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
+    if (!browsing) map.setMaxBounds(contextWindow ? boundsOf(contextWindow) : bounds)
     applyFrame()
     changeFrame.current = (showFullArea) => {
       framing.mode = showFullArea ? 'fit' : 'default'
@@ -467,7 +481,10 @@ export default function PackMap({
         // The map is already gone when the whole view unmounts.
       }
     }
-  }, [window, contextWindow])
+  }, [window, contextWindow, browsing, editing])
+  usePackBrowse(mapRef, window, browse)
+  useRiverPick(mapRef, window, browse?.reduced ? null : probeRivers, browse, onLockPoint)
+  const rivers = probeRivers && (browse?.chartRivers ?? (browse?.reduced ? null : probeRivers))
 
   // Reset button: back to the default centre and zoom, like a fresh load.
   useEffect(() => {
@@ -482,7 +499,7 @@ export default function PackMap({
     const map = mapRef.current
     if (!map) return
     const shown = contextLayerRef.current
-    if (!context) {
+    if (!context || browsing) {
       shown?.overlay.remove()
       contextLayerRef.current = null
       return
@@ -497,29 +514,62 @@ export default function PackMap({
     overlay.on('error', () => { overlay.remove(); if (contextLayerRef.current?.overlay === overlay) contextLayerRef.current = null })
     contextLayerRef.current = { overlay, key: context.url }
     overlay.addTo(map)
-  }, [context, window])
+  }, [context, window, browsing])
 
   // The selection's dashed boundary always follows the current selection.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !context) return
+    if (!map || (!browsing && !context) || !editing || (browsing && canTouch())) return
     const bounds = boundsOf(window)
     const group = L.layerGroup([
       L.rectangle(bounds, { pane: 'region-boundary', color: '#071521', weight: 3, fill: false, interactive: false }),
       L.rectangle(bounds, { pane: 'region-boundary', color: '#e2f5ff', weight: 1.5, dashArray: '6 5', fill: false, interactive: false }),
     ]).addTo(map)
     return () => { group.remove() }
-  }, [context, window])
+  }, [context, window, editing])
 
   // Selection frame: its border moves the selection, its corners resize it.
   // While a refinement runs the frame is withdrawn; the boundary stays drawn.
+  const canEdit = !!onSelectionChange
   const selectionChange = useRef(onSelectionChange)
   selectionChange.current = onSelectionChange
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !context || !onSelectionChange || selectionLocked) return
+    if (!map || (!browsing && !context) || !canEdit || selectionLocked) return
+    if (browsing && canTouch()) {
+      // The map moves underneath the touch frame. Commit only on a deliberate gesture.
+      const box = L.DomUtil.create('div', 'rd-touch-box', map.getContainer())
+      const resize = () => {
+        const size = map.getSize()
+        const zoom = regionFrameZooms(window, size.x, size.y).fit - .5
+        box.style.width = window.extentKmX * 2 ** zoom + 'px'
+        box.style.height = window.extentKmY * 2 ** zoom + 'px'
+      }
+      resize()
+      let user = false
+      const touched = () => { user = true }
+      const apply = () => {
+        if (!user) return
+        user = false
+        const p = map.getCenter()
+        const next = kmToLonLat(p.lng,p.lat,window)
+        const k = 2 ** -map.getZoom()
+        const spanKm = parseFloat(box.style.width) * k
+        const spanKmY = parseFloat(box.style.height) * k
+        if (Math.min(spanKm,spanKmY)<.1 || Math.max(spanKm,spanKmY)>=Math.PI*window.radiusKm) return
+        selectionChange.current?.({...next,spanKm,spanKmY})
+      }
+      const node = map.getContainer()
+      node.addEventListener('touchmove', touched, { passive:true })
+      map.on('moveend',apply).on('resize',resize)
+      return () => {
+        node.removeEventListener('touchmove',touched)
+        map.off('moveend',apply).off('resize',resize)
+        box.remove()
+      }
+    }
     const frame = createSelectionFrame({
-      map, spanKm: window.extentKmX, spanKmY: window.extentKmY, minSpanKm: minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
+      map, spanKm: window.extentKmX, spanKmY: window.extentKmY, minSpanKm: browsing ? .1 : minTerrainSpanKm, maxSpanKm: MAX_REGION_SPAN_KM,
       moveTitle: t('packs.frame.move'), resizeTitle: t('packs.frame.resize'),
       describe: (edit) => describeSelection(edit, window),
       onChange: (edit) => {
@@ -530,7 +580,7 @@ export default function PackMap({
       },
     })
     return () => frame.remove()
-  }, [window, context, onSelectionChange, selectionLocked, t])
+  }, [window, context, canEdit, selectionLocked, t, browsing])
 
   // Keep the last good image at its geographic position until the replacement
   // has decoded. A superseded request must never remove a more recent layer.
@@ -608,8 +658,8 @@ export default function PackMap({
       const [weight, regime] = key.split(':')
       group.addLayer(
         L.polyline(lines, {
-          weight: Number(weight),
-          color: RIVER_INK,
+          weight: Number(weight) + (browsing ? 1.6 : 0),
+          color: browsing ? '#1689c5' : RIVER_INK,
           opacity: 0.92 * riverOpacity,
           dashArray: regime === '1' ? RIVER_DASH : undefined,
           renderer: rendererRef.current ?? undefined,
@@ -619,7 +669,7 @@ export default function PackMap({
     }
     riversRef.current = group
     group.addTo(map)
-  }, [rivers, riverOpacity, window])
+  }, [rivers, riverOpacity, window, browsing])
 
   // Derived settlements — markers pinned to the same km frame as the picture.
   useEffect(() => {
@@ -965,6 +1015,11 @@ function clipSegmentToRect(
   return (
     <>
       <div ref={containerRef} className="absolute inset-0 cursor-crosshair !bg-space-bg" />
+      {browsing && <div className="absolute right-3 top-3 z-[470] flex flex-col gap-1">
+        <button type="button" className="atlas-tool-button !text-lg" aria-label={t('desk.in')} onClick={()=>mapRef.current?.zoomIn()}>+</button>
+        <button type="button" className="atlas-tool-button !text-lg" aria-label={t('desk.out')} onClick={()=>mapRef.current?.zoomOut()}>−</button>
+        <button type="button" className="atlas-tool-button" title={t('desk.home')} onClick={()=>changeFrame.current?.(false)}><AtlasIcon name="frame" className="size-4" /></button>
+      </div>}
       {onZoomOutPastMin && atMinZoom && (
         <CrossScaleZoomHint
           label={t('viewer.transitionToGlobal')}
@@ -977,12 +1032,12 @@ function clipSegmentToRect(
           progress={zoomInProgress}
         />
       )}
-      {base && !onFrameAction && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}
+      {base && !browsing && !onFrameAction && <button type="button" onClick={() => changeFrame.current?.(frameAction === 'fit')}
         className="atlas-tool-button absolute right-3 top-3 z-[500] min-h-11 text-xs lg:min-h-8"
         title={t(`packs.frame.${frameAction}Hint`)}>
         <AtlasIcon name="frame" className="size-4" /> {t(`packs.frame.${frameAction}`)}
       </button>}
-      {context && <div className="pointer-events-none absolute bottom-3 left-3 z-[500] flex max-w-[92%] items-center gap-2 rounded border border-space-border bg-space-bg/90 px-2 py-1 text-[11px] text-gray-200">
+      {context && !browsing && <div className="pointer-events-none absolute bottom-3 left-3 z-[500] flex max-w-[92%] items-center gap-2 rounded border border-space-border bg-space-bg/90 px-2 py-1 text-[11px] text-gray-200">
         <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-gray-100" />
         {t(selectionLocked ? 'packs.frame.locked' : onSelectionChange ? 'packs.frame.editable'
           : context.currentReference ? 'packs.frame.currentReference' : 'packs.frame.contextReference')}

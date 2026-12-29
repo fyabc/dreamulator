@@ -141,7 +141,7 @@ def test_trial_accepts_near_synchronous_forcing_and_rejects_explicit_zero_co2(
     assert len(climate_trials._runs) == 1
 
 
-def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
+def test_old_radiation_keys_are_ignored_but_parent_warming_still_blocks(trial_world) -> None:
     client, world, mesh_path = trial_world
     save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
     branch_inputs = world / "branches/pinned/layers/climate/input"
@@ -150,11 +150,9 @@ def test_trial_exposes_and_rejects_saved_legacy_radiation(trial_world) -> None:
         "albedo: 0\ngreenhouse_warming_k: 45\n", encoding="utf-8"
     )
     options = client.get(f"{ENDPOINT}/inputs", params={"branch": "pinned"}).json()
-    assert options["climate_input"]["legacyAlbedoOverride"] == 0
-    assert options["climate_input"]["legacyGreenhouseOverrideK"] == 45
-    blocked = client.post(ENDPOINT, json={"branch": "pinned"})
-    assert blocked.status_code == 409
-    assert blocked.json() == {"detail": "climate_legacy_radiation"}
+    assert "legacyAlbedoOverride" not in options["climate_input"]
+    assert "legacyGreenhouseOverrideK" not in options["climate_input"]
+    assert client.post(ENDPOINT, json={"forcing": {"greenhouse_warming_k": 40}}).status_code == 422
 
     terrain = world / "layers/geological/input/terrain_config.yaml"
     terrain.write_text("climate:\n  sub_planet_warming_c: 1.8\n", encoding="utf-8")
@@ -314,8 +312,8 @@ def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
     prior_legacy = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
     assert prior_legacy["climate_build"] == {
         "solver": "orogen",
-        "reason": "climate_legacy_radiation",
-        "blocked": True,
+        "reason": None,
+        "blocked": False,
     }
     summary.pop("climate_solver")
     summary.pop("climate_source")
@@ -333,30 +331,46 @@ def test_api_formal_build_uses_its_planned_climate_solver(trial_world) -> None:
     compatibility = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
     assert compatibility["climate_build"] == {
         "solver": "orogen",
-        "reason": "climate_legacy_radiation",
-        "blocked": True,
+        "reason": None,
+        "blocked": False,
     }
     forcing.write_text("solver: orogen\ngreenhouse_warming_k: 45\n", encoding="utf-8")
     pinned = client.get(f"{endpoint}/build-plan", params={"branch": branch.name}).json()
     assert pinned["climate_build"] == {
         "solver": "orogen",
-        "reason": "climate_legacy_radiation",
-        "blocked": True,
+        "reason": None,
+        "blocked": False,
     }
 
     from dreamulator.map.export import find_mesh_file
 
     branch_mesh = find_mesh_file(branch / "maps" / "planet_gaia")
     assert branch_mesh is not None
-    before = branch_mesh.read_bytes()
-    blocked = client.post(
+    rebuilt = client.post(
         f"{endpoint}/build-jobs", json={"branch": branch.name, "engine": "climate", "force": True}
     )
-    assert blocked.status_code == 202
-    job = client.get(f"{endpoint}/build-jobs/{blocked.json()['id']}").json()
-    assert job["state"] == "failed"
+    assert rebuilt.status_code == 202
+    job = client.get(f"{endpoint}/build-jobs/{rebuilt.json()['id']}").json()
+    assert job["state"] == "succeeded", job
     assert job["result"]["climate_build"] == pinned["climate_build"]
-    assert branch_mesh.read_bytes() == before
+
+
+def test_trial_atmosphere_overrides_are_isolated(trial_world) -> None:
+    from dreamulator.climate_trial import TrialForcing, resolve_trial_source
+
+    client, world, mesh_path = trial_world
+    save_cvt_mesh(mesh_path, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
+    source = resolve_trial_source(world, "planet_gaia", None)
+    before = source.physical_input()
+    trial = source.with_forcing(TrialForcing(surface_pressure_hpa=810.6, co2_mole_fraction=0.0008))
+    assert trial.physical_input().co2_mole_fraction == 0.0008
+    assert trial.physical_input().sea_level_pressure_pa == 81060
+    assert trial.config.surface_pressure_hpa == 810.6
+    assert source.physical_input() == before
+    for invalid in [{"surface_pressure_hpa": 0}, {"co2_mole_fraction": 1.1}, {"albedo": 0.3}]:
+        assert client.post(ENDPOINT, json={"forcing": invalid}).status_code == 422
+    response = client.post(ENDPOINT, json={"forcing": {"co2_mole_fraction": 0}})
+    assert response.status_code == 409 and response.json()["detail"] == "fast_zero_co2"
 
 
 def test_branch_trial_matches_formal_fast_climate_and_saves_independently(

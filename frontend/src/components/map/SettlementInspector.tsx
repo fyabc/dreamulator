@@ -1,6 +1,7 @@
 import { useCityCatalog } from '../../api/useCityCatalog'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import AtlasIcon from '../AtlasIcon'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName, settlementUrlKey } from '../../api/settlements'
 import { regionColor } from '../../viewers/map/namingRegions'
@@ -67,8 +68,8 @@ export default function SettlementInspector({
   const runoff = typeof evidence.runoff_mm === 'number' ? evidence.runoff_mm : null
   const sitePrecision = record.site.precision
   return (
-    <section className="space-y-2 rounded border border-space-border/70 bg-space-panel/40 p-2" data-testid="settlement-inspector" data-tutorial-anchor="settlementInspector">
-      <div className="flex items-start gap-2">
+    <section className="space-y-2 rounded border border-space-border/70 bg-space-panel/40 p-2" data-testid="settlement-inspector">
+      <div data-tutorial-anchor="settlementInspector" className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-neon-cyan" title={name}>{name}</h3>
           <p className="truncate font-mono text-[10px] text-gray-500">{record.id}</p>
@@ -80,9 +81,11 @@ export default function SettlementInspector({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 shrink-0 rounded px-2 text-xs text-gray-400 hover:bg-space-surface hover:text-white lg:min-h-7"
+            title={t('settlement.close')}
+            aria-label={t('settlement.close')}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-space-border text-space-muted hover:bg-space-surface hover:text-white lg:size-7"
           >
-            {t('settlement.close')}
+            <AtlasIcon name="close" className="size-4" />
           </button>
         )}
       </div>

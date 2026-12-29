@@ -115,7 +115,6 @@ class TerrainPipelineConfig:
     radius_km: float = 6371.0
     gravity_m_s2: float = 9.81
     rotation_period_days: float = 1.0
-    albedo: float = 0.306  # Bond albedo (Earth ≈ 0.306)
     orbital_period_days: float = 365.25
     surface_pressure_hpa: float = 1013.25
 
@@ -1149,7 +1148,6 @@ class TerrainPipelineConfig:
     axial_tilt_deg: float = 23.44  # obliquity
     # Atmosphere
     atmosphere_factor: float = 1.0  # greenhouse multiplier (1.0 = Earth, 0 = none)
-    greenhouse_warming_K: float = 33.0  # additional greenhouse warming (K)
     lapse_rate_c_km: float = 6.5  # moist adiabatic lapse rate (°C/km)
     # True = temperature-dependent Γ (moist_lapse_rate): warm ~4.7, cold 6.5
     # °C/km.  Default True (same physics for every world) — the station-implied

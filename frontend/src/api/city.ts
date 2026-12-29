@@ -1,5 +1,7 @@
 /** Generated city block plans (city-plan-v1) catalog and document types. */
 
+import type { WaterMode } from './terrainWater'
+
 export type CityPoint = [number, number]
 
 export type CityUse =
@@ -30,6 +32,9 @@ export interface CityCatalogAnchor {
 export interface CityCatalogTile {
   tier_id?: string
   chart_id?: string
+  parent?: string
+  pair?: string
+  window?: string
   tile_row?: number
   tile_col?: number
   dx_m?: number
@@ -218,7 +223,10 @@ export interface CityPlan {
     above_water_m?: number
   }
   hydrology: {
-    river_min_q_m3s?: number
+    source?: string
+    water_mode?: WaterMode
+    strict_verified?: boolean
+    river_min_q_m3s?: number | null
     climate?: { temperature_c?: number | null; precipitation_mm?: number | null }
     channels_px?: number
     lakes?: {

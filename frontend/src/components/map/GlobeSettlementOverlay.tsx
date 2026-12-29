@@ -115,7 +115,8 @@ export default function GlobeSettlementOverlay({
     bound.source.removeEventListener('pointermove', bound.move)
     bound.source.removeEventListener('pointerdown', bound.down)
     bound.source.removeEventListener('pointerleave', bound.leave)
-    bound.source.removeEventListener('click', bound.click)
+    bound.source.removeEventListener('click', bound.click, true)
+    bound.source.removeEventListener('dblclick', bound.click, true)
     boundRef.current = null
   }, [])
 
@@ -125,6 +126,7 @@ export default function GlobeSettlementOverlay({
     unbind()
     if (!source || !interactiveRef.current) return
     let downAt: { x: number; y: number } | null = null
+    let dragged = false
     const localPoint = (event: PointerEvent | MouseEvent) => {
       const rect = source.getBoundingClientRect()
       return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -132,6 +134,7 @@ export default function GlobeSettlementOverlay({
     const move = (event: PointerEvent) => {
       if (!interactiveRef.current) return
       if (event.buttons) {
+        if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 6) dragged = true
         clearHover()
         return
       }
@@ -150,27 +153,32 @@ export default function GlobeSettlementOverlay({
       setHover(next)
     }
     const down = (event: PointerEvent) => {
+      dragged = !event.isPrimary
       downAt = { x: event.clientX, y: event.clientY }
     }
     const leave = () => clearHover()
     const click = (event: MouseEvent) => {
-      if (!interactiveRef.current) return
-      if (downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 6) {
-        downAt = null
-        return
-      }
+      if (!interactiveRef.current || event.ctrlKey || event.metaKey || opacityRef.current <= 0) return
+      const start = downAt
       downAt = null
+      if (dragged || (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6)) return
       const point = localPoint(event)
       const hit = nearestSettlementMarker(markersRef.current, point.x, point.y, 12)
-      if (!hit) return
+      if (!hit) {
+        // Let the globe handle a tap on terrain after dismissing the marker.
+        if (event.type === 'click' && selectedIdRef.current) onSelectRef.current?.(null)
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
-      onSelectRef.current?.(hit.record)
+      if (event.type === 'click') onSelectRef.current?.(hit.record)
     }
     source.addEventListener('pointermove', move)
     source.addEventListener('pointerdown', down)
     source.addEventListener('pointerleave', leave)
-    source.addEventListener('click', click)
+    // A marker owns the tap. Do not also select the underlying terrain cell.
+    source.addEventListener('click', click, true)
+    source.addEventListener('dblclick', click, true)
     boundRef.current = { source, move, down, leave, click }
   }, [clearHover, unbind])
 

@@ -1,3 +1,4 @@
+import DirectoryTransfer from './DirectoryTransfer'
 import { WorldImportButton, WorldImportStatus } from './WorldArchiveImport'
 import { useWorldImport } from './useWorldImport'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -92,6 +93,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
           <p>{t(staticMode ? 'browserRestore' : 'serverSnapshotHelp')}</p>
         </div>
         {staticMode ? <div className="mt-auto flex flex-wrap items-center gap-2">
+          {world.creationSnapshot && !world.published && <DirectoryTransfer create={async () => world} disabled={busy} />}
           {hasLocalData && <BrowserBackupButton project={world} dataPage disabled={busy} />}
           <WorldImportButton restore={restore} disabled={busy} />
         </div> : <div className="mt-auto flex flex-wrap gap-2" ref={snapshotHost} />}

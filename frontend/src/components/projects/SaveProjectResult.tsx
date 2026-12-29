@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { makeElevationResult, makeElevationSource, type ElevationFrame } from '../../projects/elevationProject'
 import { projectRegionPath, projectsKey, publishedWorld, updateProject } from '../../projects/projectStore'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 import type { BrowserTerrainResult } from '../../viewers/packs/TerrainCompute'
 import type { ElevationRaster } from '../../viewers/packs/elevationRaster'
 
@@ -31,9 +30,6 @@ export default function SaveProjectResult({ target, result }: { target: Target; 
     return output.id
   }, onSuccess: () => {
     void queryClient.invalidateQueries({ queryKey: projectsKey })
-    if (target.planet) {
-      tutorialMilestone({ type: 'regionResult', world: target.worldId, planet: target.planet, branch: target.branch ?? null })
-    }
   } })
 
   if (save.isSuccess && save.variables === result) return <p role="status">

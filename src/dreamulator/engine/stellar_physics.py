@@ -19,15 +19,21 @@ from __future__ import annotations
 
 import math
 
+# Fractional deviation at which an authored luminosity or temperature needs review.
+CONSISTENCY_THRESHOLD: float = 0.20
+
 # ---------------------------------------------------------------------------
 # IAU 2015 Resolution B3 solar reference constants
 # Ref: Prša et al. (2016), AJ, 151(5), 123
 # ---------------------------------------------------------------------------
+AU_KM = 149_597_870.7
+SOLAR_RADIUS_KM = 695_700.0
 T_SUN_K: float = 5772.0  # Nominal solar effective temperature (K)
 L_SUN_W: float = 3.828e26  # Nominal solar luminosity (W)
 S_EARTH_W_M2: float = 1361.0  # Solar constant at 1 AU (W/m²)
 AU_M: float = 1.496e11  # 1 AU in metres
 SIGMA_SB: float = 5.670374419e-8  # Stefan-Boltzmann constant (W m⁻² K⁻⁴)
+EARTH_RADIUS_KM = 6371.0
 EARTH_MASS_SOL: float = 1.0 / 332946.0  # Earth mass in solar masses (M☉/M⊕)
 
 # Solar age for normalisation (Gyr)
@@ -609,3 +615,8 @@ def condensation_lines(luminosity: float) -> dict[str, float]:
         d = math.pow(_T_DISK_1AU / t_cond, 2) * sqrt_l
         result[f"{name}_au"] = round(d, 6)
     return result
+
+
+def surface_gravity(mass_earth: float, radius_earth: float) -> float:
+    """Surface acceleration in m/s² using the catalog's Earth normalisation."""
+    return 9.81 * mass_earth / radius_earth**2

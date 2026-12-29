@@ -1,5 +1,6 @@
 import catalog from '@dreamulator/layer-export'
 import type { SettlementRecord } from '../../api/settlements'
+import type { WaterMode } from '../../api/terrainWater'
 import type { ElevationRaster } from './elevationRaster'
 import type { FieldPalette } from './useRegionFieldPreview'
 import { lonLatToKm, type PackWindow } from './packCoords'
@@ -15,6 +16,7 @@ export type RegionSource = {
   elevation_source: string
   pack?: string
   climate_result?: string
+  water_mode?: WaterMode
 }
 
 export const defaultShading = { hillshade_exaggeration: 1, contours: false }
@@ -33,7 +35,7 @@ export type RegionJob = {
   nativeSize?: [number, number]
   markers: SettlementRecord[]
   rivers?: RiverData | null
-  masks?: { sea: string; lake: string }
+  masks?: { sea: string; lake: string } | { pixels: Uint8Array; width: number; height: number }
 }
 
 export type RegionReply = { status: 'preparing' } | { status: 'drawing' } | { status: 'progress'; index: number } | { status: 'done'; file: Blob } | { status: 'error' }

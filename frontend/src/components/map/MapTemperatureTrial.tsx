@@ -1,13 +1,17 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { orderedAlbedos, surfaceFromParameters } from '../../eps/surfaceSettings'
+import { lazy, Suspense, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { isStaticMode } from '../../api/mode'
+import { applyGasChanges, closed, gasChanges, significant, type Composition } from '../../atmosphere/mixture'
+import { AtmosphereEditor } from '../../atmosphere/AtmosphereEditor'
+import { carbonId, toPpm } from '../../api/parameterRegistry'
 import { api } from '../../api/client'
 import { fastClimateBlocker } from '../../api/climateSupport'
 import { climateTrialOptionsKey, validClimateTrialParameters } from '../../api/climateTrials'
-import type { ClimateTrialParameters, ClimateTrialResult } from '../../api/climateTrials'
+import type { ClimateTrialResult } from '../../api/climateTrials'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import type { EpsMapSource } from '../../viewers/map/useEpsMapSource'
 import type { EpsMapEnvironment } from '../../eps/mapSurface'
@@ -23,6 +27,7 @@ import { LabStartButton } from '../../playground/LabStartButton'
 import { LabRunSection } from '../../playground/LabRunSection'
 import { LabTabs } from '../../playground/LabTabs'
 import { ClimateTrialSettings, TrialParameterFields, TrialSettingGroup } from '../../playground/ClimateTrialSettings'
+import { clearTrialOverrides, fastTrialDefaults, matchingEditor, trialBaseline, type FastTrialValues } from '../../playground/trialParameterSync'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import type { ClimateTrialSave } from '../../viewers/map/useTemperatureTrialPreview'
 import { useWorldParameterWorkspace } from '../world/worldParameterWorkspace'
@@ -77,17 +82,9 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
   const world = search.get('world') ?? ''
   const planet = search.get('planet') ?? ''
   const branch = search.get('branch') || null
-  const drafts = useWorldParameterWorkspace()?.drafts ?? []
-  const draftValue = (key: string) => {
-    for (const kind of ['world', 'browser-planet']) {
-      const field = drafts.find(draft => draft.kind === kind && (!draft.planet || draft.planet === planet))
-        ?.changes.find(change => change.key === key || change.key === `planet.${key}`)
-      if (field) return field.after
-    }
-  }
-  const tilt = draftValue('axial_tilt_deg')
-  const rotation = draftValue('rotation_period_days')
-  const previousDraft = useRef({ tilt, rotation })
+  const workspace = useWorldParameterWorkspace()
+  const editor = matchingEditor(workspace?.planetEditor, world, planet, branch)
+  const baseline = trialBaseline(editor)
   const inputs = useQuery({
     queryKey: [...climateTrialOptionsKey(world), planet, branch],
     queryFn: () => api.getClimateTrialInputs(world, planet, branch),
@@ -101,30 +98,47 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
     readWorkspaceDraft<TrialOverrides>(overridesKey) ??
     readWorkspaceDraft<{ changes: TrialOverrides }>('dreamulator-climate-edit-v1:' + storageScope)?.changes ?? {})
   useEffect(() => { writeWorkspaceDraft(overridesKey, overrides) }, [overrides, overridesKey])
-  useLayoutEffect(() => {
-    const previous = previousDraft.current
-    previousDraft.current = { tilt, rotation }
-    if (previous.tilt === tilt && previous.rotation === rotation) return
-    setOverrides(values => {
-      const next = { ...values }
-      if (tilt !== undefined && previous.tilt !== tilt) delete next.axial_tilt_deg
-      if (rotation !== undefined && previous.rotation !== rotation) delete next.rotation_period_days
-      return next
-    })
-  }, [tilt, rotation])
-  const formalOverrides = { axial_tilt_deg: tilt, rotation_period_days: rotation }
-  const effectiveOverrides = { ...formalOverrides, ...overrides }
-  const fromDraft = tilt !== undefined || rotation !== undefined
-  const fastDefaults: ClimateTrialParameters | undefined = inputs.data?.world_parameters ?? (inputs.data && {
-    axial_tilt_deg: inputs.data.axial_tilt_deg, rotation_period_days: inputs.data.rotation_period_days,
+  const compositionKey = 'dreamulator-trial-gases-v1:' + storageScope
+  const [gasOverrides, setGases] = useState<Composition>(() => readWorkspaceDraft<Composition>(compositionKey) ?? {})
+  const mixed = Object.keys(gasOverrides).length > 0
+  useEffect(() => { writeWorkspaceDraft(compositionKey, mixed ? gasOverrides : null) }, [gasOverrides, compositionKey, mixed])
+  const lab = useQuery({
+    queryKey: ['parameterLab', world, branch, planet, 'world'],
+    queryFn: () => api.getParameterLab(world, planet, branch),
+    enabled: Boolean(labOpen && world && planet && !editor && !saved),
+    retry: false,
   })
+  const composition = (editor?.state ?? lab.data)?.composition
+  const gases = composition && Object.keys(composition).length ? applyGasChanges(composition, {
+    ...editor?.draft, ...gasOverrides,
+    ...(overrides.co2Ppm != null && { [carbonId]: overrides.co2Ppm / 1e6 }),
+  }) : undefined
+  const invalidMix = !!gases && !closed(gases)
+  const reset = (keys: readonly (keyof TrialOverrides)[]) => setOverrides(values => clearTrialOverrides(values, keys))
+  const sync = {
+    editor, overrides, baseline, reset,
+    gasOverrides: mixed ? gasOverrides : undefined,
+    invalidMix, resetMix: () => setGases({}),
+    change: (key: keyof TrialOverrides, value: number) =>
+      setOverrides(previous => ({ ...previous, [key]: Number.isFinite(value) ? value : null })),
+    show: workspace?.openEditor,
+  }
+  const effectiveOverrides = { ...baseline.values, ...overrides }
+  const fastDefaults = inputs.data && { ...fastTrialDefaults(inputs.data), ...inputs.data.world_parameters }
   const fastParameters = fastDefaults ? applyTrialOverrides(fastDefaults, effectiveOverrides) : null
-  const formalEnvironment = epsSource?.environment
+  const explicitCO2 = effectiveOverrides.co2Ppm !== undefined
+  const formalSurface = surfaceFromParameters((editor?.state ?? lab.data)?.parameters ?? [])
+  const formalEnvironment = epsSource?.environment && {
+    ...epsSource.environment,
+    forcing: { ...epsSource.environment.forcing, epsSurface: formalSurface,
+      ...(composition && Object.keys(composition).length && { dryComposition: composition }) },
+  }
   const worldParameters = epsSource?.worldParameters
   const worldEnvironment = formalEnvironment && (worldParameters
     ? epsTrialEnvironment(formalEnvironment, worldParameters) : formalEnvironment)
   const epsDefaults = worldEnvironment && epsTrialDefaults(worldEnvironment)
   const epsEnvironment = worldEnvironment && epsTrialEnvironment(worldEnvironment, effectiveOverrides)
+  if (epsEnvironment && gases) epsEnvironment.forcing.dryComposition = gases
   const epsParameters = epsDefaults && applyTrialOverrides(epsDefaults, effectiveOverrides)
   const epsLocked = Boolean(epsDemo?.runLocked)
   useEffect(() => {
@@ -135,41 +149,57 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
   }, [epsLocked])
   const displayedEps = epsLocked && epsDemo?.runEnvironment ? epsTrialDefaults(epsDemo.runEnvironment) : epsParameters
   const validFast = fastParameters !== null && validClimateTrialParameters(fastParameters)
+  const fastCO2 = explicitCO2 && fastParameters ? fastParameters.co2Ppm / 1e6 : inputs.data?.co2_mole_fraction
   const fastBlocker = validFast && inputs.data
     ? fastClimateBlocker(
         fastParameters.rotation_period_days, inputs.data.orbital_period_days,
-        inputs.data.co2_mole_fraction, inputs.data.climate_input, fastParameters.axial_tilt_deg,
+        fastCO2, inputs.data.climate_input && { ...inputs.data.climate_input,
+          seaLevelPressurePa: fastParameters.seaLevelPressureHpa * 100,
+          co2MoleFraction: fastCO2 ?? inputs.data.climate_input.co2MoleFraction },
+        fastParameters.axial_tilt_deg,
       )
     : null
   const timestepMinutes = epsLocked ? epsDemo?.runTimestepMinutes ?? epsDemo?.timestepMinutes : epsDemo?.timestepMinutes
-  const epsBlocker = epsEnvironment ? epsTrialBlocker(epsEnvironment, timestepMinutes) : null
+  const epsBlocker = invalidMix ? 'eps_params' : epsEnvironment ? epsTrialBlocker(epsEnvironment, timestepMinutes) : null
 
-  function changeOverride(key: keyof TrialOverrides, value: number, defaultValue: number | undefined) {
-    setOverrides(previous => {
-      const next = { ...previous }
-      if (value === defaultValue) delete next[key]
-      else next[key] = Number.isFinite(value) ? value : null
-      return next
-    })
-  }
-
-  const fastEdited = spinTrialFields.some(({ key }) => overrides[key] !== undefined)
-  const fastSettings = fastParameters && <ClimateTrialSettings locked={fastBusy ? 'fast' : undefined} fromDraft={fromDraft}
-    onReset={fastEdited ? () => setOverrides(previous => {
-    const next = { ...previous }
-    for (const { key } of spinTrialFields) delete next[key]
-    return next
-  }) : undefined}>
+  const atmosphere = (hpa: number) => gases && <>
+    <AtmosphereEditor target="trial" value={{ gases, pressurePa: hpa * 100 }} disabled={invalidMix}
+      onApply={recipe => {
+        const changes = gasChanges(gases, recipe.gases)
+        const carbon = changes[carbonId]
+        delete changes[carbonId]
+        setGases(previous => ({ ...previous, ...changes }))
+        setOverrides(previous => ({
+          ...previous,
+          ...(carbon !== undefined && { co2Ppm: toPpm(carbon) }),
+          ...(recipe.pressurePa !== hpa * 100 && { seaLevelPressureHpa: significant(recipe.pressurePa / 100) }),
+        }))
+      }} />
+    {invalidMix && <p role="alert" className="text-orange-300">{t('map:atmosphere.incomplete')}</p>}
+  </>
+  const fastFields = [...spinTrialFields, ...epsTrialFields.atmosphere]
+  const fastEdited = mixed || fastFields.some(({ key }) => overrides[key] !== undefined)
+  const fastSettings = (run?: FastTrialValues) => fastParameters && <ClimateTrialSettings
+    locked={fastBusy || run ? 'fast' : undefined}
+    onReset={fastEdited ? () => { reset(fastFields.map(field => field.key)); setGases({}) } : undefined}>
     <TrialSettingGroup name="orbit">
-      <TrialParameterFields fields={spinTrialFields} values={fastParameters} baseline={fastDefaults}
-        onChange={(key, value) => changeOverride(key, value, formalOverrides[key] ?? fastDefaults?.[key])} />
+      <TrialParameterFields fields={spinTrialFields} values={run ?? fastParameters} defaults={fastDefaults}
+        sync={fastBusy || run ? undefined : sync} />
+    </TrialSettingGroup>
+    <TrialSettingGroup name="atmosphere">
+      <TrialParameterFields fields={epsTrialFields.atmosphere} values={run ?? fastParameters} defaults={fastDefaults}
+        sync={fastBusy || run ? undefined : sync} />
+      {!run && !fastBusy && atmosphere(fastParameters.seaLevelPressureHpa)}
+      {fastCO2 == null && <p className="text-amber-200">{t('ebm.model.fast.missingCo2')}</p>}
     </TrialSettingGroup>
   </ClimateTrialSettings>
 
-  const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined} fromDraft={fromDraft}
-    onReset={Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
+  const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined}
+    onReset={epsDemo.options.modified || mixed || Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
       || epsDemo.resolution !== defaultStockSpectralResolution || epsDemo.timestepMinutes !== defaultStockMapTimestepMinutes ? () => {
         setOverrides({})
+        setGases({})
+        epsDemo.options.reset()
         epsDemo.setResolution(defaultStockSpectralResolution)
         epsDemo.setTimestepMinutes(defaultStockMapTimestepMinutes)
       } : undefined}>
@@ -177,11 +207,13 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
       <EpsResolutionPicker value={epsLocked ? epsDemo.runResolution ?? epsDemo.resolution : epsDemo.resolution} onChange={epsDemo.setResolution} />
       <EpsTimestepPicker value={timestepMinutes ?? defaultStockMapTimestepMinutes} onChange={epsDemo.setTimestepMinutes} />
     </TrialSettingGroup>
-    {displayedEps && (['planet', 'star', 'orbit', 'atmosphere'] as const).map(name => (
+    {displayedEps && (['planet', 'star', 'orbit', 'atmosphere', 'surface', 'advancedSurface'] as const).map(name => (
       <TrialSettingGroup key={name} name={name}>
-        <TrialParameterFields fields={epsTrialFields[name]} values={displayedEps} baseline={epsDefaults ?? undefined}
-          onChange={(key, value) => changeOverride(key, value, key in formalOverrides
-            ? formalOverrides[key as keyof typeof formalOverrides] ?? epsDefaults?.[key] : epsDefaults?.[key])} />
+        <TrialParameterFields fields={epsTrialFields[name]} values={displayedEps} defaults={epsDefaults ?? undefined}
+          sync={epsLocked ? undefined : { ...sync, invalidSurface: !orderedAlbedos(displayedEps) }} />
+        {name === 'advancedSurface' && !orderedAlbedos(displayedEps) &&
+          <p role="alert" className="text-orange-300">{t('map:epsSurface.order')}</p>}
+        {name === 'atmosphere' && !epsLocked && atmosphere(displayedEps.seaLevelPressureHpa)}
         {name === 'atmosphere' && (epsLocked ? epsDemo.runEnvironment : epsEnvironment)?.forcing.co2AssumedZero &&
           <p className="text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
       </TrialSettingGroup>
@@ -198,11 +230,11 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
         <SavedClimateLab search={search} onResult={onResult} onShow={onShow} onError={onSavedError} />
       </> : <EbmClimateLab search={search} open={labOpen && layer === 'climate' && model === 'ebm'} onResult={onResult}
         onTrialStart={onTrialStart} onDiscard={onDiscard} onShow={onShow} onBusyChange={onFastBusyChange}
-        inputs={inputs} blocker={fastBlocker} parameters={fastParameters} save={trialSave}
+        inputs={inputs} blocker={fastBlocker} parameters={invalidMix ? null : fastParameters} explicitCO2={explicitCO2} save={trialSave}
         onAdopted={onAdopted} viewing={viewingEbm}
         settings={fastSettings} />}
     </Suspense>,
-    eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment)}
+    eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment && !lab.isLoading)}
       inputBlocker={epsBlocker}
       settings={epsSettings}
       adoption={<EpsClimateAdoption world={world} planet={planet} branch={branch} trial={epsDemo}

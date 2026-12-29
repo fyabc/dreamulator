@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
+import { confirmDownload, tutorialBuildId, tutorialMilestone, useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import { downloadBlob } from '../../utils/downloadBlob'
 import { prepareClimateRaster } from '../../viewers/map/climateDownscale'
 import { exportLayers, exportWidths, importLayerRequest, layerRequest, webLayer,
@@ -21,7 +22,7 @@ export default function MapExportButton(props: Props) {
   const dialog = useExportDialog('map')
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
-    <button type="button" ref={trigger} className="atlas-tool-button gap-2 text-sm" data-testid="map-export"
+    <button type="button" ref={trigger} className="atlas-tool-button gap-2 text-sm" data-testid="map-export" data-tutorial-anchor="exportMap"
       onClick={dialog.show}>
       <AtlasIcon name="download" className="size-4" />{t('mapExport.title')}
     </button>
@@ -36,13 +37,20 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   const { t } = useTranslation('map')
   const dialog = useRef<HTMLDialogElement>(null)
   const task = useRef<Worker | null>(null)
-  const [width, setWidth] = useState(2048)
   const [progress, setProgress] = useState(0)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState<{ ids: ExportLayer[]; width: number } | null>(null)
   const [reading, setReading] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const { selectedPlanet, selectedBranch, nativeTerrain, cellIdMap, cvtMesh, meshTextureSize, activeMainLayer } = vs
+  const { t: guide } = useTranslation('tutorial')
+  const tutorial = useWorkflowTutorial(({ progress }) => !trial && !!progress && progress.world === world &&
+    (progress.branch ?? null) === (selectedBranch ?? null) && (!progress.planet || progress.planet === selectedPlanet) &&
+    ['map', 'explore', 'export', 'backup'].includes(progress.step) && (!progress.tour || progress.tour === 'workflow'))
+  const zipRequested = useWorkflowTutorial(({ progress }) => tutorial ? progress?.pendingZip : undefined)
+  const [width, setWidth] = useState(() => zipRequested && exportWidths.some(w => w === zipRequested.width)
+    ? zipRequested.width : 2048)
+  const updateGuide = useWorkflowTutorial(state => state.update)
   const query = useSettlements(world, selectedBranch, !trial && vs.meta?.static_layers?.settlements !== false)
   const settlements = query.data?.planet.id === selectedPlanet ? query.data.settlements : undefined
   const surface = vs.surfaceTexture?.image
@@ -65,6 +73,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   }
   const [chosen, setChosen] = useState<ExportLayer[]>(() => {
     // World data links can arrive before the surface has finished loading.
+    if (zipRequested) return zipRequested.ids.filter(id => exportLayers.includes(id))
     if (linked) return ['terrain']
     const current = exportLayers.find(id => id === activeMainLayer && available(id))
     return current ? [current] : []
@@ -126,6 +135,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
 
   function start() {
     if (!ids.length || busy) return
+    const buildId = tutorialBuildId()
     const fail = () => stop(t('mapExport.failed'))
     let index = 0
     function send() {
@@ -186,6 +196,9 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
             send()
           } else if (data.status === 'done') {
             downloadBlob(data.file, base + '-' + width + (ids.length === 1 ? '-' + ids[0] + '.png' : '-layers.zip'))
+            if (!trial && ids.length > 1 && selectedPlanet) {
+              tutorialMilestone({ type: 'zipRequested', ids, width, world, branch: selectedBranch, planet: selectedPlanet, buildId })
+            }
             stop(t('mapExport.done'))
           } else if (data.status === 'empty') stop(t('mapExport.empty', { layer: label(ids[index]) }))
           else fail()
@@ -203,7 +216,18 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
       <button type="button" className="atlas-tool-button size-9 text-lg" onClick={close} aria-label={t('mapExport.close')}>×</button>
     </div>
     {trial ? <p className="mt-3">{t('mapExport.trial')}</p> : <>
-      <p className="mt-1 text-xs leading-5 text-gray-400">{t('mapExport.hint')}</p>
+      {tutorial ? <div className="mt-3 space-y-2 rounded-lg border border-neon-cyan/30 bg-neon-cyan/5 p-3">
+        <p className="text-sm leading-5">{guide(zipRequested ? 'zip.sent' : 'zip.hint')}</p>
+        {zipRequested ? <button type="button" className="atlas-text-action" disabled={busy} onClick={() => {
+          updateGuide(current => current && confirmDownload(current, 'layers'))
+          close()
+        }}>{guide('zip.confirm')}</button>
+          : <button type="button" className="atlas-text-action" disabled={busy || reading || !!pending || !nativeTerrain}
+            onClick={() => {
+              setChosen(['terrain', 'coast'])
+              setNotice('')
+            }}>{guide('zip.choose')}</button>}
+      </div> : <p className="mt-1 text-xs leading-5 text-gray-400">{t('mapExport.hint')}</p>}
       <fieldset disabled={busy || reading || !!pending} className="mt-4 grid grid-cols-2 gap-2">
         <legend className="mb-2 font-semibold">{t('mapExport.layers')}</legend>
         {exportLayers.map(id => <label key={id} className={'flex min-h-11 items-center gap-2 rounded-lg border px-2.5 py-2 ' +
@@ -256,7 +280,8 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
         {busy ? <button className="atlas-tool-button" onClick={() => stop()}>{t('mapExport.cancel')}</button>
           : <button className="rounded-lg bg-neon-cyan px-2 py-2 font-semibold text-gray-950 disabled:opacity-40 sm:px-4"
             disabled={reading || !!pending || !ids.length || typeof OffscreenCanvas === 'undefined'} onClick={start} data-testid="export-download">
-            {ids.length > 1 ? t('mapExport.zip', { count: ids.length }) : t('mapExport.png')}
+            {ids.length > 1 && zipRequested ? guide('zip.retry', { count: ids.length })
+              : ids.length > 1 ? t('mapExport.zip', { count: ids.length }) : t('mapExport.png')}
           </button>}
       </div>
       {typeof OffscreenCanvas === 'undefined' && <p>{t('mapExport.unsupported')}</p>}

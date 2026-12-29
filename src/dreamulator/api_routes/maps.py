@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
@@ -208,6 +209,55 @@ def get_published_terrain(
         return FileResponse(
             path,
             media_type="application/octet-stream" if asset.endswith(".f32") else "application/json",
+            headers={"Cache-Control": "no-cache"},
+        )
+    if asset == "sheets/index.json":
+        from fastapi.responses import JSONResponse
+
+        from ..map.published_terrain import region_candidates
+
+        candidates = region_candidates(manager, planet_id)
+        if candidates is None:
+            return Response(status_code=204)
+        return JSONResponse(candidates, headers={"Cache-Control": "no-cache"})
+    if asset.startswith("overview/") and asset.endswith(".msgpack"):
+        from ..map.region_sheet import region_overview
+
+        parent = asset.removeprefix("overview/").removesuffix(".msgpack")
+        try:
+            packet = region_overview(manager, planet_id, parent)
+        except (OSError, KeyError, ValueError) as exc:
+            raise HTTPException(404, detail="No current regional overview") from exc
+        return Response(
+            packet, media_type="application/gzip", headers={"Cache-Control": "no-cache"}
+        )
+    if asset.startswith(("sheets/", "flights/", "ground/")) and asset.endswith(".msgpack"):
+        from ..map.region_sheet import has_ground, region_ground, region_sheet
+
+        digest = asset.split("/", 1)[1].removesuffix(".msgpack")
+        tier = None
+        if asset.startswith("ground/") and "." in digest:
+            digest, tier = digest.split(".", 1)
+        if len(digest) != 64:
+            raise HTTPException(status_code=404, detail="Invalid regional sheet key")
+        key = f"windows/{digest}.json"
+        cut = published_windows(manager, planet_id, asset=key).get(key)
+        if cut is None:
+            raise HTTPException(status_code=404, detail="No current regional sheet")
+        if asset.startswith("ground/"):
+            if not has_ground(json.loads(cut)):
+                raise HTTPException(404, detail="No joint terrain")
+            try:
+                packet = region_ground(manager, cut, digest, tier=tier)
+            except ValueError as exc:
+                raise HTTPException(404, detail="No matching display tier") from exc
+        else:
+            packet = region_sheet(
+                cut, digest, flight=manager if asset.startswith("flights/") else None
+            )
+        return Response(
+            packet,
+            media_type="application/msgpack",
             headers={"Cache-Control": "no-cache"},
         )
     if asset.startswith("windows/"):

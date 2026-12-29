@@ -736,6 +736,12 @@ def build_settlement_document(
 
     records.sort(key=lambda record: (record.cell_id, record.id))
     records = _apply_overrides(records, overrides)
+    if spatial and records:
+        # Independent final check of the exported coordinates (including overrides).
+        lon, lat = np.radians([(r.lon, r.lat) for r in records]).T
+        blocked = spatial.water.sample(lon, lat) != 0
+        if np.any(blocked):
+            raise ValueError(f"Settlement on excluded water: {records[int(np.argmax(blocked))].id}")
 
     by_tier: dict[str, int] = {}
     by_function: dict[str, int] = {}
@@ -769,7 +775,7 @@ def build_settlement_document(
             config_sha256=config_sha256,
             overrides_source=overrides_source,
             overrides_sha256=overrides_sha256,
-            hydrology=[],
+            hydrology=[spatial.water.document()] if spatial else [],
         ),
         summary=summary,
         settlements=records,

@@ -44,7 +44,7 @@ export type BuildKind =
   | 'static-published'
   /** A reference root: read-only everywhere; explain instead of hiding. */
   | 'reference'
-  /** A browser heightmap world on the static site: no engine plan; the climate is built in the browser. */
+  /** A browser world may contain a source raster, a full build, or both. */
   | 'browser'
   /** No plan data (older export, or none could be computed): nothing to show. */
   | 'unavailable'
@@ -61,6 +61,12 @@ export function buildKind(input: {
 }
 
 type BaseResult = 'officialResult' | 'sourceRaster' | 'referenceResult'
+// Browser ownership also applies to full builds. A stale build remains viewable until replaced.
+export function baseResultLabel(kind: BuildKind, plan: BuildPlan | null, awaitingBuild: boolean): BaseResult {
+  if (awaitingBuild || (kind === 'browser' && (!plan || allLayersAbsent(plan)))) return 'sourceRaster'
+  return kind === 'reference' ? 'referenceResult' : 'officialResult'
+}
+
 type ResultLabel = BaseResult | 'fastTrial' | 'savedClimate' | 'epsTrial'
 
 /** Choose only among results the map can already display. */

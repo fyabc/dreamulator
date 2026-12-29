@@ -1,4 +1,6 @@
+import type { StellarSettings } from '../../stellar/model'
 import { createContext, useContext, useLayoutEffect } from 'react'
+import type { ParameterLabState } from '../../api/parameterLab'
 import type { WorldScope } from './useWorldScope'
 
 export type WorldParameterSection = 'astronomy' | 'terrain' | 'climate'
@@ -22,7 +24,19 @@ export const climateLabButtonId = 'map-climate-lab-button'
 export const planetParameterDraftKey = (scope: string, planet: string) =>
   `dreamulator-world-planet-draft-v1:${scope}:${planet}`
 
+/** The mounted editor owns its revision, draft and permission checks. */
+export interface PlanetEditorLink {
+  world: string
+  state: ParameterLabState
+  draft: Record<string, number | null>
+  apply: ((changes: Record<string, number>) => void) | null
+}
+
 export interface WorldParameterWorkspace {
+  stellarInputs?: StellarSettings
+  structureLocked?: boolean
+  planetEditor: PlanetEditorLink | null
+  registerEditor: (editor: PlanetEditorLink | null) => void
   scope: WorldScope | null
   planet: string | null
   open: boolean

@@ -7,8 +7,8 @@ import type { ClimateInput } from '../climate-core/climateInput'
 export type ClimateTrialForcing = {
   axial_tilt_deg: number
   rotation_period_days: number
-  albedo: number
-  greenhouse_warming_k: number
+  surface_pressure_hpa?: number
+  co2_mole_fraction?: number | null
 }
 
 export type ClimateTrialParameters = Pick<ClimateTrialForcing, 'axial_tilt_deg' | 'rotation_period_days'>
@@ -20,7 +20,6 @@ export function validClimateTrialParameters({ axial_tilt_deg, rotation_period_da
 
 export type ClimateTrialOptions = ClimateTrialForcing & {
   orbital_period_days: number
-  co2_mole_fraction?: number | null
   climate_input?: ClimateInput
   world_parameters?: ClimateTrialParameters
   /** API host only. Browser trials use the published grid limit. */

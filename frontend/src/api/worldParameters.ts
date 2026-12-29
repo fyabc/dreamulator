@@ -26,11 +26,15 @@ export interface WorldPlanet extends PlanetValues {
   source: string
   read_only: ReadOnly | null
   revision: string | null
+  registered?: Record<string, number>
+  co2Budget?: number
+  composition?: Record<string, number>
   needs_rebuild: boolean
 }
 
 export interface WorldParameters {
   num_cells: number | null
+  grid_path?: (string | number)[] | null
   built_cells: number | null
   reuses_mesh: boolean
   source: string | null

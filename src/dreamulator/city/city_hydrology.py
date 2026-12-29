@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.ndimage import distance_transform_edt, label
 
+from dreamulator.map.channel_width import hydraulic_width_m as hydraulic_width_m
 from dreamulator.map.prog_erosion import RUNOFF_REFERENCE_MM
 from dreamulator.map.region_hydrology import RegionHydrology, compute_region_hydrology
 
@@ -17,25 +18,27 @@ if TYPE_CHECKING:
 #: Interim channel-onset discharge used by the city layer until the unified
 #: hydrology step lands (see private plan city-blocks §3.3).
 DEFAULT_CITY_RIVER_MIN_Q_M3S = 0.5
-#: Width at 1 m³/s from the Leopold–Maddock width law W = a·Q^0.5 fitted to the
-#: 33 calibration sections of the USGS mean-discharge table in scripts/geology/data/
-#: (fit via scripts/geology/channel_geometry.py).
-WIDTH_AT_1_M3S_M = 9.303920653210266
 SECONDS_PER_EARTH_YEAR = 365.25 * 86400.0
 RIVER_CLEARANCE_MARGIN_M = 20.0
 
 
-def hydraulic_width_m(discharge_m3s: np.ndarray) -> np.ndarray:
-    """Mean-flow river width in metres from the calibrated square-root law."""
-    q = np.clip(np.asarray(discharge_m3s, dtype=np.float64), 0.0, None)
-    return WIDTH_AT_1_M3S_M * np.sqrt(q)
+@dataclass
+class WindowWater:
+    """Native water classes sampled on the city grid, with directed river geometry."""
+
+    ocean: np.ndarray
+    lakes: np.ndarray
+    lake_level_m: np.ndarray
+    channels: np.ndarray
+    sea_level_m: float
+    rivers: list[dict[str, Any]]
 
 
 @dataclass
 class CityHydrology:
     """Regional hydrology products plus city-layer discharge/clearance fields."""
 
-    region: RegionHydrology
+    region: RegionHydrology | WindowWater
     discharge_m3s: np.ndarray
     width_m: np.ndarray
     channel_distance_m: np.ndarray
@@ -46,6 +49,18 @@ class CityHydrology:
     shore_water_level_m: np.ndarray
     shore_is_lake: np.ndarray
     km_per_px: float
+
+    def land_mask(
+        self, frame: TileFrame, at: tuple[np.ndarray, np.ndarray] | slice = slice(None)
+    ) -> np.ndarray:
+        region = self.region
+        land = ~region.ocean[at] if isinstance(region, WindowWater) else frame.elevation_m[at] > 0
+        return np.asarray(land & ~region.lakes[at].astype(bool), dtype=bool)
+
+    def ocean_mask(self, frame: TileFrame) -> np.ndarray:
+        if isinstance(self.region, WindowWater):
+            return self.region.ocean
+        return ocean_water_mask(frame.elevation_m)
 
 
 def ocean_water_mask(elevation_m: np.ndarray) -> np.ndarray:
@@ -92,6 +107,17 @@ def compute_city_hydrology(
     )
     r0_m = RUNOFF_REFERENCE_MM / 1000.0
     discharge = region.accumulation * r0_m * frame.dx_m**2 / SECONDS_PER_EARTH_YEAR
+    return city_water_fields(frame, region, discharge, clearance_margin_m)
+
+
+def city_water_fields(
+    frame: TileFrame,
+    region: RegionHydrology | WindowWater,
+    discharge: np.ndarray,
+    clearance_margin_m: float,
+) -> CityHydrology:
+    """Compute shared bank and channel setbacks without changing drainage."""
+    elev = frame.elevation_m
     width = hydraulic_width_m(discharge)
     channels = region.channels.astype(bool)
     lakes = region.lakes.astype(bool)
@@ -107,13 +133,14 @@ def compute_city_hydrology(
         clearance = np.full_like(elev, np.inf)
         nearest_ch_elev = np.full_like(elev, np.nan)
         nearest_ch_q = np.full_like(elev, np.nan)
-    ocean = ocean_water_mask(elev)
+    ocean = region.ocean if isinstance(region, WindowWater) else ocean_water_mask(elev)
+    sea = region.sea_level_m if isinstance(region, WindowWater) else 0.0
     shore_mask = ocean | lakes
     if shore_mask.any():
         shore_px, (sr, sc) = distance_transform_edt(~shore_mask, return_indices=True)
         shore_distance = shore_px * frame.dx_m
         shore_is_lake = lakes[sr, sc]
-        shore_level = np.where(shore_is_lake, region.lake_level_m[sr, sc], 0.0)
+        shore_level = np.where(shore_is_lake, region.lake_level_m[sr, sc], sea)
         del sr, sc
     else:
         shore_distance = np.full_like(elev, np.inf)
@@ -137,6 +164,8 @@ def compute_city_hydrology(
 def vectorize_rivers(frame: TileFrame, chyd: CityHydrology) -> list[dict[str, Any]]:
     """Trace the channel mask along the drainage receivers into non-overlapping polylines."""
     region = chyd.region
+    if isinstance(region, WindowWater):
+        return region.rivers
     channels = region.channels.astype(bool)
     if not channels.any():
         return []
@@ -357,7 +386,7 @@ def vectorize_ocean(
     the result to a pixel-space box (``min_col, min_row, max_col, max_row``);
     the returned rings use tile-local metres like :func:`vectorize_lakes`.
     """
-    ocean = ocean_water_mask(np.asarray(frame.elevation_m, dtype=np.float64))
+    ocean = chyd.ocean_mask(frame)
     if not ocean.any():
         return []
     from shapely.geometry import Polygon, box

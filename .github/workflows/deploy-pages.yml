@@ -8,6 +8,7 @@ on:
     paths:
       - 'frontend/**'
       - 'scripts/release/export_static.py'
+      - 'scripts/release/featured_windows.py'
       - 'scripts/release/browser_solver.py'
       - 'data/**'
       - 'src/**'
@@ -62,7 +63,7 @@ jobs:
       # the data, so the deploy picks up the matching build output.
 
       - name: Export static data
-        run: uv run python scripts/release/export_static.py
+        run: uv run python scripts/release/export_static.py --release
 
       - name: Set up Node
         uses: actions/setup-node@v4

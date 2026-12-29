@@ -21,6 +21,8 @@
 import { interpolate, readElevationCodes, readElevationPng, readNpyFloat32, type ElevationRaster } from '../viewers/packs/elevationRaster'
 import { landTint, softenLand } from '../viewers/celestial/land'
 import type { PaletteTables } from '../viewers/map/surfaceComposer'
+import RBush from 'rbush'
+import { flightWeight, type FlightField } from '../viewers/explore/flightSurface'
 import { exploreCoverage, explorePixelAtOffset, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
 import { gridToKm, lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { recipe } from '../td-core/tdRecipe'
@@ -53,6 +55,7 @@ interface RefinedMip {
 }
 
 interface RefinedWindow extends PackWindow {
+  flight?: FlightField
   stamp: Promise<string | null>
   nativeWeight?: CoverageBox['nativeWeight']
   /** Area-averaged pyramid for coarse LOD sampling (mip 0 = native window). */
@@ -93,6 +96,19 @@ let tables: PaletteTables | null = null
 let repoUrl: string | null = null
 let tier = '90m'
 let coverage: CoverageBox[] = []
+let flightTree: RBush<{minX:number;minY:number;maxX:number;maxY:number;box:CoverageBox}>|undefined
+
+function nearbyFlights(west:number,east:number,south:number,north:number){
+  if(!flightTree) return []
+  const hits = new Map<string,CoverageBox>()
+  // A polar or date-line query can intersect more than one box of a single snapshot.
+  for (const shift of [-360,0,360]){
+    const minX=west+shift,maxX=east+shift
+    if(minX>180||maxX< -180)continue
+    for(const {box} of flightTree.search({minX,maxX,minY:south,maxY:north}))hits.set(box.id,box)
+  }
+  return Array.from(hits.values()).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.id.localeCompare(b.id))
+}
 const repoTileCache = new Map<string, RefinedWindow | null>()
 const repoTileInflight = new Map<string, Promise<RefinedWindow | null>>()
 let repoActive = 0
@@ -641,7 +657,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   if (cached !== undefined) return cached
   const pending = repoTileInflight.get(box.id)
   if (pending) return pending
-  const frame = exploreWindow(box, radiusKm)
+  const frame = box.frame ?? exploreWindow(box, radiusKm)
   const targetPerKm = recipe.pixelsPerCell / recipe.coarseKm[tier]
   let pxX = Math.max(64, Math.round(frame.extentKmX * targetPerKm))
   let pxY = Math.max(64, Math.round(frame.extentKmY * targetPerKm))
@@ -653,7 +669,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   let urlFrame = frame
   let size = Math.max(129, Math.min(1024, Math.round(Math.max(frame.extentKmX, frame.extentKmY) * targetPerKm)))
   let params = new URLSearchParams()
-  if (!box.load) {
+  if (!box.load && !box.flight) {
     // Repository boxes: request the exact geographic rectangle with an
     // isotropic pixel pitch and persisted-only clipping, so sub-pixel edges do
     // not trigger expensive truth fallback tiles in neighbouring files.
@@ -674,7 +690,9 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
     const started = performance.now()
     try {
       let raster: ElevationRaster | null
-      if (box.load) raster = await box.load(frame, size)
+      const flight=await box.flight?.()
+      if (flight) raster=flight.raster
+      else if (box.load) raster = await box.load(frame, size)
       else {
         if (!repoUrl) return null
         const response = await fetch(`${repoUrl}${repoUrl.includes('?') ? '&' : '?'}${params}`)
@@ -685,12 +703,12 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
       const { values, width, height } = raster
       stats.refinedFetches++
       stats.refinedFetchMs += performance.now() - started
-      const usedFrame = box.load ? frame : urlFrame
+      const usedFrame = flight?.frame ?? (box.load ? frame : urlFrame)
       const cellKm = Math.min(usedFrame.extentKmX / Math.max(1, width - 1), usedFrame.extentKmY / Math.max(1, height - 1))
       const mips = buildMips(values, width, height, cellKm)
       return {
-        ...usedFrame, nativeWeight: box.nativeWeight,
-        stamp: tileStore ? windowStamp(box.id, usedFrame, width, height, values) : Promise.resolve(null),
+        ...usedFrame, flight, nativeWeight: flight ? flightWeight(usedFrame,usedFrame.extentKmX>frame.extentKmX) : box.nativeWeight,
+        stamp: tileStore ? windowStamp(flight ? 'joint-v4/' + box.id : box.id, usedFrame, width, height, values) : Promise.resolve(null),
         mips,
         lastFootprintKm: -1,
         lastMip: mips[0],
@@ -704,10 +722,14 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   repoTileInflight.set(box.id, task)
   const result = await task
   repoTileInflight.delete(box.id)
+  if(box.flight) self.postMessage({type:'flight',digest:box.id.slice(7),loaded:!!result})
   repoTileCache.set(box.id, result)
   if (repoTileCache.size > REPO_TILE_CACHE_LIMIT) {
     const oldest = repoTileCache.keys().next().value
-    if (oldest !== undefined) repoTileCache.delete(oldest)
+    if (oldest !== undefined) {
+      repoTileCache.delete(oldest)
+      if(oldest.startsWith('flight/')) self.postMessage({type:'flight',digest:oldest.slice(7),loaded:false})
+    }
   }
   return result
 }
@@ -725,7 +747,10 @@ async function refinedWindows(job: HeightRectangle, waitRefine = false): Promise
   const east = job.east * 180 / Math.PI
   const south = job.south * 180 / Math.PI
   const north = job.north * 180 / Math.PI
-  const hits = coverage.filter(box => intersects(box, west, east, south, north))
+  const span = tileSpanKm(job)
+  const hits = flightTree ? nearbyFlights(west,east,south,north).filter(box => box.frame &&
+    span <= Math.max(48,8*Math.max(box.frame.extentKmX,box.frame.extentKmY)))
+    : coverage.filter(box => intersects(box,west,east,south,north))
   if (!hits.length) return { windows: [], complete: true }
   // Tiles down to the immediate parent of refined content (≈600 km, level 6)
   // always sample refinement, so zooming out one level does not drop the detail
@@ -907,12 +932,21 @@ function terrainSampleAt(
   sample.north = cN * (1 - rb) + rN * rb
 }
 
+function waterAt(windows:RefinedWindow[], lon:number, lat:number, footprint=0){
+  for (const window of windows) {
+    const water=window.flight?.water(lon,lat,footprint)
+    if(water) return water
+  }
+}
+
 function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
   let total = 0
   let remaining = 1
   for (const window of windows) {
     const h = windowAt(window, lonLatToKm({ lon, lat }, window), footprintKm, cubic)
     if (!Number.isFinite(h)) continue
+    const level = window.flight?.water(lon,lat,-1)?.level
+    if(level!==undefined) return level===seaLevelM ? Math.min(h,level) : level
     const weight = window.nativeWeight?.(lat, lon) ?? 1
     if (weight === 1) return total + remaining * h
     total += remaining * weight * h
@@ -1004,6 +1038,8 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
     seaLevelM,
     iceBlend: 0.9,
   }
+  const streams = refined.some(win => win.flight) ? new Float32Array(n) : null
+  const banks = streams && new Float32Array(n)
   const dLat = (job.north - job.south) / h
   const dLon = (job.east - job.west) / w
   const channel = cells!
@@ -1155,27 +1191,31 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
           slope[k] = 0
         }
       }
-      // One surface for geometry and colour: truth, or the refinement window where
-      // it covers, so the painted coastline is exactly the rendered coastline.
-      const land = surface > seaLevelM
+      // A low depression is not necessarily connected to the ocean.
+      const water = streams ? waterAt(refined, lon, lat, footprint) : undefined
+      const land = water ? water.kind !== 'sea' : surface > seaLevelM
       input.finalM[k] = surface
       input.landMask[k] = land ? 1 : 0
-      // The composer tests the Float32 height, while detail shading uses
-      // the original sample. Respect both tests along the shoreline.
-      const mx = cellX[i]
-      if (input.finalM[k] > seaLevelM) {
-        const rgb = landColorAt(mx, my)
-        input.biomeRgb[k * 3] = rgb[0]
-        input.biomeRgb[k * 3 + 1] = rgb[1]
-        input.biomeRgb[k * 3 + 2] = rgb[2]
-      }
       if (!land) continue
+      const mx = cellX[i]
+      const rgb = landColorAt(mx, my)
+      input.biomeRgb[k * 3] = rgb[0]
+      input.biomeRgb[k * 3 + 1] = rgb[1]
+      input.biomeRgb[k * 3 + 2] = rgb[2]
       density[k] = forestBaseAt(mx, my)
       const mapCol = Math.round(mx)
       const ci = byId.get(cellIdMap![mapRow * cellMapWidth + mapCol])
       if (ci !== undefined && channel.elevation[ci] > seaLevelM) {
         input.lake[k] = channel.lake[ci]
         input.iceM[k] = channel.ice[ci]
+      }
+      if (water && streams) {
+        input.lake[k] = Number(water.kind === 'lake')
+        if (water.kind === 'river') {
+          streams[k] = (water.seasonal ? -1 : 1) * water.opacity!
+          banks![k] = water.bank!
+        }
+        if (water.kind !== 'land') density[k] = 0
       }
       // Snowline from climate (temperature at sea level minus the lapse rate to
       // the pixel's actual/refined elevation, plus world-space noise), gated by
@@ -1190,6 +1230,22 @@ async function imagery(job: TileMessage): Promise<Uint8Array> {
   })
   if (!result) return imagery(job)
   const { rgba, shadeMs } = result
+  // Shade shallow banks on the same centreline. The filter affects colour only.
+  if (streams && banks) {
+    const seasonal = [54, 99, 96], perennial = [33, 80, 102], shoal = [112, 119, 90]
+    for (let k = 0; k < n; k++) {
+      const opacity = Math.abs(streams[k])
+      if (!opacity) continue
+      const rgb = streams[k] < 0 ? seasonal : perennial
+      const x = (job.west + (k % w + 0.5) * dLon) * radiusKm
+      const y = (job.north - (Math.floor(k / w) + 0.5) * dLat) * radiusKm
+      const light = 1 + 0.13 * valueNoise(x * 600, y * 900) * Math.min(1, 0.0007 / footprint)
+      for (let c = 0; c < 3; c++) {
+        const colour = rgb[c] + (shoal[c] - rgb[c]) * banks[k]
+        rgba[4*k+c] = Math.round(rgba[4*k+c] * (1-opacity) + light * colour * opacity)
+      }
+    }
+  }
   // Truth, palette or refinement can change while a tile is being shaded.
   if (version === imageryTileVersion) {
     cachePut(imageryTileCache, cacheKey, rgba.slice(), IMAGERY_TILE_CACHE_MAX)
@@ -1308,13 +1364,16 @@ async function terrainMesh(job: TileMessage): Promise<ArrayBuffer> {
       if (h > maxH) maxH = h
       qv[k] = u
       qv[n + k] = v
-      if (h <= 0.001) {
+      const water = waterAt(refined, lonDeg, latDeg, footprintKm)
+      if (water ? water.kind === 'sea' : h <= 0.001) {
         const depth = seaLevelM - sample.raw
         if (Number.isFinite(depth) && depth > 0) {
           waterMask[k] = Math.round(255 * Math.min(1, depth / 2.5))
         }
-      } else if (h > 2 && isLakeAtDeg(lonDeg, latDeg)) {
-        waterMask[k] = 255
+      } else {
+        // The globe's ocean shader adds a strong sky reflection. Limit it on narrow inland channels.
+        if (water?.kind === 'river') waterMask[k] = Math.round(32 * water.opacity!)
+        else if (water ? water.kind === 'lake' : h > 2 && isLakeAtDeg(lonDeg, latDeg)) waterMask[k] = 255
       }
 
       const refineBlend = sample.blend
@@ -1516,8 +1575,9 @@ function treeGroundAt(
 
 // Test the actual root, not the buried sprite base or the biome that
 // supplied the species. Keep the same 30 cm shoreline margin for all scales.
-function dryScatterPoint(h: number, lon: number, lat: number) {
-  return h > seaLevelM + 0.3 && !isLakeAtDeg(lon, lat)
+function dryScatterPoint(h: number, lon: number, lat: number, refined:RefinedWindow[]) {
+  const water=waterAt(refined,lon,lat)
+  return h > seaLevelM + 0.3 && (water ? water.kind==='land' : !isLakeAtDeg(lon, lat))
 }
 
 /** Deterministic tree scatter on world-anchored cell grids.
@@ -1575,7 +1635,7 @@ function vegetationScatter(
       const spec = forestSpecAt(pLon, pLat)
       if (!spec || !spec.models.length) continue
       const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-      if (!dryScatterPoint(ground.h, pLon, pLat)) continue
+      if (!dryScatterPoint(ground.h, pLon, pLat, refined)) continue
       const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
       let size = spec.height * (0.68 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.64)
       // Embed the base into hillsides so the vertical card meets the slope;
@@ -1628,7 +1688,7 @@ function vegetationScatter(
         const spec = forestSpecAt(pLon, pLat)
         if (!spec || !spec.models.length) continue
         const ground = treeGroundAt(refined, pLon, pLat, false, cosLat)
-        if (!dryScatterPoint(ground.h, pLon, pLat)) continue
+        if (!dryScatterPoint(ground.h, pLon, pLat, refined)) continue
         const snowy = snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.28 ? 1 : 0
         let size = spec.height * (0.8 + (hash2(gi * 13 + 7, gj * 19 + 11) * 0.5 + 0.5) * 0.5)
         const embed = Math.min(size * 0.3, 0.2 + size * 0.22 * Math.min(2.2, ground.slope))
@@ -1727,7 +1787,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
     if (rule.grass <= 0 || !rule.grassModels.length || h1 > rule.grass) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!dryScatterPoint(ground.h, pLon, pLat)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat, refined)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
     const slopeMul = 1 - smoothstepRange(0.35, 0.8, ground.slope)
     const forestMul = 1 - 0.35 * forestCoverAt(pLon, pLat)
@@ -1751,7 +1811,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[biome] ?? GROUND_COVER_FALLBACK
     if (rule.shrub <= 0 || !rule.shrubModels.length || h1 > rule.shrub) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!dryScatterPoint(ground.h, pLon, pLat)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat, refined)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.12) return
     if (h2 > 1 - smoothstepRange(0.7, 1.35, ground.slope)) return
     const rand = hash01(gi * 61 + 13, gj * 67 + 17)
@@ -1772,7 +1832,7 @@ function groundCoverScatter(
     const rule = GROUND_COVER_RULES[channel.biome[ci] ?? ''] ?? GROUND_COVER_FALLBACK
     if (rule.rock <= 0 || h1 > rule.rock) return
     const ground = treeGroundAt(refined, pLon, pLat, true, cosLat)
-    if (!dryScatterPoint(ground.h, pLon, pLat)) return
+    if (!dryScatterPoint(ground.h, pLon, pLat, refined)) return
     if (snowCoverAt(pLon, pLat, ground.h, ground.slope) >= 0.35) return
     if (h2 > 0.55 + 0.45 * smoothstepRange(0.15, 0.8, ground.slope)) return
     const rand = hash01(gi * 79 + 29, gj * 83 + 31)
@@ -1834,6 +1894,10 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         }
       }
       coverage = exploreCoverage(message.sources, coverage, tier, radiusKm)
+      if (coverage[0]?.flight) {
+        flightTree = new RBush()
+        flightTree.load(coverage.map(box=>({minX:box.lonMin,maxX:box.lonMax,minY:box.latMin,maxY:box.latMax,box})))
+      }
       self.postMessage({ type: 'ready', stats: { ...stats, repoAvailable: coverage.length > 0, truthReady: truth !== null } })
       return
     }
@@ -1865,7 +1929,8 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
       const east = west + l5SpanDeg
       const north = 90 - latIdx * l5SpanDeg
       const south = north - l5SpanDeg
-      const hits = coverage.filter(box => intersects(box, west, east, south, north))
+      const hits = flightTree ? nearbyFlights(message.lon,message.lon,message.lat,message.lat)
+        : coverage.filter(box => intersects(box,west,east,south,north))
       await Promise.all(hits.map(box => repoTileWindow(box)))
       postStats()
       return
@@ -1915,8 +1980,9 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
         else if (exchange) raw = exchange.at(lon, lat)
         else raw = seaLevelM
       }
-      const lake = raw > seaLevelM && isLakeAtDeg(lon, lat)
-      const probe = new Float32Array([raw, usedRefined ? 1 : 0, lake ? 1 : 0, seaLevelM])
+      const water=waterAt(refined,lon,lat)
+      const lake = water ? water.kind==='lake' : raw > seaLevelM && isLakeAtDeg(lon, lat)
+      const probe = new Float32Array([raw, usedRefined ? 1 : 0, lake ? 1 : 0, seaLevelM,water?.width??0,water?.flow??0,Number(!!water?.seasonal),Number(water ? water.kind === 'sea' : raw <= seaLevelM)])
       const buffer = probe.buffer as ArrayBuffer
       postWithTransfer({ type: 'result', id: message.id, kind: 'probe', buffer }, [buffer])
       return

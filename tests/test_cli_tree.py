@@ -62,6 +62,7 @@ def test_group_contents() -> None:
         "export",
         "minecraft",
         "hydrology",
+        "index",
         "hydrology-build",
         "hydrology-refine",
         "hydrology-join",

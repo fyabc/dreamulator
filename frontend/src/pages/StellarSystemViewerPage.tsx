@@ -1,3 +1,9 @@
+import { reconcileBodies } from '../stellar/structure'
+import StructureActions from '../stellar/StructureActions'
+import { useWorldParameterWorkspace } from '../components/world/worldParameterWorkspace'
+import { applyBody, applyOrbits } from '../stellar/orbit'
+import { useBodyOverlay, useOrbitOverlay, useStarOverlay } from '../stellar/useStellarPreview'
+import { previewCatalog } from '../stellar/model'
 /**
  * StellarSystemViewerPage — standalone 3D stellar system visualisation.
  *
@@ -101,6 +107,9 @@ function PlanetSatelliteTexture({ world, planet, branch, meta, elevation, onText
 
 export default function StellarSystemViewerPage() {
   const { t } = useTranslation('common')
+  const { t: wt } = useTranslation('worlds')
+  const workspace = useWorldParameterWorkspace()
+  const editing = workspace?.open && workspace.section === 'astronomy'
   const { worldName } = useParams<{ worldName: string }>()
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -173,8 +182,8 @@ export default function StellarSystemViewerPage() {
   }, [setSearchParams])
 
   const handleSelectionChange = useCallback((body: SelectedBody) => {
-    selectBody(body?.data.id ?? null, true)
-  }, [selectBody])
+    selectBody(body?.data.id ?? null, !editing)
+  }, [selectBody, editing])
 
   const requestFocus = (id: string, mode: StellarFocusMode) => {
     if (mode === 'orbit') setDetailsBodyId(null)
@@ -185,9 +194,25 @@ export default function StellarSystemViewerPage() {
   // The system catalog (derived) is the single merged source for stars,
   // orbits and positions. Surface styles are shared with the explorer.
 
-  const { catalog, error: catalogError, loading: isLoading, unbuilt, browserWorld } =
+  const { catalog: derivedCatalog, error: catalogError, loading: isLoading, unbuilt, browserWorld } =
     useWorldSystemCatalog(worldName, selectedBranch)
 
+  const inputs = workspace?.stellarInputs
+  const builtCatalog = useMemo(() => reconcileBodies(derivedCatalog, inputs), [derivedCatalog, inputs])
+  const active = useStarOverlay(state => state.active)
+  const overlay = active && active.world === worldName && active.branch === selectedBranch && active.id === requestedBodyId && editing ? active : null
+  const bodyDraft = useBodyOverlay(s => s.active)
+  const bodyPreview = editing && bodyDraft && bodyDraft.world === worldName && bodyDraft.branch === selectedBranch &&
+    bodyDraft.id === requestedBodyId ? bodyDraft.body : null
+  const orbitDraft = useOrbitOverlay(s => s.active)
+  const orbitPreview = editing && orbitDraft && orbitDraft.world === worldName && orbitDraft.branch === selectedBranch &&
+    orbitDraft.id === requestedBodyId ? orbitDraft.orbit : null
+  const catalog = useMemo(() => {
+    if (!builtCatalog) return builtCatalog
+    if (bodyPreview) return applyBody(builtCatalog, bodyPreview)
+    if (overlay) return previewCatalog(builtCatalog, overlay.id, overlay.star)
+    return orbitPreview ? applyOrbits(builtCatalog, [orbitPreview]) : builtCatalog
+  }, [builtCatalog, overlay, orbitPreview, bodyPreview])
   const stars = useMemo(() => (catalog?.stars ?? []).map((star) => ({
     ...star, name: celestialName(star.id, star.name),
   })), [catalog, celestialName])
@@ -217,20 +242,29 @@ export default function StellarSystemViewerPage() {
     return bodies.map(body => {
       const planet = catalogBodyToPlanetData(body)
       const style = styles.get(body.id)
+      if (bodyPreview?.id === body.id) planet.planet_type = bodyPreview.planet_type
       if (!style) return planet
       return {
         ...planet,
         body_type: style.body_type ?? undefined,
-        planet_type: style.planet_type ?? planet.planet_type,
+        planet_type: bodyPreview?.id === body.id ? bodyPreview.planet_type : style.planet_type ?? planet.planet_type,
         hydrosphere: style.hydrosphere ? { water_coverage: style.hydrosphere.water_coverage ?? undefined } : null,
         axial_tilt_deg: style.axial_tilt_deg ?? planet.axial_tilt_deg,
         rotation_period_days: style.rotation_period_days ?? planet.rotation_period_days,
       }
     })
-  }, [bodies, planetStyles])
+  }, [bodies, planetStyles, bodyPreview])
   const selectedPlanet = planets.find((planet) => planet.id === requestedBodyId)
   const selectedStar = stellarSystem?.stars.find((star) => star.id === requestedBodyId)
   const focusBodyId = selectedPlanet?.id ?? selectedStar?.id
+  const physicalFocus = editing && searchParams.has('editBody') ? selectedPlanet?.id : null
+  useEffect(() => {
+    if (physicalFocus) setFocusRequest(last => ({ id: physicalFocus, mode: 'close-up', nonce: (last?.nonce ?? 0) + 1 }))
+  }, [physicalFocus])
+  const orbitFocus = editing && searchParams.has('editOrbit') && selectedPlanet ? selectedPlanet.id : null
+  useEffect(() => {
+    if (orbitFocus) setFocusRequest(last => ({ id: orbitFocus, mode: 'orbit', nonce: (last?.nonce ?? 0) + 1 }))
+  }, [orbitFocus])
   const prevScaleRef = useRef<CosmicScale>(viewScale)
   useEffect(() => {
     const prev = prevScaleRef.current
@@ -490,6 +524,44 @@ export default function StellarSystemViewerPage() {
           </label>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {viewScale === 'system' && !editing && worldName && workspace && inputs && <StructureActions
+            key={JSON.stringify([worldName, selectedBranch, focusBodyId])}
+            world={worldName} branch={selectedBranch} system={inputs} focus={focusBodyId}
+            locked={!!workspace.structureLocked} changed={builtCatalog !== derivedCatalog}
+            onSaved={(id, added) => {
+              const next = new URLSearchParams(searchParams)
+              next.set('focus', id)
+              if (added) next.set('editBody', id)
+              else next.delete('editBody')
+              next.delete('editOrbit')
+              setSearchParams(next, { replace: true })
+              setDetailsBodyId(null)
+              if (added) workspace.openEditor('astronomy')
+            }} />}
+          {viewScale === 'system' && !editing && selectedPlanet && workspace && <button type="button"
+            className={actionClass + ' min-h-9 bg-space-panel text-neon-cyan'} data-edit-body
+            onClick={() => {
+              const next = new URLSearchParams(searchParams)
+              next.set('editBody', selectedPlanet.id)
+              setSearchParams(next, { replace: true })
+              setDetailsBodyId(null)
+              workspace.openEditor('astronomy')
+            }}>{wt('bodyEditor.title')}</button>}
+          {viewScale === 'system' && !editing && !selectedPlanet && stars.length > 0 && workspace && <button type="button"
+            className={actionClass + ' min-h-9 bg-space-panel text-neon-cyan'} data-edit-star
+            onClick={() => { selectBody(selectedStar?.id ?? stars[0].id); workspace.openEditor('astronomy') }}>
+            {wt('starEditor.star')}</button>}
+          {viewScale === 'system' && !editing && workspace && !!catalog?.orbits?.length && <button type="button"
+            className={actionClass + ' min-h-9 bg-space-panel text-neon-cyan'} data-edit-orbit
+            onClick={() => {
+              const id = selectedPlanet?.id ?? catalog.orbits!.find(o => stars.some(s => s.id === o.parent_id))?.body_id ?? catalog.orbits![0].body_id
+              const next = new URLSearchParams(searchParams)
+              next.set('focus', id)
+              next.set('editOrbit', id)
+              setSearchParams(next, { replace: true })
+              setDetailsBodyId(null)
+              workspace.openEditor('astronomy')
+            }}>{wt('orbitEditor.title')}</button>}
           {mapPath && (
             <>
               <Link className={`${actionClass} min-h-9 bg-space-panel`} to={`${worldPath}/map/${mapPath}${branchQuery}`}>
@@ -544,7 +616,9 @@ export default function StellarSystemViewerPage() {
           <StellarSystemViewer
             stellar={stellarSystem}
             planets={planets}
-            habitableZones={habitableZones}
+            habitableZones={overlay ? { id: overlay.id, condensation_lines: overlay.star.condensation_lines, habitable_zone: overlay.star.habitable_zone,
+              habitable_zone_center_au: overlay.star.habitable_zone_center_au } :
+              habitableZones ?? (stars[0]?.habitable_zone ? { habitable_zone: stars[0].habitable_zone } : undefined)}
             planetTextures={planetTextures}
             galaxyData={galaxyData}
             atDays={skyTime.atLive}

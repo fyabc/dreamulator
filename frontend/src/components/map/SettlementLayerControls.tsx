@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useMemo, useState } from 'react'
-import { findSettlements, settlementDisplayName, settlementUrlKey, type SettlementRecord, type SettlementTier } from '../../api/settlements'
+import { findSettlements, settlementUrlKey, type SettlementRecord, type SettlementTier, type SitingWater } from '../../api/settlements'
 import {
   SETTLEMENT_FUNCTION_COLORS,
   SETTLEMENT_FUNCTION_ORDER,
@@ -9,7 +9,9 @@ import {
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
 /** Layer-panel controls for the settlements feature row. */
-export default function SettlementLayerControls({ disabled = false, records, onLocate }: {
+export default function SettlementLayerControls({ disabled = false, records, onLocate, water, waterChanged }: {
+  water?: SitingWater
+  waterChanged?: boolean
   disabled?: boolean
   records?: SettlementRecord[]
   onLocate?: (record: SettlementRecord) => void
@@ -25,10 +27,25 @@ export default function SettlementLayerControls({ disabled = false, records, onL
   const setMinTier = useMapDisplaySettings((state) => state.setSettlementMinTier)
   const functions = useMapDisplaySettings((state) => state.settlementFunctions)
   const setFunction = useMapDisplaySettings((state) => state.setSettlementFunction)
+  const showWater = useMapDisplaySettings(state => state.showSitingWater)
+  const setWater = useMapDisplaySettings(state => state.setShowSitingWater)
   const labels = useMapDisplaySettings((state) => state.settlementLabels)
   const setLabels = useMapDisplaySettings((state) => state.setSettlementLabels)
   return (
     <div className="space-y-1.5" data-testid="settlement-layer-controls" data-tutorial-anchor="settlementControls">
+      {(waterChanged || water?.stale) && <p role="status" className="text-xs text-amber-300">{t(water?.stale ? 'settlement.staleWater' : 'settlement.changedWater')}</p>}
+      {water && <div className="text-xs">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" disabled={disabled} checked={showWater} onChange={event => setWater(event.target.checked)} data-testid="siting-water" />
+          {t('settlement.waterMap')}
+        </label>
+        <div className="mt-1 text-space-muted">{t(water.revision ? 'settlement.nativeWater' : 'settlement.modelWater', { width: water.width, height: water.height, faces: water.frames ? '6×' : '' })}</div>
+        {showWater && <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
+          <span className="text-blue-400">■ {t('settlement.seaKey')}</span>
+          <span className="text-cyan-300">■ {t('settlement.lakeKey')}</span>
+          {water.revision && <span className="text-amber-300">■ {t('settlement.basinKey')}</span>}
+        </div>}
+      </div>}
       {onLocate && records && records.length > 0 && <div className="space-y-1">
         <input type="search" disabled={disabled} value={query} data-testid="settlement-search"
           className="w-full min-w-0 rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-gray-200 focus:border-neon-cyan"
@@ -36,7 +53,11 @@ export default function SettlementLayerControls({ disabled = false, records, onL
           onChange={e => setQuery(e.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
-            if (event.key === 'Escape') setQuery('')
+            if (event.key === 'Escape' && query) {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery('')
+            }
             if (event.key === 'Enter' && results.length) {
               event.preventDefault()
               locate(results[0])
@@ -46,11 +67,12 @@ export default function SettlementLayerControls({ disabled = false, records, onL
           {!results.length && <p role="status" className="text-space-muted">{t('settlement.noMatches')}</p>}
           {results.map(record => <button key={record.id} type="button" disabled={disabled}
             onClick={() => locate(record)}
-            className="flex min-h-9 w-full items-center gap-1 rounded px-1 text-left text-gray-200 hover:bg-space-surface hover:text-neon-cyan lg:min-h-7">
-            <span className="min-w-0 flex-1 truncate">
-              {settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))}
+            className="block min-h-11 w-full rounded px-1 py-1 text-left text-gray-200 [overflow-wrap:anywhere] hover:bg-space-surface hover:text-neon-cyan focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-neon-cyan lg:min-h-9">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-1">
+              {record.name?.trim() && <span className="font-medium">{record.name}</span>}
+              <span className="text-[11px] text-space-muted">{t(`settlement.tierLabel.${record.tier}`)}</span>
             </span>
-            <span className="text-space-muted">{t(`settlement.tierLabel.${record.tier}`)} · {settlementUrlKey(record.id)}</span>
+            <span className="block text-[11px] leading-4 text-space-muted">{settlementUrlKey(record.id)}</span>
           </button>)}
         </div>}
       </div>}

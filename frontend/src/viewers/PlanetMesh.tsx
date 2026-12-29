@@ -39,6 +39,7 @@ interface PlanetData {
 }
 
 interface OrbitalElementsData {
+  comparison?: OrbitalElementsData
   body_id: string
   parent_id: string
   semi_major_axis_au: number
@@ -123,7 +124,7 @@ export default function PlanetMesh({
         }}
       >
         <sphereGeometry args={[realRadiusAU, 96, 64]} />
-        <BodyMaterial
+        <BodyMaterial key={kind}
           kind={kind} tint={color} position={position} starPosition={starPosition}
           clouds={cloudTexture} radiusKm={planet.radius * EARTH_RADIUS_KM} radiusAU={realRadiusAU}
           terrain={terrainTexture} atmosphere={bodyAtmosphere(planet)}

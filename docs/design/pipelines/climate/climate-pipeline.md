@@ -12,9 +12,9 @@
 
 正式气候由[气候层引擎](../../../../src/dreamulator/engine/climate.py)构建。只需更新气候时运行 `dreamulator build WORLD --only climate --force`，需要指定分支时加 `--branch NAME`。
 
-正式构建和试算先检查生效输入，再调用同一个 TypeScript 路由。路由按恒星日照选择日均或显式昼夜。超出验证范围的自转和轨道采用日均近似，正式构建显示精度警告。需要显式日照而缺少历元直射经度时，快核暂用 0°。明确为零的 CO₂、旧版邦德反照率或等效温室增温覆盖，以及母行星增温会阻止快速求解。冻结 GCM 分支读取已导入的气候场。 [共用路由](../../../../frontend/src/climate-core/fastClimateRoute.ts) · [模型能力检查](../frontend/browser-playground.md#模型能力检查)
+正式构建和试算先检查生效输入，再调用同一个 TypeScript 路由。路由按恒星日照选择日均或显式昼夜。超出验证范围的自转和轨道采用日均近似，正式构建显示精度警告。需要显式日照而缺少历元直射经度时，快核暂用 0°。明确为零的 CO₂ 或启用母行星增温会阻止快速求解。冻结 GCM 分支读取已导入的气候场。 [共用路由](../../../../frontend/src/climate-core/fastClimateRoute.ts) · [模型能力检查](../frontend/browser-playground.md#模型能力检查)
 
-保存的旧气候仍可在地图上打开，也可导出和评分。需要用快速核心重建时，先从气候覆盖文件移除旧反照率和等效增温，或在早期高度图世界将气候覆盖恢复到该创建模板的默认值。温室强迫使用大气 CO₂ 摩尔分数和总表压表达。地形配置里的 `sub_planet_warming_c` 必须为零。天文模块仍可读取行星资料里的邦德反照率。[旧模型技术归档](../../archive/python-ebm.md)
+气候求解器忽略旧存档中的反照率和等效增温覆盖。温室强迫使用大气 CO₂ 摩尔分数和总表压表达。地形配置里的 `sub_planet_warming_c` 必须为零。天文模块仍可读取行星资料里的邦德反照率。[旧模型技术归档](../../archive/python-ebm.md)
 
 ### 快速引擎的来源与改进
 

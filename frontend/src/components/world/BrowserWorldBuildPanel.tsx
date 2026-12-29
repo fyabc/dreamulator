@@ -1,3 +1,6 @@
+import { readBuildCheckpoint } from '../../projects/buildCheckpoint'
+import { missingWorldFeatures } from '../../projects/browserBuildSupport'
+import BuildCompatibility from './BuildCompatibility'
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -8,7 +11,7 @@ import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials
 import { maxWorldGridCells, worldParametersKey } from '../../api/worldParameters'
 import type { LocalProject } from '../../projects/elevationProject'
 import { projectsKey } from '../../projects/projectStore'
-import { busy, interruptedBuild, startBrowserBuild, useBrowserBuild } from '../../projects/browserBuildTask'
+import { busy, startBrowserBuild, useBrowserBuild } from '../../projects/browserBuildTask'
 import { readBrowserBuildTiming } from '../../projects/browserBuildTiming'
 import BrowserBackupButton from './BrowserBackupButton'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
@@ -16,7 +19,8 @@ import WorldBuildCard, { buildPrimaryAction, buildSecondaryAction, WorldBuildGri
 import WorldBuildProgress, { SavedWorldBuildProgress } from './WorldBuildProgress'
 
 export default function BrowserWorldBuildPanel({ project, visible }: { project: LocalProject; visible: boolean }) {
-  const { t } = useTranslation('worlds')
+  const { t, i18n } = useTranslation('worlds')
+  const missing = missingWorldFeatures(true)
   const queryClient = useQueryClient()
   const location = useLocation()
   useEffect(() => {
@@ -33,8 +37,14 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     }
   }, [visible, task, pending])
   const archive = project.creationSnapshot
+  const progress = useQuery({
+    queryKey: ['build-progress', project.id, project.updatedAt],
+    queryFn: async () => await readBuildCheckpoint(project.id, project.updatedAt) ?? null,
+    enabled: visible && !task, gcTime: 0,
+  })
+  const checkpoint = !task && visible ? progress.data : undefined
   const grid = useQuery({ queryKey: worldParametersKey(project.id, null), queryFn: () => api.getWorldParameters(project.id, null),
-    enabled: Boolean(archive && visible), retry: false })
+    enabled: Boolean(archive && visible && !missing.length), retry: false })
   const savedTiming = useQuery({
     queryKey: ['browser-build-timing', project.id, project.build?.savedAt],
     queryFn: () => project.build ? readBrowserBuildTiming(project.id, project.build) : null,
@@ -57,7 +67,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
   const { id, name } = project
   const build = async () => {
     const saved = await startBrowserBuild(id, name,
-      (signal, notify) => api.runBrowserWorldBuild(id, signal, notify))
+      (signal, notify) => api.runBrowserWorldBuild(id, signal, notify), project.updatedAt, grid.data?.num_cells ?? undefined)
     if (!saved) return
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: projectsKey }),
@@ -68,28 +78,40 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
       ...[...mapBuildOutputs, 'mapPlanets', 'settlements', 'systemCatalog', 'astronomy', 'climate', 'ecology'].map(key =>
         queryClient.invalidateQueries({ queryKey: [key, id] })),
     ])
-    tutorialMilestone({ type: 'built', world: id })
   }
+  const savedAt = project.build?.savedAt
+  useEffect(() => {
+    if (savedAt) tutorialMilestone({ type: 'built', world: id, id: savedAt })
+  }, [savedAt, id])
   const map = Object.values(project.build?.maps ?? {})[0]
   const beyondLimit = (grid.data?.num_cells ?? 0) > maxWorldGridCells
 
   return <WorldBuildCard branch={null} visible={visible}
-    summary={archive && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} builtCells={map?.voronoi_num_cells ?? undefined} />}
+    summary={archive && !missing.length && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} builtCells={map?.voronoi_num_cells ?? undefined} />}
     savedMap={map?.voronoi_num_cells && project.build ? { cells: map.voronoi_num_cells, savedAt: project.build.savedAt } : undefined}
     checkSettings={checkSettings} checkHelp={t('browserBuild.checkHelp')}
     backup={visible && <BrowserBackupButton project={project} disabled={pending} />}
     actions={<>
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
-      <button type="button" disabled={!archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
-        className={buildPrimaryAction} data-tutorial-anchor="browserBuild" title={t('browserBuild.scope')}
+      <button type="button" disabled={!!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
+        className={buildPrimaryAction} data-tutorial-anchor={pending ? 'browserBuilding' : 'browserBuild'} title={t('browserBuild.scope')}
         onClick={build}>{t(task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
-    {archive && !project.build && !pending && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
+    {missing.length > 0 && <BuildCompatibility missing={missing} />}
+    {archive && !project.build && !pending && !missing.length && !checkpoint && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
     {!archive && <p className="text-sm text-gray-400">{t('browserBuild.noSettings')}</p>}
     {beyondLimit && <p role="status" className="text-sm text-amber-200">{t('browserBuild.error.browser_grid_limit')}</p>}
     {grid.isError && <p role="alert" className="text-sm text-red-300">{grid.error.message}</p>}
-    {!task && interruptedBuild(project.id) && <p role="status" className="text-sm text-amber-200">{t('browserBuild.interrupted')}</p>}
+    {checkpoint && <div role="status" className="space-y-1 rounded-lg border border-amber-300/25 bg-amber-300/5 p-3 text-sm text-amber-100">
+      <p>{t('browserBuild.unfinished', { time: new Date(checkpoint.time).toLocaleString(i18n.language) })}</p>
+      <p>{t('browserBuild.lastStage', {
+        stage: checkpoint.phase === 'saving' ? t('worldData.saving') : checkpoint.layer
+          ? t('layer.' + checkpoint.layer) : t('browserBuild.starting'), seconds: checkpoint.seconds,
+      })}{checkpoint.cells && ' · ' + t('build.savedGrid', { cells: checkpoint.cells.toLocaleString(i18n.language) })}</p>
+      {checkpoint.completed && <p>{t('browserBuild.lastCompleted', { layer: t('layer.' + checkpoint.completed) })}</p>}
+      <p>{t('browserBuild.restartHelp')}</p>
+    </div>}
     {!task && busy(current) && <p className="text-sm text-space-muted">{t('browserBuild.other')}</p>}
     {pending && job && <div className="space-y-1 text-sm">
       <div className="flex flex-wrap items-center gap-2 font-semibold text-neon-cyan">

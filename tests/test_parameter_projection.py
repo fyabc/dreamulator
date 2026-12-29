@@ -70,7 +70,7 @@ def test_albedo_change_only_affects_its_consumers(tmp_path: Path) -> None:
     _edit_planet(world, albedo=0.5)
 
     assert _projection(world, Layer.GEOLOGICAL) == geology
-    assert _projection(world, Layer.CLIMATE) != climate
+    assert _projection(world, Layer.CLIMATE) == climate
     assert _projection(world, Layer.ASTRONOMY) != astronomy
 
 
@@ -123,8 +123,33 @@ def test_status_compares_recorded_projection(tmp_path: Path) -> None:
     _edit_planet(world, albedo=0.5)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"
     climate = compute_layer_status(world, "climate", seed=42)
-    assert climate["derived_fresh"] == "stale"
+    assert climate["derived_fresh"] == "fresh"
     assert climate["freshness_basis"] == "projection"
 
     _edit_planet(world, axial_tilt_deg=30.0)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "stale"
+
+
+def test_pressure_registration_preserves_earlier_records(tmp_path: Path) -> None:
+    world = _write_world(tmp_path)
+    _edit_planet(world, atmosphere={"greenhouse_factor": 33.0, "surface_pressure_atm": 1.0})
+    for layer in (Layer.ASTRONOMY, Layer.GEOLOGICAL, Layer.CLIMATE):
+        engine = build_layer_engine(world, layer, None, 42)
+        assert engine is not None
+        path = write_input_projection(engine)
+        legacy = compute_input_projection(engine, registry_schema=1)
+        path.write_text(legacy.model_dump_json(by_alias=True), encoding="utf-8")
+        assert compute_layer_status(world, layer.value, seed=42)["derived_fresh"] == "fresh"
+
+    _edit_planet(world, atmosphere={"surface_pressure_atm": 1.0})
+    assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "fresh"
+    _edit_planet(world, atmosphere={"greenhouse_factor": 33.0, "surface_pressure_atm": 1.2})
+    assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "stale"
+    for layer in (Layer.ASTRONOMY, Layer.GEOLOGICAL, Layer.CLIMATE):
+        engine = build_layer_engine(world, layer, None, 42)
+        assert engine is not None
+        write_input_projection(engine)
+    _edit_planet(world, atmosphere={"greenhouse_factor": 33.0, "surface_pressure_atm": 1.3})
+    assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "stale"
+    assert compute_layer_status(world, "astronomy", seed=42)["derived_fresh"] == "fresh"
+    assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"

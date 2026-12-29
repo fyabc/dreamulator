@@ -18,6 +18,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
   const defaults = environment && epsTrialDefaults(environment)
   return <ClimateAdoption world={world} branch={branch} year={year}
     available={year !== null && (trial.status === 'running' || trial.status === 'paused')}
+    mixture={trial.runEnvironment?.forcing.dryComposition} worldMixture={environment?.forcing.dryComposition}
     parameters={run} baseline={defaults} onAdopted={onAdopted} onShow={onShow}
     save={async (newBranch, includeParameters) => {
       if (year === null) throw new Error('eps_window_changed')

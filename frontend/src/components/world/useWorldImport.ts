@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import type { LocalProject } from '../../projects/elevationProject'
 import { api } from '../../api/client'
 import { projectsKey, restoreWorld, worldOverviewPath } from '../../projects/projectStore'
 import { previewConflict, copyWorldBackup, type CopyIdentity, type ImportConflict } from '../../projects/worldImport'
@@ -15,10 +16,10 @@ export function useWorldImport(attachmentsFor?: string) {
     : queryClient.fetchQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
   const restore = useMutation({
     gcTime: 0,
-    mutationFn: async (action: File | { copy?: CopyIdentity }) => {
-      if (action instanceof File) {
+    mutationFn: async (action: File | { folder: LocalProject } | { copy?: CopyIdentity }) => {
+      if (action instanceof File || 'folder' in action) {
         const { readWorldBackup } = await import('../../projects/worldDataArchive')
-        const backup = await readWorldBackup(action)
+        const backup = action instanceof File ? await readWorldBackup(action) : action.folder
         if (attachmentsFor && (!backup.published || backup.id !== attachmentsFor)) {
           throw new Error(t('worldData.restoreHereFailed'))
         }

@@ -293,6 +293,30 @@ def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
+@pytest.mark.parametrize("cube_size", [None, 64])
+def test_siting_water_tracks_only_current_matching_roots(
+    planet: Path, cube_size: int | None
+) -> None:
+    from dreamulator.engine.civilization_water import SEA, registered_water, with_water_status
+    from dreamulator.map.manager import MapManager
+
+    manager = MapManager(planet.parents[1])
+    assert registered_water(manager, "test") == (None, False)
+    revision = build_world_hydrology(planet, cube_size=cube_size)
+    water, stale = registered_water(manager, "test")
+    assert water and water.revision == revision and not stale
+    assert water.cube == (cube_size is not None)
+    sample = water.sample(np.radians([0, 90, -90, 180]), np.zeros(4))
+    assert sample[0] != SEA and np.all(sample[1:] == SEA)
+    doc = {"planet": {"id": "test"}, "inputs": {"hydrology": [water.document()]}}
+    assert with_water_status(doc, manager.world_dir, None) == doc
+    legacy = {"planet": {"id": "test"}}
+    assert with_water_status(legacy, manager.world_dir, None)["water_update_available"]
+    assert "water_update_available" not in legacy
+    (planet / "climate/climate_monthly.msgpack").write_bytes(b"new climate")
+    assert registered_water(manager, "test") == (None, True)
+
+
 def test_cube_registration_and_legacy_reopen(planet: Path) -> None:
     from dreamulator.map.cube_grid import solid_angle
 
@@ -374,6 +398,79 @@ def cube_store(planet: Path) -> TerrainPyramid:
         json.dumps({"derived_from_truth": meta["sha256"]}), encoding="utf-8"
     )
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
+
+
+def test_featured_cube_release(
+    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    import shutil
+    from pathlib import Path
+
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.models import Terrain720m, WaterMode
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts/release"))
+    featured = importlib.import_module("featured_windows")
+    export = importlib.import_module("export_static")
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.STRICT)
+    pair = CubePair.build(terrain, window_tiles(terrain.grid, "30m", 0, -45, 0.5))
+    digest, extra, unselected = [
+        cube_store.export_view(
+            0,
+            -45,
+            span,
+            tier="30m",
+            output=tmp_path / "view.json",
+            publish=True,
+            pair=pair.revision,
+        )
+        for span in (0.5, 0.45, 0.4)
+    ]
+    pins = {digest: (cube_store.revision, pair.revision)}
+    restored = tmp_path / "restored"
+    planet = restored / "maps/test"
+    shutil.copytree(cube_store.planet, planet, ignore=shutil.ignore_patterns("refinement"))
+    bundle = planet / featured.DIRECTORY
+    with pytest.raises(ValueError, match="Missing featured"):
+        featured.read_bundle(planet, pins)
+    for key, body in featured.package_assets(
+        MapManager(tmp_path), cube_store.planet, pins, {digest, extra}
+    ):
+        target = bundle / key
+        target.parent.mkdir(exist_ok=True, parents=True)
+        assert not target.exists()
+        target.write_bytes(body)
+    assert len(list((bundle / "overview").glob("*"))) == 1
+    assert not (bundle / f"windows/{unselected}.json").exists()
+    out = tmp_path / "site"
+    (out / "ground").mkdir(parents=True)
+    stale = out / f"ground/{unselected}.30m.msgpack"
+    stale.write_bytes(b"old")
+    assert export._export_region_assets(MapManager(restored), "test", out, release=True, pins=pins)
+    index = (out / "windows/index.json").read_bytes()
+    assert set(json.loads(index)["windows"]) == {digest, extra}
+    assert not stale.exists()
+    assert len(list((out / "ground").glob("*"))) == 6
+    assert (out / f"flights/{digest}.msgpack").is_file()
+    assert not (out / "manifest.json").exists()
+    with pytest.raises(ValueError, match="manifest"):
+        featured.read_bundle(planet, {unselected: pins[digest]})
+    with pytest.raises(ValueError, match="strict"):
+        featured.read_bundle(planet, {digest: (cube_store.revision, "f" * 64)})
+    truth = planet / "terrain/truth.json"
+    original = truth.read_bytes()
+    truth.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="manifest"):
+        featured.read_bundle(planet, pins)
+    truth.write_bytes(original)
+    (bundle / f"flights/{digest}.msgpack").write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="Corrupt"):
+        export._export_region_assets(MapManager(restored), "test", out, release=True, pins=pins)
+    assert (out / "windows/index.json").read_bytes() == index
 
 
 def test_cube_sparse_refinement_conserves_rotated_seam_and_corner(
@@ -552,6 +649,62 @@ def test_cube_cli_window_extends_and_exports_with_identical_footprint(
         != 0
     )
     assert len(view["tiles"]) >= 2
+
+
+@pytest.mark.parametrize("water_mode", ["strict", "display", "simple"])
+def test_city_reads_pinned_cube_window(
+    cube_store: TerrainPyramid, tmp_path: Path, water_mode: str
+) -> None:
+    from dreamulator.city.frame import WindowRef
+    from dreamulator.city.joint import city_window_inputs
+    from dreamulator.city.plan import build_city_plan
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.models import Terrain720m, WaterMode
+
+    mode = WaterMode(water_mode)
+    display = mode != WaterMode.STRICT
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=mode)
+    lon = -136 if display else -45
+    span = 2 if display else 0.5
+    tiles = window_tiles(terrain.grid, "30m", 0, lon, span)
+    pair = CubePair.build(terrain, tiles)
+    output = tmp_path / "city.json"
+    digest = cube_store.export_view(
+        0, lon, span, tier="30m", output=output, publish=True, pair=pair.revision
+    )
+    planet = cube_store.planet
+    if display:
+        with pytest.raises(ValueError, match="Display water"):
+            build_city_plan(planet, {}, window=digest)
+    frame, water = city_window_inputs(planet, digest, local_preview=display, clearance_margin_m=20)
+    assert isinstance(frame.ref, WindowRef)
+    assert frame.ref.pair == pair.revision and frame.ref.parent == cube_store.revision
+    assert frame.tile_sha256 == digest
+    assert frame.ref.state == ("display" if display else "accepted")
+    assert frame.ref.water_mode == water_mode
+    np.testing.assert_allclose(frame.px_to_latlon(*frame.latlon_to_px(0, lon)), (0, lon), atol=1e-8)
+    raster = project_view(json.loads(output.read_bytes()), frame.width, frame.height)
+    np.testing.assert_array_equal(frame.elevation_m, raster["elevation_m"])
+    np.testing.assert_array_equal(water.discharge_m3s, raster["discharge_m3s"])
+    np.testing.assert_array_equal(water.ocean_mask(frame), raster["ocean"])
+    np.testing.assert_array_equal(water.region.lakes, raster["lakes"])
+    np.testing.assert_array_equal(water.region.channels, raster["channels"])
+    settlement = {
+        "id": "civ/settlement/example",
+        "tier": "city",
+        "population": 10000,
+        "site": {"lat": 10, "lon": lon},
+    }
+    with pytest.raises(ValueError, match="outside"):
+        build_city_plan(planet, settlement, window=digest, local_preview=display)
+    coarse = cube_store.export_view(0, lon, span, tier="truth", output=output, publish=True)
+    with pytest.raises(ValueError, match="30m"):
+        build_city_plan(planet, settlement, window=coarse, local_preview=True)
+    (cube_store.directory / "windows" / f"{digest}.json").write_bytes(output.read_bytes())
+    with pytest.raises(ValueError, match="Corrupt registered window"):
+        build_city_plan(planet, settlement, window=digest, local_preview=True)
 
 
 def test_cube_returns_are_not_new_imports_and_update_external_flow() -> None:
@@ -1048,6 +1201,173 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     assert rerun.output.strip() == pair.revision
 
 
+@pytest.mark.parametrize("mode", ["display", "simple"])
+def test_joint_web_rectangle_reuses_seam_and_rejects_stale_root(
+    cube_store: TerrainPyramid, planet: Path, tmp_path: Path, mode: str
+) -> None:
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.published_terrain import region_candidates
+    from dreamulator.region_joint import JointRequest, plan_joint, register_window, run_joint
+
+    request = JointRequest.model_validate(
+        {
+            "kind": "joint",
+            "world": "test",
+            "planet": "test",
+            "root": cube_store.revision,
+            "lat": 0,
+            "lon": -45,
+            "span_km": 2,
+            "span_km_y": 1,
+            "water_mode": mode,
+            "tier": "90m",
+        }
+    )
+    polar = request.model_copy(update={"lat": 70, "detail": "td"})
+    assert plan_joint(planet, polar, 1)[0].reason == "domain"
+    initial, td = plan_joint(planet, request, 1)
+    assert not initial.reason and not initial.reuse and td is None
+    assert [level.tier for level in initial.levels] == ["720m", "90m"]
+    assert all(len(level.faces) == 2 and level.transition for level in initial.levels)
+    run_joint(initial, planet, tmp_path, td)
+    manager = MapManager(tmp_path)
+    assert not region_candidates(manager, "test")["windows"]
+    first = register_window(planet, initial, tmp_path)
+    window = region_candidates(manager, "test")["windows"][first]
+    assert window["water_mode"] == mode and window["strict_verified"] is False
+    small = request.model_copy(update={"parent": window["pair"], "span_km_y": 0.5})
+    kept, td = plan_joint(planet, small, 1)
+    assert kept.reuse and not kept.reason and kept.estimate_bytes < initial.estimate_bytes
+    assert all(level.retained == level.cores for level in kept.levels)
+    run_joint(kept, planet, tmp_path, td)
+    second = register_window(planet, kept, tmp_path)
+    assert first != second
+    windows = published_windows(manager, "test")
+    assert json.loads(windows[f"windows/{second}.json"])["view"]["span_km_y"] == 0.5
+    assert f"windows/{first}.json" in windows
+
+    import msgpack
+
+    from dreamulator.map.region_sheet import region_ground, region_sheet
+
+    payload = windows[f"windows/{first}.json"]
+    sheet = msgpack.unpackb(region_sheet(payload, first), raw=False)
+    assert sheet["ground"] and sheet["lod"]
+    packet = msgpack.unpackb(region_ground(manager, payload, first), raw=False)
+    assert packet["digest"] == first and packet["pair"] == window["pair"]
+    assert packet["rivers"]["tier"] == "90m"
+    assert [level["tier"] for level in packet["levels"]] == ["720m", "90m"]
+    import gzip
+
+    from dreamulator.map.region_sheet import region_overview
+
+    for slot, tier in enumerate(("720m", "90m")):
+        part = msgpack.unpackb(region_ground(manager, payload, first, tier=tier), raw=False)
+        assert part["lod"] == part["rivers"]["tier"] == tier
+        assert part["levels"] == [packet["levels"][slot]]
+        assert ("root_lakes" in part) == (slot == 0)
+        assert all(1 <= d <= slot + 2 for d in part["rivers"]["depths"])
+    assert part["rivers"] == packet["rivers"]
+    with pytest.raises(ValueError, match="tier"):
+        region_ground(manager, payload, first, tier="30m")
+    with pytest.raises(ValueError, match="Stale"):
+        region_overview(manager, "test", "0" * 64)
+    overview = msgpack.unpackb(
+        gzip.decompress(region_overview(manager, "test", packet["parent"])), raw=False
+    )
+    assert overview["parent"] == packet["parent"]
+    assert len(overview["lakes"]) == 6 * ((overview["size"] ** 2 + 7) // 8)
+    assert len(overview["edges"]) == 8 * len(overview["regime"])
+    assert all(i < len(overview["positions"]) // 8 for i in np.frombuffer(overview["edges"], "<u4"))
+    root_lakes = packet["root_lakes"]
+    assert 0 < root_lakes["size"] <= 1024 and root_lakes["step"] > 0
+    assert len(root_lakes["bits"]) in {0, (root_lakes["size"] ** 2 + 7) // 8}
+    for level in packet["levels"]:
+        shape = (level["height"], level["width"])
+        assert max(shape) <= 1024
+        mask = np.frombuffer(level["alpha"], dtype="u1").reshape(shape)
+        assert np.any((mask > 0) & (mask < 255))
+        assert len(level["marine"]) == (mask.size + 7) // 8
+        assert len(level["lakes"]) in {0, len(level["marine"])}
+        if level["lakes"]:
+            assert not any(a & b for a, b in zip(level["marine"], level["lakes"], strict=True))
+        assert "flow" not in level and "segments" not in level
+        # This window straddles a cube seam. Both sides of the centre have support.
+        centre = -level["top"], -level["left"]
+        assert mask[centre] and mask[centre[0], centre[1] - 1]
+    with pytest.raises(ValueError, match="digest"):
+        region_ground(manager, payload, second)
+
+    with pytest.raises(ValueError, match="water mode"):
+        plan_joint(planet, small.model_copy(update={"water_mode": "strict"}), 1)
+    with pytest.raises(ValueError, match="root has changed"):
+        plan_joint(planet, small.model_copy(update={"root": "0" * 64}), 1)
+    large = request.model_copy(update={"span_km": 100, "span_km_y": 50, "tier": "30m"})
+    over, _ = plan_joint(planet, large, 1)
+    assert over.reason == "size" and over.scale and 0 < over.scale < 1
+    reduced = large.model_copy(update={"span_km": 100 * over.scale, "span_km_y": 50 * over.scale})
+    assert plan_joint(planet, reduced, 1)[0].reason is None
+
+
+def test_visible_spill_joins_only_an_adjacent_remaining_cell_of_its_own_lake() -> None:
+    from unittest.mock import Mock
+
+    from dreamulator.map.region_rivers import _Layer, _spill_contacts
+    from dreamulator.map.world_hydrology import WorldWater
+
+    water = Mock(spec=WorldWater)
+    water.lake_outlets = np.array([5, 10])
+    water.lake_outflow_m3s = np.array([7.0, 0.0])
+    water.bodies = np.zeros((6, 4, 4), dtype=int)
+    water.bodies.flat[[0, 4]] = -1
+    water.bodies.flat[[1, 9]] = -2
+    wet = water.bodies.ravel() < 0
+    root = _Layer(0, np.arange(96), np.full(96, -1), ~wet, np.ones(96), ~wet, wet)
+    drawn = np.array([5, 10])
+    shore, exits, flow = _spill_contacts(water, root, 4, drawn)
+    assert (shore.tolist(), exits.tolist(), flow.tolist()) == ([4], [5], [7.0])
+    assert not _spill_contacts(water, root, 4, np.array([10]))[0].size
+    wet[[0, 4]] = False
+    assert not _spill_contacts(water, root, 4, drawn)[0].size
+
+
+def test_joint_web_rivers_replace_covered_edges_and_follow_the_actual_low_contact() -> None:
+    from unittest.mock import Mock
+
+    from dreamulator.map.cube_drainage import CubeDrainage
+    from dreamulator.map.cube_grid import CubeLevel
+    from dreamulator.map.region_rivers import _attach, _edges, _Layer
+
+    # Parent row 4,5,6,7; child replaces 5 and 6 with two rows of four.
+    parent = _Layer(
+        0,
+        np.arange(4, 8),
+        np.array([1, 2, 3, -1]),
+        np.ones(4, bool),
+        np.ones(4),
+        np.zeros(4, bool),
+    )
+    patch = Mock(spec=CubeDrainage)
+    patch.pixels = np.array([18, 19, 20, 21, 26, 27, 28, 29])
+    patch.ground_m = np.array([9, 8, 7, 6, 4, 3, 2, 1])
+    patch.receiver = np.array([-1, -1, -1, -1, 5, 6, 7, -1])
+    patch.outside_parent = np.array([-1] * 7 + [7])
+    patch.return_index = np.array([-1] * 7 + [4])
+    patch.registered.return_value = np.array([False] * 4 + [True, False, True, True])
+    patch.discharge_m3s = np.ones(8)
+    patch.monthly_m3s = np.ones((8, 12))
+    fine = _attach(parent, patch, CubeLevel(8, 2, 1, (0, 8)))
+    layers = [parent, fine]
+    sources, targets = _edges(layers, np.empty(0, dtype=np.int64))
+    # The inlet is pixel 26, not the higher pixel 18. Do not draw the
+    # accounting return shortcut from 29 back to 26.
+    assert list(zip(sources, targets, strict=True)) == [(0, 8), (8, 9), (9, 10), (10, 11), (11, 3)]
+    # A below-threshold connector may not leak into the registered sheet.
+    assert 9 not in _edges(layers, np.array([27]))[0]
+    fine.flow[5] = 0
+    assert 9 not in _edges(layers, np.empty(0, dtype=np.int64))[0]
+
+
 @pytest.mark.parametrize("mode", ["simple", "display"])
 def test_display_water_crosses_coast_and_keeps_its_quality_label(
     cube_store: TerrainPyramid,
@@ -1094,6 +1414,58 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     payload = published[f"windows/{digest}.json"]
     assert payload == output.read_bytes()
     view = json.loads(payload)
+    import msgpack
+
+    from dreamulator.map.published_terrain import region_candidates
+    from dreamulator.map.region_sheet import region_sheet
+
+    assert region_candidates(MapManager(tmp_path), "test") == json.loads(
+        published["windows/index.json"]
+    )
+    packet = msgpack.unpackb(region_sheet(payload, digest), raw=False)
+    assert packet["digest"] == digest and packet["parent"] == cube_store.revision
+    assert packet["display"] and packet["pair"] == pair.revision
+    assert len(packet["mask"]) == packet["width"] * packet["height"]
+    assert 1 in packet["mask"] and len(packet["elevation"]) == 4 * len(packet["mask"])
+    assert len(packet["flow"]) == 4 * len(packet["regime"])
+    flight = msgpack.unpackb(region_sheet(payload, digest, flight=MapManager(tmp_path)), raw=False)
+    from dreamulator.map.region_sheet import region_ground
+
+    layers = msgpack.unpackb(region_ground(MapManager(tmp_path), payload, digest), raw=False)
+    assert len(layers["levels"]) == 3
+    assert packet["ground"] and "ground" not in flight
+    fine = layers["levels"][-1]
+    assert any(fine["marine"])
+    chart = layers["rivers"]
+    assert chart["tier"] == "30m" and "rivers" not in flight
+    lines = np.frombuffer(chart["segments"], "<f4").reshape(-1, 4)
+    assert len(lines) == len(chart["regime"]) == len(chart["flow"]) // 4
+    assert len(chart["width_m"]) == len(chart["flow"])
+    assert len(np.unique(lines, axis=0)) == len(lines)
+    depths = np.frombuffer(chart["depths"], "u1").reshape(-1, 2)
+    assert len(depths) == len(lines)
+    assert np.all((depths >= 1) & (depths <= 4))
+    assert np.all(np.abs(depths[:, 0].astype(int) - depths[:, 1]) <= 1)
+    assert len(chart["spacing_m"]) == 4
+    assert not np.any(depths[:, 0] == 4)  # No fine channels in this coastal fixture.
+    drawn = {tuple(line) for line in lines}
+    assert all(
+        tuple(line) in drawn for line in np.frombuffer(packet["segments"], "<f4").reshape(-1, 4)
+    )
+    assert packet["width_m"] == flight["width_m"]
+    from dreamulator.map.channel_width import hydraulic_width_m
+
+    np.testing.assert_allclose(
+        np.frombuffer(flight["width_m"], "<f4"),
+        hydraulic_width_m(np.frombuffer(packet["flow"], "<f4")),
+        rtol=1e-6,
+    )
+    assert flight["mask"] == packet["mask"] and flight["segments"] == packet["segments"]
+    assert len(flight["lake_levels"]) == 4 * packet["mask"].count(2)
+    assert np.isfinite(np.frombuffer(flight["surround"], dtype="<f4")).all()
+    assert len(flight["surround"]) == 4 * len(packet["elevation"])
+    with pytest.raises(ValueError, match="digest"):
+        region_sheet(payload + b" ", digest)
     assert view["water_mode"] == mode and not view["strict_verified"]
     assert view["fallback"] is None and view["tier"] == "30m"
     assert "ocean" in view["water"]
@@ -1215,7 +1587,10 @@ def test_cube_pair_pins_each_stage_and_rejects_modified_arrays(cube_store: Terra
 def test_cube_window_keeps_native_addresses_through_faces_and_poles(
     cube_store: TerrainPyramid, tmp_path: Path, lat: float, lon: float
 ) -> None:
+    import msgpack
+
     from dreamulator.map.manager import MapManager
+    from dreamulator.map.region_sheet import region_sheet
     from dreamulator.map.water_snapshot import query_published_site
 
     output = tmp_path / "window.json"
@@ -1223,6 +1598,10 @@ def test_cube_window_keeps_native_addresses_through_faces_and_poles(
     windows = published_windows(MapManager(tmp_path), "test")
     payload = windows[f"windows/{digest}.json"]
     assert payload == output.read_bytes()
+    flight = msgpack.unpackb(region_sheet(payload, digest, flight=MapManager(tmp_path)), raw=False)
+    assert np.isfinite(np.frombuffer(flight["elevation"], "<f4")).all()
+    assert flight["view"]["lat"] == lat
+    assert flight["digest"] == digest
     snap = WaterSnapshot(payload, revision=digest, parent=cube_store.revision)
     view = snap.registered_view()
     assert "global_width" not in view

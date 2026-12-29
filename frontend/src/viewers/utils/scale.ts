@@ -21,7 +21,7 @@
 // Unit conversions → AU (the single scene unit)
 // ---------------------------------------------------------------------------
 
-const KM_PER_AU = 149_597_870.7
+export const KM_PER_AU = 149_597_870.7
 const SOLAR_RADIUS_KM = 696_340
 export const EARTH_RADIUS_KM = 6_371
 
@@ -95,7 +95,7 @@ export function effectiveVisualRadius(realRadiusAU: number): number {
 export interface OrbitalElements {
   semi_major_axis_au: number
   eccentricity: number
-  inclination_deg: number
+  inclination_deg?: number
   longitude_ascending_node_deg?: number
   argument_of_periapsis_deg?: number
   mean_anomaly_epoch_deg?: number
@@ -109,7 +109,8 @@ export interface OrbitalElements {
  * @returns Eccentric anomaly E in radians
  */
 function solveKepler(M: number, e: number): number {
-  let E = M
+  M %= 2 * Math.PI
+  let E = e < 0.8 ? M : Math.sign(M) * Math.PI
   for (let i = 0; i < 20; i++) {
     const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E))
     E -= dE
@@ -140,7 +141,8 @@ export function computeOrbitalPosition(
 ): [number, number, number] {
   const a = elements.semi_major_axis_au
   const e = elements.eccentricity
-  const i = (elements.inclination_deg * Math.PI) / 180
+  // Early heightmap catalogs omit the inclination of the reference plane.
+  const i = ((elements.inclination_deg ?? 0) * Math.PI) / 180
   const omega = ((elements.argument_of_periapsis_deg ?? 0) * Math.PI) / 180
   const Omega = ((elements.longitude_ascending_node_deg ?? 0) * Math.PI) / 180
   const M0 = ((elements.mean_anomaly_epoch_deg ?? 0) * Math.PI) / 180
@@ -179,7 +181,9 @@ export function computeOrbitPath(
 ): [number, number, number][] {
   const points: [number, number, number][] = []
   for (let j = 0; j <= segments; j++) {
-    const anomaly = (j / segments) * 360
+    // Sample uniformly in eccentric anomaly so even narrow ellipses resolve periapsis.
+    const E = (j / segments) * 2 * Math.PI
+    const anomaly = ((E - elements.eccentricity * Math.sin(E)) * 180 / Math.PI) - (elements.mean_anomaly_epoch_deg ?? 0)
     points.push(computeOrbitalPosition(elements, anomaly))
   }
   return points

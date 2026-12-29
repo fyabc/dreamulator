@@ -1,4 +1,172 @@
 {
+  "atmosphere": {
+    "open": "Edit atmosphere",
+    "view": "View atmosphere",
+    "title": "Dry atmosphere",
+    "world": "World settings",
+    "trial": "Trial override",
+    "creation": "New world",
+    "close": "Close",
+    "partial": "Keep other partial pressures",
+    "fixed": "Keep total pressure",
+    "balance": "Balance with",
+    "proportional": "Proportional",
+    "fixedHint": "A balancing gas absorbs changes. Editing that gas redistributes the balance among unlocked gases. Click units to switch between % and ppm.",
+    "partialHint": "Change one partial pressure. The others stay fixed while total pressure and fractions change.",
+    "pressure": "Total pressure",
+    "mass": "Mean molar mass",
+    "constant": "Gas constant",
+    "heat": "Heat capacity",
+    "species": "Gas",
+    "fraction": "Mole fraction",
+    "partialLabel": "Partial pressure",
+    "lock": "Lock",
+    "unit": "Switch between percent and ppm",
+    "add": "＋ Add gas",
+    "unknown": "Unrecognized gases keep their fractions. EPS uses standard dry-air constants because mixture properties are unavailable.",
+    "limits": "EPS estimates dry gas properties at 25 °C. The fast model mainly uses total pressure and CO₂. Other dry gases have no separate greenhouse absorption. Water vapor is simulated. Non-Earth mixtures are experimental.",
+    "invalid": "Cannot balance. Adjust the value or unlock a gas.",
+    "reset": "Reset mixture",
+    "cancel": "Cancel",
+    "useTrial": "Apply to trial",
+    "apply": "Apply to draft",
+    "mixed": "Mixture overridden",
+    "follow": "Follow world",
+    "transfer": "Apply to world draft",
+    "mismatch": "The mixture differs from the world. Save the composition before adopting the result.",
+    "incomplete": "Check the pressure and ensure the mixture sums to 100%.",
+    "names": {
+      "N2": "Nitrogen",
+      "O2": "Oxygen",
+      "Ar": "Argon",
+      "CO2": "Carbon dioxide",
+      "CH4": "Methane",
+      "H2": "Hydrogen",
+      "He": "Helium",
+      "Ne": "Neon",
+      "Kr": "Krypton",
+      "SO2": "Sulfur dioxide",
+      "NH3": "Ammonia"
+    }
+  },
+  "joint": {
+    "adjust": "Keep center · {{width}} × {{height}} km",
+    "noJob": "This window is already saved. No job needed.",
+    "domain": "Model samples touch high latitudes or cross the date line. Try spline or start a new version.",
+    "advanced": "Terrain-only tools and model grid",
+    "title": "Terrain and water",
+    "local": "Local · Save to world",
+    "browser": "Preview terrain and view published water maps here. Create new joint versions in the local app.",
+    "noRoot": "Choose a world base map with a built cube-grid terrain and water root.",
+    "mode": "Water checks",
+    "method": "Terrain for new levels",
+    "extend": "Extend {{tier}} · {{id}}",
+    "strict": "Strict checks",
+    "simple": "Simple hydrology",
+    "simpleWarning": "Simple hydrology adjusts terrain locally to restore drainage. Results are not strictly verified.",
+    "spline": "Spline",
+    "warning": "Display hydrology is for viewing and mapping only.",
+    "validation": "Save only if all strict checks pass.",
+    "done": "Open result",
+    "existing": "Open existing",
+    "queued": "Queued",
+    "terrain": "Building levels",
+    "preparing": "Preparing",
+    "hydrology": "Cutting window",
+    "publishing": "Registering",
+    "progress": "Building {{stage}}, {{done}} of {{total}} tiles complete",
+    "cancel": "Cancel job",
+    "busy": "Working…",
+    "failed": "Unable to complete.",
+    "retry": "Check again",
+    "checking": "Checking coverage and reusable data…",
+    "size": "Too large. Choose a coarser level or a smaller area.",
+    "tiles": "{{cores}} core · {{retained}} retained · {{transition}} transition",
+    "reuse": "Full coverage. Cut without recomputing.",
+    "storage": "Estimated additional storage {{amount}}",
+    "memory": "Requires {{amount}} of free memory.",
+    "disk": "Insufficient disk space.",
+    "model": "TerrainDiffusion unavailable. Check installation or use spline.",
+    "shrink": "Keep center · {{width}} × {{height}} km",
+    "grid": "Cube grid and budget",
+    "faces": "Faces {{faces}}",
+    "budget": "Job cap {{limit}}, free disk {{free}}. Core counts include retained tiles. Existing levels keep their generator.",
+    "cancelled": "Cancelled. No new window registered.",
+    "cut": "Save cut",
+    "start": "Refine and save"
+  },
+  "desk": {
+    "context": "Surrounding terrain",
+    "windowElevation": "Window elevation",
+    "landElevation": "Land elevation",
+    "contextNote": "Surrounding terrain, rivers and lakes are for display only. Water queries and exports are limited to the registered window.",
+    "coarser": "Reduced detail · Queries and exports use the original resolution",
+    "contextLoading": "Loading terrain…",
+    "contextRetry": "Terrain unavailable · Retry",
+    "flightEdge": "Terrain transition · no local water",
+    "cityUnavailable": "City data missing or mismatched. Streets hidden · View region",
+    "flightFailed": "Region unavailable · View sources",
+    "widthEstimate": "Est. width {{width}} m",
+    "title": "Regional map",
+    "source": "Current map",
+    "refine": "Refine",
+    "export": "Export area",
+    "layers": "Layers",
+    "probe": "Point details",
+    "info": "Map source",
+    "more": "More",
+    "repository": "Tiles",
+    "explore": "Explore",
+    "in": "Zoom in",
+    "out": "Zoom out",
+    "home": "Return to area",
+    "close": "Close",
+    "fold": "Collapse or expand",
+    "world": "Global terrain",
+    "display": "Display hydrology",
+    "verified": "Verified hydrology",
+    "active": "Current",
+    "here": "At map centre",
+    "nearby": "Near this view",
+    "elsewhere": "Other locations",
+    "other": "Other sources and tools",
+    "empty": "No registered hydrology here. Browse the global terrain or select an area to refine.",
+    "preview": "Preview footprint",
+    "open": "Open this area",
+    "outside": "Outside coverage",
+    "hint": "Drag to pan · Scroll to zoom · Click to inspect",
+    "editHint": "Drag edges or corners to edit",
+    "loading": "Checking map source…",
+    "unavailable": "The selected result is unavailable or incomplete. Showing the base map.",
+    "blocked": "Select a result covering the whole area or switch to global terrain first.",
+    "shade": "Hillshade",
+    "contours": "Contours",
+    "water": "Rivers",
+    "bounds": "Coverage",
+    "flowTip": "Discharge {{flow}} m³/s",
+    "seasonal": "Seasonal river",
+    "perennial": "Perennial river",
+    "ocean": "Ocean",
+    "lake": "Lake",
+    "land": "Land",
+    "root": "Root",
+    "pair": "Joint revision",
+    "snapshot": "Snapshot",
+    "projection": "Azimuthal equidistant projection. Colours show local relief. Tap for elevation.",
+    "resolution": "Source spacing ≈ {{value}} m",
+    "warning": "For viewing and mapping only. Strict hydrology checks have not passed.",
+    "downgraded": "Lower resolution",
+    "original": "Original area",
+    "fit": "Use view",
+    "width": "Width (km)",
+    "height": "Height (km)",
+    "lat": "Latitude (°)",
+    "lon": "Longitude (°)",
+    "lock": "Lock ratio",
+    "reuse": "This area already has coverage",
+    "compute": "These tools refine terrain separately. They do not update joint hydrology.",
+    "carto": "Carto uses terrain and water from the same snapshot."
+  },
   "earthReferenceFailed": "Earth observations could not be loaded. Deviation layers are unavailable.",
   "migration": {
     "begin": "Start",
@@ -123,7 +291,7 @@
     "legend": "Key and scale",
     "settlements": "Settlements",
     "noHydro": "No river or lake data for this frame. Contours at 500 m intervals above sea level may be absent in lowlands.",
-    "hydro": "Uses only water features in the pack. Contours every 500 m, heavier every 1,000 m.",
+    "hydro": "Uses water from the current result. Contours every 500 m, heavier every 1,000 m.",
     "format": "One PNG or a ZIP with a manifest. Larger grids do not add source detail.",
     "missing": "Elevation unavailable. Wait for loading or select an available terrain source.",
     "progress": "Drawing {{layer}}…",
@@ -263,7 +431,19 @@
     "staticNote": "Published worlds are read-only on the static site and show their exported build state; browser-created worlds can build from the world overview.",
     "noInput": "No input"
   },
+  "epsSurface": {
+    "saved": "EPS surface settings saved. New runs use these values. Resuming keeps the checkpoint settings.",
+    "title": "EPS surface and oceans",
+    "advanced": "Advanced surface settings",
+    "hint": "Only used by browser EPS. Fast climate is unaffected. Albedos are fractions from 0 to 1.",
+    "order": "Cold snow and maximum sea ice albedos must be at least their respective melting values."
+  },
   "parameterLab": {
+    "partialPressure": "CO₂ partial pressure {{value}} Pa",
+    "balance": "N₂ {{value}}%",
+    "unspecifiedCO2": "CO₂ is unspecified. The fast solver uses its 362 ppm reference for the warming correction. EPS uses 0 ppm. Neither writes this default to the world.",
+    "noNitrogen": "Nitrogen is unspecified. CO₂ can only be adjusted in trials.",
+    "carbonRange": "Enter 0 to {{max}} ppm to leave room for the other gases.",
     "worldTab": "World inputs",
     "climateTab": "Climate trial",
     "title": "Parameter lab",
@@ -289,6 +469,44 @@
     "goBuild": "Open build status",
     "error": "Could not save: {{message}}",
     "params": {
+      "eps": {
+        "mixed_layer_depth_m": {
+          "label": "Ocean mixed layer",
+          "help": "Depth of water exchanging seasonal heat. A deeper layer warms and cools more slowly. This is independent of seabed depth."
+        },
+        "soil_water_capacity_mm": {
+          "label": "Soil water capacity",
+          "help": "Water stored in the soil as equivalent depth. Excess water becomes runoff."
+        },
+        "bare_land_albedo": {
+          "label": "Bare land albedo",
+          "help": "Shortwave fraction reflected by bare land. 0.2 reflects 20%. This differs from planetary Bond albedo."
+        },
+        "open_water_albedo": {
+          "label": "Open water albedo",
+          "help": "Fraction of shortwave radiation reflected by ice-free water, from 0 to 1."
+        },
+        "cold_snow_albedo": {
+          "label": "Cold snow albedo",
+          "help": "Reflection from cold snow. Must be at least the melting snow value."
+        },
+        "melting_snow_albedo": {
+          "label": "Melting snow albedo",
+          "help": "Reflection from snow near melting."
+        },
+        "maximum_ice_albedo": {
+          "label": "Maximum ice albedo",
+          "help": "Maximum reflection from cold sea ice. Must be at least the near-melting value."
+        },
+        "melting_ice_albedo": {
+          "label": "Sea ice at 273 K",
+          "help": "Reflection from sea ice near 273 K."
+        },
+        "land_roughness_m": {
+          "label": "Land roughness",
+          "help": "Effective aerodynamic roughness length for near-surface winds."
+        }
+      },
       "planet": {
         "axial_tilt_deg": {
           "label": "Axial tilt",
@@ -306,9 +524,18 @@
           "label": "Bond albedo",
           "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature."
         },
-        "greenhouse_warming_k": {
-          "label": "Equivalent greenhouse warming",
-          "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
+        "o2_mole_fraction": {"label": "Oxygen (O2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ar_mole_fraction": {"label": "Argon (Ar)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ch4_mole_fraction": {"label": "Methane (CH4)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "h2_mole_fraction": {"label": "Hydrogen (H2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "he_mole_fraction": {"label": "Helium (He)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ne_mole_fraction": {"label": "Neon (Ne)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "kr_mole_fraction": {"label": "Krypton (Kr)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "so2_mole_fraction": {"label": "Sulfur dioxide (SO2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "nh3_mole_fraction": {"label": "Ammonia (NH3)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "co2_mole_fraction": {
+          "label": "CO₂",
+          "help": "Enter ppm here or a mole fraction in YAML. Saving adjusts nitrogen to balance the mixture and keeps other gases fixed."
         },
         "water_coverage": {
           "label": "Water coverage",
@@ -316,7 +543,7 @@
         },
         "surface_pressure_atm": {
           "label": "Surface pressure",
-          "help": "Climate calculations use this pressure in standard atmospheres together with the gas composition."
+          "help": "Enter a positive number in standard atmospheres (atm). Rebuild to apply it to the climate calculation."
         }
       }
     },
@@ -814,7 +1041,6 @@
     "polarCircle": "Polar-circle latitude",
     "sectionAtmo": "Atmosphere & hydrosphere",
     "surfacePressure": "Surface pressure",
-    "greenhouse": "Greenhouse warming",
     "atmoComposition": "Composition",
     "salinity": "Ocean salinity",
     "oceanDepth": "Mean ocean depth",
@@ -1109,9 +1335,9 @@
         "polar_cap": "polar cap",
         "browser": "browser repository"
       },
-      "tileGrid": "Global tile grid",
-      "tileGridHint": "Show the global grid for this tier. Saved refinement tiles have solid borders. Tiles yet to be refined have dashed borders.",
-      "tierCoverage": "Refinement tier tint",
+      "tileGrid": "Model tile grid",
+      "tileGridHint": "Only the primary grid is shown in overlapping belts. Solid edges show saved tiles, dashed edges show missing tiles. See Current map for cube windows.",
+      "tierCoverage": "Model tile coverage",
       "tierCoverageHint": "Tint persisted tiles by tier color (90m cyan, 30m amber)."
     },
     "inputs": {
@@ -1227,7 +1453,7 @@
       "outputTierHint": "Fixed repository tier the refined tiles are written at.",
       "outputTierConditioning": "This tier's input conditioning uses a {{coarse}} coarse grid; the default adapts to the tier closest to the truth spacing.",
       "browser30mUnavailable": "The static site does not provide the 30 m browser model bundle; the local API mode supports 30 m.",
-      "tooLarge": "The selection is wider than {{max}} km, the largest window local refinement accepts. Return to the global map and choose a smaller selection.",
+      "tooLarge": "The selection is wider than {{max}} km, the largest window local refinement accepts. Reduce the selection in the refinement panel.",
       "step": {
         "preparing": "Prepare inputs",
         "terrain": "Generate terrain",
@@ -1307,7 +1533,7 @@
         "readFailed": "Unable to read the model cache in this browser.",
         "manage": "Manage models"
       },
-      "windowLimit": "Browser refinement supports selections {{min}}–{{max}} km across. Return to the global map to adjust the selection.",
+      "windowLimit": "Browser refinement supports selections {{min}}–{{max}} km across. Adjust the width and height in the refinement panel.",
       "budget": {
         "title": "Refinement budget",
         "pending": "Reading the budget…",
@@ -1646,6 +1872,14 @@
     }
   },
   "settlement": {
+    "waterMap": "Siting waters",
+    "nativeWater": "Global hydrology · {{faces}}{{width}}×{{height}}",
+    "modelWater": "Terrain and model lakes · {{width}} × {{height}}",
+    "seaKey": "Sea",
+    "lakeKey": "Lake",
+    "basinKey": "Unknown level",
+    "changedWater": "Hydrology has changed. Rebuild civilization to update these sites.",
+    "staleWater": "Hydrology no longer matches terrain or climate. Using model data. Update hydrology, then rebuild civilization.",
     "sameParent": "Nearby places",
     "district": "{{name}} District · {{count}} places · {{area}} km²",
     "ferry": "Island service via {{name}}",
@@ -1654,7 +1888,8 @@
     "noRoad": "No land route to other settlements",
     "networkLoading": "Loading civilization layers",
     "networkMissing": "Layer unavailable. Rebuild civilization.",
-    "close": "Close",
+    "close": "Deselect settlement",
+    "selectedHint": "{{name}} selected · Click empty space or press Esc to deselect",
     "search": "Search by name or ID",
     "noMatches": "No settlements found",
     "view": "Naming area display",

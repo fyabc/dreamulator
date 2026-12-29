@@ -105,7 +105,7 @@ def _road_land_slope(
 ) -> tuple[bool, float]:
     """Return whether sampled road pixels stay on dry land and their peak slope."""
     height, width = frame.height, frame.width
-    lakes = chyd.region.lakes
+    land = chyd.land_mask(frame)
     anchor_x, anchor_y = float(anchor.x_m), float(anchor.y_m)
     max_slope = 0.0
     for i in range(len(points) - 1):
@@ -122,7 +122,7 @@ def _road_land_slope(
             ri = int(round(row0 + (row1 - row0) * f))
             if ci < 0 or ci >= width or ri < 0 or ri >= height:
                 return False, max_slope
-            if frame.elevation_m[ri, ci] <= 0.0 or bool(lakes[ri, ci]):
+            if not land[ri, ci]:
                 return False, max_slope
             if slope_px is not None:
                 max_slope = max(max_slope, float(slope_px[ri, ci]))
@@ -227,9 +227,8 @@ def plan_regional_roads(
     rr, cc = np.meshgrid(row_i, col_i, indexing="ij")
     slope_field = maximum_filter(slope_px, size=COARSE_STEP_PX * 2 + 1, mode="nearest")
     slope_c = slope_field[rr, cc]
-    elev_c = frame.elevation_m[rr, cc]
-    lakes_c = chyd.region.lakes[rr, cc].astype(bool)
-    passable = (elev_c > 0.0) & ~lakes_c
+    land = chyd.land_mask(frame)
+    passable = land[rr, cc]
     grade = np.tan(np.radians(np.clip(slope_c, 0.0, 60.0)))
     speed = np.clip(6.0 * np.exp(-3.5 * np.abs(grade + 0.05)), 0.12, 6.0)
     steep_penalty = 1.0 + 0.6 * np.maximum(0.0, (slope_c - 10.0) / 5.0) ** 2
@@ -271,7 +270,6 @@ def plan_regional_roads(
     v_c_px = col_px_grid[v_cols]
     edge_crosses_channel = np.zeros(edge_u.shape, dtype=bool)
     edge_over_water = np.zeros(edge_u.shape, dtype=bool)
-    lakes_px = chyd.region.lakes.astype(bool)
     sample_ts = tuple(i / 8.0 for i in range(9))
     for sample_t in sample_ts:
         sample_r = np.rint(u_r_px + (v_r_px - u_r_px) * sample_t).astype(np.int64)
@@ -279,11 +277,8 @@ def plan_regional_roads(
         sample_r = np.clip(sample_r, 0, height - 1)
         sample_c = np.clip(sample_c, 0, width - 1)
         edge_crosses_channel |= channels_px[sample_r, sample_c]
-        edge_over_water |= (frame.elevation_m[sample_r, sample_c] <= 0.0) | lakes_px[
-            sample_r, sample_c
-        ]
+        edge_over_water |= ~land[sample_r, sample_c]
     crossing_cost = edge_crosses_channel.astype(np.float64) * RIVER_CROSSING_COST
-    del lakes_px
     del u_rows, u_cols, v_rows, v_cols, u_r_px, u_c_px, v_r_px, v_c_px
 
     def build_graph(cost_field: np.ndarray) -> Any:
@@ -1044,6 +1039,11 @@ def _split_initial_faces(
     return faces
 
 
+def growth_radius_m(target_radius_m: float) -> float:
+    """Bound the city growth search and required terrain coverage together."""
+    return 2.0 * target_radius_m
+
+
 def grow_city_roads(
     frame: TileFrame,
     surface: SmoothElevation,
@@ -1069,7 +1069,7 @@ def grow_city_roads(
     road_decay = 0.28 * radius_scale
     water_weight = 0.20 * water_influence
     water_decay = 0.25 * radius_scale * water_influence
-    max_radius = 2.0 * radius_scale
+    max_radius = growth_radius_m(radius_scale)
     min_score = 0.22
     weights = (0.35, 0.30, water_weight, 0.15)
 
@@ -1080,9 +1080,7 @@ def grow_city_roads(
     anchor_x_m = float(anchor.x_m)
     anchor_y_m = float(anchor.y_m)
     d_core = np.hypot(xx - anchor_x_m, yy - anchor_y_m)
-    elevation = frame.elevation_m
-    lakes = chyd.region.lakes.astype(bool)
-    land = (elevation > 0.0) & ~lakes
+    land = chyd.land_mask(frame)
     slope_deg = np.asarray(surface.slope_deg(xx.ravel(), yy.ravel()), dtype=np.float64).reshape(
         height, width
     )
@@ -1138,7 +1136,7 @@ def grow_city_roads(
     collector_threshold = max_face_area * 4.0
     collector_half = collector_width / 2.0
 
-    land_px = np.asarray((elevation > 0.0) & ~lakes, dtype=bool)
+    land_px = land
     roads: list[RoadSegment] = []
     collector_chords: list[LineString] = []
     street_chords: list[LineString] = []

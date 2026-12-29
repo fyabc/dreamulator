@@ -14,6 +14,7 @@ import WorldBuildProgress from '../world/WorldBuildProgress'
 import MapBuildStrip from './MapBuildStrip'
 import { planLayerState } from './layerStripState'
 import {
+  baseResultLabel,
   buildKind,
   buildSummaryKind,
   resultSegment,
@@ -28,7 +29,7 @@ export interface MapTopStatusBarProps {
   planet: string
   /** Map metadata and the heightmap are loaded (the page's `trialReady`); gates the result segment. */
   resultReady: boolean
-  /** The initial raster of a browser-owned heightmap world. */
+  /** Map metadata indicates a browser world, including a full build. */
   browserWorld: boolean
   browserOwned?: boolean
   /** The official result has a heightmap but no mesh yet (`usePlanetViewState.awaitingBuild`). */
@@ -109,10 +110,7 @@ export default function MapTopStatusBar({
 
   const data: BuildPlan | null = plan.data ?? null
   const kind: BuildKind = plan.isError ? 'unavailable' : buildKind({ staticMode, browserWorld, plan: data })
-  const result = results && resultReady ? resultSegment(
-    browserWorld || awaitingBuild ? 'sourceRaster' : kind === 'reference' ? 'referenceResult' : 'officialResult',
-    results,
-  ) : null
+  const result = results && resultReady ? resultSegment(baseResultLabel(kind, data, awaitingBuild), results) : null
   const localBuild = staticMode && (browserOwned || browserWorld) && Boolean(data)
   const source = result?.selected.label
   const sourceHelp = source ? t(`workbench.sourceHelp.${source}`) : undefined
@@ -132,8 +130,12 @@ export default function MapTopStatusBar({
   const forcing = currentForcing.data
   const changed = savedClimate && (
     gridCells != null && gridCells !== savedClimate.cells ||
-    forcing && (['axial_tilt_deg', 'rotation_period_days', 'albedo', 'greenhouse_warming_k'] as const)
-      .some(key => Math.abs(forcing[key] - savedClimate.inputs.forcing[key]) > 1e-7)
+    forcing && (['axial_tilt_deg', 'rotation_period_days'] as const)
+      .some(key => Math.abs(forcing[key] - savedClimate.inputs.forcing[key]) > 1e-7) ||
+    (forcing?.climate_input && savedClimate.inputs.climate_input && (
+      forcing.climate_input.co2MoleFraction !== savedClimate.inputs.climate_input.co2MoleFraction ||
+      forcing.climate_input.seaLevelPressurePa !== savedClimate.inputs.climate_input.seaLevelPressurePa
+    ))
   )
   const label = (name: string) => t(`worlds:layer.${name}`)
 

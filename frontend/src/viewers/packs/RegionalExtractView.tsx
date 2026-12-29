@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { spanToHeightKm } from '../map/crossScaleZoom'
 import { useDeveloperMode } from '../../stores/devModeStore'
@@ -9,7 +10,6 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import RegionElevationDownload from '../../components/map/RegionElevationDownload'
-import AtlasIcon from '../../components/AtlasIcon'
 import { projectButton } from '../../components/projects/SaveProjectResult'
 import { openProjectRaster } from '../../projects/elevationProject'
 import { getProject, persistBrowserRegionResult, projectKey, projectRegionPath } from '../../projects/projectStore'
@@ -22,21 +22,24 @@ import { browser30mPublished, coarseKmForTier } from './terrainModelSource'
 import type { RepositoryTile } from '../../td-core/tdWindow'
 import type { LonLat } from '../map/utils/mapCoords'
 import RegionLoading from './RegionLoading'
-import PackMap, { type FrameAction, type PackMapControl } from './PackMap'
-import PackStatusBar from './PackStatusBar'
+import PackMap from './PackMap'
+import RegionDesk from './RegionDesk'
+import JointRefinement from './JointRefinement'
+import { contains, useRegionDesk } from './useRegionDesk'
 import ProbePanel from './ProbePanel'
-import RegionMapWorkspace from './RegionMapWorkspace'
+
 import RegionExportButton from './RegionExportButton'
 import RegionLayerPanel, { RegionFieldLegend } from './RegionLayerPanel'
+import RegionElevationLegend, { RegionReliefLegend } from './RegionElevationLegend'
 import { browserRegionResults, browserResultTier, currentBrowserRefinement, matchingBrowserRegionResults } from './browserRegionResults'
 import { browserTileCorners } from './browserRefinementTiles'
 import { nativeCoverage } from './nativeRefinementWindow'
-import { regionContextWindow } from './packCoords'
+import { lonLatToKm, regionContextWindow } from './packCoords'
 import { elevationBlobKey, useRegionElevation, type ElevationInput } from './useRegionElevation'
 import { useLocalRegionJob } from './useLocalRegionJob'
 import { browserTileQueryKey, useRefinementWindow } from './useRefinementWindow'
 import { useRegionElevationSource } from './useRegionElevationSource'
-import RegionElevationLegend from './RegionElevationLegend'
+
 import LayerSourceSelect from '../../components/map/LayerSourceSelect'
 import type { LayerSourceModel } from '../../hooks/useLayerSource'
 import { useElevationPreview } from './useElevationPreview'
@@ -48,7 +51,6 @@ import type { TerrainRecipe } from './terrainRecommendation'
 import type { RegionRefinementPlan } from './types'
 import { useSettlements } from '../map/useSettlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
-import { tutorialMilestone } from '../../tutorial/tutorialProgress'
 
 interface Props {
   meta: UseQueryResult<MapResultMetadata>
@@ -112,9 +114,9 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const sea = elevation?.sea ?? meta.data?.sea_level_m ?? 0
   const pixelCentres = Boolean(elevation?.pixelCentres)
   const decoded = useMemo<ElevationInput | null>(() => elevation
-    ? { kind: 'global', blob: elevation.blob, min, max, window, pixelCentres, context: contextWindow,
+    ? { kind: 'global', blob: elevation.blob, min, max, window, pixelCentres,
       cacheKey: elevationBlobKey(elevation.blob) } : null,
-    [elevation, min, max, window, pixelCentres, contextWindow])
+    [elevation, min, max, window, pixelCentres])
   const height = useRegionElevation(decoded)
   // A moved selection is sampled in the background. Until its pictures arrive,
   // the previous selection's ones stay on the map, each registered on the
@@ -138,16 +140,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   [staticMode, world, planet, branch, lat, lon, spanKm, spanY])
   // The local backend's job is kept here: the frame waits for it and shows its result.
   const localJobs = useLocalRegionJob(localSource)
+  const jointJobs = useLocalRegionJob(localSource, 'joint:')
   const localJob = localJobs.job.data
-  const tutorialJob = useRef<string | null>(null)
-  useEffect(() => {
-    if (localJob?.state !== 'succeeded' || tutorialJob.current === localJob.id) return
-    tutorialJob.current = localJob.id
-    tutorialMilestone({ type: 'regionResult', world, planet, branch })
-  }, [localJob, world, planet, branch])
   const [browserRunning, setBrowserRunning] = useState(false)
   // A run computes on the selection it was started for, so the frame is locked until it ends.
-  const refining = localJobs.start.isPending || localJobs.ongoing || browserRunning
+  const refining = jointJobs.start.isPending || jointJobs.ongoing || localJobs.start.isPending || localJobs.ongoing || browserRunning
   // A local run saves its result as a region map. Its refined elevation is read
   // back to be shown in the frame, as the picture of a browser run is.
   const localDone = localJob?.state === 'succeeded' && localJob.result_pack && localJob.plan.mode !== 'hydrology'
@@ -226,8 +223,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     return next
   }, { replace: true }), [setSearchParams])
   const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
-  const [frameAction, setFrameAction] = useState<FrameAction | null>(null)
-  const packControl = useRef<PackMapControl | null>(null)
+
   const { raster: repoRaster, preferBrowser, inventory, native } = useRefinementWindow(
     { world, planet, branch, climateResult }, window, selectedTier, browserTiles, preview?.raster, nativeTerrain?.revision)
   const fixedTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === window.radiusKm),
@@ -343,15 +339,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   // from before a move; each is registered on its own selection.
   const displayedWindow = fieldLayer ? conditionWindow
     : showingResult || savedRasters.data || tierRaster ? window : shownWindow
-  const picture = useElevationPreview(displayed, palette.min, palette.max, palette.sea, true, displayedWindow)
-  const base = picture ? { url: picture.url, window: picture.tag ?? window, pixelated: Boolean(conditionElevation) } : null
-  const contextRaster = height.context ?? (before?.input.kind === 'global' ? before.context : null)
-  const contextFrame = height.context || before?.input.kind !== 'global' ? contextWindow : before.input.context ?? null
-  const surround = useElevationPreview(palette.sea === sea ? contextRaster : null, palette.min, palette.max, sea, false, contextFrame)
-  const currentReference = Boolean(saved)
-  const context = useMemo(() => contextFrame && surround
-    ? { window: surround.tag ?? contextFrame, url: surround.url, currentReference } : null,
-    [contextFrame, surround, currentReference])
   const stepKm = Math.PI * radiusKm / Math.max(1, (shown?.sourceHeight ?? 1) - (pixelCentres ? 0 : 1))
   // The native scale is the row spacing of the raster the selection is cut
   // from: an imported source keeps its original resolution, the truth raster
@@ -387,7 +374,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
       setRequestedSource(exact?.layer.id ?? '')
     } else if (next === 'truth') setRequestedSource('')
     if (!next.startsWith('cond-')) conditions.setSelected('mapElevation')
-    syncParams({ tier: next === 'truth' ? null : next, ...(next.startsWith('cond-') ? {} : { layer: null }) })
+    syncParams({ water:'off', tier: next === 'truth' ? null : next, ...(next.startsWith('cond-') ? {} : { layer: null }) })
   }, [conditions.setSelected, savedResults, preferBrowser, syncParams])
   const layerSource = useMemo<LayerSourceModel | null>(() => {
     if (!elevation) return null
@@ -473,7 +460,26 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const [hover, setHover] = useState<LonLat | null>(null)
   const [pin, setPin] = useState<LonLat | null>(null)
   const [kmPerPx, setKmPerPx] = useState<number | undefined>(undefined)
-  const [viewResetRevision, setViewResetRevision] = useState(0)
+  const desk=useRegionDesk({world,planet,branch,selection,frame:window,kmPerPx,sampleReady:!!preview,change:patch=>{
+    setShowRefined(false); setRequestedSource(''); setPin(null); conditions.setSelected('mapElevation'); syncParams(patch)
+  }, request:searchParams.get('water'), enabled:(!staticMode||!!meta.data?.region_sheets)&&!climateResult&&
+    !searchParams.get('climateResult')&&!showingResult&&!saved&&!fieldLayer&&selectedTier==='truth'})
+  const cut=desk.cut
+  const globalStyle=useMemo(()=>({shade:desk.shade,contours:false,cellM:window.extentKmX*1000/(displayed?.width||1)}),[desk.shade,window,displayed])
+  const picture=useElevationPreview(!cut?displayed:null,palette.min,palette.max,palette.sea,false,displayedWindow,
+    conditionElevation ? undefined : globalStyle)
+  const deskBase=cut ? desk.picture : picture ? {url:picture.url,window:picture.tag,pixelated:Boolean(conditionElevation)} : null
+  const update=(next:RegionWindow)=>{
+    if(refining)return
+    setPin(null)
+    desk.mark(undefined)
+    if(desk.current&&!searchParams.has('water')){
+      const params=new URLSearchParams(searchParams)
+      params.set('water',desk.current.digest)
+      params.set('window',encodeRegionWindow(next))
+      setSearchParams(params)
+    }else onSelectionChange?.(next)
+  }
   // A moved selection has no result to show condition layers for.
   const showPlainElevation = useRef(conditions.setSelected)
   showPlainElevation.current = conditions.setSelected
@@ -493,7 +499,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     if (!wanted || wanted === 'mapElevation') return
     showPlainElevation.current(wanted as RegionPackBaseLayer)
     const tier = initialTier.current.startsWith('cond-') ? initialTier.current : 'cond-90m'
-    syncParamsRef.current({ layer: wanted, tier })
+    syncParamsRef.current({ water:'off', layer: wanted, tier })
   }, [])
   // A finished local run replaces the original in the frame once its picture is there,
   // as a browser run does when it reports its result.
@@ -533,6 +539,14 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     previousBrowserRunning.current = browserRunning
   }, [browserRunning, queryClient, world, planet, branch, climateResult])
   const [repoOpen, setRepoOpen] = useState(false)
+  const guidedStep = useWorkflowTutorial(({ progress: p }) => p?.tour === 'refinement' && !p.muted &&
+    !branch && p.world === world && p.planet === planet ? p.step : undefined)
+  const showPanel = desk.show
+  useEffect(() => {
+    if (guidedStep !== 'refine' && guidedStep !== 'repo' && guidedStep !== 'open') return
+    setRepoOpen(false)
+    showPanel(guidedStep === 'refine' ? 'refine' : guidedStep === 'repo' ? 'more' : '')
+  }, [guidedStep, showPanel])
   const [autoSavedId, setAutoSavedId] = useState<string | null>(null)
   const [saveWarning, setSaveWarning] = useState<string | null>(null)
   // The static site prepares its conditioning in the browser and keeps it in the
@@ -583,41 +597,62 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
     if (writtenTier !== '90m' && writtenTier !== '30m') return
     setShowRefined(false)
-    syncParams({ tier: writtenTier, layer: null })
+    syncParams({ water:'off', tier: writtenTier, layer: null })
   }, [writtenTier, finishedRepoJob, queryClient, world, planet, branch, syncParams])
 
+  const [ground, setGround] = useState<{ point: LonLat; metres: number } | null>(null)
+  const outside = pin && !contains(window, pin) ? pin : null
+  useEffect(() => {
+    if (!outside || !preview) return
+    const { x, y } = lonLatToKm(outside, window)
+    const port = height.sampleWindow(1, { x: x - .5, y: y + .5, span: 1 })
+    port.onmessage = ({ data }) => {
+      if (data) setGround({ point: outside, metres: data.values[0] })
+      port.close()
+    }
+    return () => port.close()
+  }, [outside, preview, window, height.sampleWindow])
+
   const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm),
-    lat: String(lat), lon: String(lon), height: spanToHeightKm(spanKm).toFixed(3),
-    tier: selectedTier === '30m' ? '30m' : '90m' })
+    lat: String((pin??desk.view).lat), lon: String((pin??desk.view).lon), height: spanToHeightKm(desk.view.spanKm).toFixed(3),
+    tier: selectedTier === '30m' || (cut && desk.current?.tier === '30m' && contains(window,pin??desk.view)) ? '30m' : '90m' })
+  if (cut && desk.current) {
+    exploreParams.set('water', desk.current.digest)
+    exploreParams.set('region', encodeRegionWindow(selection))
+  }
+  else if(searchParams.get('water')==='off') exploreParams.set('water','off')
   if (branch) exploreParams.set('branch', branch)
   if (climateResult) exploreParams.set('climateResult', climateResult)
   const explorePath = `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${exploreParams}`
 
   // Never export a retained picture from a previous selection or a TD conditioning grid.
-  const exportRaster = showingResult ? result?.pack ? localNumeric.data : refined
+  const exportRaster = cut?.raster ?? (showingResult ? result?.pack ? localNumeric.data : refined
     : !condTier && selectedTier !== 'truth' ? tierRaster
-    : savedRasters.data?.original ?? (preview ? height.sampleWindow : undefined)
-  const exportSource = showingResult ? result?.pack ?? current
+    : savedRasters.data?.original ?? (preview ? height.sampleWindow : undefined))
+  const exportSource = cut ? 'window:'+desk.current!.digest+':'+(desk.current!.water_mode??'strict') : showingResult ? result?.pack ?? current
     : !condTier && selectedTier !== 'truth' ? selectedTier
     : savedRasters.data ? saved!.source.id : elevationSource.truth ? 'truth' : 'exchange'
 
   return (
-      <RegionMapWorkspace backTo={globalReturn} backLabel={t('regionWindow.back')}
-        subtitle={t('regionWindow.summary', { lat, lon, spanKm, spanKmY: spanY })}
-        tools={<>
-          <RegionExportButton frame={window} palette={palette} elevation={exportRaster}
+      <RegionDesk backTo={globalReturn} desk={desk} selection={selection} radius={radiusKm} explore={explorePath}
+        worldScale={truthResLabel} hover={hover} point={pin} update={update} locked={refining} kmPerPx={kmPerPx}
+        legend={fieldLayer
+          ? <RegionFieldLegend layer={fieldLayer} raster={conditions.raster} palette={palette} />
+          : deskBase && (desk.scale || (desk.shade && !conditionElevation)
+            ? <RegionReliefLegend scale={desk.scale} sea={palette.sea} max={palette.max} />
+            : <RegionElevationLegend {...palette} />)}
+        legacy={selectedTier!=='truth'?layerSource?.options.find(o=>o.id===selectedTier)?.label:undefined}
+        exporter={desk.unavailable||desk.loading?<p>{t('desk.blocked')}</p>:
+          <RegionExportButton frame={window} palette={cut?{...palette,sea:cut.sea}:palette} elevation={exportRaster}
+            masks={cut?{pixels:cut.mask,width:cut.raster.width,height:cut.raster.height}:undefined}
+            rivers={cut?.rivers}
             origin={{ world, planet, branch, elevation_source: exportSource,
+              ...(cut && {water_mode:desk.current?.water_mode??'strict'}),
               source: meta.data?.browser_heightmap || saved || temporary ? 'browser' : staticMode ? 'static' : 'api',
               ...(climateResult && { climate_result: climateResult }) }}
-            nativeSize={preview && exportRaster === height.sampleWindow ? [preview.sourceWidth, preview.sourceHeight] : undefined}
+            nativeSize={cut?[cut.raster.width,cut.raster.height]:preview && exportRaster === height.sampleWindow ? [preview.sourceWidth, preview.sourceHeight] : undefined}
             settlements={settlementDoc?.planet.id === planet ? settlementDoc.settlements : undefined} />
-          <Link to={explorePath}
-            title={t('packs.entry.exploreHint')}
-            className="atlas-tool-button min-h-11 gap-1.5 px-2.5 text-xs focus-visible:outline focus-visible:outline-neon-cyan lg:min-h-9">
-            <AtlasIcon name="terrain" className="size-4" />
-            <span className="hidden sm:inline">{t('packs.entry.explore')}</span>
-          </Link>
-        </>}
+        }
         layerSource={<LayerSourceSelect model={layerSource} />}
         repositoryControls={
           <div className="flex items-center gap-2 text-xs text-gray-300">
@@ -637,7 +672,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
               type="button"
               data-tutorial-anchor="repoOpen"
               aria-expanded={repoOpen}
-              onClick={() => setRepoOpen(open => !open)}
+              onClick={() => {desk.show('');setRepoOpen(open => !open)}}
               title={t('packs.repo.openHint')}
               className={`rounded border px-2 py-1 text-xs transition-colors ${
                 repoOpen
@@ -669,20 +704,13 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             onTabChange={setRepoTab}
             onClose={() => setRepoOpen(false)} />
         ) : undefined}
-        status={<PackStatusBar hover={hover} window={window} leading={frameAction && (
-          <button type="button" onClick={() => packControl.current?.reframe()}
-            title={t(`packs.frame.${frameAction}Hint`)} aria-label={t(`packs.frame.${frameAction}`)}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded text-gray-400 md:size-5 hover:bg-space-surface hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
-            <AtlasIcon name="compass" className="size-3.5" />
-          </button>
-        )} regionSummary={t('regionWindow.summary', { lat: selection.lat, lon: selection.lon, spanKm: selection.spanKm, spanKmY: spanY })} kmPerPx={kmPerPx} onResetView={() => setViewResetRevision(revision => revision + 1)}
-          legend={fieldLayer
-            ? <RegionFieldLegend layer={fieldLayer} raster={conditions.raster} palette={palette} />
-            : <RegionElevationLegend min={palette.min} max={palette.max} sea={palette.sea} />} />}
-        inspector={<ProbePanel point={pin ?? hover} window={fieldLayer ? conditionWindow : window} original={original}
+        inspector={outside ? <>
+          <p>{t('desk.world')} · {truthResLabel}</p>
+          <b className="text-2xl text-neon-cyan">{ground?.point === outside ? Math.round(ground.metres).toLocaleString() + ' m' : '—'}</b>
+        </> : <ProbePanel point={pin ?? hover} window={fieldLayer ? conditionWindow : window} original={original}
           refined={refined ?? repoRefined ?? undefined} showingOriginal={!showingResult && !repoRefined}
           fields={inspectorFields} active={activeLayer} source="grid" />}
-        onClearPoint={pin ? () => setPin(null) : undefined}
+        onClearPoint={()=>setPin(null)}
         layers={<RegionLayerPanel availableBase={availableLayers} value={activeLayer}
           conditionsEnabled={condTier !== null}
           settlements={availableSettlements
@@ -696,7 +724,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             // TD inputs belong to the conditioning tiers; picking one switches there.
             const switchTier = id !== 'mapElevation' && !selectedTier.startsWith('cond-')
             conditions.setSelected(id)
-            syncParams({ layer: id === 'mapElevation' ? null : id, ...(switchTier ? { tier: 'cond-90m' } : {}) })
+            syncParams({ water:'off', layer: id === 'mapElevation' ? null : id, ...(switchTier ? { tier: 'cond-90m' } : {}) })
           }}
           notice={result && !result.pack ? result.conditioning ? result.conditioning.climate ? undefined : 'elevationOnly' : 'missingGrid' : undefined}
           notes={{
@@ -709,21 +737,22 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             pending: result ? undefined : regionFieldLayers.filter(id => !conditions.available.has(id)),
           }}
           graticule={{ opacity: graticule, onChange: setGraticule }}
-          tileGrid={{ opacity: tileGridOpacity, onChange: setTileGridOpacity }}
-          tierCoverage={{ opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
+          tileGrid={cut ? undefined : { opacity: tileGridOpacity, onChange: setTileGridOpacity }}
+          tierCoverage={cut ? undefined : { opacity: tierTintOpacity, onChange: setTierTintOpacity }} />}
+        jointTools={<JointRefinement world={world} planet={planet} branch={branch} desk={desk} selection={selection}
+          jobs={jointJobs} update={update} locked={refining} staticMode={staticMode} />}
         regionTools={<>
-          <TerrainCompute browser={{ raster: preview?.raster ?? null, repository: true, spanKm, spanKmY: spanY, seaLevel: sea,
+          <TerrainCompute browser={{ resize: (spanKm, spanKmY) => update({ ...selection, spanKm, spanKmY }), raster: preview?.raster ?? null, repository: true, spanKm, spanKmY: spanY, seaLevel: sea,
             nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
             sourceRowSpacingKm: shown && shown.sourceHeight > 1 ? stepKm : null, onResult: (result) => {
               setBrowserResult({ key: selectionKey, result })
               setRequestedSource(currentBrowserRefinement)
               setShowRefined(true)
               conditions.setSelected('mapElevation')
-              syncParams({ layer: null, tier: browserResultTier(result) })
+              syncParams({ water:'off', layer: null, tier: browserResultTier(result) })
               if (result.repository) {
                 invalidateRepo()
                 void queryClient.invalidateQueries({ queryKey: browserTileQueryKey({ world, planet, branch, climateResult }) })
-                tutorialMilestone({ type: 'regionResult', world, planet, branch })
                 return
               }
               // Persist the product so it survives reloads and lists in the repository.
@@ -740,7 +769,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
                 .then((id) => {
                   setAutoSavedId(id)
                   invalidateRepo()
-                  tutorialMilestone({ type: 'regionResult', world, planet, branch })
                 })
                 .catch((error: unknown) => setSaveWarning(error instanceof Error ? error.message : String(error)))
             } }} selectionKey={selectionKey} jobs={localJobs} onBrowserRunning={setBrowserRunning}
@@ -772,18 +800,20 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             phase={!elevation ? 'elevation' : !shown && !saved ? 'sampling' : 'drawing'} />}
           base={fieldLayer
           ? conditions.preview && { ...conditions.preview, window: conditionWindow }
-          : savedRasters.isError ? null : base}
-          loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !base)} context={context}
-          rivers={null} graticuleOpacity={graticule} tileCoverage={tileCoverage} pin={pin} onHover={setHover} onLockPoint={setPin}
+          : savedRasters.isError ? null : deskBase}
+          loading={fieldLayer ? !conditions.preview : !savedRasters.isError && (!displayed || !deskBase)}
+          rivers={desk.water&&desk.picture ? desk.rivers:null} graticuleOpacity={graticule} tileCoverage={cut ? undefined : tileCoverage} pin={pin} onHover={setHover}
+          onLockPoint={p=>{setPin(p);desk.show('probe')}}
+          browse={{min,max,sea,terrain:desk.terrain,reduced:desk.reduced,showRivers:desk.water,chartRivers:desk.chartRivers,shade:desk.shade,sample:preview?height.sampleWindow:undefined,onView:desk.move,
+            preview:desk.preview,footprints:desk.footprints,editing:desk.editing,onRiver:desk.mark,selected:desk.river}}
           settlements={settlementDoc} settlementOpacity={showSettlements ? 1 : 0}
           settlementMinTier={settlementMinTier}
           settlementFunctions={settlementFunctions}
           settlementLabels={settlementLabels}
           onZoomOutPastMin={regionToGlobal ? () => navigate(globalReturn) : undefined}
           onZoomInPastMax={regionToExplore ? () => navigate(explorePath) : undefined}
-          onSelectionChange={onSelectionChange} selectionLocked={refining}
-          onFrameAction={setFrameAction} controlRef={packControl}
-          onScaleChange={setKmPerPx} viewResetRevision={viewResetRevision} />
+          onSelectionChange={desk.editing?update:undefined} selectionLocked={refining}
+          onScaleChange={setKmPerPx} />
           {elevationSource.fallback && !saved && shown && !fieldLayer && !showingResult && !tierRaster &&
             <p role="status" className="pointer-events-none absolute inset-x-3 top-3 z-[470] mx-auto w-fit max-w-[82%] rounded-lg border border-space-border bg-space-bar/95 px-3 py-2 text-xs text-space-warning">
               {t('packs.loading.fallback')}
@@ -800,6 +830,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
             }}>{t('packs.export.retry')}</button>
           </div>
         )}
-      </RegionMapWorkspace>
+      </RegionDesk>
   )
 }

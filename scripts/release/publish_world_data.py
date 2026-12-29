@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -352,16 +353,65 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
     return files
 
 
-def _package(worlds_dir: Path, tar_path: Path) -> int:
+def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, ...]) -> int:
+    from featured_windows import DIRECTORY, city_pins, package_assets
+
+    from dreamulator.map.manager import MapManager
+
+    extra: dict[str, set[str]] = {}
+    for item in selected:
+        path, _, digest = item.rpartition("/")
+        extra.setdefault(path, set()).add(digest)
+    count = 0
+    for name in DEFAULT_WORLDS:
+        world = worlds_dir / name
+        if not world.is_dir():
+            continue
+        for branch in [None, *_published_branches(worlds_dir, name)]:
+            scope = world / "branches" / branch if branch else world
+            pins = city_pins(scope)
+            prefix = scope.relative_to(worlds_dir).as_posix() + "/maps/"
+            if not pins and not any(path.startswith(prefix) for path in extra):
+                continue
+            manager = MapManager(world, branch)
+            for planet in manager.list_planets_with_maps():
+                directory = scope / "maps" / planet
+                prefix = directory.relative_to(worlds_dir).as_posix()
+                added = extra.pop(prefix, set())
+                required = pins.pop(planet, {})
+                if not (required or added):
+                    continue
+                size = 0
+                for key, payload in package_assets(manager, directory, required, added):
+                    info = tarfile.TarInfo(f"{prefix}/{DIRECTORY}/{key}")
+                    info.size = len(payload)
+                    tar.addfile(info, io.BytesIO(payload))
+                    count += 1
+                    size += info.size
+                print(f"  {prefix}: {len(required.keys() | added)} windows, {size:,} bytes")
+            if pins:
+                raise ValueError(f"Missing city map for {scope}: {sorted(pins)}")
+    if extra:
+        raise ValueError(f"Unknown or non-public window scope: {sorted(extra)}")
+    return count
+
+
+def _package(worlds_dir: Path, tar_path: Path, selected: tuple[str, ...] = ()) -> int:
+    from tempfile import TemporaryDirectory
+
     files = collect_generated(worlds_dir)
     if not files:
         print(f"No generated data found under {worlds_dir}", file=sys.stderr)
         return 0
-    with tarfile.open(tar_path, "w:gz") as tar:
-        for path in files:
-            tar.add(path, arcname=str(path.relative_to(worlds_dir)))
-    print(f"Packaged {len(files)} file(s) into {tar_path}")
-    return len(files)
+    with TemporaryDirectory(dir=tar_path.parent) as temp:
+        staged = Path(temp) / tar_path.name
+        with tarfile.open(staged, "w:gz") as tar:
+            count = len(files) + _add_featured(tar, worlds_dir, selected)
+            for path in files:
+                tar.add(path, arcname=str(path.relative_to(worlds_dir)))
+        staged.replace(tar_path)
+    print(f"Packaged {count} file(s) into {tar_path}")
+    return count
 
 
 def _upload(tar_path: Path, tag: str) -> None:
@@ -398,6 +448,13 @@ def main() -> None:
         type=Path,
         default=None,
         help="Worlds directory (default: data/worlds)",
+    )
+    parser.add_argument(
+        "--include-window",
+        action="append",
+        default=[],
+        metavar="SCOPE/maps/PLANET/SHA256",
+        help="Also include this registered strict window. Repeat for additional scenery.",
     )
     parser.add_argument("--tag", default=DEFAULT_TAG, help="Release tag")
     parser.add_argument(
@@ -450,7 +507,7 @@ def main() -> None:
     out_dir = root / "exports" / "release"
     out_dir.mkdir(parents=True, exist_ok=True)
     tar_path = out_dir / TARBALL_NAME
-    if _package(worlds_dir, tar_path) == 0:
+    if _package(worlds_dir, tar_path, tuple(args.include_window)) == 0:
         sys.exit(1)
     if args.dry_run:
         print("Dry run: not uploading.")

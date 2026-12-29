@@ -11,7 +11,7 @@ from rich.console import Console
 from dreamulator.world_manager import WorldManager
 
 city_app = typer.Typer(
-    help="City block plans: build a city plan from a settlement and its refined 30m tile.",
+    help="City block plans: use a settlement and its registered joint 30m window.",
     no_args_is_help=True,
 )
 console = Console()
@@ -53,6 +53,9 @@ def city_build(
             help="城市生成 profile（必填）：内置名（voronoi / planned_grid）或 YAML 文件路径。",
         ),
     ],
+    window: Annotated[
+        str | None, typer.Option("--window", help="Registered joint 30m window SHA-256.")
+    ] = None,
     local_preview: Annotated[bool, typer.Option("--local-preview")] = False,
 ) -> None:
     """Generate a city plan with matching fine water, or explicitly request a local preview."""
@@ -83,6 +86,10 @@ def city_build(
         if not settlement_path.is_file():
             raise FileNotFoundError(f"settlements.json not found: {settlement_path}")
         document = json.loads(settlement_path.read_text(encoding="utf-8"))
+        if window is not None:
+            source_planet = (document.get("planet") or {}).get("id")
+            if source_planet and source_planet != Path(str(planet_dir)).name:
+                raise ValueError("Settlement catalog and city window belong to different planets")
         records = {
             str(item.get("id")): item
             for item in document.get("settlements", [])
@@ -110,6 +117,7 @@ def city_build(
             Path(str(planet_dir)),
             record,
             local_preview=local_preview,
+            window=window,
             style_name=cfg.style,
             seed=cfg.seed,
             tier_id=cfg.tier_id,
@@ -127,6 +135,8 @@ def city_build(
             plaza_share=cfg.plaza_share,
             municipal_share=cfg.municipal_share,
         )
+        if not local_preview and not plan["checks"]["passed"]:
+            raise ValueError(f"City geometry checks failed: {plan['checks']['violations']}")
         profile_output = resolve_city_profile_path(cfg.output, loaded)
         destination = derived_dir / "cities"
         if local_preview:
@@ -134,7 +144,7 @@ def city_build(
             console.print("[yellow]Local hydrology preview; not authoritative.[/yellow]")
         out_path = profile_output or destination / f"{entity_url_key(settlement)}.json"
         write_city_plan(out_path, plan)
-    except (FileNotFoundError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(code=1) from exc
     console.print(f"[dim]City profile: {describe_city_build_profile(loaded)}[/dim]")

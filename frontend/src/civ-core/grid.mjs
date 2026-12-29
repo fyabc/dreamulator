@@ -23,7 +23,8 @@ export function decode(meta, mesh, raster) {
     type = read(Uint8Array, n)
   if (k !== mesh.byteLength || raster.byteLength !== meta.evidence[0]) throw Error('输入长度不符')
   const tile = new Int32Array(raster, 0, (width * height) / 256),
-    pixels = new Uint8Array(raster, tile.byteLength)
+    pixels = new Uint8Array(raster, tile.byteLength, (meta.native?.offset ?? raster.byteLength) - tile.byteLength)
+  const native = meta.native ? new Uint8Array(raster, meta.native.offset) : null
   const heights = Uint16Array.from({ length: 256 }, (_, i) =>
     i < 2 ? i : 2 + Math.round(meta.top * ((i - 2) / 253) ** 2),
   )
@@ -43,6 +44,7 @@ export function decode(meta, mesh, raster) {
     type,
     tile,
     pixels,
+    native,
     heights,
     parent,
     bytes: k + raster.byteLength + heights.byteLength + parent.byteLength,
@@ -56,8 +58,34 @@ export function pixel(g, x, y) {
   const base = g.tile[(y >> 4) * (w >> 4) + (x >> 4)]
   return base < 0 ? 0 : g.heights[g.pixels[base * 256 + (y & 15) * 16 + (x & 15)]]
 }
+// The face axes come from the same cube grid that produced the file.
+// Strict greater-than retains the first face for ties, as in cube_grid.inverse.
+export function waterIndexAt(spec, lon, lat) {
+  const { width, height, frames } = spec
+  if (!frames) {
+    const col = (Math.floor((0.5 + lon / (2 * PI)) * width) + width) % width
+    return Math.min(height - 1, Math.max(0, Math.floor((0.5 - lat / PI) * height))) * width + col
+  }
+  const c = Math.cos(lat)
+  const vec = [c * Math.cos(lon), c * Math.sin(lon), Math.sin(lat)]
+  let face = 0, best = -Infinity
+  for (let i = 0; i < frames.length; i++) {
+    const d = dot(frames[i][0], vec)
+    if (d > best) { face = i; best = d }
+  }
+  const address = axis => Math.min(width - 1, Math.max(0,
+    Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI)) * width)))
+  return (face * width + address(frames[face][2])) * width + address(frames[face][1])
+}
 export function sample(g, lon, lat) {
-  return pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
+  const value = pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
+  if (!g.native) return value
+  const i = waterIndexAt(g.meta.native, lon, lat)
+  const water = (g.native[i >> 2] >> (2 * (i & 3))) & 3
+  // A dry native cell may share its exchange pixel with water. Keep
+  // ambiguous footprints out of both the site set and shipping paths.
+  if (water) return water === 1 ? 0 : 1
+  return value < 2 ? 1 : value
 }
 function set(v, x, y, z) {
   const inv = 1 / Math.sqrt(x * x + y * y + z * z)
@@ -394,7 +422,7 @@ export function build(g, l) {
     if (w < -1e-16) stats.negative++
     if (Math.abs(w) < 1e-16) stats.flat++
     total += Math.abs(w)
-    z[i] = g.type[p] === 1 ? 1 : sample(g, x, y)
+    z[i] = !g.native && g.type[p] === 1 ? 1 : sample(g, x, y)
     if (z[i] >= 2 && Math.abs(w) >= 1e-16) {
       weights[i - start] = Math.abs(w)
       usable += Math.abs(w)
@@ -434,7 +462,7 @@ export function build(g, l) {
         const x = lon(point),
           y = lat(point),
           value = sample(g, x, y)
-        if (value >= 2 && g.type[p] !== 1) {
+        if (value >= 2 && (g.native || g.type[p] !== 1)) {
           xy[2 * i] = x
           xy[2 * i + 1] = y
           z[i] = value

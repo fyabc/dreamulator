@@ -25,7 +25,7 @@ from .world_hydrology import MONTH_SECONDS, OCEAN, LakeReplay, monthly_discharge
 from .world_runoff import ClimateRunoff
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from .cube_grid import CubeGrid
@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 def _indices(sorted_ids: np.ndarray, query: np.ndarray) -> np.ndarray:
     slots = np.searchsorted(sorted_ids, query).clip(max=len(sorted_ids) - 1)
     return np.where(sorted_ids[slots] == query, slots, -1)
+
+
+MAX_ROUTE_PIXELS = 2**20
 
 
 def water_coverage(
@@ -466,7 +469,7 @@ def route_tiles(
     size, factor = level.size, level.ratio
     boxes = [terrain.grid.bounds(tile) for tile in selection]
     count = sum((right - left) * (bottom - top) for _, left, top, right, bottom in boxes)
-    if count > 2**20:
+    if count > MAX_ROUTE_PIXELS:
         raise ValueError("Local cube drainage is limited to 1048576 child pixels")
     worker_budget(2048 * count + 2**28, cap=1, memory_fraction=0.5)
     addresses = [
@@ -766,7 +769,12 @@ def _lake_changes(
 
 
 def export_trial(
-    terrain: CubeTerrain, tiles: Iterable[Tile], output: Path, *, base: CubePair | None = None
+    terrain: CubeTerrain,
+    tiles: Iterable[Tile],
+    output: Path,
+    *,
+    base: CubePair | None = None,
+    progress: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
     """Write trial arrays outside the accepted pair namespace, only after all stages succeed."""
     from pathlib import Path
@@ -802,6 +810,8 @@ def export_trial(
         parent = None
         covered = np.empty(0, np.int64)
         for depth, cores in plan.items():
+            if progress:
+                progress(depth)
             if (
                 base is not None
                 and terrain.water_mode == WaterMode.SIMPLE
@@ -840,7 +850,7 @@ def export_trial(
         report["passed"] = all(item["audit"]["passed"] for item in report["levels"]) and all(
             item["passed"] for item in report["lakes"]
         )
-        if _sources(store.planet) != store.meta["inputs"]:
+        if _sources(store.planet, store.meta["inputs"]) != store.meta["inputs"]:
             raise ValueError("Stale terrain or climate during cube refinement")
         (staging / "trial.json").write_bytes(_encode(report))
         staging.rename(output)

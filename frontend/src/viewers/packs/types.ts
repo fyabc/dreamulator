@@ -5,6 +5,8 @@
  * the export pipeline keeps adding diagnostic keys.
  */
 
+import type { WaterMode } from '../../api/terrainWater'
+
 export interface PackLegs {
   color: boolean
   refined: boolean
@@ -93,7 +95,44 @@ export type RegionRefinementSource = ({ kind: 'pack'; pack: string } | {
   seed?: number
 }
 
+export type JointTier = '720m' | '90m' | '30m'
+export interface JointRequest {
+  kind: 'joint'
+  world: string
+  planet: string
+  branch: string | null
+  root: string
+  parent: string | null
+  lat: number
+  lon: number
+  span_km: number
+  span_km_y: number
+  tier: JointTier
+  water_mode: WaterMode
+  detail: 'spline' | 'td'
+}
+export interface JointPlan {
+  source: JointRequest
+  levels: {
+    tier: JointTier
+    cores: number
+    retained: number
+    transition: number
+    pixels: number
+    faces: number[]
+    generator: 'valleys' | 'spline' | 'td'
+  }[]
+  reuse: boolean
+  estimate_bytes: number
+  free_bytes: number
+  memory_bytes: number | null
+  limit_bytes: number
+  reason: 'memory' | 'model' | 'domain' | 'size' | 'disk' | null
+  scale: number | null
+}
+
 export interface RegionRefinementPlan {
+  joint?: JointPlan | null
   span_km: number
   span_km_y?: number | null
   input_px: number
@@ -130,6 +169,7 @@ export interface RegionRefinementJob {
   } | null
   elapsed_seconds: number
   result_pack: string | null
+  result_window?: string | null
   result_tier?: string | null
   result_tiles?: number | null
   error: string | null

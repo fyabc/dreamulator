@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { generateAdaptiveTerrainScale, terrainBinIndex } from '../map/utils/colorScales'
+import { paintRelief, type ReliefStyle } from './regionRelief'
 import type { ElevationRaster } from './elevationRaster'
 
 /**
@@ -12,7 +12,7 @@ import type { ElevationRaster } from './elevationRaster'
  * to another raster while this URL is still the one on screen.
  */
 export function useElevationPreview<T>(
-  raster: ElevationRaster | null, min: number, max: number, sea: number, retainPreview = false, tag?: T,
+  raster: ElevationRaster | null, min: number, max: number, sea: number, retainPreview = false, tag?: T, style?: ReliefStyle,
 ): { url: string; tag?: T } | null {
   const [base, setBase] = useState<{ url: string; tag?: T } | null>(null)
   const tagRef = useRef(tag)
@@ -24,21 +24,7 @@ export function useElevationPreview<T>(
       return
     }
     const canvas = document.createElement('canvas')
-    canvas.width = raster.width
-    canvas.height = raster.height
-    const context = canvas.getContext('2d')
-    if (!context) return
-    const image = context.createImageData(raster.width, raster.height)
-    const lut = generateAdaptiveTerrainScale(min, max, sea)
-    const bins = lut.length / 4 - 1
-    raster.values.forEach((height, index) => {
-      const offset = 4 * terrainBinIndex(height, min, max, sea, bins)
-      image.data[index * 4] = lut[offset]
-      image.data[index * 4 + 1] = lut[offset + 1]
-      image.data[index * 4 + 2] = lut[offset + 2]
-      image.data[index * 4 + 3] = 255
-    })
-    context.putImageData(image, 0, 0)
+    paintRelief(canvas, raster, min, max, sea, style)
     let active = true
     const paintedFor = tagRef.current
     canvas.toBlob((blob) => {
@@ -46,6 +32,6 @@ export function useElevationPreview<T>(
       setBase({ url: URL.createObjectURL(blob), tag: paintedFor })
     })
     return () => { active = false }
-  }, [raster, min, max, sea, retainPreview])
+  }, [raster, min, max, sea, retainPreview, style])
   return base
 }

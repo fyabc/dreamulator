@@ -284,8 +284,7 @@ def solve_1d_ebm_temperature(
     **not** a free knob: it is calibrated so that :math:`T_0` — the Legendre
     n=0 mode, which equals the area-weighted global mean — reproduces
     ``t_global_mean_c`` exactly.  This keeps the global-mean temperature
-    anchored to the equilibrium + greenhouse chain (``equilibrium_temperature``
-    / ``surface_temperature``) while the 1D EBM redistributes heat meridionally.
+    anchored to the supplied value while the 1D EBM redistributes heat meridionally.
 
     The diffusion coefficient :math:`D` controls the equator-pole contrast:
     larger :math:`D` flattens the profile.  The slow-rotator scaling

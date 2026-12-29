@@ -99,7 +99,7 @@ function RegionDialog({ frame, origin, elevation, palette, settlements, masks, r
           setNotice(t('regionExport.progress', { layer: labels[ids[data.index]] }))
           return
         }
-        downloadBlob(data.file, base + '-' + size + (ids.length === 1 ? '-' + ids[0] + '.png' : '-layers.zip'))
+        downloadBlob(data.file, base + (origin.water_mode ? '-'+origin.water_mode : '') + '-' + size + (ids.length === 1 ? '-' + ids[0] + '.png' : '-layers.zip'))
         stop(t('mapExport.done'))
       }
       setBusy(true)

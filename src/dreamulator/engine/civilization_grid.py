@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from scipy.spatial import cKDTree
 
+from dreamulator.engine.civilization_water import SEA, WaterGrid, model_water, registered_water
 from dreamulator.map.coast_distance import mesh_radius_km
 from dreamulator.map.grid_columns import IndexRows, cell_column
 from dreamulator.map.node_runtime import node_ts_runtime
@@ -39,6 +40,7 @@ class SpatialInputs:
     mesh: bytes
     raster: bytes
     keep: np.ndarray
+    water: WaterGrid
 
     def solve(self, **params: Any) -> dict[str, Any]:
         request = json.dumps({**self.meta, **params}, allow_nan=False, separators=(",", ":"))
@@ -178,7 +180,8 @@ def _evidence(
     lake: np.ndarray,
     height: np.ndarray,
     use: np.ndarray,
-) -> tuple[bytes, dict[str, Any]]:
+) -> tuple[bytes, dict[str, Any], WaterGrid]:
+    water, stale = registered_water(manager, planet)
     raw, scale, offset, source = _terrain(manager, planet)
     # The mesh-only case rasterizes existing categories, never synthesizes relief.
     width = raw.shape[1] if raw is not None else max(256, int(4 * math.sqrt(len(land))))
@@ -208,15 +211,30 @@ def _evidence(
             values = raw[np.ix_(ii, jj)] * scale + offset
             dry = values > 0
         encoded = np.rint(253 * np.sqrt(np.clip(values / top, 0, 1))).astype(np.uint8) + 2
-        encoded[~dry] = 0
-        encoded[lake[nearest]] = 1
+        if water is None:
+            encoded[~dry] = 0
+            encoded[lake[nearest]] = 1
+        else:
+            # All path and shipping tests use these cells. Candidate centres also
+            # consult the exact native pixel, which can straddle this footprint.
+            classes = water.sample(phi, lat[:, None])
+            # A mixed coastline footprint is not a reliable land or marine route.
+            encoded[(classes != 0) | ~dry] = 1
+            encoded[classes == SEA] = 0
         use[nearest[encoded >= 2]] = True
         z[r : r + len(rows)] = encoded
     tiles = z.reshape(h // 16, 16, width // 16, 16).transpose(0, 2, 1, 3).reshape(-1, 256)
     present = tiles.any(axis=1)
     table = np.where(present, present.cumsum() - 1, -1).astype("<i4")
     blob = table.tobytes() + tiles[present].tobytes()
-    return blob, dict(width=width, height=h, top=top, source=source, evidence=[len(blob)])
+    meta: dict[str, Any] = dict(width=width, height=h, top=top, source=source)
+    if water is not None:
+        meta["native"] = dict(water.spec, offset=len(blob))
+        blob += water.packed
+    else:
+        water = model_water(z, stale)
+    meta["evidence"] = [len(blob)]
+    return blob, meta, water
 
 
 def prepare(
@@ -234,7 +252,7 @@ def prepare(
     vert, off, idx, twin, parent = _rings(mesh, centers)
     use = land | lake
     use[parent[twin[land[parent]]]] = True
-    raster, meta = _evidence(manager, planet, centers, land, lake, height, use)
+    raster, meta, water = _evidence(manager, planet, centers, land, lake, height, use)
     keep = np.flatnonzero(use)
     ring = use[parent]
     selected, vs = np.unique(idx[ring], return_inverse=True)
@@ -271,7 +289,10 @@ def prepare(
         radius=radius_km,
         capacity=int(capacity.sum()),
         fingerprint=hashlib.sha256(
-            struct.pack("<Idd", meta["width"], meta["top"], radius_km) + blob + raster
+            struct.pack("<Idd", meta["width"], meta["top"], radius_km)
+            + blob
+            + raster
+            + (water.revision or "").encode("ascii")
         ).hexdigest(),
     )
-    return SpatialInputs(meta, blob, raster, keep)
+    return SpatialInputs(meta, blob, raster, keep, water)

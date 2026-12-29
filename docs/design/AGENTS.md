@@ -90,6 +90,7 @@ design/
 `frontend/`：
 
 - `browser-playground.md` — 浏览器气候实验台（运行时、规则网格、温度内核、输入限制与验收）。
+- `world-project-reader.md` 说明只读工程预览的目录、备份、空间索引和投影边界。
 - `static-capability-manifest.json` — 三端能力矩阵的机器可读单一来源，记录界面表面、来源文件、静态证据、测试与静态客户端方法。
 - `static-capability-matrix.md` — 三端能力矩阵、静态死端清单与单核心/孪生实现清单（多端一致性原则的事实附表）。
 

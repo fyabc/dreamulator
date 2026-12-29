@@ -269,9 +269,8 @@ def get_trial_inputs(world_name: str, planet_id: str, branch: str | None = None)
     _, source = _source(world_name, planet_id, branch)
     physical = source.physical_input()
     return TrialOptions(
-        **TrialForcing.from_config(source.config).model_dump(),
+        **TrialForcing.from_config(source.config, physical.co2_mole_fraction).model_dump(),
         orbital_period_days=physical.orbital_period_s / 86400,
-        co2_mole_fraction=physical.co2_mole_fraction,
         climate_input=physical,
         world_parameters=source.world_parameters(),
         memory_shortfall=_trial_memory(source)[1],
@@ -358,7 +357,7 @@ def start_trial(
     world_name: str, planet_id: str, request: TrialRequest, background_tasks: BackgroundTasks
 ) -> TrialJob:
     world, source = _source(world_name, planet_id, request.branch)
-    request.forcing.apply(source.config)
+    source = source.with_forcing(request.forcing)
     physical = source.physical_input()
     blocker = fast_climate_blocker(
         physical.rotation_period_s / 86400,

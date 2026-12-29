@@ -1,3 +1,4 @@
+import { validRunPlan } from './runControl'
 import { decodeCheckpointArrays, encodeCheckpointArrays } from './checkpointArrays'
 import { validGlobalMeans } from '../playground/epsLiveClimate'
 import { stockMapSolverVersion, type StockMapCheckpoint } from './stockMapCheckpoint'
@@ -24,6 +25,7 @@ export async function readStockMapCheckpointFile(file: Blob): Promise<StockMapCh
     || (checkpoint.timestepMinutes !== undefined && !validStockMapTimestep(checkpoint.timestepMinutes))
     || !Number.isSafeInteger(checkpoint.step) || checkpoint.step < 1 || typeof checkpoint.state !== 'string'
     || (checkpoint.surfaceKind !== undefined && checkpoint.surfaceKind !== 'mesh' && checkpoint.surfaceKind !== 'raster')
+    || (checkpoint.runPlan !== undefined && !validRunPlan(checkpoint.runPlan))
     || (checkpoint.initialization !== undefined && !validGcmInitialization(checkpoint.initialization))
     || !validGlobalMeans(checkpoint.latestGlobalMeans)) {
     throw new TypeError('Invalid EPS checkpoint file')

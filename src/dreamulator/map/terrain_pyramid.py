@@ -28,6 +28,7 @@ from .terrain_truth import (
     truth_pixel_sha256,
 )
 from .water_snapshot import SCHEMA
+from .window_catalog import registered, revision_dir
 from .world_hydrology import OCEAN, RIVER_AREA_KM2, RIVER_Q_M3S, WorldWater, solve_world_water
 from .world_runoff import ClimateRunoff
 
@@ -276,8 +277,9 @@ def build_world_hydrology(
         (staging / "manifest.json").write_bytes(payload)
         if _sources(planet) != inputs:
             raise ValueError("The terrain or climate changed during the calculation")
-        if not (root / revision).exists():
-            staging.rename(root / revision)
+        target = revision_dir(root, revision)
+        if not target.exists():
+            staging.rename(target)
         TerrainPyramid(planet, revision)
         if activate:
             pointer = Path(temporary) / "current"
@@ -301,6 +303,10 @@ def _open_checked(
     return TerrainPyramid(planet, revision)
 
 
+class StaleHydrologyError(ValueError):
+    """A registered global solution no longer matches its source data."""
+
+
 class TerrainPyramid:
     """Open a specific checked version; subsequent requests reuse its read-only mappings."""
 
@@ -309,7 +315,7 @@ class TerrainPyramid:
         """Reuse one checked root across asset requests until any of its files changes."""
         if not re.fullmatch("[0-9a-f]{64}", revision):
             raise ValueError("Expected a full hydrology revision")
-        directory = pyramid_root(planet) / revision
+        directory = revision_dir(pyramid_root(planet), revision)
         layout = PlanetLayout.for_planet(planet)
         paths = [
             directory / "manifest.json",
@@ -339,7 +345,7 @@ class TerrainPyramid:
             revision = (root / "current").read_text(encoding="utf-8").strip()
         if not re.fullmatch("[0-9a-f]{64}", revision):
             raise ValueError("Expected a full hydrology revision")
-        directory = root / revision
+        directory = revision_dir(root, revision)
         payload = (directory / "manifest.json").read_bytes()
         if hashlib.sha256(payload).hexdigest() != revision:
             raise ValueError("Corrupt hydrology manifest")
@@ -358,7 +364,9 @@ class TerrainPyramid:
             )
             or self.meta["inputs"] != _sources(planet, self.meta["inputs"])
         ):
-            raise ValueError("Stale hydrology: rebuild for the current terrain and climate")
+            raise StaleHydrologyError(
+                "Stale hydrology: rebuild for the current terrain and climate"
+            )
         terrain, truth = _checked_truth(planet)
         native = terrain.get("cube")
         if native is not None and (
@@ -487,13 +495,21 @@ class TerrainPyramid:
         tier: str,
         output: Path,
         publish: bool,
+        span_km_y: float | None = None,
         review: str | None = None,
         pair: str | None = None,
         allow_fallback: bool = False,
     ) -> str:
         """Pin a joint native cut; only explicitly published cuts are visible to other clients."""
         data = self.around(
-            lat, lon, span_km, tier=tier, review=review, pair=pair, allow_fallback=allow_fallback
+            lat,
+            lon,
+            span_km,
+            span_km_y=span_km_y,
+            tier=tier,
+            review=review,
+            pair=pair,
+            allow_fallback=allow_fallback,
         )
         data["view"] = {
             key: int(value) if float(value).is_integer() else float(value)
@@ -510,6 +526,7 @@ class TerrainPyramid:
                 staging = Path(temporary) / "window.json"
                 staging.write_bytes(payload)
                 staging.replace(windows / f"{digest}.json")
+            registered(self.directory, digest, data, len(payload))
         return digest
 
     def _body(self, code: int) -> dict[str, Any]:

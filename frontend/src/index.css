@@ -223,6 +223,23 @@ body {
 }
 .atlas-parameter-row:has([aria-invalid=true]) [data-parameter-label-modified],
 .atlas-parameter-row:has([aria-invalid=true]) [id$="-hint"] { color: theme('colors.space.error'); }
+.atlas-parameter-slider .atlas-parameter-row { padding-block: 0; }
+@media (forced-colors: none) {
+  .atlas-parameter-slider input[type=range] {
+    appearance: none;
+    background: linear-gradient(to right, theme('colors.neon.cyan') var(--parameter-progress),
+      theme('colors.space.border') var(--parameter-progress)) center / 100% 4px no-repeat;
+  }
+  .atlas-parameter-slider input[type=range]::-webkit-slider-thumb {
+    appearance: none;
+    @apply size-3.5 rounded-full bg-neon-cyan ring-2 ring-space-panel;
+  }
+  .atlas-parameter-slider input[type=range]::-moz-range-thumb {
+    @apply size-3.5 rounded-full border-0 bg-neon-cyan ring-2 ring-space-panel;
+  }
+  .atlas-parameter-slider input[type=range]:disabled { opacity: .5; }
+}
+.atlas-parameter-slider .atlas-parameter-row,
 .atlas-grid-settings .atlas-parameter-row { grid-template-columns: minmax(0, 1fr) 56%; }
 @container parameters (width < 22rem) {
   .atlas-parameter-pane .atlas-segment:lang(en) svg, .atlas-parameter-pane .atlas-save-full { display: none; }
@@ -482,6 +499,14 @@ body {
 [data-parameter-label-modified="true"] {
   color: theme('colors.space.warning');
   font-weight: 600;
+}
+[data-trial-only] [data-parameter-label-modified],
+[data-trial-only] [data-parameter-modified] {
+  color: theme('colors.orange.400');
+}
+[data-trial-only] [data-parameter-modified] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 summary.atlas-tool-button::-webkit-details-marker { display: none; }
 

@@ -1,7 +1,9 @@
+import { surfaceBoundary } from './surfaceSettings'
 import { createEpsLiveClimate, epsFrameTemperatureK, validEpsPrecipitation, validEpsTemperature, type EpsLiveFrame, type EpsLiveRun, type EpsMonthlyFrame,
   type EpsMonthlySurfaceClimate } from '../playground/epsLiveClimate'
 import { epsTrialBlocker } from './mapTrialParameters'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
+import { dryProperties } from '../atmosphere/mixture'
 import { epsCo2MassFraction } from './mapForcing'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
 import { createT21SpectralTransform } from './spectralTransform'
@@ -23,7 +25,7 @@ import { encodeEpsClimateArchive, epsMeshSourceSha256, isCompleteEpsYear } from 
 import { annualEpsEnergy, assessEpsBalance, epsEnergyYearLimit, validEpsEnergyFlux, type EpsBalance } from './stockMapBalance'
 import { createEpsClimateMeans } from './stockMapClimateMeans'
 import { defaultGcmInitialization, fixedGcmInitialization, validGcmInitialization,
-  type GcmInitialization, type GcmInitializationStrategy } from './mapInitialization'
+  type GcmInitialization, type GcmStart } from './mapInitialization'
 import { seawaterFreezingTemperatureK } from './seaIce'
 import { epsMapDiagnosticValues, validEpsMapDiagnostics } from './mapDiagnostics'
 import { stockMapColdDiagnostics } from './stockMapColdDiagnostics'
@@ -33,7 +35,7 @@ import type { WebGpuDevice } from '../compute/webGpuDevice'
 const secondsPerDay = 86_400
 
 /** Regrid the active world's surface and prepare the stock cold start. */
-async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, strategy: GcmInitializationStrategy, restart?: StockMapCheckpoint) {
+async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, strategy: GcmStart, restart?: StockMapCheckpoint) {
   const { surface: source, radiusM, gravityMPerS2, forcing } = input
   if (![radiusM, gravityMPerS2].every(value => Number.isFinite(value) && value > 0)) {
     throw new RangeError('EPS requires a positive radius and surface gravity')
@@ -41,11 +43,14 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
   const rotationPeriodS = forcing.rotationPeriodDays * secondsPerDay
   const stepsPerSolarDay = Math.round(rotationPeriodS / secondsPerStep)
   const stepsPerOrbit = Math.round(forcing.orbitalPeriodDays * secondsPerDay / secondsPerStep)
+  const dry = forcing.dryComposition && dryProperties(forcing.dryComposition)
   const geometry = { ...HELD_SUAREZ_CONFIG, radiusM, gravityMPerS2,
+    ...(dry && { gasConstantJPerKgK: dry.gasConstantJPerKgK, specificHeatJPerKgK: dry.specificHeatJPerKgK }),
     rotationRadPerS: 2 * Math.PI / rotationPeriodS, referencePressurePa: forcing.seaLevelPressurePa }
   const transform = createT21SpectralTransform(radiusM)
   const { mask, elevationM } = regridEpsSurface(source, transform.grid)
   let initialization: GcmInitialization = restart?.initialization ?? fixedGcmInitialization
+  if (!restart && typeof strategy === 'object') initialization = strategy
   if (!restart && strategy === 'fast') {
     if (forcing.co2MoleFraction === 0 && !forcing.co2AssumedZero) {
       initialization = { ...fixedGcmInitialization, fallback: 'zeroCo2' }
@@ -61,19 +66,18 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
   const terrain = transform.synthesize(transform.analyze(raw))
   const parameters = createStockRestAtmosphere(geometry, terrain, initialization.temperatureK).parameters
   const zero = Array.from(mask, () => 0)
-  const oceanOptics = { openWater: [0.1, 0.1], iceAt273K: [0.45, 0.45], maximumIce: [0.75, 0.75] }
-  const landOptics = { bare: [0.2, 0.2], coldSnow: [0.8, 0.8], meltingSnow: [0.4, 0.4] }
+  const { epsSurface, ...atmosphericForcing } = forcing
+  const boundary = surfaceBoundary(mask, epsSurface)
+  const { oceanOptics, landOptics } = boundary
   const surface = JSON.stringify({ landMask: Array.from(mask), glacierFraction: zero, forestFraction: zero,
     routingGeopotentialM2PerS2: Array.from(raw), spectralGeopotentialM2PerS2: Array.from(terrain),
-    soilWaterCapacityKgPerM2: Array.from(mask, land => land * 500),
-    mixedLayerDepthM: Array.from(mask, () => 50), landRoughnessM: Array.from(mask, land => land ? 2 : 0.01),
-    landOptics, oceanOptics })
+    ...boundary })
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(surface))
   const boundarySha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
   const manifest = { format: 'dreamulator-eps-seasonal-comparison-v6', boundarySha256,
-    ...forcing,
+    ...atmosphericForcing,
     epochPrimeMeridianRightAscensionDeg: 0, radiusM: parameters.radiusM, referencePressurePa: parameters.referencePressurePa,
-    carbonDioxideMassFraction: epsCo2MassFraction(forcing.co2MoleFraction, parameters.gasConstantJPerKgK),
+    carbonDioxideMassFraction: dry?.carbonDioxideMassFraction ?? epsCo2MassFraction(forcing.co2MoleFraction, parameters.gasConstantJPerKgK),
     waterContinuumPerGPerCm2: 0.024, convectiveCloudRainfallDayS: secondsPerDay,
     criticalRelativeHumidityByLayer: Array.from({ length: SIGMA_LAYER_COUNT }, (_, layer) =>
       layer === 0 || layer === SIGMA_LAYER_COUNT - 1 ? 0.95 : 0.85),
@@ -88,7 +92,7 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
   const model = await prepareStockComparisonRun({ surface, comparison: JSON.stringify({ format: 'dreamulator-eps-stock-step-v2',
     manifest, clock, parameters, seaLevelPressurePa: geometry.referencePressurePa,
     // The original fixed start keeps the exact request used by older checkpoints.
-    ...(initialization.strategy === 'fast' && { coldStartGroundTemperatureK: initialization.temperatureK }),
+    ...(initialization.strategy !== 'fixed288' && { coldStartGroundTemperatureK: initialization.temperatureK }),
   }) })
   return { model, clock, stepsPerOrbit, initialization, landCells: mask.reduce((total, value) => total + value, 0),
     peakM: Math.max(...elevationM) }
@@ -96,7 +100,7 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
 
 /** Seed resident GPU batches with the reference cold step or a checked restart. */
 export async function openMapClimate(gpu: WebGpuDevice, runId: string, input: EpsMapInput, resolution: StockSpectralResolution,
-  timestepMinutes: StockMapTimestepMinutes, onError: (error: Error) => void, restart?: StockMapCheckpoint, strategy = defaultGcmInitialization) {
+  timestepMinutes: StockMapTimestepMinutes, onError: (error: Error) => void, restart?: StockMapCheckpoint, strategy: GcmStart = defaultGcmInitialization) {
   const { rotationPeriodDays } = input.forcing
   const blocker = epsTrialBlocker(input, timestepMinutes)
   if (blocker) throw new RangeError(blocker)
@@ -259,7 +263,7 @@ export async function openMapClimate(gpu: WebGpuDevice, runId: string, input: Ep
     }
   }
 
-  const source = { meshSha256: await epsMeshSourceSha256(input.surface),
+  const source = { initialization, meshSha256: await epsMeshSourceSha256(input.surface),
     rasterSource: input.surface.kind === 'raster' ? input.surface.version : undefined,
     comparisonSha256: model.inputs.comparisonSha256, surfaceSha256: model.inputs.surfaceSha256,
     radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2 }

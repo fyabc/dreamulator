@@ -24,8 +24,8 @@ export type SettlementDeepLinkResolution =
 export function resolveSettlementDeepLink(
   document: SettlementDocument | null, ready: boolean, id: string | null,
 ): SettlementDeepLinkResolution {
-  if (!document) return ready ? { state: 'clear' } : { state: 'wait' }
   if (!id) return { state: 'empty' }
+  if (!document) return ready ? { state: 'clear' } : { state: 'wait' }
   const record = document.settlements.find(item => settlementUrlKey(item.id) === id) ?? null
   return record ? { state: 'selected', record } : { state: 'invalid' }
 }
@@ -75,6 +75,9 @@ export default function useSettlementDeepLink({
     if (resolution.state === 'wait') return
     if (resolution.state !== 'selected') {
       setSelectedSettlement(null)
+      setFocusPoint(null)
+      handledFocusRef.current = null
+      skipFocusRef.current = false
       if ((resolution.state === 'clear' || resolution.state === 'invalid') && settlementParam !== null) {
         setSearchParams((previous) => {
           if (!previous.has('settlement')) return previous
@@ -100,7 +103,9 @@ export default function useSettlementDeepLink({
     }
   }, [settlementDoc, settlementsReady, settlementParam, scopeKey, setSearchParams])
 
-  const selectSettlement = useCallback((record: SettlementRecord | null, locate = false) => {
+  const selectSettlement = useCallback((target: SettlementRecord | null, locate = false) => {
+    // Marker clicks toggle. Search and inspector links always locate their target.
+    const record = !locate && target?.id === selectedSettlement?.id ? null : target
     setSelectedSettlement(record)
     const nextKey = record ? settlementUrlKey(record.id) : null
     if (record && locate) {
@@ -116,7 +121,7 @@ export default function useSettlementDeepLink({
       else next.delete('settlement')
       return next
     }, { replace: true })
-  }, [settlementParam, setSearchParams])
+  }, [selectedSettlement, settlementParam, setSearchParams])
 
   return {
     selectedSettlement,

@@ -486,6 +486,19 @@ def test_browser_creation_snapshot_accepts_the_exported_file_set(
     validate_browser_creation(staged, "browser-world")
 
 
+def test_heightmap_snapshot_accepts_valid_eps_surface_only(tmp_path: Path) -> None:
+    from dreamulator.browser_creation import PLANET, validate_browser_creation
+
+    staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    path = staged / "layers/climate/input/eps.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"planets: [{{id: {PLANET}, mixed_layer_depth_m: 18}}]", encoding="utf-8")
+    validate_browser_creation(staged, "browser-world")
+    path.write_text(f"planets: [{{id: {PLANET}, mixed_layer_depth_m: -1}}]", encoding="utf-8")
+    with pytest.raises(ValueError, match="mixed_layer_depth_m"):
+        validate_browser_creation(staged, "browser-world")
+
+
 def test_threshold_browser_snapshot_requires_its_derived_raster(tmp_path: Path) -> None:
     from dreamulator.browser_creation import validate_browser_creation
 
@@ -528,3 +541,29 @@ def test_browser_creation_grid_matches_manifest(tmp_path: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="grid does not match"):
         validate_browser_creation(staged, "browser-world")
+
+
+def test_heightmap_creation_preserves_extra_moons_without_adding_maps(tmp_path: Path) -> None:
+    import json
+
+    from dreamulator.browser_creation import GEO_INPUT, PLANET, validate_browser_creation
+
+    staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    star = staged / "layers/astronomy/input/stellar.yaml"
+    geo = staged / GEO_INPUT / "planets.yaml"
+    system = json.loads(star.read_text(encoding="utf-8"))
+    planets = json.loads(geo.read_text(encoding="utf-8"))
+    key = "satellite_1234567890abcdef"
+    system["bodies"] = [dict(id=key, name="Moon", body_type="natural_satellite")]
+    system["orbits"].append(
+        dict(body_id=key, parent_id=PLANET, semi_major_axis_au=0.002, eccentricity=0)
+    )
+    planets["planets"].append(dict(id=key, name="Moon", mass=0.01, radius=0.2, orbits=PLANET))
+    star.write_text(json.dumps(system), encoding="utf-8")
+    geo.write_text(json.dumps(planets), encoding="utf-8")
+    validate_browser_creation(staged, "browser-world")
+    for parent in ["star_primary", key, "missing"]:
+        planets["planets"][1]["orbits"] = parent
+        geo.write_text(json.dumps(planets), encoding="utf-8")
+        with pytest.raises(ValueError):
+            validate_browser_creation(staged, "browser-world")

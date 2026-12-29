@@ -30,6 +30,15 @@ export function decoderInputArea({ row, col }: Tile) {
   return square(row * decoderStride / latentScale, col * decoderStride / latentScale, decoderSize / latentScale)
 }
 
+/** Closest supported rectangle at the current aspect ratio, if one exists. */
+export function fitTerrainSpan(width: number, height: number, min: number, max: number) {
+  const short = Math.min(width, height), long = Math.max(width, height)
+  if (short <= 0 || min * long > max * short || (short >= min && long <= max)) return null
+  const scale = short < min ? min / short : max / long
+  const fit = (n: number) => Math.max(min, Math.min(max, n * scale))
+  return { width: fit(width), height: fit(height) }
+}
+
 export function supportsTerrainSpan(spanKm: number, spanKmY = spanKm) {
   return spanKm >= minTerrainSpanKm && spanKm <= maxTerrainSpanKm &&
     spanKmY >= minTerrainSpanKm && spanKmY <= maxTerrainSpanKm

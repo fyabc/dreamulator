@@ -66,5 +66,6 @@ export async function readBrowserHeightmapCatalog(archive: Blob): Promise<System
     id: star.id,
     luminosity_sol: star.luminosity_sol as number | undefined,
     mass_sol: star.mass_sol as number | undefined,
+    temperature_k: star.temperature_k as number | undefined,
   })) }
 }

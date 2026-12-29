@@ -21,25 +21,21 @@ function formatNumber(value: number | null | undefined, digits = 0): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits })
 }
 
-function ExplorerLinks({ world, plan, branch }: { world: string; plan: CityPlan; branch: string | null }) {
+function ExplorerLinks({ world, plan, branch, cityKey }: {
+  world: string; plan: CityPlan; branch: string | null; cityKey: string
+}) {
   const { t } = useTranslation('map')
-  const anchor = plan.anchor ?? { lat: 0, lon: 0 }
   const planet = plan.planet || 'satellite_demo'
   const base = new URLSearchParams()
   if (branch) base.set('branch', branch)
-  base.set('city', plan.settlement_id.split('/').filter(Boolean).pop() ?? '')
-  base.set('lat', String(anchor.lat))
-  base.set('lon', String(anchor.lon))
+  base.set('city', cityKey)
   base.set('tier', plan.tile?.tier_id === '30m' ? '30m' : '90m')
-  const orbit = new URLSearchParams(base)
-  orbit.set('height', '1.2')
   const ground = new URLSearchParams(base)
-  ground.set('height', '0.0005')
   ground.set('walk', '1')
   const encode = (params: URLSearchParams) => `/worlds/${encodeURIComponent(world)}/explore/${encodeURIComponent(planet)}?${params.toString()}`
   return (
     <div className="flex flex-wrap gap-2">
-      <Link to={encode(orbit)} className="city-action">
+      <Link to={encode(base)} className="city-action">
         {t('city.openExplorer')}
       </Link>
       <Link to={encode(ground)} className="city-action">
@@ -253,7 +249,7 @@ export default function CityViewerPage() {
           <AtlasIcon name="frame" className="size-[18px]" />
           <span className="city-wide">{t('city.resetView')}</span>
         </button>
-        <div className="city-wide"><ExplorerLinks world={world} plan={plan} branch={branch} /></div>
+        <div className="city-wide"><ExplorerLinks world={world} plan={plan} branch={branch} cityKey={selectedKey} /></div>
         <button type="button" onClick={() => sheet.current?.showModal()} aria-haspopup="dialog"
           className="city-compact city-action" aria-label={details} title={details}>
           <AtlasIcon name={view === '2d' ? 'layers' : 'more'} />
@@ -273,7 +269,7 @@ export default function CityViewerPage() {
               </button>
             </div>
             {layersPanel}
-            <ExplorerLinks world={world} plan={plan} branch={branch} />
+            <ExplorerLinks world={world} plan={plan} branch={branch} cityKey={selectedKey} />
             {view === '2d' ? (
               <details>
                 <summary className="min-h-11 cursor-pointer border-t border-space-border py-3 text-sm text-neon-cyan">

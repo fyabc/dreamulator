@@ -75,11 +75,28 @@
     "epsExperimental": "实验性",
     "savedTrialInputHint": "在实验台点击「开始新试算」，即可编辑下一次试算的参数。",
     "trialSettings": "试算参数",
-    "trialParametersHelp": "物理参数默认沿用当前分支。",
-    "formalDraftInUse": "待运行的参数已同步「修改参数」中的草稿。",
+    "trialParametersHelp": "共享参数跟随世界设定和草稿。此处修改只影响试算，应用到草稿后仍需保存。",
+    "sync": {
+      "draft": "世界草稿",
+      "world": "世界设定",
+      "model": "默认值",
+      "override": "试算覆盖",
+      "trialOnly": "仅试算",
+      "follow": "恢复跟随",
+      "reset": "恢复默认",
+      "restoreField": "恢复「{{label}}」",
+      "resetGroup": "恢复本组",
+      "apply": "应用到世界草稿（{{count}} 项）"
+    },
+    "syncHelp": {
+      "world": "此项跟随已保存的世界设定。在左侧修改后，试算会跟随草稿。",
+      "draft": "此项跟随尚未保存的世界草稿。启动试算不会保存草稿。",
+      "override": "试算优先使用此值。点击「恢复跟随」可重新同步世界设定或草稿。",
+      "trialOnly": "此值不能写回世界草稿。若与目标分支不同，无法直接采用试算结果。"
+    },
     "settingsLocked": {
       "fast": "试算期间参数已锁定，计算结束后可修改。",
-      "eps": "本次运行的参数已锁定。停止或清除后可修改。"
+      "eps": "暂停时可修改自动暂停条件。停止或清除后可修改初温和模型参数。"
     },
     "globalMeans": "全球平均",
     "meanPeriod": {
@@ -93,6 +110,8 @@
     "precipitationRate": "{{value}} mm/天",
     "resetTrialParameters": "恢复默认值",
     "trialGroups": {
+      "surface": "EPS 地表与海洋",
+      "advancedSurface": "高级地表参数",
       "model": "模式",
       "planet": "行星",
       "star": "恒星",
@@ -100,6 +119,15 @@
       "atmosphere": "大气"
     },
     "trialFields": {
+      "mixed_layer_depth_m": "海洋混合层深度 (m)",
+      "soil_water_capacity_mm": "土壤蓄水容量 (mm)",
+      "bare_land_albedo": "裸地反照率",
+      "open_water_albedo": "海水反照率",
+      "cold_snow_albedo": "冷积雪反照率",
+      "melting_snow_albedo": "融雪反照率",
+      "maximum_ice_albedo": "海冰反照率上限",
+      "melting_ice_albedo": "近融点海冰反照率",
+      "land_roughness_m": "陆地粗糙度 (m)",
       "radiusKm": "行星半径 (km)",
       "gravityMPerS2": "地表重力 (m/s²)",
       "stellarFluxWPerM2": "恒星入射通量 (W/m²)",
@@ -111,6 +139,15 @@
       "co2Ppm": "二氧化碳浓度 (ppm)"
     },
     "trialFieldHelp": {
+      "mixed_layer_depth_m": "参与季节热交换的海水厚度。越深，升温和降温越慢。它与海底深度无关。 1–200 m",
+      "soil_water_capacity_mm": "土壤能储存的水量，按等效水深表示。超过容量的部分形成径流。 10–2000 mm",
+      "bare_land_albedo": "无雪陆面反射的短波比例。0.2 表示反射 20%，与整颗行星的邦德反照率不同。 0–1",
+      "open_water_albedo": "无冰海面反射的短波比例，范围为 0 至 1。 0–1",
+      "cold_snow_albedo": "低温积雪的反射比例，不能低于融雪反照率。 0–1",
+      "melting_snow_albedo": "积雪接近融点时的反射比例。 0–1",
+      "maximum_ice_albedo": "寒冷海冰的最大反射比例，不能低于接近融点时的值。 0–1",
+      "melting_ice_albedo": "海冰在 273 K 附近的反射比例。 0–1",
+      "land_roughness_m": "陆面对近地风产生阻力的有效粗糙长度。 0.0001–5 m",
       "stellarFluxWPerM2": "行星距离恒星等于轨道半长轴时接收的辐射通量。",
       "periapsisSolarLongitudeDeg": "行星经过近日点时的太阳黄经。北半球春分为 0°，夏至为 90°。",
       "epochMeanAnomalyDeg": "模拟启动时的轨道相位。0° 表示从近日点开始。"
@@ -122,7 +159,7 @@
     "firstYear": "完成一个模式年后即可采用。",
     "parameterChanges": "本次试算的参数差异",
     "saveParameters": "一并保存为目标分支的气候参数",
-    "unsupportedParameters": "部分差异需要先写入所属层。请准备参数和地形与试算一致的分支，再用续跑断点恢复已完成的结果。",
+    "unsupportedParameters": "以下参数与目标分支不一致，无法直接采用本次结果。请先核对{{fields}}，再在参数和地形匹配的分支恢复断点或重新试算。",
     "inherited": "当前分支不能写入正式气候，可另存为新分支。",
     "confirm": "采用最近完成的第 {{year}} 个模式年作为正式气候。目标分支的生态等下游层需要重算。",
     "destination": "保存位置",
@@ -257,6 +294,38 @@
       "stepsPerSecond": "步/秒",
       "modelDaysPerSecond": "模式日/秒",
       "framesPerSecond": "地图更新/秒"
+    },
+    "control": {
+      "start": "初始化",
+      "follow": "跟随设置 · {{value}}",
+      "custom": "自定义温度",
+      "kelvin": "起始温度 (K)",
+      "temperature": "{{kelvin}} K · {{celsius}} °C",
+      "actual": "起始温度",
+      "cold": "偏冷 {{k}} K",
+      "warm": "偏暖 {{k}} K",
+      "range": "请输入 {{min}} 至 {{max}} K 的温度。",
+      "seed": "设置陆地、土壤和大气起始温度基准。温度会随模拟演化。",
+      "sea": "海温最低从 {{k}} K 起步，初始海面无冰。",
+      "stop": "自动暂停",
+      "mode": {
+        "continuous": "持续运行",
+        "year": "指定年末暂停",
+        "balance": "达到平衡后暂停"
+      },
+      "until": "目标年份（年末）",
+      "cap": "最晚暂停年份",
+      "yearRange": "请填写不小于 {{year}} 的整数年份。",
+      "balanceHelp": "至少需要 {{count}} 个完整模式年判断平衡。到达上限时，无论是否平衡都会暂停。",
+      "running": {
+        "year": "将在第 {{year}} 个模式年末暂停。",
+        "balance": "达到平衡后暂停，最晚在第 {{year}} 年末暂停。"
+      },
+      "paused": {
+        "year": "已完成第 {{year}} 个模式年，自动暂停。",
+        "balanced": "第 {{year}} 年末达到能量平衡判据，自动暂停。",
+        "limit": "第 {{year}} 年末已达上限，尚未确认平衡，已暂停。"
+      }
     },
     "initialization": {
       "zeroCo2": "快速气候温度估算需要正的 CO₂ 浓度。本次用固定 288 K 起步。"
@@ -400,7 +469,7 @@
       },
       "fast": {
         "name": "快速气候",
-        "help": "使用共享快速核心生成年均和逐月气候。此处可以调整倾角与自转周期。",
+        "help": "使用共享快速核心生成年均和逐月气候。可调整轴倾角、自转周期、气压和 CO₂ 浓度。",
         "missingCo2": "本世界未设置 CO₂。快速气候沿用参考长波参数，在 CO₂ 辐射订正中相当于 362 ppm。"
       },
       "eps": {
@@ -490,11 +559,9 @@
       "climate_fast_epoch_longitude": "请设置历元的恒星直射经度。",
       "climate_stellar_synchronous": "当前模型尚不支持被恒星潮汐锁定的天体。这类气候需要分别计算昼面和夜面。",
       "climate_legacy_sub_planet": "快速气候目前无法计算已保存的母行星增温。请移除该设置后再运行。",
-      "climate_legacy_radiation": "快速气候目前无法使用已保存的邦德反照率或等效温室增温覆盖值。请移除这些覆盖值，温室效应改用大气 CO₂ 含量设定。",
       "fast_runtime": "快速气候需要 Node.js 22.18 或更新版本。",
       "fast_obliquity_range": "快速气候试算支持 0° 至 90° 的轴倾角。",
       "fast_zero_co2": "快速气候暂不支持显式设置为零的 CO₂。请检查大气设定。",
-      "fast_legacy_override": "快速气候试算可调整倾角和自转周期。",
       "browser_grid_limit": "此网格超过浏览器气候试算的规模上限。请使用本机版。",
       "browser_unavailable": "此地图没有发布快速气候所需的计算输入。",
       "browser_incompatible": "此浏览器缺少气候计算所需的功能。请尝试新版浏览器或本机版。",
@@ -542,7 +609,6 @@
     "luminosity": "恒星光度 (L☉)",
     "distance": "轨道半长轴 (AU)",
     "albedo": "Bond 反照率",
-    "greenhouse": "温室增温 (K)",
     "tilt": "轴倾角 (°)",
     "year": "公转周期 (天)",
     "rotation": "自转周期 (天)",

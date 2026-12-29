@@ -185,7 +185,9 @@ def compute_layer_status(
             record = load_input_projection(resolver.find_derived_dir(layer))
             if record is not None:
                 try:
-                    current = current_input_projection(world_dir, layer, branch, seed)
+                    current = current_input_projection(
+                        world_dir, layer, branch, seed, record=record
+                    )
                 except Exception:  # noqa: BLE001 - status must not fail the plan
                     logger.warning(
                         "Could not compute input projection for %s", layer, exc_info=True

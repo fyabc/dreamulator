@@ -52,7 +52,6 @@ def test_unsupported_fast_inputs_fail_without_python_fallback(tmp_path, monkeypa
     assert ClimateEngine._fast_selection(config, physical) == (None, "fast_runtime")
 
     for changes, blocker in (
-        ({"legacy_greenhouse_override_k": 45.0}, "climate_legacy_radiation"),
         ({"legacy_sub_planet_warming_k": 1.8}, "climate_legacy_sub_planet"),
         ({"co2_mole_fraction": 0.0}, "fast_zero_co2"),
     ):

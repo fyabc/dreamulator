@@ -80,8 +80,6 @@ def fast_climate_blocker(
     if physical is not None:
         legacy = legacy_radiation_blocker(
             physical.legacy_sub_planet_warming_k,
-            physical.legacy_albedo_override,
-            physical.legacy_greenhouse_override_k,
         )
         if legacy:
             return legacy
@@ -102,12 +100,8 @@ def fast_climate_blocker(
     return None
 
 
-def legacy_radiation_blocker(
-    sub_planet_warming_k: float, albedo_override: float | None, greenhouse_override_k: float | None
-) -> str | None:
-    """Identify authored temperature or reflectivity settings that require the legacy solver."""
+def legacy_radiation_blocker(sub_planet_warming_k: float) -> str | None:
+    """Check warming from a parent planet, unsupported by the climate solvers."""
     if sub_planet_warming_k > 0:
         return "climate_legacy_sub_planet"
-    if albedo_override is not None or greenhouse_override_k is not None:
-        return "climate_legacy_radiation"
     return None

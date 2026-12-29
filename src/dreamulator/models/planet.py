@@ -30,9 +30,6 @@ class Atmosphere(BaseModel):
     scale_height_km: float | None = Field(
         default=None, gt=0, description="Atmospheric scale height in km (computed if omitted)"
     )
-    greenhouse_factor: float = Field(
-        default=0.0, ge=0, description="Additional greenhouse warming in Kelvin"
-    )
 
     @model_validator(mode="after")
     def _check_composition_sums(self) -> "Atmosphere":

@@ -1,9 +1,10 @@
+import { readBrowserSystem, writeStructure } from '../stellar/storage'
 import { describe, expect, it } from 'vitest'
 import { readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
 import { exportStarterWorld, readStarterSnapshot, type StarterFiles, type StarterSettings } from './starterWorld'
 import { copyWorldBackup } from './worldImport'
 import { readWorldBackup, importWorldData, exportWorldData } from './worldDataArchive'
-import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
+import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
 
 const settings: StarterSettings = { template: 'minimal', id: 'terra-lab', title: '试验世界', seed: 0 }
 const created = '2026-11-21T09:00:00.000Z'
@@ -35,6 +36,14 @@ describe('starter world snapshots', () => {
     const before = await readBrowserParameters(archive, defaults, 'first')
     expect(before).toMatchObject({ num_cells: 100_000, source: planets })
     expect(before.planet).toMatchObject(defaults.planet)
+    const edit = { planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 18 }, revision: 'first' }
+    const edited = await writeBrowserParameters(archive, edit, defaults)
+    const reopened = await readBrowserParameters(edited, defaults, 'second')
+    const fields = browserParameterLab(reopened, null).parameters
+    expect(fields.find(p => p.id === 'eps.mixed_layer_depth_m')?.value).toBe(18)
+    expect(fields.find(p => p.id === 'eps.bare_land_albedo')?.value).toBe(0.2)
+    expect(await (await readCreationSnapshot(edited)).files.get(planets)?.text()).toBe(input)
+    await expect(writeBrowserParameters(edited, { ...edit, changes: { 'eps.maximum_ice_albedo': 0.1 } }, defaults)).rejects.toThrow()
     const withGrid = await writeBrowserParameters(archive, { num_cells: 256, revision: 'first' }, defaults)
     const planet = { rotation_period_days: 1.75, albedo: 0.45 }
     const updated = await writeBrowserParameters(withGrid, { planet, revision: 'second' }, defaults)
@@ -76,4 +85,24 @@ describe('starter world snapshots', () => {
     await expect(exportStarterWorld({ ...settings, id: 'earth' }, template, created)).rejects.toThrow('Invalid starter')
     await expect(exportStarterWorld({ ...settings, seed: 1.5 }, template, created)).rejects.toThrow('Invalid starter')
   })
+})
+
+it('adds a planet to a YAML starter without changing the primary input or dropping comments', async () => {
+  const path = 'layers/geological/input/planets.yaml'
+  const starter = await exportStarterWorld(settings, { ...template, inputs: {
+    'layers/astronomy/input/stellar.yaml': 'stars: [{ id: sun, name: Sun, mass: 1 }]\n',
+    [path]: '# retained\nplanets:\n  - id: planet_terra\n    name: Terra\n    orbits: sun\n    radius: 1\n    mass: 1\n',
+  } }, created)
+  const id = 'planet_0123456789abcdef'
+  const name = 'New Planet'
+  const archive = await writeStructure(starter, { structure: 'add', revision: '1', values: { id, name, parent: 'sun', preset: 'rock' } }, undefined, {
+    body: { id, name, body_type: 'planet' },
+    planet: { id, name, orbits: 'sun', planet_type: 'terrestrial', mass: 1, radius: 1, rotation_period_days: 1, axial_tilt_deg: 0 },
+    orbit: { body_id: id, parent_id: 'sun', semi_major_axis_au: 2, eccentricity: 0 },
+    period: 1033, tight: false,
+  })
+  expect((await readBrowserSystem(archive)).orbits[0].body_id).toBe(id)
+  expect(await (await readCreationSnapshot(archive)).files.get(path)?.text()).toContain('# retained')
+  const restored = await writeStructure(archive, { structure: 'remove', revision: '2', target: id, confirmed: [id] })
+  expect((await readBrowserSystem(restored)).bodies).toEqual((await readBrowserSystem(starter)).bodies)
 })

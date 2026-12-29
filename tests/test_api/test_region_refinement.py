@@ -138,6 +138,7 @@ def test_pack_preflight(setup, monkeypatch):
     client, _, pack, _ = setup
     response = client.post(f"{PREFIX}/plan", json=PACK_SOURCE)
     assert response.json() == {
+        "joint": None,
         "span_km": 100,
         "span_km_y": None,
         "input_px": 256,

@@ -57,9 +57,11 @@ height).
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -104,11 +106,10 @@ _XYZ_TO_RGB = np.array(
 )
 
 _MOLAR_MASS_KG = {
-    "N2": 0.0280134,
-    "O2": 0.0319988,
-    "AR": 0.039948,
-    "CO2": 0.0440095,
-    "CH4": 0.0160425,
+    gas.upper(): values["molarMassGPerMol"] / 1000
+    for gas, values in json.loads(
+        (Path(__file__).parents[1] / "atmospheric_gases.json").read_text(encoding="utf-8")
+    ).items()
 }
 
 

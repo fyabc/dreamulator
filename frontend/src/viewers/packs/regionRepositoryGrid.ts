@@ -1,4 +1,4 @@
-import { makeGlobalGrid } from '../../td-core/tdGeometry'
+import { makeGlobalGrid, selectChart } from '../../td-core/tdGeometry'
 import { recipe } from '../../td-core/tdRecipe.ts'
 import { normalizeRepositoryColumn, repositoryTileCorners, repositoryTileKey, repositoryWindowTiles,
   type RepositoryTile } from '../../td-core/tdWindow'
@@ -19,15 +19,32 @@ export function visibleRepositoryGrid(window: PackWindow, view: ViewBounds, coar
   const spanYKm = Math.min(limit, view.north - view.south + 2 * margin)
   if (!(spanXKm > 0 && spanYKm > 0)) return []
   const center = kmToLonLat((view.west + view.east) / 2, (view.south + view.north) / 2, window)
-  const charts = new Map(makeGlobalGrid(window.radiusKm, coarseKm).map(chart => [chart.chartId, chart]))
+  const bands = makeGlobalGrid(window.radiusKm, coarseKm)
+  const charts = new Map(bands.map(chart => [chart.chartId, chart]))
   const sampleWidth = Math.max(32, Math.ceil(spanXKm / coarseKm * 2), Math.ceil(32 * spanXKm / spanYKm))
   const tiles = repositoryWindowTiles({ ...center, spanXKm, spanYKm, radiusKm: window.radiusKm }, coarseKm, sampleWidth)
   const ready = new Set(rendered.map(repositoryTileKey))
   const edges = new Map<string, GridEdge>()
-  const add = (key: string, from: LonLat, to: LonLat, solid: boolean) => {
+  const add = (id: string, key: string, from: LonLat, to: LonLat, solid: boolean) => {
     const edge = edges.get(key)
     if (edge) edge.solid ||= solid
-    else edges.set(key, { from, to, solid })
+    else {
+      // The model blends overlapping charts. Show only the owning chart at
+      // each latitude, without changing which tiles are computed or stored.
+      const owns = (lat: number) => selectChart(bands, lat).chartId === id
+      const a = owns(from.lat), b = owns(to.lat)
+      if (!a && !b) return
+      if (a !== b) {
+        const lower = Math.min(from.lat, to.lat), upper = Math.max(from.lat, to.lat)
+        const lat = recipe.bandEdgesDeg.flatMap(n => [-n, n]).find(n => n >= lower && n <= upper)
+        if (lat === undefined) return
+        const delta = ((to.lon - from.lon + 540) % 360) - 180
+        const cut = { lat, lon: from.lon + delta * (lat - from.lat) / (to.lat - from.lat) }
+        if (a) to = cut
+        else from = cut
+      }
+      edges.set(key, { from, to, solid })
+    }
   }
   for (const tile of tiles) {
     const { chartId, row, col } = tile
@@ -37,10 +54,10 @@ export function visibleRepositoryGrid(window: PackWindow, view: ViewBounds, coar
         (!chart.periodicX && (col < 0 || col * recipe.tileCells >= chart.width)))) continue
     const [nw, ne, se, sw] = repositoryTileCorners(chart, tile)
     const nextCol = normalizeRepositoryColumn(chart, col + 1)
-    add(`${chartId}/h/${row}/${col}`, nw, ne, solid)
-    add(`${chartId}/h/${row + 1}/${col}`, sw, se, solid)
-    add(`${chartId}/v/${row}/${col}`, nw, sw, solid)
-    add(`${chartId}/v/${row}/${nextCol}`, ne, se, solid)
+    add(chartId, `${chartId}/h/${row}/${col}`, nw, ne, solid)
+    add(chartId, `${chartId}/h/${row + 1}/${col}`, sw, se, solid)
+    add(chartId, `${chartId}/v/${row}/${col}`, nw, sw, solid)
+    add(chartId, `${chartId}/v/${row}/${nextCol}`, ne, se, solid)
   }
   return [...edges.values()]
 }

@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from dreamulator.build_jobs import BuildBusyError, local_compute_slot
 from dreamulator.media.terrain_blend import RefinementMode
+from dreamulator.region_joint import JointPlan, register_window
 from dreamulator.utils.resources import available_memory_bytes
 
 RSS_LIMIT = 8 * 2**30
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 class RegionPlan(BaseModel):
+    joint: JointPlan | None = None
     span_km: float
     span_km_y: float | None = None
     input_px: int
@@ -75,6 +77,7 @@ class RegionJob(BaseModel):
     progress: RegionProgress | None = None
     elapsed_seconds: int = 0
     result_pack: str | None = None
+    result_window: str | None = None
     result_tier: str | None = None
     result_tiles: int | None = None
     error: str | None = None
@@ -153,7 +156,12 @@ class RegionJobs:
                     with self._lock:
                         if not cancelled.is_set():
                             job.stage = "publishing"
-                            if work.repo_planet is None:
+                            if job.plan.joint is not None:
+                                assert work.repo_planet is not None
+                                job.result_window = register_window(
+                                    work.repo_planet, job.plan.joint, staging
+                                )
+                            elif work.repo_planet is None:
                                 result = f"web-region-{key}"
                                 os.replace(staging / "pack", work.root / result)
                             else:
@@ -201,6 +209,7 @@ class RegionJobs:
                     "span_km": job.plan.span_km,
                     "span_km_y": job.plan.span_km_y,
                     "limit": RSS_LIMIT,
+                    "joint": job.plan.joint.model_dump(mode="json") if job.plan.joint else None,
                 }
             ),
             encoding="utf-8",

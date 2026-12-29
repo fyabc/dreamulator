@@ -47,8 +47,20 @@ export async function regionSurface(job: RegionInput) {
   if (!Number.isFinite(low)) throw new Error('No coverage')
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  const ocean = job.masks && await readMask(job.masks.sea, ctx)
-  const lake = job.masks && await readMask(job.masks.lake, ctx)
+  const { masks } = job
+  function extract(value: number) {
+    if (!masks || !('pixels' in masks)) return undefined
+    const channel = new Uint8Array(width * height)
+    for (let row = 0; row < height; row++) {
+      const offset = Math.floor((row + .5) * masks.height / height) * masks.width
+      for (let col = 0; col < width; col++) {
+        channel[row * width + col] = Number(masks.pixels[offset + Math.floor((col + .5) * masks.width / width)] === value)
+      }
+    }
+    return channel
+  }
+  const ocean = masks && 'sea' in masks ? await readMask(masks.sea, ctx) : extract(1)
+  const lake = masks && 'lake' in masks ? await readMask(masks.lake, ctx) : extract(2)
   const land = Uint8Array.from(raster.values, (z, i) => !Number.isFinite(z) ? 2
     : ocean ? Number(!ocean[i]) : Number(z > palette.sea))
   return { raster, land, lake, ocean, low, high, canvas, ctx, width, height }

@@ -1,3 +1,6 @@
+import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
+import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 /**
  * Static data client — reads pre-exported JSON from /data/.
@@ -10,7 +13,7 @@ import type { PlateRotation } from '../viewers/map/plateMotion'
 import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
-import type { RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
+import type { JointRequest, RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
 import type { MapResultMetadata } from './resultContract'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
@@ -18,18 +21,18 @@ import { validCells } from '../projects/worldCreation'
 import type { StarterFiles, StarterSettings, TemplateInfo } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
-import type { ParameterDefaults } from '../projects/worldParameters'
+import type { BrowserLabUpdate, ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing, ClimateTrialOptions, MapClimateInputs } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
-import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
+import { browserBuildClimateSource, browserTrialSource, withSavedPlanet, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
-import type { SettlementDocument } from './settlements'
+import { settlementDocument, type SettlementDocument } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
-import { readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
+import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainWaterSite } from './terrainWaterSite'
 import { readTerrainPreview } from './terrainPreview'
 
@@ -109,21 +112,48 @@ async function browserHeightmapClimateSource(world: string, planet: string, bran
   if (!input) throw new Error('browser_unavailable')
   const catalog = await staticApi.getSystemCatalog(world, branch)
   const body = catalog.bodies?.find(entry => entry.id === planet)
+  const host = catalog.stars?.find(entry => entry.id === body?.parent_id)
   const params = { ...input.params,
+    luminosity: host?.luminosity_sol ?? input.params.luminosity,
+    yearDays: body?.orbit?.period_days ?? input.params.yearDays,
     tiltDeg: body?.physical?.axial_tilt_deg ?? input.params.tiltDeg,
     rotationDays: body?.physical?.rotation_period_days ?? input.params.rotationDays,
     albedo: body?.physical?.albedo ?? input.params.albedo }
   const source = heightmapEbmSource({ ...input, params }, body?.atmosphere, body?.physical)
+  if (source.climateInput && host?.temperature_k) source.climateInput.stellarTemperatureK = host.temperature_k
+  if (source.climateInput && body?.orbit?.eccentricity != null) source.climateInput.eccentricity = body.orbit.eccentricity
   return { ...source, worldParameters: {
     axial_tilt_deg: source.forcing.axial_tilt_deg, rotation_period_days: source.forcing.rotation_period_days,
   } }
+}
+
+// The parameter panel, fast model and EPS can request one archive concurrently.
+const pendingInputs = new Map<string, Promise<WorldParameters>>()
+
+function projectInputs(id: string, archive: Blob, updatedAt: number) {
+  const key = JSON.stringify([id, updatedAt])
+  const pending = pendingInputs.get(key)
+  if (pending) return pending
+  const load = Promise.all([import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')])
+    .then(([{ readBrowserParameters }, defaults]) => readBrowserParameters(archive, defaults, String(updatedAt)))
+    .finally(() => pendingInputs.delete(key))
+  pendingInputs.set(key, load)
+  return load
+}
+
+async function builtTrialSource(project: NonNullable<Awaited<ReturnType<typeof browserProject>>>, planet: string) {
+  if (!project.build) return null
+  const source = await browserBuildClimateSource(project.build, planet)
+  if (!source || !project.creationSnapshot) return source
+  const settings = await projectInputs(project.id, project.creationSnapshot, project.updatedAt)
+  return settings.planet?.id === planet ? withSavedPlanet(source, settings.planet) : source
 }
 
 async function browserProjectClimateSource(project: Awaited<ReturnType<typeof browserProject>>, world: string,
   planet: string, branch: string | null): Promise<BrowserTrialSource> {
   if (!project || branch) throw new Error('browser_unavailable')
   if (project.build) {
-    const built = await browserBuildClimateSource(project.build, planet)
+    const built = await builtTrialSource(project, planet)
     if (built) return built
   }
   const { heightmapPlanet } = await import('../projects/heightmapWorld')
@@ -363,6 +393,12 @@ function starterCatalog() {
   return catalogRequest
 }
 
+export async function prepareStarterArchive(settings: StarterSettings) {
+  const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'), starterCatalog()])
+  if (!Object.prototype.hasOwnProperty.call(templates, settings.template)) throw new Error('Unknown starter template')
+  return exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
+}
+
 export const staticApi = {
   async listTemplates() {
     return Object.values(await starterCatalog()).map(entry => entry.info)
@@ -391,13 +427,12 @@ export const staticApi = {
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
     const project = await browserProject(id)
     if (project && id !== 'earth') {
-      const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       if (project.creationSnapshot && !branch) {
-        const { readBrowserParameters } = await import('../projects/worldParameters')
-        const parameters = await readBrowserParameters(project.creationSnapshot, defaults, String(project.updatedAt))
+        const parameters = await projectInputs(id, project.creationSnapshot, project.updatedAt)
         const map = parameters.planet && project.build?.maps[parameters.planet.id]
         return { ...parameters, built_cells: map ? map.voronoi_num_cells : null }
       }
+      const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       return { ...defaults, num_cells: null, built_cells: null, source: null, revision: null,
         reuses_mesh: false, read_only: 'unavailable', planet: null }
     }
@@ -405,7 +440,37 @@ export const staticApi = {
     const scope = branch ? `${root}/branches/${encodeURIComponent(branch)}` : root
     return fetchStaticJson<WorldParameters>(`${scope}/world-parameters.json`)
   },
-  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate) {
+  async getParameterLab(id: string, planet: string | null, branch: string | null, scope = 'world') {
+    if (scope !== 'world') throw new Error('Unsupported parameter scope')
+    const { browserParameterLab } = await import('../projects/worldParameters')
+    const state = browserParameterLab(await staticApi.getWorldParameters(id, branch), branch)
+    if (planet && planet !== state.planet) throw new Error('Unknown planet')
+    return state
+  },
+  async saveParameterLab(id: string, planet: string | null, branch: string | null, revision: string,
+    changes: Record<string, number>, scope = 'world') {
+    if (scope !== 'world' || !planet) throw new Error('Unsupported parameter scope')
+    const { browserParameterLab } = await import('../projects/worldParameters')
+    return browserParameterLab(await staticApi.saveWorldParameters(id, branch, { planetId: planet, changes, revision }), branch)
+  },
+  async getStellarParameters(id: string, branch: string | null): Promise<StellarSettings> {
+    const project = await browserProject(id)
+    if (!project) {
+      const input = await staticApi.getStellarSystem(id, branch)
+      return { stars: input.stars ?? [], orbits: input.orbits ?? [], epoch: input.reference_epoch?.label,
+        bodies: input.orbit_bodies ?? (await staticApi.getSystemCatalog(id, branch)).bodies?.map(b => ({
+          id: b.id, name: b.name, mass_earth: b.physical?.mass_earth, radius_km: b.physical?.radius_km,
+        })) ?? [], read_only: true, revision: 'published' }
+    }
+    if (!project.creationSnapshot || branch) throw new Error('No editable stellar inputs')
+    const { readBrowserSystem } = await import('../stellar/storage')
+    return { ...await readBrowserSystem(project.creationSnapshot, project), read_only: id === 'earth', revision: String(project.updatedAt) }
+  },
+  async saveStellarParameters(id: string, branch: string | null, update: StellarUpdate | OrbitUpdate | BodyUpdate | Addition | Removal, resolved: OrbitResult[], light?: number, proposal?: Proposal) {
+    await staticApi.saveWorldParameters(id, branch, { ...update, resolved, light, proposal })
+    return staticApi.getStellarParameters(id, branch)
+  },
+  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | BrowserLabUpdate | import('../stellar/storage').SystemEdit) {
     const { getProject, updateProject } = await import('../projects/projectStore')
     const project = await getProject(id)
     if (id === 'earth' || !project?.creationSnapshot || project.published || branch) throw new Error('Read-only world')
@@ -413,8 +478,19 @@ export const staticApi = {
     const [{ writeBrowserParameters }, defaults] = await Promise.all([
       import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
     ])
-    const archive = await writeBrowserParameters(project.creationSnapshot, settings, defaults)
+    const { busy, useBrowserBuild } = await import('../projects/browserBuildTask')
+    const checkLock = () => {
+      const task = useBrowserBuild.getState().task
+      if (task?.job.world === id && busy(task)) throw new DOMException('Build already active', 'InvalidStateError')
+    }
+    checkLock()
+    const archive = 'structure' in settings
+      ? await (await import('../stellar/storage')).writeStructure(project.creationSnapshot, settings, project, settings.proposal)
+      : 'resolved' in settings
+      ? await (await import('../stellar/storage')).writeBrowserStar(project.creationSnapshot, settings, settings.light, settings.resolved)
+      : await writeBrowserParameters(project.creationSnapshot, settings, defaults)
     await updateProject(id, current => {
+      checkLock()
       if (current.updatedAt !== project.updatedAt || current.published || !current.creationSnapshot) {
         throw new DOMException('World changed', 'InvalidStateError')
       }
@@ -424,9 +500,7 @@ export const staticApi = {
   },
   saveHeightmapWorld: saveCreationWorld,
   async saveStarterWorld(settings: StarterSettings) {
-    const [{ exportStarterWorld }, templates] = await Promise.all([import('../projects/starterWorld'), starterCatalog()])
-    if (!Object.prototype.hasOwnProperty.call(templates, settings.template)) throw new Error('Unknown starter template')
-    const archive = await exportStarterWorld(settings, templates[settings.template], new Date().toISOString())
+    const archive = await prepareStarterArchive(settings)
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },
   async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {
@@ -475,7 +549,7 @@ export const staticApi = {
     if (project) {
       if (branch || !project.build) return { formalInput: null }
       try {
-        const source = await browserBuildClimateSource(project.build, planet)
+        const source = await builtTrialSource(project, planet)
         return { formalInput: source?.climateInput ?? null, worldParameters: source?.worldParameters }
       } catch (error) {
         // Like the API client, EPS can fall back to the catalog and raster
@@ -497,13 +571,16 @@ export const staticApi = {
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, _purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
-    if (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined) {
-      throw new Error('fast_legacy_override')
+    const co2 = forcing.co2_mole_fraction ?? source.co2MoleFraction
+    const climateInput = source.climateInput && {
+      ...source.climateInput,
+      ...(forcing.surface_pressure_hpa != null && { seaLevelPressurePa: forcing.surface_pressure_hpa * 100 }),
+      ...(co2 != null && { co2MoleFraction: co2 }),
     }
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
       ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
-    const blocker = fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput,
+    const blocker = fastClimateBlocker(rotation, year, co2, climateInput,
       forcing.axial_tilt_deg)
     if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')
@@ -512,8 +589,8 @@ export const staticApi = {
       rotation_period_days: source.forcing.rotation_period_days,
       ...forcing,
     },
-      co2MoleFraction: source.co2MoleFraction,
-      climateInput: source.climateInput,
+      co2MoleFraction: co2,
+      climateInput,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href }, signal, { world, planet, branch })
   },
@@ -694,8 +771,8 @@ export const staticApi = {
       world, branch, '/galaxy_neighborhood.json', '/galaxy_neighborhood.json',
     )
   },
-  planRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('planRegionRefinement'),
-  startRegionRefinement: async (_source: RegionRefinementSource) => notAvailable('startRegionRefinement'),
+  planRegionRefinement: async (_source: RegionRefinementSource | JointRequest) => notAvailable('planRegionRefinement'),
+  startRegionRefinement: async (_source: RegionRefinementSource | JointRequest) => notAvailable('startRegionRefinement'),
   getRegionRefinement: async () => notAvailable('getRegionRefinement'),
   cancelRegionRefinement: async () => notAvailable('cancelRegionRefinement'),
 
@@ -785,9 +862,9 @@ export const staticApi = {
     if (project) {
       // The shared browser solver stores names and their provenance in the same v3 document.
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
-      return file ? JSON.parse(await file.text()) as SettlementDocument : null
+      return file ? settlementDocument(JSON.parse(await file.text())) : null
     }
-    return fetchBranchAwareJson<SettlementDocument>(name, branch, '/settlements.json', '/settlements.json')
+    return settlementDocument(await fetchBranchAwareJson<SettlementDocument | null>(name, branch, '/settlements.json', '/settlements.json'))
   },
   getCities: async (name: string, branch?: string | null): Promise<CityCatalog> => {
     const project = await browserProject(name)
@@ -938,6 +1015,40 @@ export const staticApi = {
   getTerrainPreview: async (world: string, planet: string, parent: string, branch?: string | null) => {
     if (await browserProject(world)) return null
     return readTerrainPreview(file => staticApi.nativeTerrainUrl(world, planet, `preview/${file}`, branch), planet, parent)
+  },
+
+  getRegionCandidates: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {
+    if (await browserProject(world)) return null
+    return readRegionCandidates(staticApi.nativeTerrainUrl(world, planet, 'windows/index.json', branch), planet)
+  },
+
+  flightSheetUrl: (world: string, planet: string, digest: string, branch?: string | null): string => {
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    return new URL(staticApi.nativeTerrainUrl(world, planet, `flights/${digest}.msgpack`, branch),document.baseURI).href
+  },
+
+  getRegionSheet: async (world: string, planet: string, digest: string, branch?: string | null): Promise<ArrayBuffer> => {
+    if (await browserProject(world)) throw new Error('terrain_water_missing')
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `sheets/${digest}.msgpack`, branch))
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
+  getRegionOverview: async (world: string, planet: string, parent: string, branch?: string | null, signal?: AbortSignal): Promise<ArrayBuffer> => {
+    if (await browserProject(world)) throw new Error('terrain_water_missing')
+    if (!/^[a-f0-9]{64}$/.test(parent)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `overview/${parent}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
+  },
+
+  getRegionGround: async (world: string, planet: string, digest: string, branch?: string | null, signal?: AbortSignal, tier?: '720m' | '90m' | '30m'): Promise<ArrayBuffer> => {
+    if (await browserProject(world)) throw new Error('terrain_water_missing')
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
+    const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `ground/${digest}${tier ? "." + tier : ""}.msgpack`, branch), { signal })
+    if (!res.ok) throw new Error('terrain_water_missing')
+    return res.arrayBuffer()
   },
 
   getTerrainWaterIndex: async (world: string, planet: string, branch?: string | null): Promise<TerrainWaterIndex | null> => {

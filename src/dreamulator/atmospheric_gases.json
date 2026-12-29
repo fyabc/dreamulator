@@ -1,0 +1,13 @@
+{
+  "N2": {"molarMassGPerMol": 28.0134, "cpJPerMolK": 29.124},
+  "O2": {"molarMassGPerMol": 31.9988, "cpJPerMolK": 29.376},
+  "Ar": {"molarMassGPerMol": 39.948, "cpJPerMolK": 20.786},
+  "CO2": {"molarMassGPerMol": 44.0095, "cpJPerMolK": 37.13},
+  "CH4": {"molarMassGPerMol": 16.0425, "cpJPerMolK": 35.69},
+  "H2": {"molarMassGPerMol": 2.01588, "cpJPerMolK": 28.836},
+  "He": {"molarMassGPerMol": 4.002602, "cpJPerMolK": 20.786},
+  "Ne": {"molarMassGPerMol": 20.1797, "cpJPerMolK": 20.786},
+  "Kr": {"molarMassGPerMol": 83.798, "cpJPerMolK": 20.786},
+  "SO2": {"molarMassGPerMol": 64.064, "cpJPerMolK": 39.87},
+  "NH3": {"molarMassGPerMol": 17.0305, "cpJPerMolK": 35.65}
+}

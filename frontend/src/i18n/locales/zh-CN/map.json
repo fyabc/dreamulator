@@ -1,4 +1,172 @@
 {
+  "atmosphere": {
+    "open": "编辑大气组成",
+    "view": "查看大气组成",
+    "title": "大气组成",
+    "world": "世界参数",
+    "trial": "试算覆盖",
+    "creation": "新建世界",
+    "close": "关闭",
+    "partial": "固定其他分压",
+    "fixed": "固定总压",
+    "balance": "配平方式",
+    "proportional": "按比例分摊",
+    "fixedHint": "修改占比时由指定气体补差。修改配平气体本身时，其余未锁定气体按原比例分摊。点单位可切换 % 和 ppm。",
+    "partialHint": "单独改变某种气体的分压。其他气体的分压保持不变，总压和各自的占比随之变化。",
+    "pressure": "总气压",
+    "mass": "平均摩尔质量",
+    "constant": "气体比常数",
+    "heat": "定压比热",
+    "species": "干气成分",
+    "fraction": "摩尔占比",
+    "partialLabel": "分压",
+    "lock": "锁定",
+    "unit": "切换百分比与 ppm",
+    "add": "＋ 添加气体",
+    "unknown": "配方含未识别气体，保留其原有占比。无法推算整套热力学参数，EPS 使用标准干空气参数。",
+    "limits": "EPS 按配方估算干空气热力学参数（参考温度 25 °C）。快核主要使用总压和 CO₂。其他气体不单独计算温室吸收，水汽由模型推演。非类地大气仅供探索。",
+    "invalid": "配方无法配平，请调整数值或解除锁定。",
+    "reset": "恢复初始配方",
+    "cancel": "取消",
+    "useTrial": "应用到试算",
+    "apply": "应用到草稿",
+    "mixed": "大气配方已覆盖",
+    "follow": "恢复跟随",
+    "transfer": "带回世界草稿",
+    "mismatch": "大气组成与正式设定不同。请先保存世界参数，再采用试算结果。",
+    "incomplete": "请先修正气压或组成，使配方合计为 100%。",
+    "names": {
+      "N2": "氮气",
+      "O2": "氧气",
+      "Ar": "氩气",
+      "CO2": "二氧化碳",
+      "CH4": "甲烷",
+      "H2": "氢气",
+      "He": "氦气",
+      "Ne": "氖气",
+      "Kr": "氪气",
+      "SO2": "二氧化硫",
+      "NH3": "氨气"
+    }
+  },
+  "joint": {
+    "adjust": "保持中心调整至 {{width}} × {{height}} km",
+    "noJob": "当前版本已有同范围成果，无需计算。",
+    "domain": "模型采样范围到达高纬度或跨越日界线。请改用样条，或另建版本。",
+    "advanced": "单独细化地形与模型网格",
+    "title": "地形与水文",
+    "local": "本机计算 · 存入世界",
+    "browser": "浏览器可预览地形、查看已发布的水文成果。新增联合版本需使用本机版。",
+    "noRoot": "当前图源没有可续算的六面网格。请切换到已构建地形与水文的全球底图。",
+    "mode": "水文检查",
+    "method": "新增层的地形算法",
+    "extend": "续用 {{tier}} 版本 · {{id}}",
+    "strict": "严格验水",
+    "simple": "简化水文",
+    "simpleWarning": "简化水文会局部调整地形以疏通水路，结果未经严格验水。",
+    "spline": "样条细化",
+    "warning": "展示水文仅供看图和制图，未经严格验水。",
+    "validation": "仅保存通过严格验水的版本。",
+    "done": "打开新成果",
+    "existing": "打开已有成果",
+    "queued": "正在排队",
+    "terrain": "分层计算",
+    "preparing": "准备数据",
+    "hydrology": "裁取窗口",
+    "publishing": "登记成果",
+    "progress": "正在计算 {{stage}}，已完成 {{done}} / {{total}} 块",
+    "cancel": "取消任务",
+    "busy": "任务进行中…",
+    "failed": "未能完成。",
+    "retry": "重新预检",
+    "checking": "正在核对范围和可复用成果…",
+    "size": "范围超限。请选择较粗档位或缩小范围。",
+    "tiles": "核心 {{cores}} 块 · 保留 {{retained}} 块 · 过渡 {{transition}} 块",
+    "reuse": "已有版本覆盖全框，可直接裁取。",
+    "storage": "预计新增约 {{amount}}",
+    "memory": "当前可用内存不足 {{amount}}。",
+    "disk": "磁盘空间不足。",
+    "model": "未找到 TerrainDiffusion，请检查安装或另用样条细化。",
+    "shrink": "保持中心缩至 {{width}} × {{height}} km",
+    "grid": "六面网格与预算",
+    "faces": "面 {{faces}}",
+    "budget": "任务内存上限 {{limit}}，磁盘可用 {{free}}。保留块计入核心。续用层沿用原算法。",
+    "cancelled": "任务已取消，未登记新窗口。",
+    "cut": "裁取并保存窗口",
+    "start": "开始细化并保存"
+  },
+  "desk": {
+    "context": "过渡地形",
+    "windowElevation": "选区高程",
+    "landElevation": "陆地高程",
+    "contextNote": "周边地形和河湖仅供浏览。水文点查和制图限于已登记范围。",
+    "coarser": "远景简化显示 · 点查与导出保留原精度",
+    "contextLoading": "正在加载周边地形…",
+    "contextRetry": "周边地形加载失败 · 重试",
+    "flightEdge": "地形过渡区 · 无局地水文",
+    "cityUnavailable": "城市资料缺失或版本不符，已隐藏街区 · 查看区域图",
+    "flightFailed": "区域成果不可用 · 查看图源",
+    "widthEstimate": "估算河宽 {{width}} 米",
+    "title": "区域地图",
+    "source": "当前地图",
+    "refine": "细化",
+    "export": "局部导出",
+    "layers": "图层",
+    "probe": "点位详情",
+    "info": "地图来源",
+    "more": "更多操作",
+    "repository": "瓦片仓库",
+    "explore": "去探索",
+    "in": "放大",
+    "out": "缩小",
+    "home": "返回原范围",
+    "close": "关闭",
+    "fold": "收起或展开",
+    "world": "全球底图",
+    "display": "展示水文",
+    "verified": "严格验水",
+    "active": "当前",
+    "here": "覆盖中心点",
+    "nearby": "视野附近",
+    "elsewhere": "其他地区",
+    "other": "其他图源与工具",
+    "empty": "这里还没有登记的水文成果。可继续浏览底图或选择细化范围。",
+    "preview": "预览范围",
+    "open": "打开此范围",
+    "outside": "已移出成果范围",
+    "hint": "拖动平移　滚轮缩放　点地图查看详情",
+    "editHint": "拖动边框或四角调整范围",
+    "loading": "正在核对地图来源…",
+    "unavailable": "成果不可用或不能完整覆盖选区，当前显示底图。",
+    "blocked": "请先选择完整覆盖的成果或切回全球底图。",
+    "shade": "地形晕渲",
+    "contours": "等高线",
+    "water": "河道",
+    "bounds": "成果范围",
+    "flowTip": "河段流量 {{flow}} m³/s",
+    "seasonal": "季节性河流",
+    "perennial": "常年河流",
+    "ocean": "海洋",
+    "lake": "湖泊",
+    "land": "陆地",
+    "root": "根版",
+    "pair": "联合版",
+    "snapshot": "快照",
+    "projection": "等距方位投影。地形按局部高差设色，点按可查看海拔。",
+    "resolution": "实际源格距约 {{value}} 米",
+    "warning": "河网可用于浏览和制图，未通过严格验水。",
+    "downgraded": "已降档",
+    "original": "原始范围",
+    "fit": "按视野取框",
+    "width": "宽度 (km)",
+    "height": "高度 (km)",
+    "lat": "中心纬度 (°)",
+    "lon": "中心经度 (°)",
+    "lock": "锁定宽高比",
+    "reuse": "已有成果覆盖此范围",
+    "compute": "以下工具单独细化地形，不会更新六面水文成果。",
+    "carto": "按所选快照制图。水系来自同一版本。"
+  },
   "earthReferenceFailed": "地球观测数据加载失败，暂时无法查看偏差。",
   "migration": {
     "begin": "起始",
@@ -123,7 +291,7 @@
     "legend": "图例与比例尺",
     "settlements": "聚落点",
     "noHydro": "当前图幅没有配套河湖数据。等高线按海平面以上每 500 米绘制，低地区域可能没有线条。",
-    "hydro": "仅使用区域包内已有的河湖。等高线每 500 米一条，千米线加粗。",
+    "hydro": "河湖取自当前成果。等高线每 500 米一条，千米线加粗。",
     "format": "单选下载 PNG，多选下载含清单的 ZIP。放大网格不会增加源数据精度。",
     "missing": "当前高程数据尚不可用。请等候加载，或切换到有数据的地形来源。",
     "progress": "正在绘制{{layer}}…",
@@ -262,7 +430,19 @@
     "staticNote": "已发布世界在静态站只读，显示导出时的构建状态；浏览器自建世界可在世界概览点击「构建」。",
     "noInput": "无输入"
   },
+  "epsSurface": {
+    "saved": "EPS 地表配置已保存。新试算会使用这些值，续跑仍采用断点中的配置。",
+    "title": "EPS 地表与海洋",
+    "advanced": "高级地表参数",
+    "hint": "仅用于网页 EPS，不改变快速气候。反照率用 0 到 1 的比例表示。",
+    "order": "冷积雪反照率不能低于融雪值，海冰上限不能低于近融点值。"
+  },
   "parameterLab": {
+    "partialPressure": "CO₂ 分压 {{value}} Pa",
+    "balance": "氮气占比 {{value}}%",
+    "unspecifiedCO2": "未指定 CO₂。快核按 362 ppm 的参考值计算增温修正，EPS 按 0 ppm 试算。两者都不会写回世界。",
+    "noNitrogen": "此大气未指定氮气，无法自动平衡组成。仍可在实验台调整 CO₂。",
+    "carbonRange": "请填写 0 至 {{max}} ppm，避免挤占其他气体的份额。",
     "worldTab": "世界参数",
     "climateTab": "气候试算",
     "title": "参数实验台",
@@ -288,6 +468,44 @@
     "goBuild": "查看构建状态",
     "error": "保存失败：{{message}}",
     "params": {
+      "eps": {
+        "mixed_layer_depth_m": {
+          "label": "海洋混合层深度",
+          "help": "参与季节热交换的海水厚度。越深，升温和降温越慢。它与海底深度无关。"
+        },
+        "soil_water_capacity_mm": {
+          "label": "土壤蓄水容量",
+          "help": "土壤能储存的水量，按等效水深表示。超过容量的部分形成径流。"
+        },
+        "bare_land_albedo": {
+          "label": "裸地反照率",
+          "help": "无雪陆面反射的短波比例。0.2 表示反射 20%，与整颗行星的邦德反照率不同。"
+        },
+        "open_water_albedo": {
+          "label": "海水反照率",
+          "help": "无冰海面反射的短波比例，范围为 0 至 1。"
+        },
+        "cold_snow_albedo": {
+          "label": "冷积雪反照率",
+          "help": "低温积雪的反射比例，不能低于融雪反照率。"
+        },
+        "melting_snow_albedo": {
+          "label": "融雪反照率",
+          "help": "积雪接近融点时的反射比例。"
+        },
+        "maximum_ice_albedo": {
+          "label": "海冰反照率上限",
+          "help": "寒冷海冰的最大反射比例，不能低于接近融点时的值。"
+        },
+        "melting_ice_albedo": {
+          "label": "近融点海冰反照率",
+          "help": "海冰在 273 K 附近的反射比例。"
+        },
+        "land_roughness_m": {
+          "label": "陆地粗糙度",
+          "help": "陆面对近地风产生阻力的有效粗糙长度。"
+        }
+      },
       "planet": {
         "axial_tilt_deg": {
           "label": "轴倾角",
@@ -305,9 +523,18 @@
           "label": "邦德反照率",
           "help": "天体反射回太空的入射辐射比例。用于计算天文平衡温度。"
         },
-        "greenhouse_warming_k": {
-          "label": "等效温室增温",
-          "help": "以 K 为单位的等效温室增温。快速气候根据大气 CO₂ 计算长波强迫。"
+        "o2_mole_fraction": {"label": "氧气 (O2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ar_mole_fraction": {"label": "氩气 (Ar)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ch4_mole_fraction": {"label": "甲烷 (CH4)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "h2_mole_fraction": {"label": "氢气 (H2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "he_mole_fraction": {"label": "氦气 (He)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ne_mole_fraction": {"label": "氖气 (Ne)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "kr_mole_fraction": {"label": "氪气 (Kr)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "so2_mole_fraction": {"label": "二氧化硫 (SO2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "nh3_mole_fraction": {"label": "氨气 (NH3)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "co2_mole_fraction": {
+          "label": "CO₂ 浓度",
+          "help": "表单使用 ppm，YAML 使用摩尔分数。保存时自动调整氮气余量，保留其他气体的比例。"
         },
         "water_coverage": {
           "label": "水面覆盖率",
@@ -315,7 +542,7 @@
         },
         "surface_pressure_atm": {
           "label": "地表气压",
-          "help": "以标准大气压为单位。气候推演使用这一气压和大气成分。"
+          "help": "填写大于 0 的数值，单位为标准大气压（atm）。重新构建后，气候推演会使用这项设定。"
         }
       }
     },
@@ -813,7 +1040,6 @@
     "polarCircle": "极圈纬度",
     "sectionAtmo": "大气与水文",
     "surfacePressure": "表面气压",
-    "greenhouse": "温室增温",
     "atmoComposition": "大气成分",
     "salinity": "海水盐度",
     "oceanDepth": "平均海深",
@@ -1107,9 +1333,9 @@
         "polar_cap": "极盖",
         "browser": "浏览器瓦片库"
       },
-      "tileGrid": "全球瓦片网格",
-      "tileGridHint": "显示当前档位的全球瓦片网格。已细化的瓦片用实线描边，尚未细化的瓦片用虚线描边。",
-      "tierCoverage": "细化程度染色",
+      "tileGrid": "模型瓦片网格",
+      "tileGridHint": "重叠纬带只显示主网格。实线表示已细化，虚线表示尚未细化。六面成果请看当前地图。",
+      "tierCoverage": "模型瓦片覆盖",
       "tierCoverageHint": "按档位配色（90m 青色、30m 琥珀色）给已细化区域叠加半透明覆盖色。"
     },
     "inputs": {
@@ -1225,7 +1451,7 @@
       "outputTierHint": "细化结果写入全球仓库的固定精度档位。",
       "outputTierConditioning": "该档的输入条件场为 {{coarse}} 粗格；默认按与真值间距最接近的档自适应选择。",
       "browser30mUnavailable": "静态站未提供 30m 浏览器模型包；本机 API 模式可用 30m。",
-      "tooLarge": "选区边长超过 {{max}} km，本机细化最多支持这么大的边长。请返回全球地图缩小选区。",
+      "tooLarge": "选区边长超过 {{max}} km，本机细化最多支持这么大的边长。请在细化面板缩小选区。",
       "step": {
         "preparing": "准备输入",
         "terrain": "生成地形",
@@ -1305,7 +1531,7 @@
         "readFailed": "无法读取此浏览器中的模型缓存。",
         "manage": "管理模型"
       },
-      "windowLimit": "浏览器运行支持边长 {{min}}–{{max}} km 的选区。请返回全球地图调整范围。",
+      "windowLimit": "浏览器运行支持边长 {{min}}–{{max}} km 的选区。可在细化面板调整宽高。",
       "budget": {
         "title": "运行前计算预算",
         "pending": "正在读取计算预算…",
@@ -1643,6 +1869,14 @@
     }
   },
   "settlement": {
+    "waterMap": "选址水体",
+    "nativeWater": "全球水文 · {{faces}}{{width}}×{{height}}",
+    "modelWater": "地形与模型湖泊 · {{width}} × {{height}}",
+    "seaKey": "海洋",
+    "lakeKey": "湖泊",
+    "basinKey": "水位未定",
+    "changedWater": "水文版本已变化，需重新构建文明层。",
+    "staleWater": "水文与地形或气候不匹配，当前采用模型判定。请先更新水文，再重建文明层。",
     "sameParent": "同格聚落",
     "district": "{{name}}区 · {{count}} 处聚落 · {{area}} km²",
     "ferry": "经 {{name}} 跨海管辖",
@@ -1651,7 +1885,8 @@
     "noRoad": "没有通往其他聚落的陆路",
     "networkLoading": "正在加载文明图层",
     "networkMissing": "文明图层不可用，请重新构建文明层。",
-    "close": "关闭",
+    "close": "取消选中聚落",
+    "selectedHint": "已选中「{{name}}」 · 点击空白处或按 Esc 取消",
     "search": "搜索地名或编号",
     "noMatches": "没有找到聚落",
     "view": "文化圈显示方式",

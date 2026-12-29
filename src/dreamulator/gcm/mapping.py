@@ -35,9 +35,7 @@ misjudges water-vapour absorption and the greenhouse response.
 Greenhouse handling: the greenhouse is composition-driven.  With
 ``greenhouse_mode="none"`` (default) the CO₂ fraction of the world's
 atmosphere composition is passed as pCO2 and ExoPlaSim computes the
-greenhouse itself.  dreamulator's ``greenhouse_factor`` is the EBM's own
-parametrisation and is deliberately not mapped; a note is recorded in the
-manifest.  ``"pco2"`` overrides pCO2 with an explicit partial pressure (used
+greenhouse itself. ``"pco2"`` overrides pCO2 with an explicit partial pressure (used
 for scans); ``"flux_boost"`` applies an explicit, user-supplied flux factor
 (the historical PoC hack — discouraged).
 """
@@ -193,7 +191,6 @@ def map_planet(
 
     ``greenhouse_mode``:
       - ``"none"`` (default): pCO2 from the atmosphere composition;
-        ``greenhouse_factor`` is not mapped (a note is recorded).
       - ``"flux_boost"``: multiply stellar flux by ``flux_boost_factor``
         (explicit, discouraged — the PoC-era hack; overshoots in the tropics).
       - ``"pco2"``: pass ``pco2_bar`` as the CO₂ partial pressure on top of
@@ -229,13 +226,6 @@ def map_planet(
             raise MappingError("pco2 mode requires a non-negative pco2_bar")
     elif greenhouse_mode != "none":
         raise MappingError(f"unknown greenhouse_mode {greenhouse_mode!r}")
-    if greenhouse_mode == "none" and "greenhouse_factor" in planet.get("atmosphere", {}):
-        warnings.append(
-            f"greenhouse_factor {planet['atmosphere']['greenhouse_factor']} K is the "
-            "EBM parametrisation and is not mapped; the GCM greenhouse comes from "
-            "composition pCO2"
-        )
-
     year = year_days_from_kepler(a_au, float(star["mass"]))
 
     atmosphere = dict(planet.get("atmosphere", {}))

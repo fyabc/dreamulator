@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 4,
   "creation_only": [
     {
       "id": "planet.water_coverage",
@@ -12,18 +12,92 @@
       "range": { "minimum": 0, "maximum": 1 },
       "consumers": ["geological"],
       "note": "Sea-level calibration for generated terrain without an explicit land target."
+    }
+  ],
+  "eps_surface": [
+    {
+      "id": "eps.mixed_layer_depth_m",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "mixed_layer_depth_m"]},
+      "type": "number",
+      "unit": "m",
+      "range": {"minimum": 1, "maximum": 200},
+      "consumers": ["climate"],
+      "default": 50
     },
     {
-      "id": "planet.surface_pressure_atm",
+      "id": "eps.soil_water_capacity_mm",
       "group": "climate",
-      "storage": {
-        "file": "layers/geological/input/planets.yaml",
-        "path": ["planets", "*", "atmosphere", "surface_pressure_atm"]
-      },
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "soil_water_capacity_mm"]},
       "type": "number",
-      "unit": "atm",
-      "range": { "exclusiveMinimum": 0 },
-      "consumers": ["climate"]
+      "unit": "mm",
+      "range": {"minimum": 10, "maximum": 2000},
+      "consumers": ["climate"],
+      "default": 500
+    },
+    {
+      "id": "eps.bare_land_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "bare_land_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.2
+    },
+    {
+      "id": "eps.open_water_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "open_water_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.1
+    },
+    {
+      "id": "eps.cold_snow_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "cold_snow_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.8
+    },
+    {
+      "id": "eps.melting_snow_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "melting_snow_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.4
+    },
+    {
+      "id": "eps.maximum_ice_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "maximum_ice_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.75
+    },
+    {
+      "id": "eps.melting_ice_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "melting_ice_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.45
+    },
+    {
+      "id": "eps.land_roughness_m",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "land_roughness_m"]},
+      "type": "number",
+      "unit": "m",
+      "range": {"minimum": 0.0001, "maximum": 5},
+      "consumers": ["climate"],
+      "default": 2
     }
   ],
   "parameters": [
@@ -68,28 +142,149 @@
     },
     {
       "id": "planet.albedo",
-      "group": "climate",
+      "group": "astronomy",
       "storage": {
         "file": "layers/geological/input/planets.yaml",
         "path": ["planets", "*", "albedo"]
       },
       "type": "number",
       "range": { "minimum": 0, "maximum": 1 },
-      "consumers": ["astronomy", "climate"],
-      "note": "Astronomy equilibrium temperature and catalog metadata; climate absorbed flux."
+      "consumers": ["astronomy"],
+      "note": "Bond albedo for equilibrium temperature and reflected light."
     },
     {
-      "id": "planet.greenhouse_warming_k",
+      "id": "planet.surface_pressure_atm",
+      "projection_since": 2,
       "group": "climate",
       "storage": {
         "file": "layers/geological/input/planets.yaml",
-        "path": ["planets", "*", "atmosphere", "greenhouse_factor"]
+        "path": ["planets", "*", "atmosphere", "surface_pressure_atm"]
       },
       "type": "number",
-      "unit": "K",
-      "range": { "minimum": 0 },
+      "unit": "atm",
+      "range": { "exclusiveMinimum": 0 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.co2_mole_fraction",
+      "projection_since": 3,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "CO2"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
       "consumers": ["climate"],
-      "note": "Climate surface temperature (the astronomy catalog records the atmosphere as metadata only)."
+      "note": "Dry mole fraction. The editor balances nitrogen without changing other gases."
+    },
+    {
+      "id": "planet.o2_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "O2"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.ar_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "Ar"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.ch4_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "CH4"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.h2_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "H2"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.he_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "He"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.ne_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "Ne"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.kr_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "Kr"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.so2_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "SO2"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
+    },
+    {
+      "id": "planet.nh3_mole_fraction",
+      "projection_since": 4,
+      "group": "climate",
+      "storage": {
+        "file": "layers/geological/input/planets.yaml",
+        "path": ["planets", "*", "atmosphere", "composition", "NH3"]
+      },
+      "type": "number",
+      "range": { "minimum": 0, "maximum": 1 },
+      "consumers": ["climate"]
     }
   ]
 }

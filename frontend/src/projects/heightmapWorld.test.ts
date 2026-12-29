@@ -1,3 +1,4 @@
+import { writeStructure, readBrowserSystem, readBrowserStars, writeBrowserStar } from '../stellar/storage'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,8 +8,8 @@ import type { SavedBrowserEbm, SavedClimateTrial } from '../api/climateTrials'
 import { resolveEpsMapForcing } from '../eps/mapForcing'
 import { EARTH_PARAMS, GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster'
-import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
-import { jsonBlob, sha256 } from './creationSnapshot'
+import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
+import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { copyWorldBackup } from './worldImport'
 import { addChecksums } from './worldDataIntegrity'
 import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
@@ -138,12 +139,8 @@ describe('heightmap world snapshots', () => {
     expect(heightmapEbmSource(world, { composition: { CO2: 0 } })).toMatchObject({
       co2MoleFraction: 0,
     })
-    expect(heightmapEbmSource(world, { greenhouse_factor: 40 })).toMatchObject({
-      forcing: { greenhouse_warming_k: 40 },
-      climateInput: { legacyGreenhouseOverrideK: 40, legacyAlbedoOverride: null },
-    })
     const overridden = heightmapEbmSource({ ...world, params: { ...world.params, albedo: 0.2 } })
-    expect(overridden.climateInput?.legacyAlbedoOverride).toBe(0.2)
+    expect(overridden.climateInput).toEqual(heightmapEbmSource(world).climateInput)
   })
 
   it('reads authored astronomy and geology settings separately from derived data', async () => {
@@ -154,6 +151,29 @@ describe('heightmap world snapshots', () => {
     expect(overview.planets[0]).toMatchObject({ id: heightmapPlanet, mass: 1, radius: 1,
       atmosphere: { surface_pressure_atm: 1, composition: { CO2: 0.000362 } },
     })
+  })
+
+  it('edits nested registered fields, keeps the original experiment and rejects inconsistent manifests', async () => {
+    const archive = await exportHeightmapWorld(await fixture())
+    const defaults = { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } }
+    const before = browserParameterLab(await readBrowserParameters(archive, defaults, '1'), null)
+    const edit = (changes: Record<string, number>) => ({ revision: '1', planetId: heightmapPlanet, changes })
+    expect(before.parameters.find(p => p.id === 'planet.surface_pressure_atm')?.value).toBe(1)
+    const edited = await writeBrowserParameters(archive, edit({ 'planet.surface_pressure_atm': 1.25, 'planet.axial_tilt_deg': 26 }), defaults)
+    const catalog = await readBrowserHeightmapCatalog(edited)
+    expect(catalog.bodies?.[0]).toMatchObject({ physical: { axial_tilt_deg: 26 }, atmosphere: { surface_pressure_atm: 1.25 } })
+    expect((await importHeightmapWorld(edited)).params.tiltDeg).toBe(24)
+    for (const id of ['planet.surface_pressure_atm', 'planet.unregistered', 'planet.axial_tilt_deg']) {
+      await expect(writeBrowserParameters(archive, edit({ [id]: -1 }), defaults)).rejects.toThrow()
+    }
+    const snapshot = await readCreationSnapshot(archive)
+    const path = 'browser-creation.json'
+    const original = await snapshot.parse(path)
+    for (const field of ['meshCells', 'seed']) {
+      snapshot.files.set(path, jsonBlob({ ...original, [field]: original[field] + 1 }))
+      const bad = await writeCreationSnapshot(snapshot.id, snapshot.files)
+      await expect(writeBrowserParameters(bad, edit({ 'planet.albedo': 0.5 }), defaults)).rejects.toThrow(/Inconsistent/)
+    }
   })
 
   it('provides EPS forcing from an unbuilt heightmap world and uses saved parameter edits', async () => {
@@ -178,7 +198,7 @@ describe('heightmap world snapshots', () => {
       metadata: { id, format: 2, solver: 'ebm', planet: heightmapPlanet, branch: null,
         saved_at: `2026-11-${day}T00:00:00Z`, cells: 320, elapsed_seconds: 1,
         inputs: { solver_version: '1', mesh_sha256: '', config_sha256: '', radius_km: 6371,
-          forcing: { axial_tilt_deg: 23.44, albedo: 0.3, rotation_period_days: 1, greenhouse_warming_k: 33 } },
+          forcing: { axial_tilt_deg: 23.44, rotation_period_days: 1 } },
         surface: heightmapMapMetadata(world), ...options },
       assets: { mesh: blob, monthly: blob, yearly: blob, elevation: blob },
     })
@@ -334,7 +354,9 @@ describe('heightmap world snapshots', () => {
     try {
       const world = await fixture(process.env.DREAMULATOR_TEST_CREATION_PNG)
       world.naming = 'syllabic'
-      const snapshot = await exportHeightmapWorld(world)
+      const snapshot = await writeBrowserParameters(await exportHeightmapWorld(world), {
+        planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 22 }, revision: '1',
+      }, { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } })
       const file = join(root, 'world.tar.gz')
       const dataDir = join(root, 'worlds')
       await writeFile(file, new Uint8Array(await snapshot.arrayBuffer()))
@@ -345,6 +367,8 @@ describe('heightmap world snapshots', () => {
       const duplicate = cli('snapshot', 'restore', file)
       expect(duplicate.stderr).toContain('already exists')
       const worldDir = join(dataDir, world.id)
+      const eps = await readFile(join(worldDir, 'layers/climate/input/eps.yaml'), 'utf8')
+      expect(eps).toContain('mixed_layer_depth_m: 22')
       const original = join(worldDir, 'layers/geological/input/elevation_sources', `${world.heightmap.sha256}.bin`)
       expect(Uint8Array.from(await readFile(original))).toEqual(new Uint8Array(await world.heightmap.original.arrayBuffer()))
       const resultPath = join(worldDir, 'layers/climate/derived/browser-temperature/temperature.json')
@@ -359,4 +383,100 @@ describe('heightmap world snapshots', () => {
       expect(await readFile(resultPath, 'utf8')).toBe(result)
     } finally { await rm(root, { recursive: true, force: true }) }
   }, 120_000)
+})
+
+
+it('uses Earthlike stellar and orbital defaults while preserving custom heightmap constraints', async () => {
+  const world = await fixture()
+  const archive = await exportHeightmapWorld(world)
+  const snapshot = await readCreationSnapshot(archive)
+  const input = await snapshot.parse('layers/astronomy/input/stellar.yaml')
+  expect(input.stars[0]).toMatchObject({ mass: 1, luminosity: 1.05, temperature: 5772, age_gyr: 4.57 })
+  expect(input.orbits[0]).toMatchObject({ eccentricity: 0.0167, body_id: heightmapPlanet })
+  expect(input.bodies[0]).toMatchObject({ id: heightmapPlanet, spin_axis_ecliptic_longitude_deg: 90 })
+  const edited = await writeBrowserStar(archive, { star_id: input.stars[0].id, revision: '1',
+    values: { mass: 0.8, age_gyr: 4.6, metallicity: 0 } }, 0.312851)
+  const [star] = await readBrowserStars(edited)
+  expect(star.mass).toBe(0.8)
+  expect(star.luminosity).toBeUndefined()
+  expect(star.radius).toBeUndefined()
+  expect(star.temperature).toBeUndefined()
+  const restored = await importHeightmapWorld(edited)
+  expect(restored.params.luminosity).toBe(0.312851)
+  expect(restored.temperature).toBeUndefined()
+  expect(restored.heightmap.sha256).toBe(world.heightmap.sha256)
+})
+
+it('keeps the orbit basis and heightmap forcing in sync after browser save and restore', async () => {
+  const archive = await exportHeightmapWorld(await fixture())
+  const { orbits } = await readBrowserSystem(archive)
+  const { body_id } = orbits[0]
+  const angles = { inclination_deg: 15, mean_anomaly_epoch_deg: 180, longitude_ascending_node_deg: 90, argument_of_periapsis_deg: 0 }
+  const saved = await writeBrowserStar(archive, { body_id, revision: '1',
+    values: { ...angles, basis: 'period', period: 200, eccentricity: 0.1 } }, undefined, [{
+    id: body_id, period: 200, axis: 0.67, near: 0.603, far: 0.737, flux: 2.34,
+    collision: false, tidal: false, incomplete: false, overlaps: [],
+    elements: { ...angles, semi_major_axis_au: 0.67, eccentricity: 0.1, orbit_constraint: { basis: 'period', period: 200 } },
+  }])
+  expect((await readBrowserSystem(saved)).orbits[0]).toMatchObject({
+    ...angles, body_id, parent_id: orbits[0].parent_id, orbit_constraint: { basis: 'period', period: 200 },
+  })
+  expect((await importHeightmapWorld(saved)).params).toMatchObject({ yearDays: 200, distanceAu: 0.67 })
+})
+
+
+it('updates the physical input without changing the orbit basis or the imported heightmap', async () => {
+  const world = await fixture()
+  const archive = await exportHeightmapWorld(world)
+  const before = await readBrowserSystem(archive)
+  const id = before.orbits[0].body_id
+  const update = { physical_id: id, revision: '1', values: { mass: 2, radius: 1.25, planet_type: 'ocean_world' as const } }
+  const result = { id, period: 365.1, axis: 1, near: 0.9, far: 1.1, flux: 1, overlaps: [],
+    collision: false, tidal: false, incomplete: false,
+    elements: { semi_major_axis_au: 1, eccentricity: 0.1, inclination_deg: 0, mean_anomaly_epoch_deg: 0,
+      longitude_ascending_node_deg: 0, argument_of_periapsis_deg: 0 } }
+  const archive2 = await writeBrowserStar(archive, update, undefined, [result])
+  const after = await readBrowserSystem(archive2)
+  expect(after.orbits).toEqual(before.orbits)
+  expect(after.bodies.find(b => b.id === id)).toMatchObject({
+    mass_earth: 2, radius_earth: 1.25, radius_km: 7963.75, planet_type: 'ocean_world',
+  })
+  const restored = await importHeightmapWorld(archive2)
+  expect(restored.heightmap.sha256).toBe(world.heightmap.sha256)
+  expect(restored.params.yearDays).toBe(365.1)
+  expect(restored.temperature).toBeUndefined()
+  await expect(writeBrowserStar(archive, update, undefined, [{ ...result, collision: true }])).rejects.toThrow()
+  await expect(writeBrowserStar(archive, update, undefined, [])).rejects.toThrow()
+})
+
+it('preserves the sole map and primary forcing when adding, editing and removing a moon', async () => {
+  const world = await fixture()
+  const before = await exportHeightmapWorld(world)
+  const id = 'satellite_0123456789abcdef'
+  const name = 'New Moon'
+  const proposal = {
+    body: { id, name, body_type: 'natural_satellite' },
+    planet: { id, name, orbits: heightmapPlanet, planet_type: 'terrestrial' as const, mass: 0.01, radius: 0.25,
+      rotation_period_days: 21, axial_tilt_deg: 0 },
+    orbit: { body_id: id, parent_id: heightmapPlanet, semi_major_axis_au: 0.002, eccentricity: 0 },
+    period: 21, tight: false,
+  }
+  const add = { structure: 'add' as const, revision: '1', values: { id, parent: heightmapPlanet, preset: 'large' as const, name } }
+  const archive = await writeStructure(before, add, undefined, proposal)
+  const system = await readBrowserSystem(archive)
+  expect(system.bodies.find(b => b.id === id)?.mass_earth).toBe(0.01)
+  expect(system.protected[heightmapPlanet]).toBe('primary')
+  const angles = { inclination_deg: 0, mean_anomaly_epoch_deg: 0, longitude_ascending_node_deg: 0, argument_of_periapsis_deg: 0 }
+  const edited = await writeBrowserStar(archive, { body_id: id, revision: '1',
+    values: { ...angles, basis: 'axis', axis: 0.003, eccentricity: 0 } }, undefined, [{
+    id, period: 39, axis: 0.003, near: 0.003, far: 0.003, flux: 1,
+    collision: false, tidal: false, incomplete: false, overlaps: [],
+    elements: { ...angles, semi_major_axis_au: 0.003, eccentricity: 0 },
+  }])
+  expect((await importHeightmapWorld(edited)).params).toMatchObject({
+    distanceAu: world.params.distanceAu, yearDays: world.params.yearDays,
+  })
+  const remove = { structure: 'remove' as const, revision: '2', target: id, confirmed: [id] }
+  await expect(writeStructure(edited, { ...remove, target: heightmapPlanet, confirmed: [heightmapPlanet, id] })).rejects.toThrow()
+  expect(await readBrowserSystem(await writeStructure(edited, remove))).toEqual(await readBrowserSystem(before))
 })
