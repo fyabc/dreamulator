@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 from datetime import date
@@ -16,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dreamulator.api_routes import maps as maps_module
+from dreamulator.map.elevation_codec import elevation_preview
 from dreamulator.map.export import (
     save_cvt_mesh,
     write_climate_monthly_scientific,
@@ -57,6 +59,24 @@ def monthly_arrays() -> tuple[np.ndarray, np.ndarray]:
     t = np.array([[25.0] * 12, [10.0] * 12, [-30.0] * 12], dtype=np.float32)
     p = np.array([[100.0] * 12, [80.0] * 12, [10.0] * 12], dtype=np.float32)
     return t, p
+
+
+def check_static_display_assets(folder: Path, meta: dict[str, Any], *, has_mesh: bool) -> None:
+    """Validate static-only assets before comparing all remaining metadata with the API."""
+    elevation = folder / "elevation.png"
+    assert meta.pop("elevation_preview") is True
+    assert (folder / "elevation-preview.png").read_bytes() == elevation_preview(elevation)
+    surface = folder / "explore-surface.msgpack.gz"
+    if not has_mesh:
+        assert "explore_surface" not in meta
+        assert not surface.exists()
+        return
+    payload = surface.read_bytes()
+    assert meta.pop("explore_surface") == {
+        "bytes": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "elevation_bytes": elevation.stat().st_size,
+    }
 
 
 @pytest.mark.parametrize("case", ["root", "inherited", "empty", "climate_overlay", "new_planet"])
@@ -114,6 +134,7 @@ def test_multiplanet_map_lists_and_files_match_api_and_static(
                 "network": False,
                 "shipping": False,
             }
+            check_static_display_assets(output / planet, meta, has_mesh=False)
             assert client.get(base + "/meta", params=query).json() == meta
             for endpoint, filename in (
                 ("elevation", "elevation.png"),
@@ -219,6 +240,7 @@ def test_real_climate_files_match_api_and_static(
         "network": False,
         "shipping": False,
     }
+    check_static_display_assets(output / planet, static_meta, has_mesh=True)
     assert api_meta.json() == static_meta
     assert static_meta["format_version"] == FORMAT_VERSION
     assert static_meta["projection"] == "equirectangular"
