@@ -724,7 +724,11 @@ def _export_region_assets(
     release: bool,
     pins: dict[str, tuple[str, str]],
 ) -> bool:
-    """Install complete sheets first. Update the window index last and drop stale LODs."""
+    """Install complete binary sheets (including optional sparse lake levels) before the index.
+
+    Release bundles and locally rendered sheets use the same message format. Copy the
+    packet intact so the map and browser save exporter see matching masks and water levels.
+    """
     from featured_windows import DIRECTORY, products, read_bundle
 
     from dreamulator.map.published_terrain import published_windows

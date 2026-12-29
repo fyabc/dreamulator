@@ -11,15 +11,13 @@ import numpy as np
 from numba import njit
 from scipy import ndimage
 
-from dreamulator.result_contract import REFERENCE_MONTH_DAYS
-
 from ._erosion_kernels import _accumulate_into
+from .channel_thresholds import CHANNEL_Q_M3S as CHANNEL_Q_M3S
+from .channel_thresholds import MONTH_SECONDS as MONTH_SECONDS
 from .prog_erosion import (
     LAKE_MIN_FILL_M,
     LAKE_MMU_KM2,
     REGIME_ACTIVE_DISCHARGE_M3S,
-    RIVER_THRESHOLD_CELLS,
-    RIVER_THRESHOLD_PACK_KM_PER_PX,
     RUNOFF_REFERENCE_MM,
     monthly_outflow_cascade,
     priority_flood,
@@ -31,14 +29,6 @@ if TYPE_CHECKING:
 
     from .world_runoff import ClimateRunoff
 
-MONTH_SECONDS = REFERENCE_MONTH_DAYS * 86400
-CHANNEL_Q_M3S = (
-    RIVER_THRESHOLD_CELLS
-    * RIVER_THRESHOLD_PACK_KM_PER_PX**2
-    * RUNOFF_REFERENCE_MM
-    * 1000
-    / (12 * MONTH_SECONDS)
-)
 OCEAN = np.iinfo(np.int32).min
 RIVER_Q_M3S = {"truth": 50.0, "720m": CHANNEL_Q_M3S, "90m": 0.1, "30m": 0.01}
 RIVER_AREA_KM2 = {

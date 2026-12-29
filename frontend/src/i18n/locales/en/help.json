@@ -521,7 +521,7 @@
         },
         {
           "title": "Export a regional map",
-          "content": "Choose **Export area**, check the frame and choose **Export region**. Survey maps share the CLI carto layout. Hillshade exaggeration affects only the shading. Contour lines are off by default on the sheet and can be exported separately. Select separate layers to stack in an image editor. Multiple selections download as a ZIP with a manifest. The first map export downloads plotting libraries. Regional climate previews use the global grid and are view-only. Choose **3D relief** for a dark or survey-style 1920 × 1080 PNG with adjustable lighting, camera, vertical scale and optional annotations. Refined terrain gives the most detail."
+          "content": "Choose **Export area**, check the frame and choose **Export region**. Survey maps share the CLI carto layout. Hillshade exaggeration affects only the shading. Contour lines are off by default on the sheet and can be exported separately. Select separate layers to stack in an image editor. Multiple selections download as a ZIP with a manifest. The first map export downloads plotting libraries. Regional climate previews use the global grid and are view-only. Choose **3D relief** for a dark or survey-style 1920 × 1080 PNG with adjustable lighting, camera, vertical scale and optional annotations. Refined terrain gives the most detail. Choose **Minecraft save** for Java Edition. Landscape exports natural terrain. City exports a 256, 512 or 1024 metre square at one block per metre and requires a street plan with matching terrain and water. You can also start from the city toolbar. Extract the ZIP and place the save folder in saves."
         },
         {
           "title": "Browse and change the display",

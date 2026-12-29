@@ -350,7 +350,7 @@ def chunk_fields(
     overlays = (
         vegetation_overlays(
             surf_y,
-            surf_block,
+            np.where(water_present, _BLK_WATER, surf_block),
             slope,
             forest,
             biome_map,

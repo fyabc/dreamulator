@@ -1,8 +1,8 @@
 # 体素化契约（共享配方与 Minecraft 导出）
 
 > 当前参考。三维连续尺度浏览由[无缝探索器](seamless-explorer.md)承担，Minecraft 存档导出见
-> [Minecraft 存档导出](minecraft-export.md)。当前没有屏上体素渲染、静态体素导出或 HTTP 体素端点；
-> 本文件说明共享配方常量、Python numpy 对偶与 VXC1 格式契约，以及命令行 MC 导出的多端边界。
+> [Minecraft 存档导出](minecraft-export.md)。当前没有屏上体素渲染或 HTTP 体素端点。
+> 本文件说明共享配方常量、Python numpy 对偶与 VXC1 格式契约，以及 Java 版存档导出的多端边界。
 
 ## 1. 共享配方与双实现
 
@@ -35,25 +35,18 @@ VXC1 头部记录魔数、版本、lod、flags、chunk 坐标与 overlay 数，�
 flags 区分气候群系、水文与植被内容；窗口水文与气候通道由共享的
 [区域水文](region-hydrology.md)与条件场提供，导出器不自行发明简化替代。
 
-## 3. 命令行 Minecraft 导出
+## 3. 存档导出
 
-`src/dreamulator/cli_region_grid.py::region_minecraft` 是当前唯一的用户入口，命令见
-[命令行参考](../../../usage/cli.md)的 `region minecraft` 行。命令先校验或重建全球条件场，
-再从统一细化仓库读取窗口高程、逐月气候与区域水文，并调用
-`minecraft_export.py` 写成 Minecraft Java 存档；格式、群系、溯源护照与已知限制见
-[Minecraft 存档导出](minecraft-export.md)。
+命令行和区域地图共用 `minecraft_export.py` 写入 Minecraft Java 存档。输入范围、群系、水文、来源记录和输出格式见 [Minecraft 存档导出](minecraft-export.md)。
 
 ## 4. 多端边界与显式降级
 
-- **CLI**：提供 `dreamulator region minecraft`，是 Minecraft 存档导出的正式入口。
-- **API**：不提供 voxel manifest/chunk/overview 端点，也不提供 MC 存档下载端点。
-- **静态站**：没有前端 voxel 或 MC 导出界面；需要存档时显式使用命令行
-  `dreamulator region minecraft`。能力矩阵见
-  [静态能力矩阵](../frontend/static-capability-matrix.md)。
+- [命令行](../../../usage/cli.md)的 `dreamulator region minecraft` 从细化仓库读取地形、水文与气候，可指定写入目录和高世界参数。
+- [区域地图](../../../usage/map-workflow.md#minecraft-存档)在静态站和本机网页中均可生成存档。浏览器以当前选框的数值高程为基础，可选用配套河湖与气候，并在缺少输入时说明限制。它在独立工作线程里生成 ZIP，不依赖服务器的存档下载接口。跨端支持范围见[静态能力矩阵](../frontend/static-capability-matrix.md)。
 
 ## 5. 验收状态
 
-共享配方、numpy 对偶与格式契约由 `frontend/src/voxel-core/voxelCore.test.ts` 与
-`tests/test_map/test_voxel_core_parity.py` 钉住；Minecraft 导出由
-`tests/test_map/test_minecraft_export.py` 与 CLI 命令树测试覆盖。屏上体素渲染不在当前产品范围内，
-原浏览器首屏与帧率验收不适用；Playwright 量化 harness 仍属于未实现项。
+共享配方、NumPy 实现与格式契约由 `frontend/src/voxel-core/voxelCore.test.ts` 与
+`tests/test_map/test_voxel_core_parity.py` 核对。存档结构、窗口水文与压缩包由
+`tests/test_map/test_minecraft_export.py` 覆盖。网页的区块对齐、气候取样与湖面裁剪由
+`frontend/src/viewers/packs/minecraftExport.test.ts` 和 `frontend/src/viewers/packs/regionSheet.test.ts` 覆盖。

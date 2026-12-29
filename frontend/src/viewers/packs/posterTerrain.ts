@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import shader from './posterTerrain.glsl?raw'
 import { posterCamera, radians, type PosterView } from './posterView'
-import { regionSurface, type RegionInput } from './regionSurface'
+import { regionSurface, riverPixels, type RegionInput } from './regionSurface'
 import type { RiverData } from './types'
 
 export async function posterData(job: RegionInput, rivers?: RiverData | null) {
@@ -10,18 +10,7 @@ export async function posterData(job: RegionInput, rivers?: RiverData | null) {
   const sea = job.palette.sea
   const bytes = new Uint8Array(width * height * 4)
   let min = Infinity, max = -Infinity, peak = -1, valid = 0, ocean = 0
-  ctx.clearRect(0, 0, width, height)
-  if (rivers) {
-    ctx.lineCap = 'round'
-    for (const [i, [[y0, x0], [y1, x1]]] of rivers.segs.entries()) {
-      ctx.lineWidth = 1 + Math.sqrt((rivers.flows[i] ?? 0) / Math.max(1, rivers.flowMax)) * 3
-      ctx.beginPath()
-      ctx.moveTo(width * (.5 + x0 / frame.extentKmX), height * (.5 - y0 / frame.extentKmY))
-      ctx.lineTo(width * (.5 + x1 / frame.extentKmX), height * (.5 - y1 / frame.extentKmY))
-      ctx.stroke()
-    }
-  }
-  const channels = ctx.getImageData(0, 0, width, height).data
+  const channels = riverPixels(ctx, frame, rivers)
   for (let i = 0; i < land.length; i++) {
     const z = raster.values[i] - sea
     const a = 4 * i

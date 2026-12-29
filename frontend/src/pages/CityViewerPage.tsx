@@ -1,6 +1,6 @@
 /** City plan 2D/3D viewer (city-plan-v1), reachable through ?city=<key> or the path form. */
 
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -15,6 +15,35 @@ import { cityDisplayName, type CityCatalogEntry, type CityPlan } from '../api/ci
 import CityPlan2D from '../viewers/city/CityPlan2D'
 import CityPlan3D from '../viewers/city/CityPlan3D'
 import { DEFAULT_CITY_LAYERS, type CityLayerVisibility } from '../viewers/city/cityMapRenderer'
+
+const MinecraftPanel = lazy(() => import('../viewers/packs/MinecraftPanel'))
+
+function CityExport({ world, planet, branch, cityKey }: {
+  world:string; planet:string; branch:string|null; cityKey:string
+}) {
+  const { t } = useTranslation('map')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [open,setOpen] = useState(false)
+  return <>
+    <button type="button" onClick={() => { setOpen(true); dialog.current?.showModal() }}
+      aria-haspopup="dialog" className="city-action" data-testid="city-minecraft"
+      aria-label={t('minecraft.tab')} title={t('minecraft.tab')}>
+      <AtlasIcon name="download" className="size-[18px]" />
+      <span className="city-wide">Minecraft</span>
+    </button>
+    <dialog ref={dialog} aria-labelledby="mc-title" onClose={() => setOpen(false)}
+      className="m-auto max-h-[92dvh] w-[min(31rem,94vw)] overflow-y-auto rounded-xl border border-space-border bg-space-panel p-4 text-sm text-gray-200 shadow-xl backdrop:bg-black/60">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="mc-title" className="text-lg font-semibold text-white">{t('minecraft.tab')}</h2>
+        <button className="atlas-tool-button size-9" onClick={() => dialog.current?.close()} aria-label={t('mapExport.close')}>×</button>
+      </div>
+      {open && <Suspense fallback={<p>{t('mapExport.loading')}</p>}>
+        <MinecraftPanel cityKey={cityKey} origin={{world,planet,branch,source:isStaticMode()?'static':'api',
+          elevation_source:'city',water_mode:'strict'}}/>
+      </Suspense>}
+    </dialog>
+  </>
+}
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
   if (value == null || !Number.isFinite(value)) return '—'
@@ -249,6 +278,7 @@ export default function CityViewerPage() {
           <AtlasIcon name="frame" className="size-[18px]" />
           <span className="city-wide">{t('city.resetView')}</span>
         </button>
+        <CityExport key={selectedKey} world={world} planet={plan.planet} branch={branch} cityKey={selectedKey}/>
         <div className="city-wide"><ExplorerLinks world={world} plan={plan} branch={branch} cityKey={selectedKey} /></div>
         <button type="button" onClick={() => sheet.current?.showModal()} aria-haspopup="dialog"
           className="city-compact city-action" aria-label={details} title={details}>

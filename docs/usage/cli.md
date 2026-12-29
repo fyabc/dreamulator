@@ -421,7 +421,7 @@ dreamulator guard archive demo --limit 20
 | `canvas …` | 全球画布 | 整块大陆的 90 m 画布链：规划、生成、侵蚀、水文、裁窗和总览图 |
 | `region render` | 只读窗口或兼容包 | 从同版快照绘制测绘图或手绘图，也可读取已有区域包和画布裁窗。 |
 
-`region minecraft` 只在命令行提供；静态站与本机 API 没有 Minecraft 存档下载入口，需要存档时使用本命令。
+静态站和本机网页可以在[区域地图或城市街区下载 Minecraft 存档](map-workflow.md#minecraft-存档)。若要指定目录、版本、种子或高世界数据包，请使用 `region minecraft`。选项 `--max-exaggeration` 设置垂直夸张上限，传入 0 时按可用高度自动适配。选区外为虚空，导出器在水体截面放置隐形屏障，防止水流出选区。
 
 仓库窗口（`region refine` / `export` / `hydrology` / `minecraft`）支持矩形：`--span-km` 是
 东西宽度，另传 `--span-km-y` 设南北高度；`export` / `hydrology` / `minecraft` 还可用 `--size-y`

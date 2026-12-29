@@ -299,3 +299,298 @@ def test_shallow_sea_keeps_water_at_coarse_vertical_scale(tmp_path: Path) -> Non
     img = np.asarray(Image.open(out / "preview.png").convert("RGB")).astype(int)
     water = img[:, :, 2] > img[:, :, 1] + 5
     assert water.mean() > 0.9
+
+
+def test_browser_save_preserves_region_water_climate_and_zip_layout(tmp_path: Path) -> None:
+    import json
+    from zipfile import ZipFile
+
+    from dreamulator.map.minecraft_browser import export_browser_region
+
+    job = {
+        "width": 64,
+        "height": 32,
+        "sea": 25,
+        "trees": False,
+        "climate": True,
+        "water": True,
+        "levels": True,
+        "spacing": 30.0,
+        "tier": "30m",
+        "revision": "test",
+        "exaggeration": 2,
+        "origin": {"world": "../not-a-path", "branch": None},
+        "frame": {"centerLat": 20, "centerLon": 10, "extentKmX": 6.4, "extentKmY": 3.2},
+    }
+    for key, value in (("temperature", 12), ("rain", 600), ("height", 126), ("levels", 129)):
+        np.full((32, 64), value, dtype="<f4").tofile(tmp_path / key)
+    mask = np.zeros((32, 64), dtype="u1")
+    mask[:, :2] = 1
+    mask[14:18, 30:34] = 2
+    mask.tofile(tmp_path / "mask")
+    np.array([0, -3.2, 0, 3.2, 100, 0], dtype="<f4").tofile(tmp_path / "rivers")
+    rows = []
+    export_browser_region(tmp_path, job, lambda n, total: rows.append(n))
+    assert rows == [1, 2]
+    with ZipFile(tmp_path / "world.zip") as z:
+        assert z.testzip() is None
+        folder = "Dreamulator_20.0000_10.0000_64x32/"
+        assert all(name.startswith(folder) for name in z.namelist())
+        assert gzip.decompress(z.read(folder + "level.dat"))[0] == 10
+        assert z.read(folder + "region/r.0.0.mca")
+        assert z.read(folder + "preview.png").startswith(b"\x89PNG")
+        meta = json.loads(z.read(folder + "dreamulator_mc.json"))
+        assert meta["climate_driven_biomes"] and meta["trees_placed"] == 0
+        assert meta["rivers_cells"] == 58
+        assert meta["lake_cells"] == 16
+        x, _, z_pos = meta["spawn_xyz"]
+        assert mask[z_pos, x] == 0 and z_pos != 16
+        assert meta["source_spacing_m"] == 30
+        assert meta["north_south_m_per_block"] == 100
+
+
+def test_reaches_have_metric_width_face_connections_and_stable_junctions() -> None:
+    from scipy.ndimage import label
+
+    from dreamulator.map.minecraft_export import channel_ids
+
+    segs = np.array([[[1.5, 1.5], [13.5, 13.5]], [[0, 8.5], [16, 8.5]]])
+    flow = np.array([0.001, 10])
+    ids = channel_ids(16, 16, segs, flow, (20, 10))
+    assert label(ids > 0)[1] == 1
+    assert np.flatnonzero(ids[:, 5] == 2).tolist() == [7, 8, 9]
+    assert ids[8, 8] == 2
+    assert np.array_equal(ids, channel_ids(16, 16, segs[:, ::-1], flow, (20, 10)))
+    # An explicit width takes precedence over the hydraulic estimate.
+    thin = channel_ids(16, 16, segs, flow, (20, 10), np.array([1, 1]))
+    assert (thin[:, 5] == 2).sum() == 1 and label(thin > 0)[1] == 1
+    assert (thin[0] == 0).all()
+
+
+def test_export_writes_river_blocks_and_seals_only_void_edges(tmp_path: Path) -> None:
+    from dreamulator.map.minecraft_export import PyramidWater, channel_ids
+
+    q = np.array([10])
+    ids = channel_ids(16, 16, np.array([[[0, 8.5], [16, 8.5]]]), q, (10, 10))
+    empty = np.zeros_like(ids, dtype=bool)
+    water = PyramidWater(empty, ids > 0, ids > 0, empty, ids * 0, ids * 10, None, None, None)
+    summary = export_elevation_to_minecraft(
+        np.full((16, 16), 10),
+        tmp_path,
+        span_km=0.16,
+        hydrology=water,
+        trees=False,
+        max_exaggeration=64,
+    )
+    assert summary.rivers_cells == 48
+    level = _read_nbt(gzip.decompress((tmp_path / "level.dat").read_bytes()))["Data"]
+    layers = level["WorldGenSettings"]["dimensions"]["minecraft:overworld"]["generator"][
+        "settings"
+    ]["layers"]
+    assert layers == [{"block": "minecraft:air", "height": 1}]
+    settings = level["WorldGenSettings"]["dimensions"]["minecraft:overworld"]["generator"][
+        "settings"
+    ]
+    assert settings["biome"] == "minecraft:the_void"
+    assert settings["structure_overrides"] == [] and not settings["features"]
+    region = (tmp_path / "region/r.0.0.mca").read_bytes()
+    assert sum(bool(region[i]) for i in range(3, 4096, 4)) == 1
+    start = int.from_bytes(region[:3], "big") * 4096
+    chunk = _read_nbt(zlib.decompress(region[start + 5 :]))
+    section = next(s for s in chunk["sections"] if s["Y"] == 4)
+    states = section["block_states"]
+    palette = [item["Name"] for item in states["palette"]]
+    # y = 72 is the water surface. Read the encoded block indices from the actual Anvil file.
+    bits = max(4, (len(palette) - 1).bit_length())
+    per = 64 // bits
+
+    def block(z: int, x: int = 5, y: int = 72) -> str:
+        idx = (y - 64) * 256 + z * 16 + x
+        return palette[(states["data"][idx // per] >> ((idx % per) * bits)) & ((1 << bits) - 1)]
+
+    assert [z for z in range(16) if block(z) == "minecraft:water"] == [7, 8, 9]
+    for edge in (0, 15):
+        assert block(8, edge) == "minecraft:barrier"
+        assert block(8, edge, 73) == "minecraft:air"
+        assert block(3, edge) != "minecraft:barrier"
+
+
+def test_flat_dry_lowlands_can_grow_trees(tmp_path: Path) -> None:
+    land = np.full((64, 64), 5)
+    summary = export_elevation_to_minecraft(land, tmp_path, span_km=64)
+    assert summary.trees_placed > 0
+    sea = export_elevation_to_minecraft(-land, tmp_path / "sea", span_km=64)
+    assert sea.trees_placed == 0
+
+
+def test_seal_handles_corners_chunk_seams_and_higher_adjacent_water() -> None:
+    from dreamulator.map.minecraft_export import _water_seal
+
+    land = np.full((48, 64), -32)
+    water = np.full_like(land, 62)
+    for cz in range(3):
+        for cx in range(4):
+            cap = _water_seal(land, water, cx, cz)
+            if cz == 1 and cx in (1, 2):
+                assert cap is None
+                continue
+            assert cap is not None
+            rows, cols = np.mgrid[cz * 16 : cz * 16 + 16, cx * 16 : cx * 16 + 16]
+            rim = (rows == 0) | (rows == 47) | (cols == 0) | (cols == 63)
+            assert np.all(cap[rim] == 62)
+            assert np.all(cap[~rim] < -32)
+    water[1, 16] = 103
+    left = _water_seal(land, water, 0, 0)
+    assert left is not None and left[0, 15] == 103
+    assert _water_seal(land, land, 0, 0) is None
+
+
+def test_shores_distinguish_rock_cold_estuary_and_inland_banks() -> None:
+    from dreamulator.map.minecraft_export import (
+        _BLK_CLAY,
+        _BLK_GRAVEL,
+        _BLK_SAND,
+        _BLK_STONE,
+        PyramidWater,
+        _shore_materials,
+    )
+
+    elev = np.ones((16, 32))
+    elev[:, :5] = -1
+    ocean = elev < 0
+    t = np.full_like(elev, 12)
+    t[:2] = -5
+    lakes = np.zeros_like(ocean)
+    lakes[9:12, 23:25] = True
+    channels = np.zeros_like(ocean)
+    channels[7, 5:18] = True
+    hyd = PyramidWater(ocean, channels, channels, lakes, elev, channels * 100, None, None, None)
+    shore = _shore_materials(elev, ocean, (100, 50), t, hyd)
+    assert shore[0, 5] == _BLK_GRAVEL
+    assert shore[3, 7] == _BLK_SAND and shore[3, 8] == 0
+    assert shore[6, 5] == _BLK_CLAY and shore[7, 14] == _BLK_GRAVEL
+    assert shore[9, 23] == _BLK_CLAY and shore[9, 22] == 0
+    elev[12:, 5] = 40
+    assert _shore_materials(elev, ocean, (100, 50), t, hyd)[13, 5] == _BLK_STONE
+    assert not _shore_materials(abs(elev), np.zeros_like(ocean), (100, 50), None, None).any()
+    # One shoreline sample at coarse spacing, not an arbitrary two-block strip.
+    coarse = _shore_materials(elev, ocean, (550, 550), None, None)
+    assert coarse[3, 5] == _BLK_SAND and coarse[3, 6] == 0
+
+
+def test_street_spawn_can_disable_random_offset(tmp_path: Path) -> None:
+    from dreamulator.map.minecraft_export import _write_level_dat
+
+    path = tmp_path / "level.dat"
+    for exact in (False, True):
+        _write_level_dat(path, "Street", (25, 72, 16), exact_spawn=exact)
+        data = _read_nbt(gzip.decompress(path.read_bytes()))["Data"]
+        assert [data["Spawn" + axis] for axis in "XYZ"] == [25, 72, 16]
+        assert data.get("GameRules", {}) == ({"spawnRadius": "0"} if exact else {})
+
+
+def test_browser_city_registered_cut_and_street_spawn(tmp_path: Path) -> None:
+    import json
+    from zipfile import ZipFile
+
+    from dreamulator.map import minecraft_export as mc
+    from dreamulator.map.minecraft_city import export_browser_city
+
+    pose = dict(
+        corners=[[10, 10], [22, 10], [22, 18], [10, 18]],
+        length=12,
+        width=8,
+        height=8,
+        baseElevation=810,
+        roof="gable",
+        layout=[4, 3, 2, 0],
+        roofColor=[155, 95, 65],
+    )
+    plan = {
+        "anchor": {"pixel": [15.5, 15.5]},
+        "poses": [pose],
+        "hydrology": {"rivers": [dict(points_m=[[50, -130], [50, 130]], width_m=[8, 8])]},
+        "streets": {"lines": [{"points": [[-150, 0], [150, 0]], "width_m": 12}]},
+        "surroundings": {"farmland": []},
+        "parcels": [],
+    }
+    job = dict(
+        size=256,
+        width=32,
+        height=32,
+        dx=10,
+        dy=10,
+        east=0,
+        north=0,
+        sea=0,
+        spacing=10,
+        name="Port",
+        world="test",
+        branch=None,
+        city="port",
+        planet="p",
+        window="b" * 64,
+        source="a" * 64,
+        trees=False,
+    )
+    geometry = tmp_path / "geometry"
+    geometry.write_text(json.dumps(plan), encoding="utf-8")
+    np.full((32, 32), 810, dtype="<f4").tofile(tmp_path / "height")
+    np.full((32, 32), np.nan, dtype="<f4").tofile(tmp_path / "levels")
+    palette = tuple(mc._PALETTE)
+    with pytest.raises(ValueError, match="extent"):
+        export_browser_city(tmp_path, dict(job, east=100))
+    with pytest.raises(ValueError, match="fingerprint"):
+        export_browser_city(tmp_path, dict(job, source="../invalid"))
+    with pytest.raises(ValueError, match="size"):
+        export_browser_city(tmp_path, dict(job, size=2048))
+    for poses, code in [([], "CITY_EMPTY"), ([dict(pose, height=500)], "CITY_HEIGHT")]:
+        geometry.write_text(json.dumps(dict(plan, poses=poses)), encoding="utf-8")
+        with pytest.raises(ValueError, match=code):
+            export_browser_city(tmp_path, job)
+    geometry.write_text(json.dumps(plan), encoding="utf-8")
+    progress = []
+    export_browser_city(tmp_path, job, lambda row, count: progress.append((row, count)))
+    assert palette == mc._PALETTE
+    assert progress[-1] == (16, 16)
+    with ZipFile(tmp_path / "world.zip") as archive:
+        assert archive.testzip() is None
+        prefix = archive.namelist()[0].split("/")[0] + "/"
+        meta = json.loads(archive.read(prefix + "dreamulator_mc.json"))
+        assert meta["buildings"] == 1
+        assert meta["source"] == job["source"]
+        assert meta["horizontal_m_per_block"] == meta["vertical_scale_m_per_block"] == 1
+        assert meta["spawn_xyz"] == [128, 810 - meta["datum_m"], 128]
+        level = _read_nbt(gzip.decompress(archive.read(prefix + "level.dat")))["Data"]
+        assert level["GameRules"]["spawnRadius"] == "0"
+        assert [level["Spawn" + axis] for axis in "XYZ"] == meta["spawn_xyz"]
+        region = archive.read(prefix + "region/r.0.0.mca")
+        assert sum(region[i] > 0 for i in range(3, 4096, 4)) == 256
+
+
+def test_city_regions_use_world_chunk_coordinates_and_seal_only_outer_edges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dreamulator.map import minecraft_city as city
+
+    ground = np.zeros((1024, 1024), dtype=np.int32)
+    top = np.full_like(ground, 2)
+    coords = set()
+    progress = []
+
+    def capture(cx: int, cz: int, *_: object, **options: object) -> bytes:
+        assert (options["seal"] is not None) == (cx in (0, 63) or cz in (0, 63))
+        coords.add((cx, cz))
+        return bytes((cx, cz))
+
+    monkeypatch.setattr(city.mc, "_encode_chunk_nbt", capture)
+    for rz in range(2):
+        for rx in range(2):
+            chunks = city._chunks(
+                rx, rz, ground, ground, top, {}, lambda row, total: progress.append((row, total))
+            )
+            for (x, z), encoded in chunks:
+                assert 0 <= x < 32 and 0 <= z < 32
+                assert encoded == bytes((rx * 32 + x, rz * 32 + z))
+    assert len(coords) == 4096
+    assert progress == [(row, 128) for row in range(1, 129)]

@@ -5,7 +5,8 @@ import { useSearchParams } from 'react-router-dom'
 export function useExportDialog(kind: 'map' | 'region') {
   const [search, setSearch] = useSearchParams()
   const [manual, setManual] = useState(false)
-  const linked = search.get('export') === kind
+  const minecraft = kind === 'region' && search.get('export') === 'minecraft'
+  const linked = minecraft || search.get('export') === kind
   function close() {
     setManual(false)
     if (linked) {
@@ -14,5 +15,5 @@ export function useExportDialog(kind: 'map' | 'region') {
       setSearch(next, { replace: true })
     }
   }
-  return { open: manual || linked, linked, show: () => setManual(true), close }
+  return { open: manual || linked, linked, minecraft, show: () => setManual(true), close }
 }

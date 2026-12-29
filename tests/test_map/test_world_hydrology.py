@@ -1461,6 +1461,7 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
         rtol=1e-6,
     )
     assert flight["mask"] == packet["mask"] and flight["segments"] == packet["segments"]
+    assert packet["lake_levels"] == flight["lake_levels"]
     assert len(flight["lake_levels"]) == 4 * packet["mask"].count(2)
     assert np.isfinite(np.frombuffer(flight["surround"], dtype="<f4")).all()
     assert len(flight["surround"]) == 4 * len(packet["elevation"])

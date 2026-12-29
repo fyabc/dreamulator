@@ -68,12 +68,12 @@ def region_sheet(payload: bytes, digest: str, *, flight: MapManager | None = Non
         "mask": mask.astype("u1").tobytes(),
         **_river_packet(lines, flow, regime),
     }
+    packet["lake_levels"] = fields["lake_level_m"][mask == 2].astype("<f4").tobytes()
     if flight is None and has_ground(data):
         packet["ground"] = True
         packet["lod"] = True
     if flight is not None:
         packet["radius"] = data["grid"]["radius_km"]
-        packet["lake_levels"] = fields["lake_level_m"][mask == 2].astype("<f4").tobytes()
         if data.get("pair") and "face_pixels" in data["grid"] and side <= 512:
             packet["surround"] = _flight_ground(flight, data, width, height)
     return bytes(msgpack.packb(packet, use_bin_type=True))

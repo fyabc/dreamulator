@@ -464,6 +464,11 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
     setShowRefined(false); setRequestedSource(''); setPin(null); conditions.setSelected('mapElevation'); syncParams(patch)
   }, request:searchParams.get('water'), enabled:(!staticMode||!!meta.data?.region_sheets)&&!climateResult&&
     !searchParams.get('climateResult')&&!showingResult&&!saved&&!fieldLayer&&selectedTier==='truth'})
+  const linkedExport = searchParams.get('export')
+  const showPanel = desk.show
+  useEffect(() => {
+    if (linkedExport === 'region' || linkedExport === 'minecraft') showPanel('export')
+  }, [linkedExport, showPanel])
   const cut=desk.cut
   const globalStyle=useMemo(()=>({shade:desk.shade,contours:false,cellM:window.extentKmX*1000/(displayed?.width||1)}),[desk.shade,window,displayed])
   const picture=useElevationPreview(!cut?displayed:null,palette.min,palette.max,palette.sea,false,displayedWindow,
@@ -541,7 +546,6 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const [repoOpen, setRepoOpen] = useState(false)
   const guidedStep = useWorkflowTutorial(({ progress: p }) => p?.tour === 'refinement' && !p.muted &&
     !branch && p.world === world && p.planet === planet ? p.step : undefined)
-  const showPanel = desk.show
   useEffect(() => {
     if (guidedStep !== 'refine' && guidedStep !== 'repo' && guidedStep !== 'open') return
     setRepoOpen(false)
@@ -646,6 +650,14 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           <RegionExportButton frame={window} palette={cut?{...palette,sea:cut.sea}:palette} elevation={exportRaster}
             masks={cut?{pixels:cut.mask,width:cut.raster.width,height:cut.raster.height}:undefined}
             rivers={cut?.rivers}
+            minecraft={{
+              climate: inputSnapshot?.climate, climateFrame: conditionWindow,
+              climateSize: inputSnapshot && [inputSnapshot.size, inputSnapshot.sizeY ?? inputSnapshot.size],
+              pending: !inputSnapshot && inputConditions.isFetching,
+              widths: cut?.widths, levels: cut?.lakeLevels, revision: cut ? desk.parent : undefined,
+              tier: cut ? desk.current?.tier : exportSource ?? undefined,
+              spacing: cut?.spacing ?? (exportRaster === height.sampleWindow ? (nativeEstimateKm ?? stepKm) * 1000 : undefined),
+            }}
             origin={{ world, planet, branch, elevation_source: exportSource,
               ...(cut && {water_mode:desk.current?.water_mode??'strict'}),
               source: meta.data?.browser_heightmap || saved || temporary ? 'browser' : staticMode ? 'static' : 'api',

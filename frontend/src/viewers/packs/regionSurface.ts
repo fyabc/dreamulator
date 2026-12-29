@@ -1,10 +1,11 @@
 import { readElevationNpy, resizeElevation, type ElevationRaster } from './elevationRaster'
 import { regionDimensions, type RegionJob } from './regionExport'
+import type { RiverData } from './types'
 
 export type RegionInput = Pick<RegionJob, 'frame' | 'size' | 'elevation' | 'palette' | 'masks' | 'nativeSize'>
 type Context = OffscreenCanvasRenderingContext2D
 
-async function elevation(job: RegionInput, width: number, height: number) {
+export async function readRegionElevation(job: RegionInput, width: number, height: number) {
   const input = job.elevation
   if (input instanceof MessagePort) {
     const raster = await new Promise<ElevationRaster>((resolve, reject) => {
@@ -12,8 +13,9 @@ async function elevation(job: RegionInput, width: number, height: number) {
       input.onmessageerror = reject
     })
     input.close()
-    if (raster.width !== width || raster.height !== height) throw new Error('Selection changed')
-    return raster
+    const expected = regionDimensions(job.frame, job.size)
+    if (raster.width !== expected.width || raster.height !== expected.height) throw new Error('Selection changed')
+    return resizeElevation(raster, width, height)
   }
   const data = input instanceof Blob ? readElevationNpy(await input.arrayBuffer()) : input
   job.nativeSize = [data.width, data.height]
@@ -34,10 +36,10 @@ async function readMask(url: string, ctx: Context) {
   return mask
 }
 
-export async function regionSurface(job: RegionInput) {
-  const { frame, size, palette } = job
-  const { width, height } = regionDimensions(frame, size)
-  const raster = await elevation(job, width, height)
+export async function regionSurface(job: RegionInput, dimensions = regionDimensions(job.frame, job.size)) {
+  const { palette } = job
+  const { width, height } = dimensions
+  const raster = await readRegionElevation(job, width, height)
   let low = Infinity, high = -Infinity
   for (const z of raster.values) {
     if (!Number.isFinite(z)) continue
@@ -64,4 +66,21 @@ export async function regionSurface(job: RegionInput) {
   const land = Uint8Array.from(raster.values, (z, i) => !Number.isFinite(z) ? 2
     : ocean ? Number(!ocean[i]) : Number(z > palette.sea))
   return { raster, land, lake, ocean, low, high, canvas, ctx, width, height }
+}
+
+/** Preview widths are cartographic. Save generation uses the actual channel widths. */
+export function riverPixels(ctx: Context, frame: RegionInput['frame'], rivers?: RiverData | null) {
+  const { width, height } = ctx.canvas
+  ctx.clearRect(0, 0, width, height)
+  if (rivers) {
+    ctx.lineCap = 'round'
+    for (const [i, [[y0, x0], [y1, x1]]] of rivers.segs.entries()) {
+      ctx.lineWidth = 1 + Math.sqrt((rivers.flows[i] ?? 0) / Math.max(1, rivers.flowMax)) * 3
+      ctx.beginPath()
+      ctx.moveTo(width * (.5 + x0 / frame.extentKmX), height * (.5 - y0 / frame.extentKmY))
+      ctx.lineTo(width * (.5 + x1 / frame.extentKmX), height * (.5 - y1 / frame.extentKmY))
+      ctx.stroke()
+    }
+  }
+  return ctx.getImageData(0, 0, width, height).data
 }

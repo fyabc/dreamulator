@@ -5,18 +5,21 @@ import type { SettlementRecord } from '../../api/settlements'
 import { useExportDialog } from '../../components/map/useExportDialog'
 import AtlasIcon from '../../components/AtlasIcon'
 import { downloadBlob } from '../../utils/downloadBlob'
+import type { MinecraftSource } from './minecraftExport'
 import { settlementTierRank } from '../map/settlementLayer'
 import {
   defaultShading, loadRegionRequest, regionDimensions, regionLayers, regionPoint, regionRequest, sizes,
   type RegionJob, type RegionLayer, type RegionReply,
 } from './regionExport'
 
+const MinecraftPanel = lazy(() => import('./MinecraftPanel'))
 const TerrainPoster = lazy(() => import('./TerrainPoster'))
 
 type Props = Omit<RegionJob, 'shading' | 'runtime' | 'elevation' | 'size' | 'ids' | 'labels' | 'markers' | 'palette'> & {
   elevation?: Exclude<RegionJob['elevation'], MessagePort> | ((size: number) => MessagePort) | null
   palette?: RegionJob['palette'] | null
   settlements?: SettlementRecord[]
+  minecraft?: MinecraftSource
 }
 
 export default function RegionExportButton(props: Props) {
@@ -28,12 +31,12 @@ export default function RegionExportButton(props: Props) {
       onClick={dialog.show}>
       <AtlasIcon name="download" className="size-4" />{t('regionExport.title')}
     </button>
-    {dialog.open && createPortal(<RegionDialog {...props} key={JSON.stringify([props.frame, props.origin])}
+    {dialog.open && createPortal(<RegionDialog {...props} startMinecraft={dialog.minecraft} key={JSON.stringify([props.frame, props.origin])}
       close={() => { dialog.close(); trigger.current?.focus() }} />, document.body)}
   </>
 }
 
-function RegionDialog({ frame, origin, elevation, palette, settlements, masks, rivers, nativeSize, close }: Props & { close: () => void }) {
+function RegionDialog({ frame, origin, elevation, palette, settlements, masks, rivers, nativeSize, minecraft, startMinecraft, close }: Props & { startMinecraft: boolean; close: () => void }) {
   const { t } = useTranslation('map')
   const dialog = useRef<HTMLDialogElement>(null)
   const worker = useRef<Worker | null>(null)
@@ -42,7 +45,8 @@ function RegionDialog({ frame, origin, elevation, palette, settlements, masks, r
   const [shading, setShading] = useState(defaultShading)
   const [ids, setIds] = useState<RegionLayer[]>(['survey'])
   const [notice, setNotice] = useState('')
-  const [poster, setPoster] = useState(false)
+  const [mode, setMode] = useState<'sheet' | 'poster' | 'minecraft'>(startMinecraft ? 'minecraft' : 'sheet')
+  const poster = mode === 'poster'
   const [busy, setBusy] = useState(false)
   const [reading, setReading] = useState(false)
   const markers = useMemo(() => (settlements ?? []).filter(point => {
@@ -130,14 +134,20 @@ function RegionDialog({ frame, origin, elevation, palette, settlements, masks, r
       <h2 id="region-export-title" className="text-lg font-semibold text-white">{t('regionExport.title')}</h2>
       <button className="atlas-tool-button size-9" onClick={close} aria-label={t('mapExport.close')}>×</button>
     </div>
-    <p className="mb-3 text-xs text-gray-400">{t('regionExport.frame', { x: frame.extentKmX, y: frame.extentKmY })}</p>
+    {mode !== 'minecraft' && <p className="mb-3 text-xs text-gray-400">{t('regionExport.frame', { x: frame.extentKmX, y: frame.extentKmY })}</p>}
     <div className="mb-3 flex gap-1 rounded-lg bg-space-surface p-1">
-      {[false, true].map(option => <button key={String(option)} type="button" disabled={busy || reading}
-        data-testid={option ? 'poster-mode' : 'sheet-mode'} aria-pressed={poster === option}
-        className={'flex-1 rounded-md px-2 py-2 font-medium ' + (poster === option ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-400')}
-        onClick={() => setPoster(option)}>{t(option ? 'poster.mode' : 'poster.sheet')}</button>)}
+      {(['sheet', 'poster', 'minecraft'] as const).map(option => <button key={String(option)} type="button" disabled={busy || reading}
+        data-testid={option + '-mode'} aria-pressed={mode === option}
+        className={'flex-1 rounded-md px-2 py-2 text-xs sm:text-sm font-medium ' + (mode === option ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-gray-400')}
+        onClick={() => setMode(option)}>{t(option === 'minecraft' ? 'minecraft.tab' : option === 'poster' ? 'poster.mode' : 'poster.sheet')}</button>)}
     </div>
-    {poster ? supported && elevation && palette
+    {mode === 'minecraft' ? supported && elevation && palette
+      ? <Suspense fallback={<p>{t('mapExport.loading')}</p>}>
+          <MinecraftPanel frame={frame} origin={origin} elevation={elevation} palette={palette}
+            rivers={rivers} masks={masks} source={minecraft ?? {}} filename={base} />
+        </Suspense>
+      : <p>{t(supported ? 'regionExport.missing' : 'mapExport.unsupported')}</p>
+    : poster ? supported && elevation && palette
       ? <Suspense fallback={<p>{t('poster.loading')}</p>}>
           <TerrainPoster key={String(rivers?.segs.length)} frame={frame} elevation={elevation} palette={palette}
             markers={markers} masks={masks} rivers={rivers} filename={base} />

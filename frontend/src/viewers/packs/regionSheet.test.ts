@@ -9,7 +9,8 @@ it('clips the crossing reach and discards outside flow and regime when cropping'
     spacing: 1000,
     widths: [54, 9],
     sea: 0,
-    mask: new Uint8Array(36),
+    mask: Uint8Array.from({ length: 36 }, (_, i) => [0, 14, 21, 35].includes(i) ? 2 : 0),
+    lakeLevels: Float32Array.of(1, 10, 20, 30),
     raster: { width: 6, height: 6, values: new Float32Array(36) },
     rivers: {
       segs: [
@@ -28,6 +29,7 @@ it('clips the crossing reach and discards outside flow and regime when cropping'
     },
   }
   const crop = cropSheet(sheet, { ...frame, extentKmX: 2, extentKmY: 2 })
+  expect(crop?.lakeLevels).toEqual(Float32Array.of(10, 20))
   expect(crop?.widths).toEqual([9])
   expect(crop?.rivers).toEqual({
     segs: [

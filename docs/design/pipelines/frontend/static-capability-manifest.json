@@ -730,21 +730,31 @@
     {
       "id": "minecraft-export",
       "name": "Minecraft 存档导出",
-      "static": "不可（无前端入口，使用命令行 `region minecraft`）",
-      "api": "不可（无 API 端点，使用命令行 `region minecraft`）",
-      "cli": "可（`region minecraft`）",
-      "notes": "Python 实现；共享 voxelRecipe.json 与 voxel_numpy.py；静态站与 API 显式降级为命令行导出",
-      "ui": ["cli"],
+      "static": "可在城市街区和区域地图中生成 Java 版存档 ZIP",
+      "api": "本机网页在浏览器内生成，无需存档写入端点",
+      "cli": "可用 `region minecraft` 生成存档目录和高世界数据包",
+      "notes": "网页复用 Python 存档写入器。城市按一米一格截取 256、512 或 1024 米的街区，需要匹配的城市计划和 30 米地形水文。远景长边最多 1024 格，可调垂直夸张。两种模式框外均为虚空。",
+      "ui": ["region", "cli"],
       "files": [
         "src/dreamulator/map/minecraft_export.py",
+        "src/dreamulator/map/minecraft_browser.py",
+        "src/dreamulator/map/minecraft_city.py",
+        "frontend/src/pages/CityViewerPage.tsx",
+        "frontend/src/viewers/packs/CityCutPreview.tsx",
+        "frontend/src/viewers/packs/minecraftExport.ts",
+        "src/dreamulator/map/channel_width.py",
         "src/dreamulator/map/mc_world_channels.py",
         "src/dreamulator/map/voxel_numpy.py",
-        "src/dreamulator/cli_region_grid.py"
+        "src/dreamulator/cli_region_grid.py",
+        "frontend/src/viewers/packs/MinecraftPanel.tsx",
+        "frontend/src/viewers/packs/minecraftExport.worker.ts"
       ],
-      "static_evidence": [],
+      "static_evidence": ["frontend/src/pages/CityViewerPage.tsx", "frontend/src/viewers/packs/RegionalExtractView.tsx", "frontend/src/viewers/packs/minecraftExport.worker.ts"],
       "tests": [
         "tests/test_map/test_minecraft_export.py",
-        "tests/test_map/test_voxel_core_parity.py"
+        "tests/test_map/test_voxel_core_parity.py",
+        "frontend/src/viewers/packs/minecraftExport.test.ts",
+        "frontend/src/viewers/packs/regionSheet.test.ts"
       ],
       "static_client": []
     },

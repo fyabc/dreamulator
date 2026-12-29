@@ -1028,6 +1028,7 @@ export const staticApi = {
     return new URL(staticApi.nativeTerrainUrl(world, planet, `flights/${digest}.msgpack`, branch),document.baseURI).href
   },
 
+  // Keep the full packet for decodeSheet, including sparse lake levels when available.
   getRegionSheet: async (world: string, planet: string, digest: string, branch?: string | null): Promise<ArrayBuffer> => {
     if (await browserProject(world)) throw new Error('terrain_water_missing')
     if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')

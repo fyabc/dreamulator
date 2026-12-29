@@ -22,8 +22,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import binary_dilation, distance_transform_edt, maximum_filter1d
 
+from .channel_thresholds import CHANNEL_Q_M3S
+from .channel_width import hydraulic_width_m
 from .mc_world_channels import (
     BIOME_BADLANDS,
     BIOME_DESERT,
@@ -33,6 +35,7 @@ from .mc_world_channels import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from .region_hydrology import RegionHydrology
@@ -49,7 +52,7 @@ DEFAULT_MAX_Y = 319
 TALL_MAX_Y = 1967  # min_y=-64, height=2032 (vanilla datapack limit)
 MIN_SECTION_Y = -4
 
-# 26-entry palette (5 bits/block) covering terrain splat, multi-species trees, flowers, and ores
+# Keep shared voxel IDs stable. The final two materials are specific to Anvil saves.
 _PALETTE: tuple[str, ...] = (
     "minecraft:air",  # 0
     "minecraft:bedrock",  # 1
@@ -85,6 +88,8 @@ _PALETTE: tuple[str, ...] = (
     "minecraft:acacia_leaves",  # 31
     "minecraft:red_sand",  # 32
     "minecraft:cactus",  # 33
+    "minecraft:clay",  # 34
+    "minecraft:barrier",  # 35
 )
 
 # Heightmap membership lookups over palette ids: motion-blocking excludes air,
@@ -128,6 +133,8 @@ _BLK_ACACIA_LOG = 30
 _BLK_ACACIA_LEAVES = 31
 _BLK_RED_SAND = 32
 _BLK_CACTUS = 33
+_BLK_CLAY = 34
+_BLK_BARRIER = 35
 
 _BIOME_PALETTE: tuple[str, ...] = (
     "minecraft:ocean",  # 0
@@ -238,17 +245,68 @@ class PyramidWater:
     lakes: np.ndarray
     lake_level_m: np.ndarray
     discharge_m3s: np.ndarray
-    revision: str
-    requested_tier: str
-    source_spacing_m: float
+    revision: str | None
+    requested_tier: str | None
+    source_spacing_m: float | None
+
+
+def channel_ids(
+    width: int,
+    height: int,
+    segments: np.ndarray,
+    flow: np.ndarray,
+    pitch_m: tuple[float, float],
+    widths_m: np.ndarray | None = None,
+) -> np.ndarray:
+    """Burn metric banks and a face-connected minimum channel. Larger flows win."""
+    dx, dz = pitch_m
+    widths = hydraulic_width_m(flow) if widths_m is None else widths_m
+    if len(widths) != len(segments) or not np.isfinite(widths).all() or np.any(widths < 0):
+        raise ValueError("Invalid reach widths")
+    labels = np.zeros((height, width), dtype=np.int32)
+    # Endpoints are edge coordinates. A clipped point at the far edge belongs
+    # to the final cell. Walk grid crossings, resolving corner ties X first.
+    ends = np.clip(segments.astype(float), 0, np.nextafter([float(width), float(height)], 0))
+    for i in np.argsort(flow, kind="stable"):
+        (x, z), (u, v) = ends[i].tolist()
+        if (u, v) < (x, z):
+            x, z, u, v = u, v, x, z
+        label = int(i) + 1
+        col, row = int(x), int(z)
+        step = 1 if v >= z else -1
+        labels[row, col] = label
+        while col != int(u) or row != int(v):
+            to_x = (col + 1 - x) * abs(v - z)
+            to_z = abs(row + (step > 0) - z) * (u - x)
+            if row == int(v) or (col != int(u) and to_x <= to_z):
+                col += 1
+            else:
+                row += step
+            labels[row, col] = label
+
+        # For wider rivers, include block centres within half the hydraulic
+        # width of the finite reach. Account for rectangular block footprints.
+        radius = float(widths[i]) / 2
+        if 2 * radius <= min(dx, dz):
+            continue
+        left = max(0, math.floor(x - radius / dx))
+        right = min(width, math.ceil(u + radius / dx))
+        top = max(0, math.floor(min(z, v) - radius / dz))
+        bottom = min(height, math.ceil(max(z, v) + radius / dz))
+        rx = (np.arange(left, right) + 0.5 - x) * dx
+        rz = (np.arange(top, bottom)[:, None] + 0.5 - z) * dz
+        vx, vz = (u - x) * dx, (v - z) * dz
+        length2 = vx * vx + vz * vz
+        t = np.clip((rx * vx + rz * vz) / length2, 0, 1) if length2 else 0.0
+        inside = (rx - t * vx) ** 2 + (rz - t * vz) ** 2 <= radius * radius
+        labels[top:bottom, left:right][inside] = label
+    return labels
 
 
 def minecraft_window(
     data: dict[str, Any], width: int, height: int
 ) -> tuple[np.ndarray, PyramidWater]:
     """Rasterize registered river edges, not entire kilometre-wide source cells, as streams."""
-    from PIL import ImageDraw
-
     from .pyramid_view import project_view, river_segments, spacing_m
 
     raster = project_view(data, width, height)
@@ -256,11 +314,13 @@ def minecraft_window(
     view = data["view"]
     segments[:, :, 0] *= width / view["span_km"]
     segments[:, :, 1] = height * (1 - segments[:, :, 1] / view["span_km_y"])
-    labels = Image.new("I", (width, height))
-    draw = ImageDraw.Draw(labels)
-    for index in np.argsort(flow, kind="stable"):
-        draw.line(segments[index].ravel().tolist(), fill=int(index) + 1)
-    ids = np.asarray(labels)
+    ids = channel_ids(
+        width,
+        height,
+        segments,
+        flow,
+        (1000 * view["span_km"] / width, 1000 * view["span_km_y"] / height),
+    )
     channels = (ids > 0) & ~raster["ocean"] & ~raster["lakes"]
     sea = data["sea_level_m"]
     return raster["elevation_m"] - sea, PyramidWater(
@@ -291,6 +351,7 @@ class MinecraftExportSummary:
     vertical_scale_m_per_block: float
     sea_level_y: int
     max_y: int = DEFAULT_MAX_Y
+    outside: str = "void"
     tall_world: bool = False
     trees_placed: int = 0
     mc_version: str = "1.20.4"
@@ -339,6 +400,34 @@ def _fbm_value_noise_2d(h: int, w: int, *, seed: int = 42) -> np.ndarray:
     return voxel_numpy.fbm_value_noise_2d(h, w, seed)
 
 
+def _water_seal(ground: np.ndarray, top: np.ndarray, cx: int, cz: int) -> np.ndarray | None:
+    """Only the outermost block of a wet cut is sealed, up to the local waterline."""
+    rows, cols = ground.shape
+    x, z = cx * 16, cz * 16
+    if x and z and x + 16 < cols and z + 16 < rows:
+        return None
+    cap = np.full((16, 16), MIN_Y, dtype=np.int32)
+
+    def strip(land: np.ndarray, water: np.ndarray, start: int) -> np.ndarray:
+        # Include neighbours on both sides of a chunk seam, including higher
+        # water in the first retained column behind a lower or dry rim.
+        span = slice(max(0, start - 1), start + 17)
+        wet = np.where(water[:, span] > land[:, span], water[:, span], MIN_Y)
+        offset = int(start > 0)
+        caps: np.ndarray = maximum_filter1d(wet.max(axis=0), 3)
+        return caps[offset : offset + 16]
+
+    for edge, index in ((0, 0), (rows - 16, -1)):
+        if z == edge:
+            side = slice(0, 2) if index == 0 else slice(-2, None)
+            cap[index] = strip(ground[side], top[side], x)
+    for edge, index in ((0, 0), (cols - 16, -1)):
+        if x == edge:
+            side = slice(0, 2) if index == 0 else slice(-2, None)
+            cap[:, index] = np.maximum(cap[:, index], strip(ground.T[side], top.T[side], z))
+    return cap if np.any(cap > ground[z : z + 16, x : x + 16]) else None
+
+
 def _encode_chunk_nbt(
     cx: int,
     cz: int,
@@ -348,15 +437,22 @@ def _encode_chunk_nbt(
     *,
     max_section_y: int,
     data_version: int = DATA_VERSION,
-    overlay_blocks: list[tuple[int, int, int, int]] | None = None,
+    overlay_blocks: Iterable[tuple[int, int, int, int]] | None = None,
     seed: int = 42,
     water_top_y: np.ndarray | None = None,
+    seal: np.ndarray | None = None,
+    extra_solids: tuple[str, ...] = (),
 ) -> bytes:
     """Encode a single 16x16 chunk (Y = MIN_Y..max_y) as uncompressed NBT bytes.
 
     ``water_top_y`` (16x16 block Y) is the per-column water surface from the
     repository hydrology channel: sea level, lake spill level, or river bed+1.
     """
+    palette = _PALETTE + extra_solids
+    motion_ok, leaf = _MOTION_OK, _LEAF
+    if extra_solids:
+        motion_ok = np.pad(motion_ok, (0, len(extra_solids)), constant_values=True)
+        leaf = np.pad(leaf, (0, len(extra_solids)))
     w = _NbtWriter()
     w.begin_compound("")
     w.int_("DataVersion", data_version)
@@ -402,6 +498,7 @@ def _encode_chunk_nbt(
             int(sy.max()),
             SEA_LEVEL_Y,
             max_overlay_y,
+            int(seal.max()) if seal is not None else MIN_Y,
             int(water_top_y.max()) if water_top_y is not None else SEA_LEVEL_Y,
         )
     )
@@ -466,21 +563,25 @@ def _encode_chunk_nbt(
                 if blocks[ly, lz, lx] == _BLK_AIR:
                     blocks[ly, lz, lx] = blk
 
+            # Keep fluids inside even after a neighbour update in an adjacent void chunk.
+            if seal is not None:
+                blocks[(ys > sy3) & (ys <= seal[None, :, :])] = _BLK_BARRIER
+
             # Track heightmap tops: surface = any non-air, motion = blocks motion
             # (no water/plants), ocean floor = motion minus leaves.
             solid = blocks != _BLK_AIR
-            motion = _MOTION_OK[blocks]
-            floor = motion & ~_LEAF[blocks]
+            motion = motion_ok[blocks]
+            floor = motion & ~leaf[blocks]
             for hm, mask in ((hm_surface, solid), (hm_motion, motion), (hm_floor, floor)):
                 hit = mask.any(axis=0)
                 top = y0 + (15 - np.argmax(mask[::-1], axis=0))
                 np.maximum(hm, np.where(hit, top, hm), out=hm)
 
-            w.begin_list("palette", _TAG_COMPOUND, len(_PALETTE))
-            for pname in _PALETTE:
+            w.begin_list("palette", _TAG_COMPOUND, len(palette))
+            for pname in palette:
                 w.string("Name", pname)
                 w.end_compound()
-            w.long_array("data", _pack_palette_indices(blocks, len(_PALETTE)))
+            w.long_array("data", _pack_palette_indices(blocks, len(palette)))
         w.end_compound()  # block_states
 
         # Biomes: real 4x4x4 biome palette
@@ -515,7 +616,9 @@ def _encode_chunk_nbt(
     return w.bytes()
 
 
-def _write_region_file(path: Path, chunks: dict[tuple[int, int], bytes]) -> None:
+def _write_region_file(
+    path: Path, chunks: dict[tuple[int, int], bytes] | Iterable[tuple[tuple[int, int], bytes]]
+) -> None:
     """Write a standard 4 KiB-aligned Minecraft Anvil .mca region file."""
     locations = bytearray(4096)
     timestamps = bytearray(4096)
@@ -523,7 +626,7 @@ def _write_region_file(path: Path, chunks: dict[tuple[int, int], bytes]) -> None
     sector_offset = 2  # sectors 0 and 1 are the location & timestamp headers
     now = int(time.time())
 
-    for (local_x, local_z), nbt_bytes in chunks.items():
+    for (local_x, local_z), nbt_bytes in chunks.items() if isinstance(chunks, dict) else chunks:
         compressed = zlib.compress(nbt_bytes, level=6)
         payload = struct.pack(">IB", len(compressed) + 1, 2) + compressed  # 2 = zlib
         sectors = math.ceil(len(payload) / 4096)
@@ -599,6 +702,7 @@ def _write_level_dat(
     tall_world: bool = False,
     data_version: int = DATA_VERSION,
     version_name: str = "1.20.4",
+    exact_spawn: bool = False,
 ) -> None:
     """Write gzip-compressed level.dat in Creative Peaceful mode at spawn_xyz."""
     sx, sy, sz = spawn_xyz
@@ -615,6 +719,13 @@ def _write_level_dat(
     w.int_("SpawnX", sx)
     w.int_("SpawnY", sy)
     w.int_("SpawnZ", sz)
+    if exact_spawn:
+        # Urban street spawns must not scatter onto a nearby roof or into a canal.
+        w.begin_compound("GameRules")
+        w.string("spawnRadius", "0")
+        w.end_compound()
+    w.begin_compound("DragonFight")
+    w.end_compound()
     w.long_("LastPlayed", int(time.time() * 1000))
     w.long_("Time", 6000)
     w.long_("DayTime", 6000)
@@ -633,7 +744,7 @@ def _write_level_dat(
     w.begin_list("Disabled", _TAG_STRING, 0)
     w.end_compound()
 
-    # WorldGenSettings (flat void/bedrock generator outside our exported chunks)
+    # No features, structures or void start platform outside the supplied chunks.
     w.begin_compound("WorldGenSettings")
     w.byte("bonus_chest", 0)
     w.byte("generate_features", 0)
@@ -644,11 +755,12 @@ def _write_level_dat(
     w.begin_compound("generator")
     w.string("type", "minecraft:flat")
     w.begin_compound("settings")
-    w.string("biome", "minecraft:plains")
+    w.string("biome", "minecraft:the_void")
     w.byte("features", 0)
     w.byte("lakes", 0)
+    w.begin_list("structure_overrides", _TAG_STRING, 0)
     w.begin_list("layers", _TAG_COMPOUND, 1)
-    w.string("block", "minecraft:bedrock")
+    w.string("block", "minecraft:air")
     w.int_("height", 1)
     w.end_compound()
     w.end_compound()  # settings
@@ -905,6 +1017,7 @@ def _write_preview_png(
             [122, 142, 62],  # 31 acacia_leaves
             [168, 86, 42],  # 32 red_sand
             [62, 122, 62],  # 33 cactus
+            [160, 166, 179],  # 34 clay
         ],
         dtype=np.float32,
     )
@@ -948,6 +1061,62 @@ def _write_preview_png(
     Image.fromarray(rgb, mode="RGB").save(path)
 
 
+def _shore_materials(
+    elev: np.ndarray,
+    ocean: np.ndarray,
+    pitch_m: tuple[float, float],
+    temp_c: np.ndarray | None,
+    hydrology: RegionHydrology | PyramidWater | None,
+) -> np.ndarray:
+    """Anvil surface overrides in physical coordinates. Zero leaves the land cover intact.
+
+    Empirical cartographic classes, not sediment transport. Heights and depths
+    refer to the source sea level, never to exaggerated or rounded block Y.
+    """
+    dx, dz = pitch_m
+    out = np.zeros_like(elev, dtype=np.uint8)
+    if not ocean.any() and hydrology is None:
+        return out
+    gy, gx = np.gradient(elev, dz, dx)
+    grade = np.hypot(gx, gy)
+    inland = np.zeros_like(ocean)
+    if hydrology is not None:
+        inland = hydrology.lakes | hydrology.channels
+        # Freshwater banks keep their vegetation on level ground. Dry channels
+        # remain visible even if the surrounding climate selects jungle moss.
+        out[inland] = _BLK_GRAVEL
+        out[hydrology.lakes & (grade < 0.05)] = _BLK_CLAY
+        bank = binary_dilation(inland) & ~ocean & ~inland
+        out[bank & (grade >= 0.05)] = _BLK_GRAVEL
+        out[bank & (grade >= 0.15)] = _BLK_STONE
+    if not ocean.any():
+        return out
+
+    contact = binary_dilation(ocean) & ~ocean
+    land = ~ocean & ~inland
+    coast = contact & land
+    # Do not inflate the band to several large blocks when zoomed out.
+    if min(dx, dz) < 300:
+        distance = distance_transform_edt(~ocean, sampling=(dz, dx))
+        coast |= land & (distance <= 300) & (elev <= 10)
+
+    deep = ocean & (elev < -20)
+    rock = (grade >= 0.15) | (coast & (elev > 10))
+    shingle = (grade >= 0.05) | binary_dilation(deep)
+    if temp_c is not None:
+        shingle |= temp_c <= 0
+    out[ocean | coast] = _BLK_SAND
+    out[deep | ((ocean | coast) & shingle)] = _BLK_GRAVEL
+    out[(ocean | coast) & rock] = _BLK_STONE
+
+    if isinstance(hydrology, PyramidWater):
+        mouth = contact & hydrology.channels & (hydrology.discharge_m3s >= CHANNEL_Q_M3S)
+        if mouth.any():
+            plume = binary_dilation(mouth)
+            out[plume & (coast | ocean | mouth) & ~deep & ~rock & ~shingle] = _BLK_CLAY
+    return out
+
+
 def export_elevation_to_minecraft(
     elevation_m: np.ndarray,
     save_dir: Path,
@@ -975,6 +1144,7 @@ def export_elevation_to_minecraft(
     profile: str | None = None,
     conditioning_sha256: str | None = None,
     hydrology: RegionHydrology | PyramidWater | None = None,
+    on_rows: Callable[[int, int], None] | None = None,
 ) -> MinecraftExportSummary:
     """Export a 2D elevation raster ``(H, W)`` in meters to a playable MC Java save.
 
@@ -1071,13 +1241,19 @@ def export_elevation_to_minecraft(
     water_top = np.where(ocean, SEA_LEVEL_Y, surf_y).astype(np.int32)
     if hydrology is not None:
         lake_y = np.rint(SEA_LEVEL_Y + hydrology.lake_level_m / v_scale).astype(np.int32)
-        water_top[hydrology.lakes] = np.maximum(water_top[hydrology.lakes], lake_y[hydrology.lakes])
         if isinstance(hydrology, PyramidWater):
-            from .world_hydrology import CHANNEL_Q_M3S
-
+            # Preserve even shallow lake pixels at coarse block scales.
+            water_top[hydrology.lakes] = np.clip(lake_y[hydrology.lakes], MIN_Y + 7, max_y - 11)
+            surf_y[hydrology.lakes] = np.minimum(
+                surf_y[hydrology.lakes], water_top[hydrology.lakes] - 1
+            )
             ratio = np.clip(hydrology.discharge_m3s / CHANNEL_Q_M3S, 1.0, 64.0)
         else:
             from .prog_erosion import river_threshold_cells
+
+            water_top[hydrology.lakes] = np.maximum(
+                water_top[hydrology.lakes], lake_y[hydrology.lakes]
+            )
 
             onset = float(river_threshold_cells(hydrology.km_per_px))
             ratio = np.clip(hydrology.accumulation / onset, 1.0, 64.0)
@@ -1087,18 +1263,14 @@ def export_elevation_to_minecraft(
             wet_seasonal = wet_seasonal & (np.asarray(precip_mm) >= 250.0)
         carrying = hydrology.perennial | wet_seasonal
         surf_y = np.where(carrying, np.maximum(surf_y - carve, MIN_Y + 6), surf_y)
-        water_top[carrying] = surf_y[carrying] + 1
+        water_top[carrying] = surf_y[carrying] + (carve[carrying] if joint else 1)
         surf_block[hydrology.channels] = _BLK_GRAVEL
         surf_block[carrying] = _BLK_GRAVEL
 
-    # Beach sand is a coastal band (~300 m), not an elevation sheet: a humid
-    # low plain inland keeps its climate surface. Seafloor stays sand/gravel.
     water_present = water_top > surf_y
-    h_m = span_km * 1000.0 / blocks_x if span_km is not None else 90.0
-    band = max(2, int(round(300.0 / h_m)))
-    near_water = water_present | (distance_transform_edt(~water_present) <= band)
-    surf_block[(surf_y <= SEA_LEVEL_Y + 2) & near_water] = _BLK_SAND
-    surf_block[(surf_y <= SEA_LEVEL_Y + 3) & (slope > 0.7) & near_water] = _BLK_GRAVEL
+    dx_m = span_km * 1000.0 / blocks_x if span_km is not None else 90.0
+    dz_m = span_km_y * 1000.0 / blocks_z if span_km_y is not None else dx_m
+    shore = _shore_materials(elev, ocean, (dx_m, dz_m), temp_c, hydrology)
 
     # 4x4-block biome map for real MC biome grass/foliage/water/weather tinting
     sy_4 = surf_y[2::4, 2::4]
@@ -1110,7 +1282,6 @@ def export_elevation_to_minecraft(
     biome_map[fy_4 >= conifer_y] = _BIOME_TAIGA
     biome_map[sl_4 > 1.8] = _BIOME_STONY_PEAKS
     biome_map[fy_4 >= eff_snowline] = _BIOME_SNOWY_SLOPES
-    biome_map[(sy_4 <= SEA_LEVEL_Y + 2) & near_water[2::4, 2::4]] = _BIOME_BEACH
     biome_map[sy_4 < SEA_LEVEL_Y] = _BIOME_OCEAN
     biome_map[sy_4 < SEA_LEVEL_Y - 18] = _BIOME_DEEP_OCEAN
     climate_driven = temp_c is not None and precip_mm is not None
@@ -1139,11 +1310,16 @@ def export_elevation_to_minecraft(
     else:
         full_biome = np.repeat(np.repeat(biome_map, 4, axis=0), 4, axis=1)[:blocks_z, :blocks_x]
 
+    # Apply after climate so that a 4x4 forest/desert cell cannot repaint a bank.
+    np.copyto(surf_block, shore, where=shore != _BLK_AIR)
+    biome_map[(shore[2::4, 2::4] == _BLK_SAND) & ~ocean[2::4, 2::4]] = _BIOME_BEACH
+
     overlays: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
     trees_placed = 0
     if trees:
+        vegetation_surface = np.where(water_present | ocean, _BLK_WATER, surf_block)
         overlays, trees_placed = _vegetation_hash(
-            surf_y, surf_block, slope, forest_noise, full_biome, max_y, seed, precip_mm
+            surf_y, vegetation_surface, slope, forest_noise, full_biome, max_y, seed, precip_mm
         )
 
     # Clean stale world files to avoid half-upgraded save conflicts (e.g. MC 26.x migration)
@@ -1164,6 +1340,7 @@ def export_elevation_to_minecraft(
     for cz in range(chunks_z):
         for cx in range(chunks_x):
             rx, rz = cx >> 5, cz >> 5
+            seal = _water_seal(surf_y, water_top, cx, cz)
             chunk_nbt = _encode_chunk_nbt(
                 cx,
                 cz,
@@ -1173,10 +1350,14 @@ def export_elevation_to_minecraft(
                 max_section_y=max_section_y,
                 data_version=data_version,
                 overlay_blocks=overlays.get((cx, cz)),
+                seal=seal,
                 seed=seed,
                 water_top_y=water_top[cz * 16 : (cz + 1) * 16, cx * 16 : (cx + 1) * 16],
             )
             regions.setdefault((rx, rz), {})[(cx & 31, cz & 31)] = chunk_nbt
+
+        if on_rows:
+            on_rows(cz + 1, chunks_z)
 
     save_dir.mkdir(parents=True, exist_ok=True)
     region_dir = (
@@ -1192,7 +1373,12 @@ def export_elevation_to_minecraft(
 
     sx = blocks_x // 2
     sz = blocks_z // 2
-    sy = int(max(int(surf_y[sz, sx]), SEA_LEVEL_Y)) + 6
+    # Prefer dry ground near the centre, including for elevated lake windows.
+    if water_present[sz, sx] and not water_present.all():
+        rows, cols = np.nonzero(~water_present)
+        nearest = int(np.argmin((rows - sz) ** 2 + (cols - sx) ** 2))
+        sx, sz = int(cols[nearest]), int(rows[nearest])
+    sy = int(water_top[sz, sx]) + 6
     _write_level_dat(
         save_dir / "level.dat",
         world_name,

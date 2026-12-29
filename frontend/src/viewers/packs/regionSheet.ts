@@ -107,13 +107,13 @@ export function decodeSheet(
   if (!values.every(Number.isFinite)) throw new Error('Invalid regional samples')
   const lakeLevels = p.lake_levels && new Float32Array(p.lake_levels.slice().buffer)
   const surround = p.surround && new Float32Array(p.surround.slice().buffer)
+  if (lakeLevels && (!lakeLevels.every(Number.isFinite) ||
+      lakeLevels.length !== mask.reduce((n, m) => n + Number(m === 2), 0))) throw new Error('Invalid lake levels')
   if (
     flight &&
     (p.radius !== radius ||
       !widths ||
       !lakeLevels ||
-      !lakeLevels.every(Number.isFinite) ||
-      lakeLevels.length !== mask.reduce((n, m) => n + Number(m === 2), 0) ||
       !mask.every((m) => m <= 2) ||
       (surround && (surround.length !== 4 * values.length || !surround.every(Number.isFinite))))
   ) {
@@ -167,6 +167,14 @@ export function projectRiverLines(segs: number[][][], old: PackWindow, frame: Pa
   )
 }
 
+/** The packet stores one water level per lake pixel, in scan order. */
+export function unpackLakeLevels(mask: Uint8Array, levels: Float32Array) {
+  let n = 0
+  const result = Float32Array.from(mask, value => value === 2 ? levels[n++] : 0)
+  if (n !== levels.length) throw new Error('Lake mask and levels differ')
+  return result
+}
+
 // Crop only a fully covered rectangle. Never stretch the edge into unregistered ground.
 export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
   if (sameWindow(source.frame, frame)) return source
@@ -186,6 +194,8 @@ export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
   if (width * height > 1024 ** 2) return null
   const values = new Float32Array(width * height),
     mask = new Uint8Array(values.length)
+  const levels = source.lakeLevels && unpackLakeLevels(source.mask, source.lakeLevels)
+  const cropped: number[] = []
   for (let i = 0; i < values.length; i++) {
     const { x, y } = point(
       (((i % width) + 0.5) / width - 0.5) * dx,
@@ -195,10 +205,10 @@ export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
     const u = (x / old.extentKmX + 0.5) * raster.width,
       v = (0.5 - y / old.extentKmY) * raster.height
     values[i] = interpolate(raster, u - 0.5, v - 0.5, false)
-    mask[i] =
-      source.mask[
-        Math.min(raster.height - 1, Math.floor(v)) * raster.width + Math.min(raster.width - 1, Math.floor(u))
-      ]
+    const idx = Math.max(0, Math.min(raster.height - 1, Math.floor(v))) * raster.width +
+      Math.max(0, Math.min(raster.width - 1, Math.floor(u)))
+    mask[i] = source.mask[idx]
+    if (levels && mask[i] === 2) cropped.push(levels[idx])
   }
   const segs = projectRiverLines(rivers.segs, old, frame)
   const kept: number[] = []
@@ -208,6 +218,7 @@ export function cropSheet(source: Sheet, frame: PackWindow): Sheet | null {
     frame,
     mask,
     raster: { width, height, values },
+    lakeLevels: levels && Float32Array.from(cropped),
     rivers: clipped,
     widths: source.widths && kept.map((i) => source.widths![i]),
   }

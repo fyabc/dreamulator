@@ -330,7 +330,8 @@ export function chunkFields(input: ChunkFieldsInput): ChunkFields {
 
   const overlays = input.trees
     ? vegetationOverlays({
-      surfY, surfBlock, slope, forest, biome4, precipPatch, maxY: scalars.maxY,
+      surfY, surfBlock: surfBlock.map((block, i) => waterPresent[i] ? BLK.WATER : block),
+      slope, forest, biome4, precipPatch, maxY: scalars.maxY,
       cx, cz, seed, halo, ps,
     })
     : []
