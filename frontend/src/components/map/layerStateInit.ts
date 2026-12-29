@@ -35,6 +35,14 @@ export function civilizationOverlays(state: LayerState) {
   return civilizationLayers.filter(layer => state.layers[layer] > 0).join(',')
 }
 
+/** A bare settlement link must survive startup until its marker layer loads. */
+export function syncCivilizationOverlays(params: URLSearchParams, overlays: string) {
+  const wasVisible = params.get('overlays')?.split(',').includes('settlements')
+  if (wasVisible && !overlays.split(',').includes('settlements')) params.delete('settlement')
+  if (overlays) params.set('overlays', overlays)
+  else params.delete('overlays')
+}
+
 export function initialLayerState(layerParam: string | null, isEarth: boolean, overlayParam?: string | null): LayerState {
   const state = applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
   const requested = overlayParam?.split(',')

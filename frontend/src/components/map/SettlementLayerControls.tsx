@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useMemo, useState } from 'react'
-import { findSettlements, settlementDisplayName, settlementUrlKey, type SettlementRecord, type SettlementTier, type SitingWater } from '../../api/settlements'
+import { findSettlements, settlementUrlKey, type SettlementRecord, type SettlementTier, type SitingWater } from '../../api/settlements'
 import {
   SETTLEMENT_FUNCTION_COLORS,
   SETTLEMENT_FUNCTION_ORDER,
@@ -53,7 +53,11 @@ export default function SettlementLayerControls({ disabled = false, records, onL
           onChange={e => setQuery(e.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
-            if (event.key === 'Escape') setQuery('')
+            if (event.key === 'Escape' && query) {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery('')
+            }
             if (event.key === 'Enter' && results.length) {
               event.preventDefault()
               locate(results[0])
@@ -63,11 +67,12 @@ export default function SettlementLayerControls({ disabled = false, records, onL
           {!results.length && <p role="status" className="text-space-muted">{t('settlement.noMatches')}</p>}
           {results.map(record => <button key={record.id} type="button" disabled={disabled}
             onClick={() => locate(record)}
-            className="flex min-h-9 w-full items-center gap-1 rounded px-1 text-left text-gray-200 hover:bg-space-surface hover:text-neon-cyan lg:min-h-7">
-            <span className="min-w-0 flex-1 truncate">
-              {settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))}
+            className="block min-h-11 w-full rounded px-1 py-1 text-left text-gray-200 [overflow-wrap:anywhere] hover:bg-space-surface hover:text-neon-cyan focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-neon-cyan lg:min-h-9">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-1">
+              {record.name?.trim() && <span className="font-medium">{record.name}</span>}
+              <span className="text-[11px] text-space-muted">{t(`settlement.tierLabel.${record.tier}`)}</span>
             </span>
-            <span className="text-space-muted">{t(`settlement.tierLabel.${record.tier}`)} · {settlementUrlKey(record.id)}</span>
+            <span className="block text-[11px] leading-4 text-space-muted">{settlementUrlKey(record.id)}</span>
           </button>)}
         </div>}
       </div>}

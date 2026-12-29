@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../AtlasIcon'
+import { settlementDisplayName, type SettlementRecord } from '../../api/settlements'
 import type { CursorInfo } from './MapViewer'
 import type { VoronoiCell } from '../../viewers/map/types'
 import { sampleTemperature, type TemperaturePreview } from '../../playground/temperaturePreview'
@@ -23,6 +24,7 @@ interface MapStatusBarProps {
   zoom: number
   /** Currently hovered Voronoi cell (from cvtMesh) for geological info. */
   hoveredCell: VoronoiCell | null
+  selectedSettlement?: SettlementRecord | null
   trial?: TemperaturePreview | null
   /** Compact colour-scale legend rendered in the bar. */
   legend?: ReactNode
@@ -34,6 +36,7 @@ export default function MapStatusBar({
   cursor,
   zoom,
   hoveredCell,
+  selectedSettlement,
   trial,
   legend,
   onResetView,
@@ -44,12 +47,17 @@ export default function MapStatusBar({
     ? (CRUST_LABELS[hoveredCell.crust_type] ? t(CRUST_LABELS[hoveredCell.crust_type]) : hoveredCell.crust_type)
     : '—'
 
-  if (!cursor) {
+  if (selectedSettlement || !cursor) {
+    const message = selectedSettlement
+      ? t('settlement.selectedHint', {
+        name: settlementDisplayName(selectedSettlement, tier => t(`settlement.tierLabel.${tier}`)),
+      })
+      : t('status.hoverPrompt')
     return (
       <div className="flex items-center gap-4 px-3 py-1.5 bg-space-panel/80 border-t border-space-border text-xs text-gray-500 font-mono">
         {legend && <>{legend}<span className="text-gray-700">|</span></>}
-        <span>{t('status.hoverPrompt')}</span>
-        <span className="ml-auto flex items-center gap-1">
+        <span className={selectedSettlement ? 'truncate font-sans text-neon-cyan' : ''} title={message}>{message}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           <span className="text-gray-600">{t('field.zoom')} {zoom.toFixed(1)}x</span>
           {onResetView && <button type="button" onClick={onResetView}
             title={t('field.resetView')} aria-label={t('field.resetView')}

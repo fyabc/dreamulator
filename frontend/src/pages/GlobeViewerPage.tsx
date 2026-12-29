@@ -662,7 +662,7 @@ export default function GlobeViewerPage() {
                 minTierRank={settlementMinTierRank}
                 functions={settlementFunctions}
                 labels={settlementLabels}
-                interactive={!cleanMode}
+                interactive={!cleanMode && !regionPicking && !migration.point}
                 onSelect={selectSettlement}
                 onHoverChange={setHoveredSettlement}
               />
@@ -772,7 +772,7 @@ export default function GlobeViewerPage() {
               minTierRank={settlementMinTierRank}
               functions={settlementFunctions}
               labels={settlementLabels}
-              interactive={!cleanMode}
+              interactive={!cleanMode && !regionPicking && !migration.point}
               onSelect={selectSettlement}
               onHoverChange={setHoveredSettlement}
             />
@@ -810,6 +810,7 @@ export default function GlobeViewerPage() {
         </div>
         {!cleanMode && (
           <MapStatusBar cursor={cursor} zoom={globeZoom} hoveredCell={hoveredCellData}
+            selectedSettlement={regionPicking || migration.point ? null : selectedSettlement}
             legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
         )}
       </div>

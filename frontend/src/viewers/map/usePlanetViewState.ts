@@ -31,7 +31,7 @@ import type { ImportedState } from '../../api/elevationImport'
 import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
-import { civilizationOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
+import { civilizationOverlays, syncCivilizationOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
 import { decodePngToFloat32 } from './utils/elevationDecode'
@@ -574,8 +574,7 @@ export function usePlanetViewState(
       if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
         next.set('layer', officialMainLayer)
       } else next.delete('layer')
-      if (overlays) next.set('overlays', overlays)
-      else next.delete('overlays')
+      syncCivilizationOverlays(next, overlays)
       return next
     }, { replace: true })
   }, [officialMainLayer, defaultMainLayer, overlays, setSearchParams])
@@ -737,14 +736,16 @@ export function usePlanetViewState(
     }, { replace: true })
   }, [sunLongitudeDeg, seasonDeg, dayNightEnabled, officialMonthlyMode, officialMonth, setSearchParams])
 
-  // Esc → exit clean mode first, otherwise clear all selections
+  // Let focused controls and dialogs consume Escape before dismissing map selections.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (searchParams.get('clean') === '1') {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return
+      if (e.target instanceof Element && e.target.closest('dialog[open], [role="dialog"], textarea, select, [contenteditable="true"]')) return
+      const key = searchParams.get('clean') === '1' ? 'clean' : 'settlement'
+      if (searchParams.has(key)) {
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev)
-          next.delete('clean')
+          next.delete(key)
           return next
         }, { replace: true })
         return

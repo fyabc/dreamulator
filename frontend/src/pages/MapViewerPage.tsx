@@ -625,6 +625,7 @@ export default function MapViewerPage() {
                 </div>
                 {!cleanMode && (
                   <MapStatusBar cursor={cursor} zoom={displayZoom} hoveredCell={hoveredCellData}
+                    selectedSettlement={regionPicking || migration.point ? null : selectedSettlement}
                     legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
                 )}
               </>
