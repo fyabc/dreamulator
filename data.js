@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798565851425,
+  "lastUpdate": 1798571090057,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2320,6 +2320,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0006222587388274187",
             "extra": "mean: 89.47431200000437 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "f2ddc35e3c29a61410c2766228bbae6c50e82a34",
+          "message": "feat(worlds): 默认用 Material 创建类地世界和演示卫星，保留 Cortial 快速选项",
+          "timestamp": "2026-12-30T03:00:31+08:00",
+          "tree_id": "c51144e661dae6f77ca9edb38309c45ace7d919c",
+          "url": "https://github.com/fyabc/dreamulator/commit/f2ddc35e3c29a61410c2766228bbae6c50e82a34"
+        },
+        "date": 1798571089478,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.500246875912276,
+            "unit": "iter/sec",
+            "range": "stddev: 0.20943240814562483",
+            "extra": "mean: 285.69413400001054 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.9373512288214088,
+            "unit": "iter/sec",
+            "range": "stddev: 0.8236842972399981",
+            "extra": "mean: 516.1686663333379 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 56.91209518269416,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00005662165767982519",
+            "extra": "mean: 17.570957400002385 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 9.657920157351901,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0009806360325842478",
+            "extra": "mean: 103.54196180000201 msec\nrounds: 5"
           }
         ]
       }
