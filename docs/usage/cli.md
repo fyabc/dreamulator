@@ -1186,20 +1186,23 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 
 ## 城市街区（city）
 
-根据文明层聚落与已细化的 30m 瓦片生成规则式城市街区计划（`city-plan-v1`）。当前支持
-`city` 与 `metropolis` 等级的聚落；风格预设默认 `voronoi`（Voronoi 有机街块），另有
-`planned_grid`（正交网格）可选，要求该聚落所在的 30m 瓦片已在细化仓库中（先用
-`dreamulator region refine --tier 30m` 细化）。
+`city build` 为文明层的 `city` 和 `metropolis` 聚落生成街区计划（`city-plan-v1`）。
+正式规划使用当前行星上已经通过严格验水的 30 米联合窗口。先围绕聚落的 `site` 坐标运行
+`region hydrology-refine`，再用同一根版本和联合版本运行 `region hydrology-export`。
+导出时指定 `--tier 30m --pair <联合版本> --publish`，将打印的完整窗口摘要传给 `--window`。
+这里的 `--publish` 将窗口登记在本地工程中，供本机接口和静态导出读取。
+窗口要覆盖聚落原址和细化锚点周围的城市生长范围。覆盖不足时需扩大窗口或重新细化。
 
 ```bash
-dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile data/profiles/city/voronoi.yaml --local-preview
-dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --profile planned_grid --local-preview
+dreamulator city build <世界名> --settlement <聚落完整ID> --profile voronoi --window <窗口摘要>
+dreamulator city build <世界名> --settlement <聚落完整ID> --profile planned_grid --window <窗口摘要> --local-preview
 ```
 
 | 选项 | 说明 | 默认 |
 |------|------|------|
 | `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/sb9f805cd3c9cf89b`） | 必填 |
-| `--local-preview` | 允许在城市瓦片上计算非权威水文。正式规划需要同版 30 米河岸，目前只有根层，省略此选项会说明精度不足。 | 关闭 |
+| `--window` | 传入已登记的正方形联合窗口的完整 SHA-256。降级窗口不能用于规划。 | 正式规划必填 |
+| `--local-preview` | 生成预览，允许使用展示水文。省略窗口时只在已有旧格式瓦片上计算局部水文。 | 关闭 |
 | `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
 
 城市生成参数全部保存在 YAML profile 中，profile 字段包括
@@ -1207,7 +1210,7 @@ dreamulator city build demo --settlement civ/settlement/sb9f805cd3c9cf89b --prof
 `river_min_q_m3s` 以及可选的 `planet`、`branch`、`data_dir`、`output`（相对 profile
 文件目录解析；局部预览在 `output` 为空时写到文明层派生目录 `cities/local-preview/<ID 最后一段>.json`）。
 
-生成内容包含：细化 30m 瓦片的连续样条高程底图、区域水文（溪流门限 0.5 m³/s）与带流量和
+联合窗口直接提供河网，只有旧瓦片预览使用 `river_min_q_m3s`。计划包含连续样条高程底图、带流量和
 宽度的矢量河道、按连通分量输出的湖泊多边形、聚落锚点细化、按地形与近邻聚落方位选线的
 区域主干路、以可达性分数场圈定可建设包络并由面片细分生长出的主干路/次干路/街道三级路网、
 由道路围合面片自然得到的街块、地块与建筑占地（每栋建筑记录由样条曲面求得的底面高程），

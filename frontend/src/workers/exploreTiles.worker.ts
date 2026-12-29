@@ -107,7 +107,7 @@ function nearbyFlights(west:number,east:number,south:number,north:number){
     if(minX>180||maxX< -180)continue
     for(const {box} of flightTree.search({minX,maxX,minY:south,maxY:north}))hits.set(box.id,box)
   }
-  return Array.from(hits.values()).sort((a,b)=>a.id.localeCompare(b.id))
+  return Array.from(hits.values()).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || a.id.localeCompare(b.id))
 }
 const repoTileCache = new Map<string, RefinedWindow | null>()
 const repoTileInflight = new Map<string, Promise<RefinedWindow | null>>()

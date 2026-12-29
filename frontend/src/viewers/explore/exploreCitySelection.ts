@@ -1,4 +1,5 @@
-import type { CityCatalogEntry } from '../../api/city'
+import type { CityCatalogEntry, CityCatalogTile, CityPlan } from '../../api/city'
+import type { TerrainWaterIndex, TerrainWaterRecord } from '../../api/terrainWater'
 
 const ENTER_KM = 25
 const EXIT_KM = 30
@@ -39,4 +40,43 @@ export function selectExplorerCity(
   // can still take over at its own anchor, even a few kilometres apart.
   if (currentKm <= EXIT_KM && nearestKm >= currentKm * ENTER_KM / EXIT_KM) return current
   return nearest
+}
+
+// Both the plan and its catalogue entry must agree with the selected flight.
+// Legacy street plans have no joint terrain dependency.
+export function matchesCityWindow(
+  tile: CityCatalogTile | undefined, parent: string | undefined, row: TerrainWaterRecord | undefined,
+) {
+  if (!tile?.window || !tile.pair || !tile.parent || !row) return false
+  return tile.parent === parent && tile.pair === row.pair && tile.tier_id === '30m' &&
+    row.tier === tile.tier_id && row.requested_tier === row.tier &&
+    !row.fallback && !row.water_mode && row.strict_verified !== false
+}
+
+export function cityWindows(
+  cities: CityCatalogEntry[] | undefined, directory: TerrainWaterIndex, entryKey?: string,
+) {
+  const priority = new Map<string, number>()
+  for (const city of cities ?? []) {
+    const digest = city.tile?.window
+    if (!digest || city.planet !== directory.planet ||
+        !matchesCityWindow(city.tile, directory.parent, directory.windows[digest])) continue
+    if (!priority.has(digest) || city.settlement_key === entryKey) {
+      priority.set(digest, city.settlement_key === entryKey ? 2 : 1)
+    }
+  }
+  return priority
+}
+
+export function compatibleCityPlan(
+  plan: CityPlan, city: CityCatalogEntry | undefined, parent: string | undefined, row: TerrainWaterRecord | undefined,
+) {
+  const tile = plan.tile
+  if (!tile?.window && !city?.tile?.window) return !tile?.pair && !city?.tile?.pair
+  return !!city && plan.settlement_id === city.settlement_id &&
+    (!city.content_sha256 || city.content_sha256 === plan.content_sha256) &&
+    tile?.window === city.tile?.window && tile?.sha256 === tile?.window &&
+    plan.hydrology?.source === 'joint-window' && plan.hydrology.strict_verified === true &&
+    plan.hydrology.water_mode === 'strict' && matchesCityWindow(tile, parent, row) &&
+    matchesCityWindow(city.tile, parent, row)
 }

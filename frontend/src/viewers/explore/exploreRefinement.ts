@@ -9,6 +9,7 @@ import type { ExploreRefinementSources } from './exploreTileProtocol'
 
 export interface CoverageBox {
   id: string
+  priority?: number
   latMin: number
   latMax: number
   lonMin: number

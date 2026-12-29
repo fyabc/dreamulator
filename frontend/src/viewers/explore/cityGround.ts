@@ -1,3 +1,4 @@
+import { cityPlanBounds } from '../city/cityMapRenderer'
 import type { CityPlan } from '../../api/city'
 import { VEGETATION_STRIDE, type ExploreRectangle } from './exploreTileProtocol'
 
@@ -42,16 +43,40 @@ export function buildingFoundation(samples: Float32Array, index: number, height:
   return { base, height: height + centre - base }
 }
 
-/** Heading clockwise from north along the longest first stretch of main
- *  street leaving the anchor. Never snap the observer to a different point. */
+// Keep the eye on the planned intersection. Prefer a main street lined on
+// both sides up to its first bend. A long road out of town can be empty.
 export function cityWalkHeading(plan: CityPlan): number {
   let heading = 0
   let longest = 0
-  for (const { points, class: kind } of plan.streets.lines) {
+  let bestFrontage = 0
+  for (const { points, class: kind, width_m: width } of plan.streets.lines) {
     if (kind !== 'main' || points.length < 2 || points[0][0] !== 0 || points[0][1] !== 0) continue
     const [x, y] = points[1]
     const length = Math.hypot(x, y)
-    if (length > longest) {
+    if (!length) continue
+    const east = x / length
+    const north = y / length
+    let end = 0
+    for (const [px, py] of points) {
+      if (Math.abs(px * north - py * east) > width / 2) break
+      end = px * east + py * north
+    }
+    let left = 0
+    let right = 0
+    for (const { footprint } of plan.buildings ?? []) {
+      for (const [px, py] of footprint) {
+        const along = px * east + py * north
+        const across = px * north - py * east
+        // Count each building once within one street width of either curb.
+        if (along <= 0 || along > end || Math.abs(across) > width * 1.5) continue
+        if (across < 0) left++
+        else right++
+        break
+      }
+    }
+    const frontage = Math.min(left, right)
+    if (frontage > bestFrontage || (frontage === bestFrontage && length > longest)) {
+      bestFrontage = frontage
       longest = length
       heading = Math.atan2(x, y)
     }
@@ -65,4 +90,27 @@ export function solarDayFraction(longitudeDeg: number, sunX: number, sunY: numbe
   if (Math.hypot(sunX, sunY) < 1e-10) return 0.5
   const day = 0.5 + longitudeDeg / 360 - Math.atan2(sunY, sunX) / (2 * Math.PI)
   return day - Math.floor(day)
+}
+
+/** Fit the padded town blocks, excluding satellite villages. At a downward
+ * pitch, the southern edge is closer to the camera by halfDepth * cos(pitch).
+ * Cesium's perspective FOV is specified on the longer axis. */
+export function cityOrbit(plan: CityPlan, aspect: number, fov: number, depression: number) {
+  const b = cityPlanBounds({ ...plan, villages: [] })
+  const halfWidth = (b.maxX - b.minX) / 2
+  const halfDepth = (b.maxY - b.minY) / 2
+  const tan = Math.tan(fov / 2)
+  const tanX = tan * Math.min(1, aspect)
+  const tanY = tan / Math.max(1, aspect)
+  const range = Math.max(halfWidth / tanX, halfDepth * Math.sin(depression) / tanY) +
+    halfDepth * Math.cos(depression)
+  // Aim slightly towards the near edge so both edges have equal projected
+  // heights despite foreshortening. Solve shift * range = (h² - shift²) cos.
+  const depth = halfDepth * Math.cos(depression)
+  const shift = 2 * halfDepth * depth / (range + Math.hypot(range, 2 * depth))
+  return {
+    east: (b.minX + b.maxX) / 2,
+    north: (b.minY + b.maxY) / 2 - shift - range * Math.cos(depression),
+    aboveGround: range * Math.sin(depression),
+  }
 }

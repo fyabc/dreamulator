@@ -19,7 +19,14 @@ def _as_dict(value: Any) -> dict[str, Any]:
 
 def is_local_preview(plan: dict[str, Any]) -> bool:
     """A custom profile can place a preview alongside published plans."""
-    return _as_dict(plan.get("hydrology")).get("source") == "local-preview"
+    water = _as_dict(plan.get("hydrology"))
+    if water.get("source") == "local-preview" or water.get("water_mode") == "display":
+        return True
+    return bool(_as_dict(plan.get("tile")).get("window")) and not (
+        water.get("source") == "joint-window"
+        and water.get("water_mode") == "strict"
+        and water.get("strict_verified") is True
+    )
 
 
 def summarize_city_plan(
@@ -60,6 +67,7 @@ def summarize_city_plan(
             "tile_row": tile.get("tile_row"),
             "tile_col": tile.get("tile_col"),
             "dx_m": tile.get("dx_m"),
+            **{k: tile[k] for k in ("parent", "pair", "window") if k in tile},
         },
         "counts": {
             "blocks": checks.get("block_count", 0),

@@ -612,26 +612,40 @@ def _load_tile_overlay(
     if not planet_dir.is_dir():
         return None, None, []
     tile = plan.get("tile", {})
-    tier_id = str(tile.get("tier_id", "30m"))
-    chart_id = str(tile.get("chart_id", ""))
-    tile_row = int(tile.get("tile_row", -1))
-    tile_col = int(tile.get("tile_col", -1))
-    dx_m = float(tile.get("dx_m", 30.71))
-    try:
-        tier = get_tier(tier_id)
-    except ValueError:
-        return None, None, []
-    repo_dir = store_dir_for(planet_dir, tier_id, tier.coarse_km)
-    tile_npz = (
-        repo_dir / "tiles" / tier_id / "default" / chart_id / f"r{tile_row:04d}_c{tile_col:04d}.npz"
-    )
-    if not tile_npz.is_file():
-        return None, None, []
-    with np.load(tile_npz) as data:
-        elev = np.asarray(data["elevation_m"], dtype=np.float64)
-    from scipy.ndimage import map_coordinates
+    if tile.get("window"):
+        from .joint import project_city_window
 
-    from dreamulator.city.city_hydrology import ocean_water_mask
+        frame, fields, _ = project_city_window(planet_dir, tile["window"], local_preview=True)
+        dx_m = frame.dx_m
+        elev = frame.elevation_m
+        ocean_tile = fields["ocean"].astype(np.float64)
+    else:
+        from .city_hydrology import ocean_water_mask
+
+        tier_id = str(tile.get("tier_id", "30m"))
+        chart_id = str(tile.get("chart_id", ""))
+        tile_row = int(tile.get("tile_row", -1))
+        tile_col = int(tile.get("tile_col", -1))
+        dx_m = float(tile.get("dx_m", 30.71))
+        try:
+            tier = get_tier(tier_id)
+        except ValueError:
+            return None, None, []
+        repo_dir = store_dir_for(planet_dir, tier_id, tier.coarse_km)
+        tile_npz = (
+            repo_dir
+            / "tiles"
+            / tier_id
+            / "default"
+            / chart_id
+            / f"r{tile_row:04d}_c{tile_col:04d}.npz"
+        )
+        if not tile_npz.is_file():
+            return None, None, []
+        with np.load(tile_npz) as data:
+            elev = np.asarray(data["elevation_m"], dtype=np.float64)
+        ocean_tile = ocean_water_mask(elev).astype(np.float64)
+    from scipy.ndimage import map_coordinates
 
     anchor = plan.get("anchor", {})
     pixel = anchor.get("pixel", [0.0, 0.0])
@@ -645,7 +659,6 @@ def _load_tile_overlay(
     height, width = elev.shape
     valid = (px_col >= 0.0) & (px_col <= width - 1.0) & (px_row >= 0.0) & (px_row <= height - 1.0)
     z = map_coordinates(elev, [px_row, px_col], order=3, mode="nearest")
-    ocean_tile = ocean_water_mask(elev).astype(np.float64)
     ocean_sampled = map_coordinates(ocean_tile, [px_row, px_col], order=1, mode="nearest")
     water_mask = np.asarray(ocean_sampled >= 0.5, dtype=bool)
     step_x = (x1 - x0) / (resolution - 1)
@@ -1534,7 +1547,9 @@ def render_city_map(
         ),
         f"海拔：{anchor.get('elevation_m', 0):.0f} 米 · 坡度 {anchor.get('slope_deg', 0):.1f}°",
         (
-            f"底图：{tile.get('tier_id')} {tile.get('chart_id')} "
+            f"底图：{tile['tier_id']} 联合窗口 {tile['window'][:10]}"
+            if tile.get("window")
+            else f"底图：{tile.get('tier_id')} {tile.get('chart_id')} "
             f"r{tile.get('tile_row')} c{tile.get('tile_col')}"
         ),
         f"面积：{area_km2:.2f} 平方千米",

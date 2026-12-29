@@ -52,6 +52,7 @@
     "contextLoading": "Loading terrain…",
     "contextRetry": "Terrain unavailable · Retry",
     "flightEdge": "Terrain transition · no local water",
+    "cityUnavailable": "City data missing or mismatched. Streets hidden · View region",
     "flightFailed": "Region unavailable · View sources",
     "widthEstimate": "Est. width {{width}} m",
     "title": "Regional map",

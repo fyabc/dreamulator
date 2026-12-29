@@ -11,6 +11,7 @@ export interface FlightSource {
   planet: string
   parent: string
   url: string
+  priority?: number
   entry: WindowEntry
 }
 
@@ -112,6 +113,7 @@ export function flightBoxes(source: FlightSource, radius: number): CoverageBox[]
   const bounds = windowBounds({ ...view, span_km: view.span_km * 2, span_km_y: view.span_km_y * 2 }, radius)
   return bounds.map(({ minX, maxX, minY, maxY }) => ({
     id: 'flight/' + entry.digest,
+    priority: source.priority,
     lonMin: minX,
     lonMax: maxX,
     latMin: minY,

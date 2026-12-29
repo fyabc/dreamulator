@@ -20,6 +20,7 @@ from shapely.geometry import (  # type: ignore[import-untyped]
 )
 from shapely.ops import split as shapely_split  # type: ignore[import-untyped]
 from shapely.ops import (
+    substring,
     unary_union,
 )
 
@@ -28,7 +29,6 @@ from dreamulator.city.city_hydrology import (
     CityHydrology,
     compute_city_hydrology,
     lake_summary,
-    ocean_water_mask,
     smooth_river_centerline,
     vectorize_lakes,
     vectorize_ocean,
@@ -37,12 +37,14 @@ from dreamulator.city.city_hydrology import (
 from dreamulator.city.frame import (
     SmoothElevation,
     TileFrame,
+    WindowRef,
     sample_tile_climate,
     tile_ref_for_site,
 )
 from dreamulator.city.growth import (
     WATER_DISCHARGE_REFERENCE_M3S,
     grow_city_roads,
+    growth_radius_m,
     plan_regional_roads,
 )
 from dreamulator.city.site import CityAnchor, refine_anchor
@@ -171,7 +173,7 @@ def _plan_surroundings(
     ci = np.clip(np.rint(col).astype(np.int64), 0, frame.width - 1)
     ri = np.clip(np.rint(row).astype(np.int64), 0, frame.height - 1)
     in_bounds = frame.contains_px(col, row, margin=0)
-    ocean = ocean_water_mask(frame.elevation_m).astype(bool)
+    ocean = chyd.ocean_mask(frame)
     land = in_bounds & ~ocean[ri, ci] & ~chyd.region.lakes[ri, ci].astype(bool)
     if not land.any():
         return SurroundingsLayout(farmland=[], green=[], cell_m=cell, extent_m=half)
@@ -651,7 +653,7 @@ def _plan_port_layout(
     """
     dx = frame.dx_m
     height, width = frame.height, frame.width
-    water = ocean_water_mask(frame.elevation_m) | chyd.region.lakes.astype(bool)
+    water = chyd.ocean_mask(frame) | chyd.region.lakes.astype(bool)
     if not water.any():
         return None
     ac = int(round(float(anchor.px_col)))
@@ -961,10 +963,9 @@ def _sample_buildable(
     in_bounds = frame.contains_px(col, row, margin=0)
     ci = np.clip(np.rint(col).astype(np.int64), 0, frame.width - 1)
     ri = np.clip(np.rint(row).astype(np.int64), 0, frame.height - 1)
-    land = frame.elevation_m[ri, ci] > 0
-    not_lake = ~chyd.region.lakes[ri, ci].astype(bool)
+    land = chyd.land_mask(frame, (ri, ci))
     clearance = chyd.channel_clearance_m[ri, ci] >= 0.0
-    pre_mask = in_bounds & land & not_lake & clearance
+    pre_mask = in_bounds & land & clearance
     if road_distance_m is not None:
         pre_mask &= road_distance_m[ri, ci] >= road_clearance_m
     out = np.zeros(pts_x.shape, dtype=bool)
@@ -1097,11 +1098,10 @@ def _plan_invariant_counts(
     river_union = unary_union(river_lines) if river_lines else None
     street_union = unary_union(street_lines) if street_lines else None
     for bridge in bridges:
-        center = bridge.get("center", [0.0, 0.0])
-        point = Point(float(center[0]), float(center[1]))
-        if river_union is None or river_union.distance(point) > 1.5:
+        start, end = _bridge_ends(bridge)
+        if river_union is None or not LineString([start, end]).intersects(river_union):
             counts["bridge_off_river"] += 1
-        if street_union is None or street_union.distance(point) > 1.5:
+        if street_union is None or any(street_union.distance(p) > 1.5 for p in (start, end)):
             counts["bridge_off_street"] += 1
     return counts
 
@@ -1143,6 +1143,53 @@ def _street_crosses_river_at(sline: LineString, r_pts: np.ndarray, point: Point)
     return _side_of_polyline(r_pts, before) * _side_of_polyline(r_pts, after) < 0.0
 
 
+def _bridge_ends(bridge: dict[str, Any]) -> tuple[Point, Point]:
+    x, y = bridge["center"]
+    angle = math.radians(bridge["angle_deg"])
+    half = bridge["length_m"] / 2
+    dx, dy = half * math.cos(angle), half * math.sin(angle)
+    return Point(x - dx, y - dy), Point(x + dx, y + dy)
+
+
+def _bridge_span(
+    road: LineString, crossing: Point, river: LineString, widths: np.ndarray, road_width: float
+) -> tuple[float, float] | None:
+    """Find road stations clear of both banks, including the full deck width."""
+    stations = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(river.coords, axis=0), axis=1))]
+    origin = float(road.project(crossing))
+    # Retain the 9 m bank overlap and 24 m minimum span of the city style.
+    margin = max(9.0, road_width / 2 + 0.2)
+
+    def clearance(distance: float) -> float:
+        point = road.interpolate(distance)
+        width = np.interp(river.project(point), stations, widths)
+        return float(river.distance(point) - max(2.0, width) / 2)
+
+    ends = []
+    for direction, available in ((-1, origin), (1, road.length - origin)):
+        # Walk outwards to the first dry approach, then refine to the plan's 0.1 m grid.
+        lo = 0.0
+        while lo < available:
+            hi = min(available, lo + margin)
+            if clearance(origin + direction * hi) >= margin:
+                while hi - lo > 0.05:
+                    mid = (lo + hi) / 2
+                    if clearance(origin + direction * mid) < margin:
+                        lo = mid
+                    else:
+                        hi = mid
+                ends.append(origin + direction * min(available, max(12.0, hi)))
+                break
+            lo = hi
+        else:
+            return None
+    start, end = ends
+    deck = LineString([road.interpolate(start), road.interpolate(end)])
+    if not deck.crosses(river) or deck.intersection(river).geom_type != "Point":
+        return None
+    return start, end
+
+
 def _detect_bridges(
     streets: list[dict[str, Any]],
     rivers_rel: list[dict[str, Any]],
@@ -1165,12 +1212,7 @@ def _detect_bridges(
         if len(coords) < 2:
             continue
         sline = LineString(coords)
-        dx = coords[-1][0] - coords[0][0]
-        dy = coords[-1][1] - coords[0][1]
-        norm = math.hypot(dx, dy)
-        if norm <= 1e-9:
-            continue
-        angle_deg = math.degrees(math.atan2(dy, dx))
+        spans: list[tuple[float, float]] = []
         for rline, r_pts, r_widths in river_lines:
             inter = sline.intersection(rline)
             if inter.is_empty:
@@ -1191,18 +1233,31 @@ def _detect_bridges(
                     for b in bridges
                 ):
                     continue
-                nearest = int(np.argmin(np.hypot(r_pts[:, 0] - point.x, r_pts[:, 1] - point.y)))
-                river_w = float(r_widths[nearest]) if nearest < len(r_widths) else 12.0
+                span = _bridge_span(sline, point, rline, r_widths, street["width_m"])
+                if span is None or any(span[0] < end and span[1] > start for start, end in spans):
+                    continue
+                spans.append(span)
+                a, b = (sline.interpolate(distance) for distance in span)
+                angle_deg = math.degrees(math.atan2(b.y - a.y, b.x - a.x))
                 bridges.append(
                     {
                         "id": f"bridge_{len(bridges):02d}",
-                        "center": [_round_num(point.x, 1), _round_num(point.y, 1)],
+                        "center": [_round_num((a.x + b.x) / 2, 1), _round_num((a.y + b.y) / 2, 1)],
                         "angle_deg": _round_num(angle_deg, 1),
-                        "length_m": _round_num(max(river_w + 18.0, 24.0), 1),
+                        "length_m": _round_num(a.distance(b), 1),
                         "width_m": street["width_m"],
                         "street_class": street["class"],
                     }
                 )
+        if spans:
+            # Replace submerged turns by the straight deck in the exported road too.
+            approach = 0.0
+            aligned = []
+            for start, end in sorted(spans):
+                aligned.extend(substring(sline, approach, start).coords)
+                approach = end
+            aligned.extend(substring(sline, approach, sline.length).coords)
+            street["points"] = _round_ring(aligned)
     return sorted(bridges, key=lambda b: (b["center"][1], b["center"][0]))
 
 
@@ -1340,6 +1395,11 @@ def generate_city_plan(
     functions = list(settlement.get("functions", []))
     population = float(settlement["population"])
     site_px = frame.latlon_to_px(site_lat, site_lon)
+    if isinstance(frame.ref, WindowRef):
+        if not local_preview and frame.ref.state != "accepted":
+            raise ValueError("Display water requires --local-preview")
+        if not frame.contains_px(np.asarray(site_px[0]), np.asarray(site_px[1])):
+            raise ValueError("Settlement site lies outside the registered city window")
     anchor = refine_anchor(frame, surface, chyd, site_px, functions=functions, style=style)
     rng = np.random.default_rng(seed)
     density_ppha = round(float(rng.uniform(*style.density_ppha_range)), 1)
@@ -1355,6 +1415,10 @@ def generate_city_plan(
     half_tile_y = (frame.height - 1) / 2.0 * frame.dx_m
     available_x = min(anchor.x_m + half_tile_x, half_tile_x - anchor.x_m)
     available_y = min(anchor.y_m + half_tile_y, half_tile_y - anchor.y_m)
+    if isinstance(frame.ref, WindowRef) and min(available_x, available_y) < growth_radius_m(
+        target_radius
+    ):
+        raise ValueError("Window does not cover the city growth radius. Register a larger window.")
     radius_m = target_radius
     nearby = _select_nearby_settlements(frame, anchor, settlement_id, settlements)
     roads, road_distance_m = plan_regional_roads(
@@ -1966,6 +2030,21 @@ def generate_city_plan(
             entry.update(meta)
             streets_out.append(entry)
 
+    rivers_raw = vectorize_rivers(frame, chyd)
+    rivers_out: list[dict[str, Any]] = []
+    for river in rivers_raw:
+        pts_m = np.asarray(river["points_m"], dtype=np.float64)
+        rel = pts_m - np.array([anchor.x_m, anchor.y_m])
+        rivers_out.append(
+            {
+                "points_m": _round_ring([(x, y) for x, y in rel], 1),
+                "discharge_m3s": [_round_num(q, 2) for q in river["discharge_m3s"]],
+                "width_m": [_round_num(w, 2) for w in river["width_m"]],
+                "perennial": bool(river["perennial"]),
+            }
+        )
+    bridges = _detect_bridges(streets_out, rivers_out, radius_m)
+
     _clear_streets(buildings_out, streets_out, class_widths["street"])
     # A clipped building keeps its ID and parcel. Sync dependent records
     # even when no viable footprint remains.
@@ -2001,21 +2080,6 @@ def generate_city_plan(
         for building, elevation in zip(buildings_out, base_elevations.tolist(), strict=True):
             building["base_elevation_m"] = _round_num(float(elevation), 2)
 
-    rivers_raw = vectorize_rivers(frame, chyd)
-    rivers_out: list[dict[str, Any]] = []
-    for river in rivers_raw:
-        pts_m = np.asarray(river["points_m"], dtype=np.float64)
-        rel = pts_m - np.array([anchor.x_m, anchor.y_m])
-        rivers_out.append(
-            {
-                "points_m": _round_ring([(x, y) for x, y in rel], 1),
-                "discharge_m3s": [_round_num(q, 2) for q in river["discharge_m3s"]],
-                "width_m": [_round_num(w, 2) for w in river["width_m"]],
-                "perennial": bool(river["perennial"]),
-            }
-        )
-    bridges = _detect_bridges(streets_out, rivers_out, radius_m)
-
     anchor_section = {
         "lon": _round_num(anchor.lon, 6),
         "lat": _round_num(anchor.lat, 6),
@@ -2033,15 +2097,26 @@ def generate_city_plan(
         "above_water_m": _round_num(anchor.above_water_m, 2),
     }
     ref = frame.ref
-    tile_section = {
+    tile_section: dict[str, Any] = {
         "tier_id": ref.tier_id,
-        "chart_id": ref.chart_id,
-        "tile_row": ref.tile_row,
-        "tile_col": ref.tile_col,
         "sha256": frame.tile_sha256,
         "dx_m": _round_num(frame.dx_m, 4),
         "shape": [frame.height, frame.width],
     }
+    if isinstance(ref, WindowRef):
+        tile_section.update(
+            parent=ref.parent,
+            pair=ref.pair,
+            window=frame.tile_sha256,
+            view={
+                "lat": ref.geometry.center_lat,
+                "lon": ref.geometry.center_lon,
+                "span_km": ref.geometry.span_km,
+                "radius_km": ref.geometry.radius_km,
+            },
+        )
+    else:
+        tile_section.update(chart_id=ref.chart_id, tile_row=ref.tile_row, tile_col=ref.tile_col)
     lakes_out: list[dict[str, Any]] = []
     for lake in vectorize_lakes(frame, chyd):
         exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in lake["exterior"]]
@@ -2095,6 +2170,13 @@ def generate_city_plan(
         "ocean": {"polygon_count": len(ocean_out), "polygons": ocean_out},
         "rivers": rivers_out,
     }
+    if isinstance(ref, WindowRef):
+        hydrology_section.update(
+            source="joint-window",
+            water_mode="strict" if ref.state == "accepted" else "display",
+            strict_verified=ref.state == "accepted",
+            river_min_q_m3s=None,
+        )
     if local_preview:
         hydrology_section["source"] = "local-preview"
     land_use_area: dict[str, float] = defaultdict(float)
@@ -2318,6 +2400,7 @@ def build_city_plan(
     style_name: str = "voronoi",
     seed: int = 42,
     tier_id: str = "30m",
+    window: str | None = None,
     planet_id: str | None = None,
     world: str | None = None,
     river_min_q_m3s: float | None = DEFAULT_CITY_RIVER_MIN_Q_M3S,
@@ -2335,21 +2418,34 @@ def build_city_plan(
     """A coarse parent cannot establish street-scale shoreline or bridge clearances."""
     style = get_style(style_name)
     site = settlement.get("site") or {}
-    if not local_preview:
-        raise ValueError(
-            "City planning requires jointly accepted 30m terrain and water; "
-            "the root is too coarse. Use --local-preview for a non-authoritative study."
+    if window is not None:
+        from .joint import city_window_inputs
+
+        if tier_id != "30m" or (planet_id and planet_id != planet_dir.name):
+            raise ValueError("City window must match the planet and the 30m tier")
+        frame, chyd = city_window_inputs(
+            planet_dir,
+            window,
+            local_preview=local_preview,
+            clearance_margin_m=style.river_clearance_margin_m,
         )
-    ref = tile_ref_for_site(planet_dir, float(site["lat"]), float(site["lon"]), tier_id=tier_id)
-    frame = TileFrame.load(ref)
-    temp_c, precip_mm = sample_tile_climate(planet_dir, ref)
-    chyd = compute_city_hydrology(
-        frame,
-        temp_c=temp_c,
-        precip_mm=precip_mm,
-        river_min_q_m3s=river_min_q_m3s,
-        clearance_margin_m=style.river_clearance_margin_m,
-    )
+        temp_c = precip_mm = None
+    else:
+        if not local_preview:
+            raise ValueError(
+                "City planning requires jointly accepted 30m terrain and water; "
+                "pass --window with its SHA-256 or use --local-preview for a legacy study."
+            )
+        ref = tile_ref_for_site(planet_dir, float(site["lat"]), float(site["lon"]), tier_id=tier_id)
+        frame = TileFrame.load(ref)
+        temp_c, precip_mm = sample_tile_climate(planet_dir, ref)
+        chyd = compute_city_hydrology(
+            frame,
+            temp_c=temp_c,
+            precip_mm=precip_mm,
+            river_min_q_m3s=river_min_q_m3s,
+            clearance_margin_m=style.river_clearance_margin_m,
+        )
     surface = SmoothElevation(frame)
     return generate_city_plan(
         frame,

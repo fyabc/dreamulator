@@ -31,6 +31,11 @@ def _river_packet(lines: np.ndarray, flow: np.ndarray, regime: np.ndarray) -> di
     }
 
 
+def window_side(span_km: float, spacing: float) -> int:
+    """Shared sample count for the long side of a projected region."""
+    return min(1024, max(256, math.ceil(span_km * 1000 / spacing)))
+
+
 def region_sheet(payload: bytes, digest: str, *, flight: MapManager | None = None) -> bytes:
     """Project one verified cut. Never enumerate or extend coverage from neighbouring tiles."""
     if hashlib.sha256(payload).hexdigest() != digest:
@@ -40,7 +45,7 @@ def region_sheet(payload: bytes, digest: str, *, flight: MapManager | None = Non
     view = data["view"]
     w, h = view["span_km"], view["span_km_y"]
     spacing = spacing_m(data)
-    side = min(1024, max(256, math.ceil(max(w, h) * 1000 / spacing)))
+    side = window_side(max(w, h), spacing)
     width, height = (max(1, round(side * span / max(w, h))) for span in (w, h))
     fields = project_view(data, width, height)
     mask = np.select([fields["ocean"], fields["lakes"]], [1, 2], default=0)

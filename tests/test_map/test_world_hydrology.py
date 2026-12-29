@@ -386,6 +386,79 @@ def cube_store(planet: Path) -> TerrainPyramid:
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
 
 
+def test_featured_cube_release(
+    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    import shutil
+    from pathlib import Path
+
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.models import Terrain720m
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts/release"))
+    featured = importlib.import_module("featured_windows")
+    export = importlib.import_module("export_static")
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE)
+    pair = CubePair.build(terrain, window_tiles(terrain.grid, "30m", 0, -45, 0.5))
+    digest, extra, unselected = [
+        cube_store.export_view(
+            0,
+            -45,
+            span,
+            tier="30m",
+            output=tmp_path / "view.json",
+            publish=True,
+            pair=pair.revision,
+        )
+        for span in (0.5, 0.45, 0.4)
+    ]
+    pins = {digest: (cube_store.revision, pair.revision)}
+    restored = tmp_path / "restored"
+    planet = restored / "maps/test"
+    shutil.copytree(cube_store.planet, planet, ignore=shutil.ignore_patterns("refinement"))
+    bundle = planet / featured.DIRECTORY
+    with pytest.raises(ValueError, match="Missing featured"):
+        featured.read_bundle(planet, pins)
+    for key, body in featured.package_assets(
+        MapManager(tmp_path), cube_store.planet, pins, {digest, extra}
+    ):
+        target = bundle / key
+        target.parent.mkdir(exist_ok=True, parents=True)
+        assert not target.exists()
+        target.write_bytes(body)
+    assert len(list((bundle / "overview").glob("*"))) == 1
+    assert not (bundle / f"windows/{unselected}.json").exists()
+    out = tmp_path / "site"
+    (out / "ground").mkdir(parents=True)
+    stale = out / f"ground/{unselected}.30m.msgpack"
+    stale.write_bytes(b"old")
+    assert export._export_region_assets(MapManager(restored), "test", out, release=True, pins=pins)
+    index = (out / "windows/index.json").read_bytes()
+    assert set(json.loads(index)["windows"]) == {digest, extra}
+    assert not stale.exists()
+    assert len(list((out / "ground").glob("*"))) == 6
+    assert (out / f"flights/{digest}.msgpack").is_file()
+    assert not (out / "manifest.json").exists()
+    with pytest.raises(ValueError, match="manifest"):
+        featured.read_bundle(planet, {unselected: pins[digest]})
+    with pytest.raises(ValueError, match="strict"):
+        featured.read_bundle(planet, {digest: (cube_store.revision, "f" * 64)})
+    truth = planet / "terrain/truth.json"
+    original = truth.read_bytes()
+    truth.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="manifest"):
+        featured.read_bundle(planet, pins)
+    truth.write_bytes(original)
+    (bundle / f"flights/{digest}.msgpack").write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="Corrupt"):
+        export._export_region_assets(MapManager(restored), "test", out, release=True, pins=pins)
+    assert (out / "windows/index.json").read_bytes() == index
+
+
 def test_cube_sparse_refinement_conserves_rotated_seam_and_corner(
     cube_store: TerrainPyramid,
 ) -> None:
@@ -553,6 +626,60 @@ def test_cube_cli_window_extends_and_exports_with_identical_footprint(
     view = cube_store.around(0, -45, 0.5, tier="30m", pair=refined.output.strip())
     assert view["tier"] == "30m" and view["fallback"] is None
     assert len(view["tiles"]) >= 2
+
+
+@pytest.mark.parametrize("display", [False, True])
+def test_city_reads_pinned_cube_window(
+    cube_store: TerrainPyramid, tmp_path: Path, display: bool
+) -> None:
+    from dreamulator.city.frame import WindowRef
+    from dreamulator.city.joint import city_window_inputs
+    from dreamulator.city.plan import build_city_plan
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.models import Terrain720m, WaterMode
+
+    mode = WaterMode.DISPLAY if display else WaterMode.STRICT
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=mode)
+    lon = -136 if display else -45
+    span = 2 if display else 0.5
+    tiles = window_tiles(terrain.grid, "30m", 0, lon, span)
+    pair = CubePair.build(terrain, tiles)
+    output = tmp_path / "city.json"
+    digest = cube_store.export_view(
+        0, lon, span, tier="30m", output=output, publish=True, pair=pair.revision
+    )
+    planet = cube_store.planet
+    if display:
+        with pytest.raises(ValueError, match="Display water"):
+            build_city_plan(planet, {}, window=digest)
+    frame, water = city_window_inputs(planet, digest, local_preview=display, clearance_margin_m=20)
+    assert isinstance(frame.ref, WindowRef)
+    assert frame.ref.pair == pair.revision and frame.ref.parent == cube_store.revision
+    assert frame.tile_sha256 == digest
+    assert frame.ref.state == ("display" if display else "accepted")
+    np.testing.assert_allclose(frame.px_to_latlon(*frame.latlon_to_px(0, lon)), (0, lon), atol=1e-8)
+    raster = project_view(json.loads(output.read_bytes()), frame.width, frame.height)
+    np.testing.assert_array_equal(frame.elevation_m, raster["elevation_m"])
+    np.testing.assert_array_equal(water.discharge_m3s, raster["discharge_m3s"])
+    np.testing.assert_array_equal(water.ocean_mask(frame), raster["ocean"])
+    np.testing.assert_array_equal(water.region.lakes, raster["lakes"])
+    np.testing.assert_array_equal(water.region.channels, raster["channels"])
+    settlement = {
+        "id": "civ/settlement/example",
+        "tier": "city",
+        "population": 10000,
+        "site": {"lat": 10, "lon": lon},
+    }
+    with pytest.raises(ValueError, match="outside"):
+        build_city_plan(planet, settlement, window=digest, local_preview=display)
+    coarse = cube_store.export_view(0, lon, span, tier="truth", output=output, publish=True)
+    with pytest.raises(ValueError, match="30m"):
+        build_city_plan(planet, settlement, window=coarse, local_preview=True)
+    (cube_store.directory / "windows" / f"{digest}.json").write_bytes(output.read_bytes())
+    with pytest.raises(ValueError, match="Corrupt registered window"):
+        build_city_plan(planet, settlement, window=digest, local_preview=True)
 
 
 def test_cube_returns_are_not_new_imports_and_update_external_flow() -> None:

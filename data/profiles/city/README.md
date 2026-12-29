@@ -1,7 +1,7 @@
 # 城市生成 Profile
 
 `city build` 的城市生成配置。生成参数写在 YAML profile 中。命令行需要世界名、聚落 ID 和 `--profile`。
-正式规划需要联合验收的 30 米地形与河网。当前请用 `--local-preview` 在已有细化瓦片上试绘。城市出图的样式配置另见 `data/profiles/render/city/`。
+正式规划需要联合验收的 30 米地形与河网。在命令行用 `--window` 指定已登记的窗口摘要。使用展示水文时还须加 `--local-preview`。城市出图的样式配置另见 `data/profiles/render/city/`。
 
 ## 目录与查找
 
@@ -30,7 +30,7 @@ park_share: 0.08          # 公园绿地占可建设池目标（0–1，按覆�
 plaza_share: 0.012        # 广场占可建设池目标（0–1，中心多街块 + 区级分散）
 municipal_share: 0.02     # 市政设施占可建设池目标（0–1，外圈分散）
 tier_id: 30m              # 细化瓦片档位
-river_min_q_m3s: 0.5      # 城市溪流门限（m³/s）
+river_min_q_m3s: 0.5      # 仅用于旧瓦片局部预览的溪流门限（m³/s）
 planet: null              # 可选：目标行星 ID；空则取首个行星
 branch: null              # 可选：分支名
 data_dir: null            # 可选：世界数据目录（相对 profile 解析）

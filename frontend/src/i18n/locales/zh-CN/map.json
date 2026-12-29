@@ -52,6 +52,7 @@
     "contextLoading": "正在加载周边地形…",
     "contextRetry": "周边地形加载失败 · 重试",
     "flightEdge": "地形过渡区 · 无局地水文",
+    "cityUnavailable": "城市资料缺失或版本不符，已隐藏街区 · 查看区域图",
     "flightFailed": "区域成果不可用 · 查看图源",
     "widthEstimate": "估算河宽 {{width}} 米",
     "title": "区域地图",

@@ -704,34 +704,45 @@ def _monthly_fields(path: Path | None) -> list[str] | None:
     return sorted(fields)
 
 
-def _export_region_context(
-    manager: MapManager, planet: str, directory: Path, windows: dict[str, bytes]
-) -> None:
-    """Export each band separately and share one overview across the root's windows."""
-    from dreamulator.map.cube_snapshot import TIERS
-    from dreamulator.map.region_sheet import has_ground, region_ground, region_overview
+def _export_region_assets(
+    manager: MapManager,
+    planet: str,
+    directory: Path,
+    *,
+    release: bool,
+    pins: dict[str, tuple[str, str]],
+) -> bool:
+    """Install complete sheets first. Update the window index last and drop stale LODs."""
+    from featured_windows import DIRECTORY, products, read_bundle
 
-    keep = set()
-    for key, payload in windows.items():
-        if key == "windows/index.json":
-            continue
-        data = json.loads(payload)
-        if not has_ground(data):
-            continue
-        digest = Path(key).stem
-        parent = data["parent"]
-        overview = directory / "overview" / f"{parent}.msgpack"
-        if overview not in keep:
-            _write_map_bytes(region_overview(manager, planet, parent), overview, None)
-            keep.add(overview)
-        for tier in TIERS[1 : TIERS.index(data["tier"]) + 1]:
-            target = directory / "ground" / f"{digest}.{tier}.msgpack"
-            _write_map_bytes(region_ground(manager, payload, digest, tier=tier), target, None)
-            keep.add(target)
-    for folder in ("ground", "overview"):
+    from dreamulator.map.published_terrain import published_windows
+
+    scope = manager.world_dir
+    if manager.branch:
+        scope = scope / "branches" / manager.branch
+    source = scope / "maps" / planet
+    written: set[str] = set()
+    if release or ((source / DIRECTORY).is_dir() and not (source / "refinement").exists()):
+        windows, files = read_bundle(source, pins)
+        for name, path in files.items():
+            _write_map_copy(path, directory / name, None)
+            written.add(name)
+    else:
+        windows = published_windows(manager, planet)
+        for key, payload in windows.items():
+            if key == "windows/index.json":
+                continue
+            digest = Path(key).stem
+            for name, body in products(
+                manager, planet, digest, payload, json.loads(payload), written
+            ):
+                _write_map_bytes(body, directory / name, None)
+    _export_water_windows(directory / "windows", windows)
+    for folder in ("ground", "overview", "sheets", "flights"):
         for path in (directory / folder).glob("*.msgpack"):
-            if path not in keep:
+            if f"{folder}/{path.name}" not in written:
                 path.unlink()
+    return bool(windows)
 
 
 def _export_map_data(
@@ -743,6 +754,7 @@ def _export_map_data(
     has_network: bool = False,
     has_shipping: bool = False,
     has_naming_regions: bool = False,
+    release: bool = False,
 ) -> list[str]:
     """Export map data for a world or branch.
 
@@ -776,13 +788,19 @@ def _export_map_data(
     from dreamulator.map.published_terrain import (
         PYRAMID_DIRECTORY,
         published_terrain,
-        published_windows,
     )
     from dreamulator.map.td_world_source import native_terrain_key, write_native_terrain
     from dreamulator.map.terrain_preview import published_preview
 
     manager = MapManager(world_dir, branch)
     planets_with_maps = manager.list_planets_with_maps()
+    pins = {}
+    if release:
+        from featured_windows import city_pins
+
+        pins = city_pins(world_dir / "branches" / branch if branch else world_dir)
+        if pins.keys() - set(planets_with_maps):
+            raise ValueError("Missing map for a featured city")
     # Branch files omitted because they equal the root copy, as
     # ``<planet>/<filename>``.  Written to maps/shared.json so the static
     # client fetches the root file directly (no 404 round trip).
@@ -958,7 +976,7 @@ def _export_map_data(
                         _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
                         meta["cloud_atlas"] = atlas_metadata()
                 terrain_dir = planet_out / PYRAMID_DIRECTORY
-                terrain = published_terrain(manager, planet_id)
+                terrain = None if release else published_terrain(manager, planet_id)
                 if terrain is not None:
                     for asset in terrain.assets:
                         _write_map_copy(terrain.root / asset, terrain_dir / asset, None)
@@ -967,33 +985,15 @@ def _export_map_data(
                 else:
                     (terrain_dir / "native.json").unlink(missing_ok=True)
                     shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
-                windows = published_windows(manager, planet_id)
-                _export_region_context(manager, planet_id, terrain_dir, windows)
-                if windows:
-                    from dreamulator.map.region_sheet import region_sheet
-
-                    for digest in json.loads(windows["windows/index.json"])["windows"]:
-                        payload = windows[f"windows/{digest}.json"]
-                        _write_map_bytes(
-                            region_sheet(payload, digest),
-                            terrain_dir / "sheets" / f"{digest}.msgpack",
-                            None,
-                        )
-                        _write_map_bytes(
-                            region_sheet(windows[f"windows/{digest}.json"], digest, flight=manager),
-                            terrain_dir / "flights" / f"{digest}.msgpack",
-                            None,
-                        )
+                if _export_region_assets(
+                    manager, planet_id, terrain_dir, release=release, pins=pins.pop(planet_id, {})
+                ):
                     meta["region_sheets"] = True
                     meta["flight_sheets"] = True
-                _export_water_windows(terrain_dir / "windows", windows)
-                for folder in ("sheets", "flights"):
-                    for sheet in (terrain_dir / folder).glob("*.msgpack"):
-                        if f"windows/{sheet.stem}.json" not in windows:
-                            sheet.unlink()
                 shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
-                for asset, path in published_preview(manager, planet_id).items():
-                    _write_map_copy(path, terrain_dir / asset, None)
+                if not release:
+                    for asset, path in published_preview(manager, planet_id).items():
+                        _write_map_copy(path, terrain_dir / asset, None)
                 for empty in (terrain_dir / "windows", terrain_dir):
                     if empty.is_dir() and not any(empty.iterdir()):
                         empty.rmdir()
@@ -1073,6 +1073,8 @@ def _export_map_data(
     # Write maps index (always, even when empty — the frontend's branch→root
     # fallback requests this path and a missing file is pure 404 noise)
     maps_out_dir.mkdir(parents=True, exist_ok=True)
+    if pins:
+        raise ValueError(f"Missing map metadata for featured cities: {sorted(pins)}")
     with maps_out_dir.joinpath("maps.json").open("w", encoding="utf-8") as f:
         json.dump(planets_with_maps, f, ensure_ascii=False)
 
@@ -1308,6 +1310,11 @@ def main() -> None:
         default=None,
         help="Specific worlds to export (default: all)",
     )
+    parser.add_argument(
+        "--release",
+        action="store_true",
+        help="Use only packaged featured windows and require every city pin to resolve.",
+    )
     args = parser.parse_args()
 
     import os
@@ -1386,6 +1393,7 @@ def main() -> None:
         map_planets = _export_map_data(
             world_dir,
             maps_out_dir,
+            release=args.release,
             has_shipping=bool((data.get("shipping") or {}).get("routes")),
             has_network=bool(data.get("roads") and data.get("districts")),
             has_naming_regions=bool(
@@ -1430,6 +1438,7 @@ def main() -> None:
                 branch_map_planets = _export_map_data(
                     world_dir,
                     branch_maps_out,
+                    release=args.release,
                     branch=branch_name,
                     root_maps_out=maps_out_dir,
                     has_shipping=bool((branch_data.get("shipping") or {}).get("routes")),

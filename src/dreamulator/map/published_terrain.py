@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
     from dreamulator.map.manager import MapManager
 
+    from .terrain_pyramid import TerrainPyramid
+
 PYRAMID_DIRECTORY = "terrain-pyramid"
 SCHEMA = "dreamulator-terrain-native-authority-v1"
 ASSET_NAME = re.compile(r"assets/([a-f0-9]{64})\.(?:f32|json)")
@@ -49,6 +51,41 @@ def region_candidates(manager: MapManager, planet: str) -> dict[str, Any] | None
     return None
 
 
+def verified_window(
+    store: TerrainPyramid, planet: str, digest: str
+) -> tuple[bytes, dict[str, Any]]:
+    """Reconstruct the pinned view from the current pair before trusting its contents."""
+    from .terrain_pyramid import _encode
+    from .water_snapshot import CUBE_SCHEMA, SCHEMA
+
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("Expected a full window SHA-256")
+    payload = (store.directory / "windows" / f"{digest}.json").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise ValueError("Corrupt registered window")
+    data = json.loads(payload)
+    if (
+        data["schema"] not in {SCHEMA, CUBE_SCHEMA}
+        or data["parent"] != store.revision
+        or data["planet"] != planet
+        or data["state"] not in {"accepted", "display"}
+        or not isinstance(data["river_sections"], list)
+        or not data["tiles"]
+        or _encode(
+            store.around(
+                **data["view"],
+                tier=data["requested_tier"],
+                review=data.get("rejection", {}).get("revision"),
+                pair=data.get("pair"),
+                allow_fallback=bool(data.get("fallback")),
+            )
+        )
+        != payload
+    ):
+        raise ValueError("Window does not match the current terrain and water pair")
+    return payload, data
+
+
 def published_windows(
     manager: MapManager, planet: str, *, asset: str | None = None
 ) -> dict[str, bytes]:
@@ -65,8 +102,7 @@ def published_windows(
         return {}
     if not (root / "current").is_file():
         return {}
-    from .terrain_pyramid import TerrainPyramid, _encode
-    from .water_snapshot import CUBE_SCHEMA, SCHEMA
+    from .terrain_pyramid import TerrainPyramid
 
     try:
         revision = (root / "current").read_text(encoding="utf-8").strip()
@@ -82,30 +118,8 @@ def published_windows(
     )
     for path in paths:
         try:
-            payload = path.read_bytes()
-            digest = hashlib.sha256(payload).hexdigest()
-            if path.stem != digest:
-                continue
-            data = json.loads(payload)
-            if (
-                data["schema"] not in {SCHEMA, CUBE_SCHEMA}
-                or data["parent"] != store.revision
-                or data["planet"] != planet
-                or data["state"] not in {"accepted", "display"}
-                or not isinstance(data["river_sections"], list)
-                or not data["tiles"]
-                or _encode(
-                    store.around(
-                        **data["view"],
-                        tier=data["requested_tier"],
-                        review=data.get("rejection", {}).get("revision"),
-                        pair=data.get("pair"),
-                        allow_fallback=bool(data.get("fallback")),
-                    )
-                )
-                != payload
-            ):
-                continue
+            digest = path.stem
+            payload, data = verified_window(store, planet, digest)
             records[digest] = record(data, len(payload))
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue

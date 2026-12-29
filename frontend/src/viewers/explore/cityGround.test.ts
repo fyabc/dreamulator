@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { solarDayFraction, buildingFoundation, filterCityScatter, type CityOccupancy } from './cityGround'
+import type { CityPlan } from '../../api/city'
+import { cityWalkHeading, cityOrbit, solarDayFraction, buildingFoundation, filterCityScatter, type CityOccupancy } from './cityGround'
 import { VEGETATION_STRIDE } from './exploreTileProtocol'
 
 const deg = Math.PI / 180
@@ -53,4 +54,35 @@ it('keeps the tower clock on the local solar meridian across the date line', () 
   expect(solarDayFraction(-180, 1, 0)).toBe(0)
   expect(solarDayFraction(180, 1, 0)).toBe(0)
   expect(solarDayFraction(42, 0, 0)).toBe(0.5)
+})
+
+it('frames off-centre blocks in wide and narrow views without fitting distant villages', () => {
+  const plan = {
+    blocks: [{ polygon: [[-100, -200], [700, -200], [700, 400], [-100, 400]] }],
+    villages: [{ center: [8000, 6000] }],
+  } as CityPlan
+  const angle = Math.PI / 3
+  for (const aspect of [0.5, 1, 2]) {
+    const pose = cityOrbit(plan, aspect, angle, angle)
+    expect(pose.east).toBe(300)
+    const aim = pose.north + pose.aboveGround / Math.tan(angle)
+    const project = (north: number) => (north - aim) * Math.sin(angle) /
+      (pose.aboveGround / Math.sin(angle) + (north - aim) * Math.cos(angle))
+    expect(project(448)).toBeCloseTo(-project(-248))
+    const near = pose.aboveGround / Math.sin(angle) - 300 * Math.cos(angle)
+    expect(near * Math.tan(angle / 2) * Math.min(1, aspect)).toBeGreaterThan(400)
+    expect(near * Math.tan(angle / 2) / Math.max(1, aspect)).toBeGreaterThan(300 * Math.sin(angle))
+    expect(pose.aboveGround).toBeLessThan(2000)
+  }
+})
+
+it('faces two-sided frontage instead of the longer empty exit', () => {
+  const plan = {
+    streets: { lines: [
+      { class: 'main', points: [[0, 0], [0, 400]], width_m: 10 },
+      { class: 'main', points: [[0, 0], [5, 0], [100, 0]], width_m: 10 },
+    ] },
+    buildings: [{ footprint: [[25, 9]] }, { footprint: [[30, -8]] }],
+  } as CityPlan
+  expect(cityWalkHeading(plan)).toBeCloseTo(Math.PI / 2)
 })
