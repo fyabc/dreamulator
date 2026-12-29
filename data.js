@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798571090057,
+  "lastUpdate": 1798583828667,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2372,6 +2372,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0009806360325842478",
             "extra": "mean: 103.54196180000201 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "6fd8d88accf837a0ce0cd19996aea5e832f51c4b",
+          "message": "fix(release): 校验地球观测来源并在打包前复核正式城市的选址水文",
+          "timestamp": "2026-12-30T06:36:20+08:00",
+          "tree_id": "488b7bf97e88959f338b99873bc0ccfce9cea7ab",
+          "url": "https://github.com/fyabc/dreamulator/commit/6fd8d88accf837a0ce0cd19996aea5e832f51c4b"
+        },
+        "date": 1798583827802,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.109801065948063,
+            "unit": "iter/sec",
+            "range": "stddev: 0.23380280446834611",
+            "extra": "mean: 321.5639775000003 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6567560321588357,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9562085271483505",
+            "extra": "mean: 603.5891709999994 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 54.45695545799657,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0003078300091978456",
+            "extra": "mean: 18.363127200001372 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 9.135400067168737,
+            "unit": "iter/sec",
+            "range": "stddev: 0.004382403927299949",
+            "extra": "mean: 109.46428100000247 msec\nrounds: 5"
           }
         ]
       }
