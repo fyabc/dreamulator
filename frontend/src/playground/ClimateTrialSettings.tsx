@@ -1,3 +1,4 @@
+import { surfaceKeys } from '../eps/surfaceSettings'
 import { useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PlanetEditorLink, WorldParameterSection } from '../components/world/worldParameterWorkspace'
@@ -25,11 +26,11 @@ export function ClimateTrialSettings({ children, onReset, locked }: {
 }
 
 export function TrialSettingGroup({ name, children }: {
-  name: 'model' | 'planet' | 'star' | 'orbit' | 'atmosphere'
+  name: 'model' | 'planet' | 'star' | 'orbit' | 'atmosphere' | 'surface' | 'advancedSurface'
   children: ReactNode
 }) {
   const { t } = useTranslation('playground')
-  return <details open className="group border-t border-space-border">
+  return <details open={name !== 'advancedSurface'} className="group border-t border-space-border">
     <summary className="atlas-parameter-heading flex min-h-6 cursor-pointer list-none items-center gap-1.5 text-gray-100 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan max-md:min-h-7">
       <AtlasIcon name="chevronDown" className="size-3 shrink-0 -rotate-90 group-open:rotate-0" />
       {t(`workspace.trialGroups.${name}`)}
@@ -42,6 +43,7 @@ interface TrialFieldSync {
   editor: PlanetEditorLink | null
   overrides: TrialOverrides
   gasOverrides?: Record<string, number>
+  invalidSurface?: boolean
   invalidMix?: boolean
   resetMix?: () => void
   baseline: ReturnType<typeof trialBaseline>
@@ -58,6 +60,7 @@ export function TrialParameterFields<Key extends keyof EpsTrialValues>({ fields,
 }) {
   const { t } = useTranslation('playground')
   const air = fields.some(field => field.key === 'co2Ppm')
+  const surface = fields.some(field => surfaceKeys.some(key => key === field.key))
   const extra = air && sync?.gasOverrides
   const transfer = sync && trialTransfer(sync.editor, fields, sync.overrides, air ? sync.gasOverrides : undefined)
   const groupOverrides = fields.filter(field => sync?.overrides[field.key] !== undefined)
@@ -75,7 +78,8 @@ export function TrialParameterFields<Key extends keyof EpsTrialValues>({ fields,
     const help = t(`workspace.trialFieldHelp.${key}`, { defaultValue: '' })
     return <div key={key} data-trial-parameter={key} data-trial-only={status === 'trialOnly' || undefined}>
       <label className="flex items-center justify-between gap-2 font-medium text-gray-300">
-        <span title={help || undefined} data-parameter-label-modified={modified || undefined}>{label}</span>
+        <span title={help || undefined} data-parameter-label-modified={modified || undefined}>{surface
+          ? <HoverHelp textTrigger above="auto" label={label}>{help}</HoverHelp> : label}</span>
         <input type="number" required step="any" min={min} max={max}
           title={help || undefined}
           aria-invalid={!validTrialField(value, field)}
@@ -106,7 +110,7 @@ export function TrialParameterFields<Key extends keyof EpsTrialValues>({ fields,
       {(extra || groupOverrides.length > 1) && <button type="button" className="atlas-tool-button atlas-lab-button"
         onClick={() => { sync.reset(groupOverrides.map(field => field.key)); if (air) sync.resetMix?.() }}>{t('workspace.sync.resetGroup')}</button>}
       {transfer && <button type="button" className="atlas-tool-button atlas-lab-button text-neon-cyan"
-        disabled={!transfer.valid || !sync.editor?.apply || (air && sync.invalidMix)} onClick={() => {
+        disabled={!transfer.valid || !sync.editor?.apply || (air && sync.invalidMix) || (surface && sync.invalidSurface)} onClick={() => {
           if (!sync.editor?.apply || !transfer.valid) return
           sync.editor.apply(transfer.changes)
           sync.reset(transfer.keys)

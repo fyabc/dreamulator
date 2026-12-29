@@ -95,6 +95,9 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         f"maps/{PLANET}/map.yaml",
         original_path,
     }
+    eps_path = "layers/climate/input/eps.yaml"
+    if (staged / eps_path).is_file():
+        expected.add(eps_path)
     naming_path = "layers/civilization/input/settlement_config.yaml"
     if "naming" in manifest or "civilization_level" in manifest:
         expected.add(naming_path)
@@ -121,6 +124,10 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
     }:
         if (staged / path).stat().st_size > 8192:
             raise ValueError("World creation metadata is too large")
+    if eps_path in expected:
+        from dreamulator.parameter_lab import eps_surface_values
+
+        eps_surface_values(staged, None, PLANET)
     if original.stat().st_size > 32 * 1024**2:
         raise ValueError("Original heightmap is too large")
     try:

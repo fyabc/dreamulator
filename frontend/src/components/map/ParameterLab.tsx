@@ -1,3 +1,5 @@
+import { epsPath, orderedAlbedos, surfaceFromParameters } from '../../eps/surfaceSettings'
+import { epsSpecs } from '../../api/parameterRegistry'
 import { useCallback, useLayoutEffect, useEffect, useId, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -60,7 +62,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | string | null>; revision: string | null }>(storageKey))
   const [draft, setDraft] = useState<ParameterDraft>(() =>
     Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [
-      browser && !key.startsWith('planet.') ? 'planet.' + key : key, typeof value === 'string' ? parseParameterInput(value) : value ?? null,
+      browser && !key.includes('.') ? 'planet.' + key : key, typeof value === 'string' ? parseParameterInput(value) : value ?? null,
     ])))
   const [message, setMessage] = useState<string | null>(null)
   const [savedState, setSavedState] = useState<ParameterLabState | null>(null)
@@ -85,10 +87,12 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const fields = state?.parameters.filter(parameter => parameter.group === section) ?? []
   const pressure = fields.find(field => field.id === 'planet.surface_pressure_atm')
   const atm = pressure && parameterDraftValue(pressure, draft)
-  const source = fields.find(field => field.source)?.source
-  const sourceFields = fields.flatMap(parameter => {
-    const spec = parameterRegistry.find(entry => entry.id === parameter.id)
-    if (!spec || parameter.value === null || parameter.source !== source) return []
+  const surfaceFields = fields.filter(field => field.id.startsWith('eps.'))
+  const epsSource = surfaceFields[0]?.source ?? epsPath
+  const source = fields.find(field => field.source && !field.id.startsWith('eps.'))?.source
+  const sourceFields = (file: string) => fields.flatMap(parameter => {
+    const spec = [...parameterRegistry, ...epsSpecs].find(entry => entry.id === parameter.id)
+    if (!spec || parameter.value === null || (parameter.source ?? spec.storage.file) !== file) return []
     return [{ id: parameter.id, label: parameterText(parameter.id, 'label'),
       path: spec.storage.path.map(part => part === '*' ? 0 : part),
       value: parameterDraftValue(parameter, draft), editable: !state?.read_only && parameter.editable,
@@ -108,13 +112,15 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const emptyHere = errorsHere.includes('empty')
   const rangeHere = errorsHere.includes('range')
   const invalidGas = !!gases && !closed(gases) && changedParameters.some(p => gasIds.has(p.id))
-  const validHere = !isDraftInvalid(changedHere, draft) && !(section === 'climate' && invalidGas)
+  const invalidSurface = changedParameters.some(p => p.id.startsWith('eps.')) &&
+    !orderedAlbedos(surfaceFromParameters(state?.parameters ?? [], draft))
+  const validHere = !isDraftInvalid(changedHere, draft) && !(section === 'climate' && (invalidGas || invalidSurface))
   const requiresFork = changedHere.some(parameter => parameterStatus(parameter) === 'fork')
   const staleDraft = isStaleDraft(state, draft, baseRevision)
   const canWrite = changedHere.length > 0 && validHere && !requiresFork && !state?.read_only && !staleDraft
   useReportParameterDraft('astronomy', state && changed ? {
     kind: browser ? 'browser-planet' : 'world', planet: state.planet ?? undefined, storageKey, revision: baseRevision ?? state.revision,
-    valid: !invalidGas && !isDraftInvalid(changedParameters, draft) && !state.read_only && !staleDraft &&
+    valid: !invalidGas && !invalidSurface && !isDraftInvalid(changedParameters, draft) && !state.read_only && !staleDraft &&
       (baseRevision === null || baseRevision === state.revision),
     changes: changedParameters.map(parameter => {
       const value = parameterDraftValue(parameter, draft)
@@ -128,8 +134,9 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     const remaining = remainingDraft(state, draft, updated)
     setDraft(remaining)
     setBaseRevision(Object.keys(remaining).length > 0 ? next.revision : null)
-    setSavedState(next)
-    setMessage(t(browser ? 'worlds:parameters.saved' : 'parameterLab.saved'))
+    const onlySurface = Object.keys(updated).every(id => id.startsWith('eps.'))
+    setSavedState(onlySurface ? null : next)
+    setMessage(t(onlySurface ? 'epsSurface.saved' : browser ? 'worlds:parameters.saved' : 'parameterLab.saved'))
     queryClient.setQueryData(labKey(world, next.branch, planet), next)
     if (browser) void queryClient.invalidateQueries({ queryKey: projectKey(world) })
     if (!browser) void queryClient.invalidateQueries({ queryKey: ['parameterLab', world, next.branch] })
@@ -158,7 +165,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
       ? t('parameterLab.error', { message: save.error instanceof Error ? save.error.message : String(save.error) })
       : null
   const busy = locked || query.isPending || save.isPending
-  const affected = [...new Set(changedHere.flatMap(parameter => parameter.consumers))]
+  const affected = [...new Set(changedHere.flatMap(parameter => parameter.id.startsWith('eps.') ? [] : parameter.consumers))]
     .sort((a, b) => LAYER_ORDER.indexOf(a) - LAYER_ORDER.indexOf(b))
 
   const registerEditor = useWorldParameterWorkspace()?.registerEditor
@@ -198,6 +205,62 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     save.mutate(values)
   }
 
+  const renderFields = (items: typeof fields) => (
+    <div className="atlas-parameter-group empty:hidden">
+      {items.map(parameter => {
+        const status = parameterStatus(parameter)
+        const value = parameterDraftValue(parameter, draft)
+        const modified = isParameterModified(parameter, draft)
+        const blocked = !isParameterDraftable(parameter)
+        const error = modified ? parameterDraftError(parameter, value) : null
+        const label = parameterText(parameter.id, 'label')
+        const help = parameterText(parameter.id, 'help')
+        const badge = status === 'fork' ? t('parameterLab.forkBadge')
+          : status === 'inherited' ? t('parameterLab.inheritedBadge')
+            : status === 'missing' ? t('parameterLab.notSet') : null
+        const badgeClass = status === 'fork' ? 'text-amber-200'
+          : status === 'inherited' ? 'text-sky-200' : 'text-gray-400'
+        const restriction = status === 'inherited' ? t('parameterLab.inheritedHelp')
+          : status === 'missing' ? t('parameterLab.missingHelp') : undefined
+        const id = `${formId}-${parameter.id}`
+        const carbon = parameter.id === carbonId
+        const display = carbon && value !== null ? toPpm(value) : value
+        const unit = carbon ? 'ppm' : parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit') : parameter.unit
+        return <div key={parameter.id} data-parameter-id={parameter.id} data-parameter-status={status}>
+          <ParameterRow id={id} label={label} help={help} restriction={restriction} modified={modified}
+            badge={badge && <span className={`block text-xs ${badgeClass}`}>{badge}</span>}
+            unit={unit || undefined}>
+            <input id={id} type="number" step="any" disabled={blocked}
+              aria-describedby={`${id}-help`}
+              aria-invalid={(modified && error !== null) || undefined}
+              data-parameter-modified={modified || undefined}
+              placeholder={status === 'missing' ? '—' : undefined}
+              value={display === null || !Number.isFinite(display) ? '' : display}
+              onChange={event => {
+                const entered = parseParameterInput(event.target.value)
+                changeValues({ [parameter.id]: carbon && entered !== null ? entered / 1e6 : entered })
+              }}
+              className="atlas-field w-24 max-w-full text-right font-mono" />
+          </ParameterRow>
+          {carbon && value !== null && !error && <p className="pb-2 text-xs leading-relaxed text-neon-cyan">
+            {atm != null && Number.isFinite(atm) && atm > 0 && <span className="me-3">
+              {t('parameterLab.partialPressure', { value: Number((atm * atmospherePa * value).toPrecision(5)) })}
+            </span>}
+            {!blocked && budget != null && parameter.range?.maximum != null && t('parameterLab.balance', {
+              value: Number(((parameter.range.maximum - value) * 100).toFixed(6)),
+            })}
+          </p>}
+          {carbon && value === null && !modified && !blocked &&
+            <p className="pb-2 text-xs text-amber-200">{t('parameterLab.unspecifiedCO2')}</p>}
+          {carbon && parameter.reason === 'no_nitrogen' && <p className="pb-2 text-xs text-amber-200">{t('parameterLab.noNitrogen')}</p>}
+          {carbon && error === 'range' && <p className="pb-2 text-xs text-red-300">{t('parameterLab.carbonRange', {
+            max: Number(((parameter.range?.maximum ?? 1) * 1e6).toFixed(4)),
+          })}</p>}
+        </div>
+      })}
+    </div>
+  )
+
   return (
     <div className="atlas-parameter-text space-y-3">
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
@@ -227,59 +290,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
             </span>
           </legend>
           {!fields.length && <p className="text-space-muted">{t('parameterLab.unavailable')}</p>}
-          <div className="atlas-parameter-group empty:hidden">
-            {fields.filter(field => !gasIds.has(field.id) || field.id === carbonId).map(parameter => {
-              const status = parameterStatus(parameter)
-              const value = parameterDraftValue(parameter, draft)
-              const modified = isParameterModified(parameter, draft)
-              const blocked = !isParameterDraftable(parameter)
-              const error = modified ? parameterDraftError(parameter, value) : null
-              const label = parameterText(parameter.id, 'label')
-              const help = parameterText(parameter.id, 'help')
-              const badge = status === 'fork' ? t('parameterLab.forkBadge')
-                : status === 'inherited' ? t('parameterLab.inheritedBadge')
-                  : status === 'missing' ? t('parameterLab.notSet') : null
-              const badgeClass = status === 'fork' ? 'text-amber-200'
-                : status === 'inherited' ? 'text-sky-200' : 'text-gray-400'
-              const restriction = status === 'inherited' ? t('parameterLab.inheritedHelp')
-                : status === 'missing' ? t('parameterLab.missingHelp') : undefined
-              const id = `${formId}-${parameter.id}`
-              const carbon = parameter.id === carbonId
-              const display = carbon && value !== null ? toPpm(value) : value
-              const unit = carbon ? 'ppm' : parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit') : parameter.unit
-              return <div key={parameter.id} data-parameter-id={parameter.id} data-parameter-status={status}>
-                <ParameterRow id={id} label={label} help={help} restriction={restriction} modified={modified}
-                  badge={badge && <span className={`block text-xs ${badgeClass}`}>{badge}</span>}
-                  unit={unit || undefined}>
-                  <input id={id} type="number" step="any" disabled={blocked}
-                    aria-describedby={`${id}-help`}
-                    aria-invalid={(modified && error !== null) || undefined}
-                    data-parameter-modified={modified || undefined}
-                    placeholder={status === 'missing' ? '—' : undefined}
-                    value={display === null || !Number.isFinite(display) ? '' : display}
-                    onChange={event => {
-                      const entered = parseParameterInput(event.target.value)
-                      changeValues({ [parameter.id]: carbon && entered !== null ? entered / 1e6 : entered })
-                    }}
-                    className="atlas-field w-24 max-w-full text-right font-mono" />
-                </ParameterRow>
-                {carbon && value !== null && !error && <p className="pb-2 text-xs leading-relaxed text-neon-cyan">
-                  {atm != null && Number.isFinite(atm) && atm > 0 && <span className="me-3">
-                    {t('parameterLab.partialPressure', { value: Number((atm * atmospherePa * value).toPrecision(5)) })}
-                  </span>}
-                  {!blocked && budget != null && parameter.range?.maximum != null && t('parameterLab.balance', {
-                    value: Number(((parameter.range.maximum - value) * 100).toFixed(6)),
-                  })}
-                </p>}
-                {carbon && value === null && !modified && !blocked &&
-                  <p className="pb-2 text-xs text-amber-200">{t('parameterLab.unspecifiedCO2')}</p>}
-                {carbon && parameter.reason === 'no_nitrogen' && <p className="pb-2 text-xs text-amber-200">{t('parameterLab.noNitrogen')}</p>}
-                {carbon && error === 'range' && <p className="pb-2 text-xs text-red-300">{t('parameterLab.carbonRange', {
-                  max: Number(((parameter.range?.maximum ?? 1) * 1e6).toFixed(4)),
-                })}</p>}
-              </div>
-            })}
-          </div>
+          {renderFields(fields.filter(field => !field.id.startsWith('eps.') && (!gasIds.has(field.id) || field.id === carbonId)))}
           {gases && pressure && atm != null && <AtmosphereEditor target="world"
             value={{ gases, pressurePa: atm * atmospherePa }} disabled={busy || conflict}
             onApply={!isParameterDraftable(pressure) ? undefined : next => changeValues({
@@ -287,11 +298,23 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
               ...(next.pressurePa !== atm * atmospherePa && { [pressureId]: significant(next.pressurePa / atmospherePa) }),
             })} />}
           {section === 'climate' && invalidGas && !rangeHere && <p role="alert" className="text-xs text-orange-300">{t('atmosphere.incomplete')}</p>}
+          {source && <ParameterSource source={source} fields={sourceFields(source)} revision={state.revision}
+            group={t(`worlds:layer.${section}`) + (state.planet ? ' · ' + (state.planet_name || celestialName(state.planet)) : '')}
+            locked={busy || conflict} impact={t('worlds:parameters.yaml.planetImpact')}
+            apply={changeValues} />}
+          {surfaceFields.length > 0 && <section className="mt-4 space-y-2 border-t border-space-border pt-3">
+            <h3 className="font-semibold text-gray-100">{t('epsSurface.title')}</h3>
+            <p className="text-xs text-space-muted">{t('epsSurface.hint')}</p>
+            {renderFields(surfaceFields.slice(0, 4))}
+            <details>
+              <summary className="cursor-pointer py-2 text-neon-cyan">{t('epsSurface.advanced')}</summary>
+              {renderFields(surfaceFields.slice(4))}
+            </details>
+            {invalidSurface && <p role="alert" className="text-orange-300">{t('epsSurface.order')}</p>}
+            <ParameterSource source={epsSource} fields={sourceFields(epsSource)} revision={state.revision}
+              group={t('epsSurface.title')} locked={busy || conflict} impact={t('epsSurface.hint')} apply={changeValues} />
+          </section>}
         </fieldset>
-        {source && <ParameterSource source={source} fields={sourceFields} revision={state.revision}
-          group={t(`worlds:layer.${section}`) + (state.planet ? ' · ' + (state.planet_name || celestialName(state.planet)) : '')}
-          locked={busy || conflict} impact={t('worlds:parameters.yaml.planetImpact')}
-          apply={changeValues} />}
         {emptyHere && <p role="alert" className="text-amber-200">{t('parameterLab.emptyValue')}</p>}
         {rangeHere && <p role="alert" className="text-amber-200">{t('parameterLab.invalid')}</p>}
         {affected.length > 0 && <p className="text-gray-400">

@@ -29,6 +29,7 @@ from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_registry import (
     CO2_PARAMETER,
+    EpsSurfaceSpec,
     ParameterSpec,
     balanced_mixture,
     carbon_budget,
@@ -195,6 +196,38 @@ def _param_status(editable: bool, reason: str | None, *, inherited: bool) -> str
     return "inherited" if inherited else "editable"
 
 
+def validate_eps_surface(values: dict[str, float]) -> dict[str, float]:
+    """Check complete EPS settings including the temperature-dependent albedo bounds."""
+    specs = load_registry().eps_surface
+    if not isinstance(values, dict) or set(values) != {spec.id[4:] for spec in specs}:
+        raise ValueError("Incomplete EPS surface settings")
+    for spec in specs:
+        validate_parameter_value(spec, values[spec.id[4:]])
+    if (
+        values["cold_snow_albedo"] < values["melting_snow_albedo"]
+        or values["maximum_ice_albedo"] < values["melting_ice_albedo"]
+    ):
+        raise ValueError("Cold snow and ice cannot be darker than their melting limits")
+    return values
+
+
+def eps_surface_values(world: Path, branch: str | None, planet: str) -> dict[str, float]:
+    """Read the same per-planet settings used by the editor, including legacy defaults."""
+    path = LayerResolver(world, branch).find_input_file(Layer.CLIMATE, "eps.yaml")
+    entry = _planet_entry(_load_yaml(path), planet) if path else None
+    return validate_eps_surface(
+        {
+            spec.id[4:]: (entry or {}).get(spec.id[4:], spec.default)
+            for spec in load_registry().eps_surface
+        }
+    )
+
+
+def _lab_specs() -> list[ParameterSpec]:
+    registry = load_registry()
+    return [*registry.parameters, *registry.eps_surface]
+
+
 def read_lab(
     world_dir: Path,
     branch: str | None,
@@ -206,7 +239,7 @@ def read_lab(
     """Read the effective values for one planet and the current revision."""
     resolver = LayerResolver(world_dir, branch)
     fork_layer = resolver.get_fork_layer()
-    specs = list(load_registry().parameters)
+    specs = _lab_specs()
     selected = planet_id or _first_planet_id(resolver)
     if selected is None:
         raise ParameterLabUnavailableError("planet")
@@ -215,6 +248,7 @@ def read_lab(
     effective_paths: list[Path] = []
     composition: dict[str, float] = {}
     parameters: list[dict[str, Any]] = []
+    has_planet = False
     for spec in specs:
         path = _effective_path(resolver, spec)
         if path is not None:
@@ -222,9 +256,15 @@ def read_lab(
         entry = None
         tail = _planet_path_tail(spec)
         if path is not None and tail is not None and path.is_file():
-            document = documents.setdefault(path, _load_yaml(path))
+            if path not in documents:
+                documents[path] = _load_yaml(path)
+            document = documents[path]
             entry = _planet_entry(document, selected)
         value = _read_value(entry, tail) if entry is not None and tail is not None else None
+        if not isinstance(spec, EpsSurfaceSpec):
+            has_planet |= entry is not None
+        elif has_planet and value is None:
+            value = spec.default
         gas = spec.storage.path[-2] == "composition"
         if gas and not composition and entry is not None:
             composition = dict(_read_value(entry, ["atmosphere", "composition"]) or {})
@@ -269,7 +309,7 @@ def read_lab(
 
 
 def _affected_layers(values: dict[str, float]) -> list[Layer]:
-    specs = {spec.id: spec for spec in load_registry().parameters}
+    specs = {spec.id: spec for spec in _lab_specs()}
     layers: set[Layer] = set()
     for parameter_id in values:
         spec = specs.get(parameter_id)
@@ -319,7 +359,7 @@ def save_lab(
     if revision is not None and revision != state["revision"]:
         raise ParameterLabConflictError("revision")
 
-    specs = {spec.id: spec for spec in load_registry().parameters}
+    specs = {spec.id: spec for spec in _lab_specs()}
     by_file: dict[str, dict[str, float]] = {}
     for parameter_id, value in values.items():
         spec = specs.get(parameter_id)
@@ -335,24 +375,38 @@ def save_lab(
             raise ParameterLabReadOnlyError(reason)
         by_file.setdefault(spec.storage.file, {})[parameter_id] = float(value)
 
+    if any(key.startswith("eps.") for key in values):
+        validate_eps_surface(
+            {
+                item["id"][4:]: values.get(item["id"], item["value"])
+                for item in state["parameters"]
+                if item["id"].startswith("eps.")
+            }
+        )
     gas_values = balanced_mixture(state["composition"], values)
     resolver = LayerResolver(world_dir, branch)
     for file_values in by_file.values():
         spec = next(specs[parameter_id] for parameter_id in file_values)
         source = _effective_path(resolver, spec)
-        if source is None or not source.is_file():
+        eps = isinstance(spec, EpsSurfaceSpec)
+        if not eps and (source is None or not source.is_file()):
             raise ParameterLabUnavailableError(spec.storage.file)
         target = _target_path(world_dir, branch, spec)
         if target != source:
             target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists():
+            if source is not None and not target.exists():
                 shutil.copyfile(source, target)
 
-        def mutate(document: Any, *, file_values: dict[str, float] = file_values) -> None:
+        def mutate(
+            document: Any, *, file_values: dict[str, float] = file_values, eps: bool = eps
+        ) -> None:
             entry = _planet_entry(document, str(state["planet"]))
+            if entry is None and eps:
+                entry = {"id": state["planet"]}
+                document.setdefault("planets", []).append(entry)
             if entry is None:
                 raise ParameterLabUnavailableError(str(state["planet"]))
-            if "N2" in gas_values:
+            if not eps and "N2" in gas_values:
                 _write_value(entry, ["atmosphere", "composition", "N2"], gas_values["N2"])
             for parameter_id, value in file_values.items():
                 tail = _planet_path_tail(specs[parameter_id])

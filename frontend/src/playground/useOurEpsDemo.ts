@@ -17,7 +17,8 @@ import { encodeStockMapCheckpointFile, readStockMapCheckpointFile } from '../eps
 import { useEpsMapRaster } from '../viewers/map/useEpsMapRaster'
 import { downloadBlob } from '../utils/downloadBlob'
 import type { GcmInitialization } from '../eps/mapInitialization'
-import { useGcmInitializationSettings } from '../stores/gcmInitializationSettings'
+import { useEpsRunOptions } from './useEpsRunOptions'
+import { continuous, nextRunPlan, validRunPlan, type AutomaticPause, type RunPlan } from '../eps/runControl'
 import { climateMonths, isSeasonalClimateLayer, seasonalClimateGroup, seasonalClimateLayers } from '../viewers/map/seasonalClimate'
 
 type CheckpointInfo = { step: number; year?: number }
@@ -43,6 +44,9 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
   const [runResolution, setRunResolution] = useState<StockSpectralResolution | null>(null)
   const [runEnvironment, setRunEnvironment] = useState<EpsMapEnvironment | null>(null)
   const [runSurface, setRunSurface] = useState<EpsMapInput['surface']['kind'] | null>(null)
+  const options = useEpsRunOptions(checkpointScope)
+  const [runPlan, setRunPlan] = useState<RunPlan>(continuous)
+  const [automaticPause, setAutomaticPause] = useState<AutomaticPause | null>(null)
   const [initialization, setInitialization] = useState<GcmInitialization | null>(null)
   const [balance, setBalance] = useState<EpsBalance | null>(null)
   const [archiveYear, setArchiveYear] = useState<number | null>(null)
@@ -220,7 +224,10 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
     if (!enabled || !checkpointScope) return
     const selectedResolution = restart?.resolution ?? resolution
     const selectedTimestep = restart ? stockMapCheckpointTimestep(restart) : timestepMinutes
-    const initializationStrategy = useGcmInitializationSettings.getState().strategy
+    if (!restart && !options.valid) return
+    const plan = restart ? restart.runPlan ?? continuous : options.plan
+    setRunPlan(plan)
+    setAutomaticPause(null)
     attempted.current = checkpointScope
     closeWorker()
     const request = new AbortController()
@@ -256,7 +263,11 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
       const input = restart ? restoreStockMapInput(source, restart) : source
       setRunEnvironment({ radiusM: input.radiusM, gravityMPerS2: input.gravityMPerS2, forcing: input.forcing })
       setRunSurface(input.surface.kind)
-      control.current = startOurEpsPreview(input, selectedResolution, selectedTimestep, checkpointScope, initializationStrategy, {
+      control.current = startOurEpsPreview(input, selectedResolution, selectedTimestep, checkpointScope, options.start, plan, {
+        paused: reason => {
+          setAutomaticPause(reason)
+          setRunPlan(current => nextRunPlan(current, reason))
+        },
         status: setStatus, frame: setResult, error: setError, device: setDevice,
         initialization: setInitialization,
         mean: mean => {
@@ -283,7 +294,7 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
       else setError(reason instanceof Error ? reason.message : String(reason))
       setStatus('failed')
     })
-  }, [checkpointScope, closeWorker, enabled, resolution, timestepMinutes, source?.raster])
+  }, [checkpointScope, closeWorker, enabled, resolution, timestepMinutes, source?.raster, options.valid, options.start, options.plan])
 
   useEffect(() => {
     if (!autoRestore || !enabled || !checkpointScope || !stored || uploading || attempted.current === checkpointScope) return
@@ -378,7 +389,16 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
       if (!request.signal.aborted) setExportStatus('failed')
     }
   }
-  return { enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed,
+  const earliest = result?.frame.modelDate.year ?? 1
+  const canResume = validRunPlan(runPlan, earliest)
+  const resume = () => {
+    if (!canResume) return
+    setAutomaticPause(null)
+    control.current?.resume(runPlan)
+  }
+  return { options, plan: runLocked ? runPlan : options.plan, setPlan: runLocked ? setRunPlan : options.setPlan,
+    earliest: runLocked ? earliest : 1, automaticPause: runLocked ? automaticPause : null, canResume,
+    enabled, active, status, runLocked, result, monthlyMeans, annualMean, selection, period, selectPeriod, displayed,
     checkpointPending, checkpointInfo, checkpointError: checkpointError ?? (pendingSurface ? 'surfaceUnavailable' : null),
     downloadCheckpoint, uploadCheckpoint, uploading, uploadReady, clearing,
     archiveYear, exportClimate, exportStatus, readClimateArchive,
@@ -386,7 +406,7 @@ export function useOurEpsDemo(enabled: boolean, checkpointScope: string | null, 
     runEnvironment, runSurface, initialization, balance, grid, layers, setLayers,
     smooth, setSmooth, terrain, koppenYear, mapRaster, temperatureKind, rates, countRenderedFrame, showLowestWind,
     availableLayers, mapField, mapFieldOptions, hasMapField, selectMapField, hasDataAt, diagnosticLevel, setDiagnosticLevel, seasonalValues,
-    start, stop, exit, clear, pause: () => control.current?.pause(), resume: () => control.current?.resume() }
+    start, stop, exit, clear, pause: () => control.current?.pause(), resume }
 }
 
 export type OurEpsDemo = ReturnType<typeof useOurEpsDemo>

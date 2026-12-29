@@ -429,6 +429,13 @@
     "staticNote": "Published worlds are read-only on the static site and show their exported build state; browser-created worlds can build from the world overview.",
     "noInput": "No input"
   },
+  "epsSurface": {
+    "saved": "EPS surface settings saved. New runs use these values. Resuming keeps the checkpoint settings.",
+    "title": "EPS surface and oceans",
+    "advanced": "Advanced surface settings",
+    "hint": "Only used by browser EPS. Fast climate is unaffected. Albedos are fractions from 0 to 1.",
+    "order": "Cold snow and maximum sea ice albedos must be at least their respective melting values."
+  },
   "parameterLab": {
     "partialPressure": "CO₂ partial pressure {{value}} Pa",
     "balance": "N₂ {{value}}%",
@@ -460,6 +467,44 @@
     "goBuild": "Open build status",
     "error": "Could not save: {{message}}",
     "params": {
+      "eps": {
+        "mixed_layer_depth_m": {
+          "label": "Ocean mixed layer",
+          "help": "Depth of water exchanging seasonal heat. A deeper layer warms and cools more slowly. This is independent of seabed depth."
+        },
+        "soil_water_capacity_mm": {
+          "label": "Soil water capacity",
+          "help": "Water stored in the soil as equivalent depth. Excess water becomes runoff."
+        },
+        "bare_land_albedo": {
+          "label": "Bare land albedo",
+          "help": "Shortwave fraction reflected by bare land. 0.2 reflects 20%. This differs from planetary Bond albedo."
+        },
+        "open_water_albedo": {
+          "label": "Open water albedo",
+          "help": "Fraction of shortwave radiation reflected by ice-free water, from 0 to 1."
+        },
+        "cold_snow_albedo": {
+          "label": "Cold snow albedo",
+          "help": "Reflection from cold snow. Must be at least the melting snow value."
+        },
+        "melting_snow_albedo": {
+          "label": "Melting snow albedo",
+          "help": "Reflection from snow near melting."
+        },
+        "maximum_ice_albedo": {
+          "label": "Maximum ice albedo",
+          "help": "Maximum reflection from cold sea ice. Must be at least the near-melting value."
+        },
+        "melting_ice_albedo": {
+          "label": "Sea ice at 273 K",
+          "help": "Reflection from sea ice near 273 K."
+        },
+        "land_roughness_m": {
+          "label": "Land roughness",
+          "help": "Effective aerodynamic roughness length for near-surface winds."
+        }
+      },
       "planet": {
         "axial_tilt_deg": {
           "label": "Axial tilt",

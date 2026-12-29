@@ -45,7 +45,9 @@ def test_read_lab_returns_registry_values(setup) -> None:
     state = _lab(client)
     assert state["planet"] == "planet_terra"
     assert state["read_only"] is False
-    assert len(state["parameters"]) == 15
+    assert len(state["parameters"]) == 24
+    assert _value(state, "eps.mixed_layer_depth_m") == 50
+    assert _value(state, "eps.soil_water_capacity_mm") == 500
     assert _value(state, "planet.axial_tilt_deg") == 23.4
     assert _value(state, "planet.substellar_longitude_at_epoch_deg") == 0.0
     assert _value(state, "planet.albedo") == 0.3
@@ -430,3 +432,39 @@ def test_atmosphere_changes_are_atomic_and_balance_after_all_edits(setup) -> Non
     response = client.put(url, json={"values": {"planet.h2_mole_fraction": 0.2}})
     assert response.status_code in (400, 422)
     assert path.read_bytes() == before
+
+
+def test_eps_surface_inheritance_and_limits(setup) -> None:
+    client, manager = setup
+    url = "/api/worlds/sample/parameter-lab"
+    state = _lab(client)
+
+    def update(values):
+        return client.put(
+            url,
+            params={"planet": state["planet"]},
+            json={"revision": state["revision"], "values": values},
+        )
+
+    assert update({"eps.melting_snow_albedo": 0.95}).status_code == 422
+    assert update({"eps.mixed_layer_depth_m": 0}).status_code == 422
+    assert update({"eps.land_roughness_m": 1, "eps.mixed_layer_depth_m": 35}).status_code == 200
+    assert update({"eps.land_roughness_m": 3}).status_code == 409
+    state = _lab(client)
+    response = client.post(
+        url + "/branch",
+        params={"planet": state["planet"]},
+        json={
+            "name": "shallow",
+            "revision": state["revision"],
+            "values": {"eps.mixed_layer_depth_m": 10},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["fork_layer"] == "climate"
+    assert _value(_lab(client, "shallow"), "eps.land_roughness_m") == 1
+    assert _value(_lab(client, "shallow"), "eps.mixed_layer_depth_m") == 10
+    assert _value(_lab(client), "eps.mixed_layer_depth_m") == 35
+    assert (
+        manager.world_dir("sample") / "branches/shallow/layers/climate/input/eps.yaml"
+    ).is_file()

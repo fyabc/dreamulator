@@ -1,3 +1,4 @@
+import { surfaceKeys } from '../eps/surfaceSettings'
 import type { ClimateTrialOptions, ClimateTrialForcing, ClimateTrialParameters } from '../api/climateTrials'
 import { referenceCo2MoleFraction } from '../climate-core/orogenGreenhouse'
 import { atmospherePa } from '../eps/mapForcing'
@@ -8,6 +9,7 @@ import type { PlanetEditorLink } from '../components/world/worldParameterWorkspa
 type TrialKey = keyof TrialOverrides
 type Link = { id: string; scale: number }
 const links: Partial<Record<TrialKey, Link>> = {
+  ...Object.fromEntries(surfaceKeys.map(key => [key, { id: 'eps.' + key, scale: 1 }])),
   axial_tilt_deg: { id: 'planet.axial_tilt_deg', scale: 1 },
   rotation_period_days: { id: 'planet.rotation_period_days', scale: 1 },
   co2Ppm: { id: 'planet.co2_mole_fraction', scale: 1e6 },

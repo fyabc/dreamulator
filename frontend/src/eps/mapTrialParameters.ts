@@ -1,3 +1,5 @@
+import { surfaceKeys, surfaceDefaults, validSurface, type SurfaceSettings } from './surfaceSettings'
+import { epsSpecs } from '../api/parameterRegistry'
 import type { ClimateTrialParameters } from '../api/climateTrials'
 import { stellarSynchronizationBlocker } from '../api/climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
@@ -5,13 +7,13 @@ import { epsForcingWithTrialParameters, type EpsMapForcing } from './mapForcing'
 import type { EpsMapEnvironment } from './mapSurface'
 import { defaultStockMapTimestepMinutes, validStockMapTimestep, type StockMapTimestepMinutes } from './stockMapCalendar'
 
-export type EpsTrialValues = ClimateTrialParameters & {
+export type EpsTrialValues = ClimateTrialParameters & SurfaceSettings & {
   radiusKm: number
   gravityMPerS2: number
   seaLevelPressureHpa: number
   co2Ppm: number
 } & Omit<EpsMapForcing, 'rotationPeriodDays' | 'obliquityDeg' | 'seaLevelPressurePa' | 'co2MoleFraction'
-  | 'dryComposition' | 'co2AssumedZero' | 'legacyRadiationBlocker'>
+  | 'epsSurface' | 'dryComposition' | 'co2AssumedZero' | 'legacyRadiationBlocker'>
 
 export type TrialOverrides = Partial<Record<keyof EpsTrialValues, number | null>>
 
@@ -28,7 +30,13 @@ export const spinTrialFields = [
   { key: 'rotation_period_days', min: 0, exclusiveMin: true },
 ] as const satisfies readonly TrialField[]
 
+const surfaceFields = epsSpecs.map(({ range }, i) => ({
+  key: surfaceKeys[i], min: range.minimum, max: range.maximum,
+}))
+
 export const epsTrialFields = {
+  surface: surfaceFields.slice(0, 4),
+  advancedSurface: surfaceFields.slice(4),
   planet: [
     { key: 'radiusKm', min: 0, exclusiveMin: true },
     { key: 'gravityMPerS2', min: 0, exclusiveMin: true },
@@ -51,6 +59,7 @@ export const epsTrialFields = {
 /** Read the effective branch values in units used by the parameter controls. */
 export function epsTrialDefaults({ radiusM, gravityMPerS2, forcing }: EpsMapEnvironment): EpsTrialValues {
   return {
+    ...(forcing.epsSurface ?? surfaceDefaults),
     radiusKm: radiusM / 1000, gravityMPerS2,
     axial_tilt_deg: forcing.obliquityDeg, rotation_period_days: forcing.rotationPeriodDays,
     orbitalPeriodDays: forcing.orbitalPeriodDays, eccentricity: forcing.eccentricity,
@@ -68,6 +77,9 @@ export function epsTrialEnvironment(world: EpsMapEnvironment, overrides: TrialOv
   for (const key of ['orbitalPeriodDays', 'stellarFluxWPerM2', 'eccentricity',
     'periapsisSolarLongitudeDeg', 'epochMeanAnomalyDeg'] as const) {
     if (overrides[key] !== undefined) forcing[key] = overrides[key] ?? NaN
+  }
+  if (surfaceKeys.some(key => overrides[key] !== undefined)) {
+    forcing.epsSurface = applyTrialOverrides(forcing.epsSurface ?? surfaceDefaults, overrides)
   }
   if (overrides.seaLevelPressureHpa !== undefined) forcing.seaLevelPressurePa = (overrides.seaLevelPressureHpa ?? NaN) * 100
   if (overrides.co2Ppm !== undefined) {
@@ -109,7 +121,7 @@ export function epsTrialBlocker(environment: EpsMapEnvironment, timestepMinutes:
       const steps = Math.round(days * secondsPerClimateDay / secondsPerStep)
       return steps >= 1 && Number.isSafeInteger(steps * secondsPerStep)
     })
-  if (!valid || !finiteClock || !Number.isFinite(environment.radiusM) || !Number.isFinite(forcing.seaLevelPressurePa)
+  if (!valid || !validSurface(values) || !finiteClock || !Number.isFinite(environment.radiusM) || !Number.isFinite(forcing.seaLevelPressurePa)
     || forcing.co2MoleFraction < 0 || forcing.co2MoleFraction > 1) {
     return 'eps_params'
   }

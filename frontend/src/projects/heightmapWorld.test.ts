@@ -353,7 +353,9 @@ describe('heightmap world snapshots', () => {
     try {
       const world = await fixture(process.env.DREAMULATOR_TEST_CREATION_PNG)
       world.naming = 'syllabic'
-      const snapshot = await exportHeightmapWorld(world)
+      const snapshot = await writeBrowserParameters(await exportHeightmapWorld(world), {
+        planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 22 }, revision: '1',
+      }, { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } })
       const file = join(root, 'world.tar.gz')
       const dataDir = join(root, 'worlds')
       await writeFile(file, new Uint8Array(await snapshot.arrayBuffer()))
@@ -364,6 +366,8 @@ describe('heightmap world snapshots', () => {
       const duplicate = cli('snapshot', 'restore', file)
       expect(duplicate.stderr).toContain('already exists')
       const worldDir = join(dataDir, world.id)
+      const eps = await readFile(join(worldDir, 'layers/climate/input/eps.yaml'), 'utf8')
+      expect(eps).toContain('mixed_layer_depth_m: 22')
       const original = join(worldDir, 'layers/geological/input/elevation_sources', `${world.heightmap.sha256}.bin`)
       expect(Uint8Array.from(await readFile(original))).toEqual(new Uint8Array(await world.heightmap.original.arrayBuffer()))
       const resultPath = join(worldDir, 'layers/climate/derived/browser-temperature/temperature.json')

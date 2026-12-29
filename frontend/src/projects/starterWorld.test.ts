@@ -3,7 +3,7 @@ import { readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
 import { exportStarterWorld, readStarterSnapshot, type StarterFiles, type StarterSettings } from './starterWorld'
 import { copyWorldBackup } from './worldImport'
 import { readWorldBackup, importWorldData, exportWorldData } from './worldDataArchive'
-import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
+import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
 
 const settings: StarterSettings = { template: 'minimal', id: 'terra-lab', title: '试验世界', seed: 0 }
 const created = '2026-11-21T09:00:00.000Z'
@@ -35,6 +35,14 @@ describe('starter world snapshots', () => {
     const before = await readBrowserParameters(archive, defaults, 'first')
     expect(before).toMatchObject({ num_cells: 100_000, source: planets })
     expect(before.planet).toMatchObject(defaults.planet)
+    const edit = { planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 18 }, revision: 'first' }
+    const edited = await writeBrowserParameters(archive, edit, defaults)
+    const reopened = await readBrowserParameters(edited, defaults, 'second')
+    const fields = browserParameterLab(reopened, null).parameters
+    expect(fields.find(p => p.id === 'eps.mixed_layer_depth_m')?.value).toBe(18)
+    expect(fields.find(p => p.id === 'eps.bare_land_albedo')?.value).toBe(0.2)
+    expect(await (await readCreationSnapshot(edited)).files.get(planets)?.text()).toBe(input)
+    await expect(writeBrowserParameters(edited, { ...edit, changes: { 'eps.maximum_ice_albedo': 0.1 } }, defaults)).rejects.toThrow()
     const withGrid = await writeBrowserParameters(archive, { num_cells: 256, revision: 'first' }, defaults)
     const planet = { rotation_period_days: 1.75, albedo: 0.45 }
     const updated = await writeBrowserParameters(withGrid, { planet, revision: 'second' }, defaults)

@@ -486,6 +486,19 @@ def test_browser_creation_snapshot_accepts_the_exported_file_set(
     validate_browser_creation(staged, "browser-world")
 
 
+def test_heightmap_snapshot_accepts_valid_eps_surface_only(tmp_path: Path) -> None:
+    from dreamulator.browser_creation import PLANET, validate_browser_creation
+
+    staged = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    path = staged / "layers/climate/input/eps.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"planets: [{{id: {PLANET}, mixed_layer_depth_m: 18}}]", encoding="utf-8")
+    validate_browser_creation(staged, "browser-world")
+    path.write_text(f"planets: [{{id: {PLANET}, mixed_layer_depth_m: -1}}]", encoding="utf-8")
+    with pytest.raises(ValueError, match="mixed_layer_depth_m"):
+        validate_browser_creation(staged, "browser-world")
+
+
 def test_threshold_browser_snapshot_requires_its_derived_raster(tmp_path: Path) -> None:
     from dreamulator.browser_creation import validate_browser_creation
 

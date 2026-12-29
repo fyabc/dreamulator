@@ -156,6 +156,12 @@ def validate_parameter_value(spec: ParameterSpec, value: float) -> None:
         raise ValueError(f"{spec.id} must be > {bounds.exclusive_minimum}")
 
 
+class EpsSurfaceSpec(ParameterSpec):
+    """Browser EPS boundary conditions, independent of the fast model projection."""
+
+    default: float
+
+
 class ParameterRegistry(BaseModel):
     """The whole registry document."""
 
@@ -163,11 +169,13 @@ class ParameterRegistry(BaseModel):
 
     schema_version: int = Field(alias="schema", ge=1)
     parameters: list[ParameterSpec]
+    eps_surface: list[EpsSurfaceSpec] = Field(default_factory=list)
     creation_only: list[ParameterSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_unique_ids(self) -> ParameterRegistry:
-        ids = [parameter.id for parameter in self.parameters + self.creation_only]
+        specs = self.parameters + self.creation_only + self.eps_surface
+        ids = [parameter.id for parameter in specs]
         if any(spec.projection_since > self.schema_version for spec in self.parameters):
             raise ValueError("A parameter cannot belong to a future projection schema")
         if len(ids) != len(set(ids)):

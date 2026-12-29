@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 from dreamulator.branch_manager import BranchManager
@@ -33,6 +33,8 @@ from dreamulator.gcm.to_mesh import (
     spectral_smooth,
 )
 from dreamulator.models.layers import Layer, get_layer_index
+from dreamulator.parameter_lab import eps_surface_values, save_lab, validate_eps_surface
+from dreamulator.parameter_registry import load_registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,8 +60,17 @@ class _Forcing(_ArchiveModel):
     co2_mole_fraction: float = Field(ge=0, le=1)
     co2_assumed_zero: Literal[True] | None = None
     dry_composition: dict[str, float] | None = None
+    eps_surface: dict[str, float] = Field(
+        default_factory=lambda: {spec.id[4:]: spec.default for spec in load_registry().eps_surface}
+    )
+
     periapsis_solar_longitude_deg: float = Field(ge=0, lt=360)
     epoch_mean_anomaly_deg: float = Field(ge=0, lt=360)
+
+    @field_validator("eps_surface", mode="before")
+    @classmethod
+    def _surface_settings(cls, value: dict[str, float]) -> dict[str, float]:
+        return validate_eps_surface(value)
 
 
 class _RasterSource(_ArchiveModel):
@@ -71,7 +82,16 @@ class _RasterSource(_ArchiveModel):
     sea_level_m: float
 
 
+class _InitialState(_ArchiveModel):
+    """Record the effective starting condition without changing world inputs."""
+
+    strategy: Literal["fast", "fixed288", "custom"]
+    temperature_k: float = Field(gt=0)
+    fallback: Literal["zeroCo2"] | None = None
+
+
 class _Surface(_ArchiveModel):
+    initialization: _InitialState | None = None
     mesh_sha256: str | None = Field(pattern=r"^[a-f0-9]{64}$")
     raster_source: _RasterSource | None = None
     comparison_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -287,6 +307,14 @@ def adopt_eps_climate(
     if not source.primary:
         raise ValueError("Only the primary planet can supply the formal climate layer")
     first = EpsClimateArchive.read(archives[0])
+    original_surface = eps_surface_values(world, parent, planet)
+    surface_changes = {
+        f"eps.{key}": value
+        for key, value in first.forcing.eps_surface.items()
+        if original_surface[key] != value
+    }
+    if surface_changes and not apply_trial_spin:
+        raise ValueError("EPS surface settings differ from the source world")
     override = _validate_source(first, source, apply_trial_spin=apply_trial_spin)
     start, mean = _aligned_fields(first)
     mesh_digest = first.source.mesh_sha256
@@ -364,6 +392,7 @@ def adopt_eps_climate(
         "lapse_k_per_m": LAPSE_K_PER_M,
         "sea_level_m": source.config.sea_level_offset_m,
         "eps_source": first.source.model_dump(),
+        "eps_surface": first.forcing.eps_surface,
         **({"verified_raster": verified_raster} if verified_raster is not None else {}),
         "climate_input": source.physical_input().model_dump(by_alias=True),
     }
@@ -409,6 +438,9 @@ def adopt_eps_climate(
                 for path in (inputs / CLIMATE_FORCING_FILENAME, inputs / "terrain_config.yaml")
                 if path.is_file()
             )
+        if surface_changes:
+            save_lab(staging, active_branch, planet, surface_changes, None, read_only=False)
+            extra_inputs += (inputs / "eps.yaml",)
         field_path = inputs / GCM_FIELDS_FILENAME
         field_path.unlink(missing_ok=True)
         provenance_path(field_path).unlink(missing_ok=True)
@@ -458,6 +490,8 @@ def adopt_eps_climate(
             )
         if current.config.sea_level_offset_m != source.config.sea_level_offset_m:
             raise ValueError("The source sea level changed while the EPS climate was building")
+        if eps_surface_values(world, parent, planet) != original_surface:
+            raise ValueError("The source EPS surface settings changed during adoption")
         if current.physical_input() != source.physical_input():
             raise ValueError("The source inputs changed while the EPS branch was building")
         if current_branch:

@@ -1,3 +1,4 @@
+import type { SurfaceSettings } from './surfaceSettings'
 import type { SystemCatalog } from '../api/catalogAdapter'
 import type { ClimateTrialParameters } from '../api/climateTrials'
 import { legacyRadiationBlocker, secondsPerClimateDay, type ClimateInput, type LegacyRadiationBlocker } from '../climate-core/climateInput.ts'
@@ -14,6 +15,7 @@ export interface EpsMapForcing {
   obliquityDeg: number
   seaLevelPressurePa: number
   co2MoleFraction: number
+  epsSurface?: SurfaceSettings
   dryComposition?: Record<string, number>
   co2AssumedZero?: true
   legacyRadiationBlocker?: LegacyRadiationBlocker

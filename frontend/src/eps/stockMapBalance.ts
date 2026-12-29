@@ -14,7 +14,7 @@ export type EpsBalance = { status: 'collecting'; yearsNeeded: number }
 const meanYears = 10
 const slopeYears = 5
 const averagedSlopes = 30
-const minimumYears = meanYears + slopeYears - 1
+export const minimumYears = meanYears + slopeYears - 1
 export const epsEnergyYearLimit = minimumYears + averagedSlopes - 1
 const toleranceWPerM2PerYear = 0.0005
 

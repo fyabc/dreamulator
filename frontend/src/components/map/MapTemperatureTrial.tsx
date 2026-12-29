@@ -1,3 +1,4 @@
+import { orderedAlbedos, surfaceFromParameters } from '../../eps/surfaceSettings'
 import { lazy, Suspense, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -126,9 +127,12 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
   const fastDefaults = inputs.data && { ...fastTrialDefaults(inputs.data), ...inputs.data.world_parameters }
   const fastParameters = fastDefaults ? applyTrialOverrides(fastDefaults, effectiveOverrides) : null
   const explicitCO2 = effectiveOverrides.co2Ppm !== undefined
-  const formalEnvironment = epsSource?.environment && composition && Object.keys(composition).length
-    ? { ...epsSource.environment, forcing: { ...epsSource.environment.forcing, dryComposition: composition } }
-    : epsSource?.environment
+  const formalSurface = surfaceFromParameters((editor?.state ?? lab.data)?.parameters ?? [])
+  const formalEnvironment = epsSource?.environment && {
+    ...epsSource.environment,
+    forcing: { ...epsSource.environment.forcing, epsSurface: formalSurface,
+      ...(composition && Object.keys(composition).length && { dryComposition: composition }) },
+  }
   const worldParameters = epsSource?.worldParameters
   const worldEnvironment = formalEnvironment && (worldParameters
     ? epsTrialEnvironment(formalEnvironment, worldParameters) : formalEnvironment)
@@ -191,10 +195,11 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
   </ClimateTrialSettings>
 
   const epsSettings = epsDemo && <ClimateTrialSettings locked={epsLocked ? 'eps' : undefined}
-    onReset={mixed || Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
+    onReset={epsDemo.options.modified || mixed || Object.values(epsTrialFields).some(fields => fields.some(({ key }) => overrides[key] !== undefined))
       || epsDemo.resolution !== defaultStockSpectralResolution || epsDemo.timestepMinutes !== defaultStockMapTimestepMinutes ? () => {
         setOverrides({})
         setGases({})
+        epsDemo.options.reset()
         epsDemo.setResolution(defaultStockSpectralResolution)
         epsDemo.setTimestepMinutes(defaultStockMapTimestepMinutes)
       } : undefined}>
@@ -202,10 +207,12 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
       <EpsResolutionPicker value={epsLocked ? epsDemo.runResolution ?? epsDemo.resolution : epsDemo.resolution} onChange={epsDemo.setResolution} />
       <EpsTimestepPicker value={timestepMinutes ?? defaultStockMapTimestepMinutes} onChange={epsDemo.setTimestepMinutes} />
     </TrialSettingGroup>
-    {displayedEps && (['planet', 'star', 'orbit', 'atmosphere'] as const).map(name => (
+    {displayedEps && (['planet', 'star', 'orbit', 'atmosphere', 'surface', 'advancedSurface'] as const).map(name => (
       <TrialSettingGroup key={name} name={name}>
         <TrialParameterFields fields={epsTrialFields[name]} values={displayedEps} defaults={epsDefaults ?? undefined}
-          sync={epsLocked ? undefined : sync} />
+          sync={epsLocked ? undefined : { ...sync, invalidSurface: !orderedAlbedos(displayedEps) }} />
+        {name === 'advancedSurface' && !orderedAlbedos(displayedEps) &&
+          <p role="alert" className="text-orange-300">{t('map:epsSurface.order')}</p>}
         {name === 'atmosphere' && !epsLocked && atmosphere(displayedEps.seaLevelPressureHpa)}
         {name === 'atmosphere' && (epsLocked ? epsDemo.runEnvironment : epsEnvironment)?.forcing.co2AssumedZero &&
           <p className="text-amber-200">{t('ebm.model.eps.missingCo2')}</p>}
@@ -227,7 +234,7 @@ export function MapTemperatureTrial({ labOpen, labHost, labTabsHost, civilizatio
         onAdopted={onAdopted} viewing={viewingEbm}
         settings={fastSettings} />}
     </Suspense>,
-    eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment)}
+    eps: epsDemo ? <EpsRunBar trial={epsDemo} inputReady={Boolean(epsSource?.read && epsEnvironment && !lab.isLoading)}
       inputBlocker={epsBlocker}
       settings={epsSettings}
       adoption={<EpsClimateAdoption world={world} planet={planet} branch={branch} trial={epsDemo}

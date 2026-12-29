@@ -1,9 +1,10 @@
+import type { AutomaticPause, RunPlan } from '../eps/runControl'
 import type { StockMapClimateCommand, StockMapClimateReply } from '../eps/stockMapClimate.worker'
 import type { EpsMapInput } from '../eps/mapSurface'
 import type { StockSpectralResolution } from '../eps/stockSpectralGrid'
 import type { StockMapCheckpoint } from '../eps/stockMapCheckpoint'
 import type { EpsBalance } from '../eps/stockMapBalance'
-import type { GcmInitialization, GcmInitializationStrategy } from '../eps/mapInitialization'
+import type { GcmInitialization, GcmStart } from '../eps/mapInitialization'
 import type { StockMapTimestepMinutes } from '../eps/stockMapCalendar'
 import { createEpsLiveClimate, type EpsDisplayTerrain, type EpsKoppenYear, type EpsLiveRun } from './epsLiveClimate'
 import type { EpsPreviewEvents, EpsPreviewMean, EpsPreviewStatus } from './epsPreview'
@@ -11,7 +12,8 @@ import i18n from '../i18n'
 
 /** Control the independent integrator and draw only the newest published snapshot. */
 export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectralResolution, timestepMinutes: StockMapTimestepMinutes, checkpointScope: string,
-  initializationStrategy: GcmInitializationStrategy, events: EpsPreviewEvents & {
+  initializationStrategy: GcmStart, runPlan: RunPlan, events: EpsPreviewEvents & {
+  paused: (automatic: AutomaticPause | null) => void
   initialization: (value: GcmInitialization) => void
   grid: (grid: EpsLiveRun['grid']) => void
   terrain: (terrain: EpsDisplayTerrain) => void
@@ -98,6 +100,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
           clearTimeout(timeout)
           cancelAnimation()
           publishLatestFrame()
+          events.paused(data.automatic ?? null)
           setStatus('paused')
           return
         } else if (data.type === 'checkpointSaved') {
@@ -132,7 +135,7 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
       }
     }
     send({ type: 'start', runId: restart?.runId ?? crypto.randomUUID(), input, resolution, timestepMinutes, checkpointScope,
-      initializationStrategy, restart, persistRestart }, 120_000)
+      initializationStrategy, runPlan, restart, persistRestart }, 120_000)
   } catch (error) {
     fail(error)
   }
@@ -151,10 +154,10 @@ export function startOurEpsPreview(input: EpsMapInput, resolution: StockSpectral
       setStatus('pausing')
       send({ type: 'pause' }, 30_000)
     },
-    resume() {
+    resume(runPlan: RunPlan) {
       if (!worker || status !== 'paused') return
       setStatus('running')
-      send({ type: 'resume' }, 30_000)
+      send({ type: 'resume', runPlan }, 30_000)
     },
     stop() {
       close()

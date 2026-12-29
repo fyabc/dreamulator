@@ -1,3 +1,4 @@
+import { surfaceKeys } from '../../eps/surfaceSettings'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
@@ -85,7 +86,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
       }
     }
   }
-  const upstream = changes.filter(({ key, after }) => key !== 'rotation_period_days' &&
+  const upstream = changes.filter(({ key, after }) => key !== 'rotation_period_days' && !surfaceKeys.some(field => field === key) &&
     !(key === 'axial_tilt_deg' && after !== null && after <= 180))
   const supported = upstream.length === 0
   const includeTrialParameters = changes.length > 0 && supported && saveParameters

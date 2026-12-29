@@ -428,6 +428,13 @@
     "staticNote": "已发布世界在静态站只读，显示导出时的构建状态；浏览器自建世界可在世界概览点击「构建」。",
     "noInput": "无输入"
   },
+  "epsSurface": {
+    "saved": "EPS 地表配置已保存。新试算会使用这些值，续跑仍采用断点中的配置。",
+    "title": "EPS 地表与海洋",
+    "advanced": "高级地表参数",
+    "hint": "仅用于网页 EPS，不改变快速气候。反照率用 0 到 1 的比例表示。",
+    "order": "冷积雪反照率不能低于融雪值，海冰上限不能低于近融点值。"
+  },
   "parameterLab": {
     "partialPressure": "CO₂ 分压 {{value}} Pa",
     "balance": "氮气占比 {{value}}%",
@@ -459,6 +466,44 @@
     "goBuild": "查看构建状态",
     "error": "保存失败：{{message}}",
     "params": {
+      "eps": {
+        "mixed_layer_depth_m": {
+          "label": "海洋混合层深度",
+          "help": "参与季节热交换的海水厚度。越深，升温和降温越慢。它与海底深度无关。"
+        },
+        "soil_water_capacity_mm": {
+          "label": "土壤蓄水容量",
+          "help": "土壤能储存的水量，按等效水深表示。超过容量的部分形成径流。"
+        },
+        "bare_land_albedo": {
+          "label": "裸地反照率",
+          "help": "无雪陆面反射的短波比例。0.2 表示反射 20%，与整颗行星的邦德反照率不同。"
+        },
+        "open_water_albedo": {
+          "label": "海水反照率",
+          "help": "无冰海面反射的短波比例，范围为 0 至 1。"
+        },
+        "cold_snow_albedo": {
+          "label": "冷积雪反照率",
+          "help": "低温积雪的反射比例，不能低于融雪反照率。"
+        },
+        "melting_snow_albedo": {
+          "label": "融雪反照率",
+          "help": "积雪接近融点时的反射比例。"
+        },
+        "maximum_ice_albedo": {
+          "label": "海冰反照率上限",
+          "help": "寒冷海冰的最大反射比例，不能低于接近融点时的值。"
+        },
+        "melting_ice_albedo": {
+          "label": "近融点海冰反照率",
+          "help": "海冰在 273 K 附近的反射比例。"
+        },
+        "land_roughness_m": {
+          "label": "陆地粗糙度",
+          "help": "陆面对近地风产生阻力的有效粗糙长度。"
+        }
+      },
       "planet": {
         "axial_tilt_deg": {
           "label": "轴倾角",

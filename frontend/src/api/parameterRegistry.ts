@@ -39,9 +39,11 @@ interface RegistryDocument {
   schema: number
   parameters: ParameterSpec[]
   creation_only: ParameterSpec[]
+  eps_surface: (ParameterSpec & { default: number; range: Required<Pick<ParameterRange, 'minimum' | 'maximum'>> })[]
 }
 
 const document = registry as unknown as RegistryDocument
+export const epsSpecs = document.eps_surface
 
 /** The shared registry, in document order. */
 export const parameterRegistry: readonly ParameterSpec[] = document.parameters

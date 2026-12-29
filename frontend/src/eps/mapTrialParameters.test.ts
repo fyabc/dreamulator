@@ -1,3 +1,4 @@
+import { surfaceBoundary } from './surfaceSettings'
 import { describe, expect, it } from 'vitest'
 import { applyTrialOverrides, epsTrialBlocker, epsTrialDefaults, epsTrialEnvironment } from './mapTrialParameters'
 import type { EpsMapEnvironment } from './mapSurface'
@@ -26,6 +27,18 @@ describe('EPS map trial settings', () => {
     } })
     expect(epsTrialBlocker(run)).toBeNull()
     expect(branch.forcing.co2AssumedZero).toBe(true)
+  })
+
+  it('feeds model overrides to the surface without changing the world', () => {
+    const base = epsTrialEnvironment(branch, { mixed_layer_depth_m: 35 })
+    const run = epsTrialEnvironment(base, { soil_water_capacity_mm: 200, bare_land_albedo: 0.15, land_roughness_m: 1 })
+    expect(epsTrialDefaults(base).soil_water_capacity_mm).toBe(500)
+    expect(surfaceBoundary([0, 1], run.forcing.epsSurface)).toMatchObject({
+      mixedLayerDepthM: [35, 35], landRoughnessM: [0.01, 1], soilWaterCapacityKgPerM2: [0, 200],
+      landOptics: { bare: [0.15, 0.15] },
+    })
+    expect(epsTrialBlocker(epsTrialEnvironment(base, { melting_snow_albedo: 0.95 }))).toBe('eps_params')
+    expect(epsTrialBlocker(epsTrialEnvironment(base, { soil_water_capacity_mm: null }))).toBe('eps_params')
   })
 
   it('blocks invalid input and checks synchronization against the edited stellar year', () => {

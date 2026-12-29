@@ -210,7 +210,7 @@
       "static": "有可用试算输入的发布世界和自建世界可试算，浏览器网格上限为 20 万格。未构建的高度图可从原始高程生成试算网格。",
       "api": "可在本机网页试算。",
       "cli": "可构建气候层，或用 climate adopt-eps 采纳年度档案。没有网页实验台的交互流程。",
-      "notes": "快速气候使用共享的 TypeScript 核心。两种试算都跟随世界草稿的轴倾角、自转周期、地表气压和 CO₂ 浓度。大气组成可按固定总压或固定其他分压编辑，EPS 读取混合气体物性。用户可逐项恢复跟随，或将可写的试算覆盖应用到草稿。地球和其他参照世界的基础分支禁止直接试算。两端网页默认提供实验性 EPS，按需加载，运行需要硬件 WebGPU。EPS++ 和地质层只有界面占位。实验台与地图可用宽度达到 640 像素时可并排。",
+      "notes": "快速气候使用共享的 TypeScript 核心。两种试算都跟随世界草稿的轴倾角、自转周期、地表气压和 CO₂ 浓度。大气组成可按固定总压或固定其他分压编辑，EPS 读取混合气体物性，并可独立调整海洋混合层、土壤蓄水、反照率和陆地粗糙度。用户可逐项恢复跟随，或将可写的试算覆盖应用到草稿。地球和其他参照世界的基础分支禁止直接试算。两端网页默认提供实验性 EPS，按需加载，运行需要硬件 WebGPU。EPS++ 和地质层只有界面占位。实验台与地图可用宽度达到 640 像素时可并排。",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
         "frontend/src/components/Layout.tsx",
@@ -267,7 +267,7 @@
       "static": "可保存快速气候结果并随本地数据包恢复。可切换已发布分支，不能写入正式层。",
       "api": "可采纳快速气候或 EPS 结果，按权限新建和管理分支。",
       "cli": "branch 管理分支，climate adopt-eps 读取年度档案。",
-      "notes": "EPS 可单独导出断点和年度数据。浏览器保存快速试算不产生正式分支。文明迁徙情景只留在当前会话。",
+      "notes": "EPS 可指定起始温度，按目标年份或能量平衡自动暂停，并可单独导出断点和年度数据。浏览器保存快速试算不产生正式分支。文明迁徙情景只留在当前会话。",
       "ui": ["lab", "data"],
       "files": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx", "src/dreamulator/cli_climate.py"],
       "static_evidence": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx"],
@@ -763,7 +763,7 @@
     {
       "id": "parameter-lab",
       "name": "参数实验台",
-      "static": "自建世界可按组编辑主行星已登记的字段，包括轴倾角、自转周期、邦德反照率、地表气压和 CO₂ 浓度。可以选择配平气体或按比例分摊，也可单独调整分压。",
+      "static": "自建世界可按组编辑主行星已登记的字段，包括轴倾角、自转周期、邦德反照率、地表气压和 CO₂ 浓度。可以选择配平气体或按比例分摊，也可单独调整分压。浏览器工程保留独立的 EPS 地表配置。",
       "api": "本机网页的修改参数面板按权限提供参数实验台。",
       "cli": "可编辑输入文件，没有对应的交互实验台。",
       "notes": "两端都能在参数来源里核对差异并应用到表单。静态站不提供正式分支操作。",

@@ -96,7 +96,7 @@
     },
     "settingsLocked": {
       "fast": "Parameters are locked until the trial finishes.",
-      "eps": "Parameters are locked for this run. Stop or clear the run to edit them."
+      "eps": "Adjust auto-pause while paused. Stop or clear the run to edit the initial temperature and model parameters."
     },
     "globalMeans": "Global means",
     "meanPeriod": {
@@ -110,6 +110,8 @@
     "precipitationRate": "{{value}} mm/day",
     "resetTrialParameters": "Restore defaults",
     "trialGroups": {
+      "surface": "EPS surface and oceans",
+      "advancedSurface": "Advanced surface settings",
       "model": "Model",
       "planet": "Planet",
       "star": "Star",
@@ -117,6 +119,15 @@
       "atmosphere": "Atmosphere"
     },
     "trialFields": {
+      "mixed_layer_depth_m": "Ocean mixed layer (m)",
+      "soil_water_capacity_mm": "Soil water capacity (mm)",
+      "bare_land_albedo": "Bare land albedo",
+      "open_water_albedo": "Open water albedo",
+      "cold_snow_albedo": "Cold snow albedo",
+      "melting_snow_albedo": "Melting snow albedo",
+      "maximum_ice_albedo": "Maximum ice albedo",
+      "melting_ice_albedo": "Sea ice at 273 K",
+      "land_roughness_m": "Land roughness (m)",
       "radiusKm": "Planet radius (km)",
       "gravityMPerS2": "Surface gravity (m/s²)",
       "stellarFluxWPerM2": "Incoming stellar flux (W/m²)",
@@ -128,6 +139,15 @@
       "co2Ppm": "Carbon dioxide (ppm)"
     },
     "trialFieldHelp": {
+      "mixed_layer_depth_m": "Depth of water exchanging seasonal heat. A deeper layer warms and cools more slowly. This is independent of seabed depth. 1–200 m",
+      "soil_water_capacity_mm": "Water stored in the soil as equivalent depth. Excess water becomes runoff. 10–2000 mm",
+      "bare_land_albedo": "Shortwave fraction reflected by bare land. 0.2 reflects 20%. This differs from planetary Bond albedo. 0–1",
+      "open_water_albedo": "Fraction of shortwave radiation reflected by ice-free water, from 0 to 1. 0–1",
+      "cold_snow_albedo": "Reflection from cold snow. Must be at least the melting snow value. 0–1",
+      "melting_snow_albedo": "Reflection from snow near melting. 0–1",
+      "maximum_ice_albedo": "Maximum reflection from cold sea ice. Must be at least the near-melting value. 0–1",
+      "melting_ice_albedo": "Reflection from sea ice near 273 K. 0–1",
+      "land_roughness_m": "Effective aerodynamic roughness length for near-surface winds. 0.0001–5 m",
       "stellarFluxWPerM2": "Incoming flux at a distance equal to the orbit's semimajor axis.",
       "periapsisSolarLongitudeDeg": "Solar longitude when the planet passes periapsis. The northern spring equinox is 0° and the summer solstice is 90°.",
       "epochMeanAnomalyDeg": "Orbital phase when the simulation starts. At 0° the planet starts at periapsis."
@@ -277,6 +297,38 @@
       "modelDaysPerSecond": "model days/s",
       "speed": "Run speed",
       "framesPerSecond": "map updates/s"
+    },
+    "control": {
+      "start": "Initial state",
+      "follow": "Default · {{value}}",
+      "custom": "Custom temperature",
+      "kelvin": "Start (K)",
+      "temperature": "{{kelvin}} K · {{celsius}} °C",
+      "actual": "Initial temperature",
+      "cold": "Cool {{k}} K",
+      "warm": "Warm {{k}} K",
+      "range": "Enter a temperature from {{min}} to {{max}} K.",
+      "seed": "Sets the starting reference for land, soil and air. Temperature evolves during the run.",
+      "sea": "The ocean starts ice-free at a minimum of {{k}} K.",
+      "stop": "Auto-pause",
+      "mode": {
+        "continuous": "Run continuously",
+        "year": "Pause at year end",
+        "balance": "Pause at balance"
+      },
+      "until": "Run through year",
+      "cap": "Last year",
+      "yearRange": "Enter a whole year of {{year}} or later.",
+      "balanceHelp": "Balance needs at least {{count}} complete model years. The run pauses at the limit even if balance is unconfirmed.",
+      "running": {
+        "year": "Pausing at the end of model year {{year}}.",
+        "balance": "Pausing at balance or at the end of year {{year}}."
+      },
+      "paused": {
+        "year": "Paused after model year {{year}}.",
+        "balanced": "Paused at energy balance after year {{year}}.",
+        "limit": "Paused at the year {{year}} limit. Balance is unconfirmed."
+      }
     },
     "initialization": {
       "zeroCo2": "The fast climate estimate requires positive CO₂. This run starts at the fixed temperature of 288 K."

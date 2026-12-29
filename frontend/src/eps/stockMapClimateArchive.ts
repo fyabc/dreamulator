@@ -1,3 +1,4 @@
+import type { GcmInitialization } from './mapInitialization'
 import type { EpsLiveRun, EpsMonthlyFrame } from '../playground/epsLiveClimate'
 import type { EpsMapForcing } from './mapForcing'
 import type { EpsMapSurface, EpsRasterVersion } from './mapSurface'
@@ -31,7 +32,7 @@ export function isCompleteEpsYear(months: readonly EpsMonthlyFrame[], stepsPerOr
 
 /** Serialize a closed window and its effective source as an independent result. */
 export function encodeEpsClimateArchive(run: EpsLiveRun, resolution: StockSpectralResolution, stepsPerOrbit: number,
-  forcing: EpsMapForcing, source: { meshSha256: string | null; comparisonSha256: string; surfaceSha256: string;
+  forcing: EpsMapForcing, source: { initialization?: GcmInitialization; meshSha256: string | null; comparisonSha256: string; surfaceSha256: string;
     rasterSource?: EpsRasterVersion; radiusM: number; gravityMPerS2: number },
   elevationM: Float64Array, landMask: Uint8Array, months: readonly EpsMonthlyFrame[]) {
   return new Blob([JSON.stringify({

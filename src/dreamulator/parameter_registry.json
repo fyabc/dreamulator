@@ -14,6 +14,92 @@
       "note": "Sea-level calibration for generated terrain without an explicit land target."
     }
   ],
+  "eps_surface": [
+    {
+      "id": "eps.mixed_layer_depth_m",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "mixed_layer_depth_m"]},
+      "type": "number",
+      "unit": "m",
+      "range": {"minimum": 1, "maximum": 200},
+      "consumers": ["climate"],
+      "default": 50
+    },
+    {
+      "id": "eps.soil_water_capacity_mm",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "soil_water_capacity_mm"]},
+      "type": "number",
+      "unit": "mm",
+      "range": {"minimum": 10, "maximum": 2000},
+      "consumers": ["climate"],
+      "default": 500
+    },
+    {
+      "id": "eps.bare_land_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "bare_land_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.2
+    },
+    {
+      "id": "eps.open_water_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "open_water_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.1
+    },
+    {
+      "id": "eps.cold_snow_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "cold_snow_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.8
+    },
+    {
+      "id": "eps.melting_snow_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "melting_snow_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.4
+    },
+    {
+      "id": "eps.maximum_ice_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "maximum_ice_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.75
+    },
+    {
+      "id": "eps.melting_ice_albedo",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "melting_ice_albedo"]},
+      "type": "number",
+      "range": {"minimum": 0, "maximum": 1},
+      "consumers": ["climate"],
+      "default": 0.45
+    },
+    {
+      "id": "eps.land_roughness_m",
+      "group": "climate",
+      "storage": {"file": "layers/climate/input/eps.yaml", "path": ["planets", "*", "land_roughness_m"]},
+      "type": "number",
+      "unit": "m",
+      "range": {"minimum": 0.0001, "maximum": 5},
+      "consumers": ["climate"],
+      "default": 2
+    }
+  ],
   "parameters": [
     {
       "id": "planet.axial_tilt_deg",

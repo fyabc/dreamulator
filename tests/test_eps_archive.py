@@ -77,3 +77,27 @@ def test_alignment_rejects_an_incomplete_window() -> None:
     archive.months[-1].until_step -= 1
     with pytest.raises(ValueError, match="twelve consecutive complete model months"):
         _aligned_fields(archive)
+
+
+def test_legacy_and_custom_eps_surface() -> None:
+    archive = _archive()
+    assert archive.forcing.eps_surface["mixed_layer_depth_m"] == 50
+    data = archive.model_dump(by_alias=True)
+    surface = data["forcing"]["epsSurface"]
+    surface["mixed_layer_depth_m"] = 20
+    assert EpsClimateArchive.model_validate(data).forcing.eps_surface["mixed_layer_depth_m"] == 20
+    surface["maximum_ice_albedo"] = 0.01
+    with pytest.raises(ValueError):
+        EpsClimateArchive.model_validate(data)
+
+
+def test_initial_temperature_is_optional_eps_provenance() -> None:
+    data = _archive().model_dump(by_alias=True, exclude_none=True)
+    assert "initialization" not in data["source"]
+    data["source"]["initialization"] = {"strategy": "custom", "temperatureK": 260}
+    saved = EpsClimateArchive.model_validate(data)
+    assert saved.source.initialization is not None
+    assert saved.source.initialization.temperature_k == 260
+    data["source"]["initialization"]["temperatureK"] = -1
+    with pytest.raises(ValueError):
+        EpsClimateArchive.model_validate(data)
