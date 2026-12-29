@@ -1,3 +1,4 @@
+import type { StellarSettings } from '../../stellar/model'
 import { createContext, useContext, useLayoutEffect } from 'react'
 import type { ParameterLabState } from '../../api/parameterLab'
 import type { WorldScope } from './useWorldScope'
@@ -32,6 +33,8 @@ export interface PlanetEditorLink {
 }
 
 export interface WorldParameterWorkspace {
+  stellarInputs?: StellarSettings
+  structureLocked?: boolean
   planetEditor: PlanetEditorLink | null
   registerEditor: (editor: PlanetEditorLink | null) => void
   scope: WorldScope | null

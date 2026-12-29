@@ -1,3 +1,8 @@
+import { useSearchParams } from 'react-router-dom'
+import type { SystemCatalog } from '../../api/catalogAdapter'
+import BodyEditor from '../../stellar/BodyEditor'
+import OrbitEditor from '../../stellar/OrbitEditor'
+import StellarEditor from '../../stellar/StellarEditor'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
@@ -11,7 +16,9 @@ import { useWorldParameterWorkspace, worldParametersPanelId, type WorldParameter
 
 const sectionIcons = { astronomy: 'orbit', terrain: 'terrain', climate: 'climate' } as const
 
-export function WorldParameterEditor({ world, branch, planet, scopeKey, open, section, locked, hasDrafts, selectSection, close, reportDraft }: {
+export function WorldParameterEditor({ inViewer, catalog, world, branch, planet, scopeKey, open, section, locked, hasDrafts, selectSection, close, reportDraft }: {
+  inViewer: boolean
+  catalog?: SystemCatalog
   world: string
   branch: string | null
   planet: string | null
@@ -25,6 +32,26 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
   reportDraft: (key: string, count: number) => void
 }) {
   const { t } = useTranslation('worlds')
+  const [search, setSearch] = useSearchParams()
+  const focusKey = inViewer ? 'focus' : 'editStar'
+  const focus = search.get(focusKey)
+  const stellar = section === 'astronomy' && (inViewer ? !!catalog?.stars?.some(star => star.id === focus) : focus !== null)
+  const physical = section === 'astronomy' && !stellar && search.has('editBody')
+  const orbital = !physical && section === 'astronomy' && !stellar && search.has('editOrbit')
+  const orbitTarget = inViewer && !catalog?.orbits?.some(o => o.body_id === planet) ? catalog?.orbits?.[0]?.body_id : planet
+  const target = inViewer ? orbitTarget : search.get('editBody') || search.get('editOrbit') || orbitTarget
+  const select = (id: string | null, mode?: 'orbit' | 'body') => {
+    setSearch(current => {
+      const next = new URLSearchParams(current)
+      next.delete('editOrbit')
+      next.delete('editBody')
+      if (mode) next.set(mode === 'orbit' ? 'editOrbit' : 'editBody', id ?? '')
+      if (mode && !inViewer) next.delete('editStar')
+      else if (id !== null) next.set(focusKey, id)
+      else next.delete(focusKey)
+      return next
+    }, { replace: true })
+  }
   const [visited, setVisited] = useState(false)
   const [saveHost, setSaveHost] = useState<HTMLDivElement | null>(null)
   useEffect(() => { if (open) setVisited(true) }, [open])
@@ -49,11 +76,27 @@ export function WorldParameterEditor({ world, branch, planet, scopeKey, open, se
     </div>
     <div hidden={section === 'terrain'} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {lockNotice}
-      {(loaded || labOpen) && (browser || planet ? <ParameterLab key={browser ? world : planet} world={world} branch={branch} planet={browser ? null : planet}
+      {section === 'astronomy' && <div className="flex flex-wrap justify-between gap-1 border-b border-space-border">
+        {(['planet', 'body', 'orbit', 'star'] as const).map(tab => <button key={tab} type="button"
+          aria-pressed={tab === (stellar ? 'star' : physical ? 'body' : orbital ? 'orbit' : 'planet')}
+          disabled={inViewer && (tab === 'star' ? !catalog?.stars?.length : tab !== 'planet' && !catalog?.orbits?.length)}
+          onClick={() => tab === 'body' || tab === 'orbit' ? select(target ?? null, tab)
+            : select(tab === 'star' ? catalog?.stars?.[0]?.id ?? '' : inViewer ? planet : null)}
+          className="border-b-2 border-transparent px-1 pb-2 text-sm text-space-muted aria-pressed:border-neon-cyan aria-pressed:text-neon-cyan">
+          {t(tab === 'body' ? 'bodyEditor.title' : tab === 'orbit' ? 'orbitEditor.title' : 'starEditor.' + tab)}</button>)}
+      </div>}
+      {stellar && open && <StellarEditor {...{world, branch, scopeKey, focus, select, inViewer, catalog, saveHost, reportDraft}} locked={locked || building} />}
+      {orbital && open && <OrbitEditor {...{world, branch, scopeKey, inViewer, catalog, saveHost, reportDraft}}
+        focus={inViewer ? focus : search.get('editOrbit')} select={id => select(id, 'orbit')} locked={locked || building} />}
+      {physical && open && <BodyEditor {...{world, branch, scopeKey, inViewer, catalog, saveHost, reportDraft}}
+        focus={inViewer ? focus : search.get('editBody')} select={id => select(id, 'body')} locked={locked || building} />}
+      <div hidden={stellar || orbital || physical}>
+      {(loaded || labOpen) && (browser || planet ? <ParameterLab key={browser ? world : planet} world={world} branch={branch} planet={browser ? null : planet} selectedBody={inViewer ? planet : null}
             section={section === 'climate' ? 'climate' : 'astronomy'}
             workspaceKey={scopeKey} locked={locked || building} onDraftCount={(id, count) => reportDraft(browser ? 'browser-planet' : `planet:${id}`, count)}
-            saveHost={section !== 'terrain' ? saveHost : null} />
+            saveHost={section !== 'terrain' && !stellar && !orbital && !physical ? saveHost : null} />
           : <p role="status" className="text-sm text-gray-300">{t('parameters.noPlanet')}</p>)}
+      </div>
     </div>
     <div hidden={section !== 'terrain'} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {lockNotice}

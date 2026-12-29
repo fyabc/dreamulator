@@ -297,6 +297,7 @@ function Scene({
 }) {
   const orbits = stellar?.orbits ?? []
   const hzData = useMemo(() => resolveHZ(habitableZones), [habitableZones])
+  const hzOrigin = stellar?.stars?.find(star => star.id === hzData?.id)?.position
   const selectedId = selected?.data.id
   const selectedPosition = useMemo(() => {
     const position = selectedId && positionMap.get(selectedId)
@@ -304,6 +305,7 @@ function Scene({
   }, [positionMap, selectedId])
   const [orbitHidden, setOrbitHidden] = useState(Boolean(initialFocus))
   const initialFocusDoneRef = useRef(false)
+  const lastSize = useRef({ id: selectedId, radius: selectedRadius })
 
   // Label decluttering — hide child labels when angular size is too small
   const [labelVisibility, setLabelVisibility] = useState<Record<string, boolean>>({})
@@ -378,6 +380,27 @@ function Scene({
       initialFocusDoneRef.current = true
     }
 
+    // A radius edit must not put the close-up camera inside the body. Preserve
+    // the viewing direction and small size changes, and leave orbit framing alone.
+    const previous = lastSize.current
+    if (previous.id !== selectedId || previous.radius !== selectedRadius) {
+      lastSize.current = { id: selectedId, radius: selectedRadius }
+      if (previous.id === selectedId && previous.radius > 0 && selectedRadius > 0 &&
+          pivotRadiusRef.current === previous.radius) {
+        pivotRadiusRef.current = selectedRadius
+        const pending = flightRef.current
+        if (pending?.closeUpPath) pending.frameRadius = selectedRadius
+        if (!pending && selectedPosition && controls.target.distanceTo(selectedPosition) < previous.radius) {
+          const offset = camera.position.clone().sub(controls.target)
+          const distance = offset.length()
+          const fit = stellarFrameDistance(selectedRadius, camera.fov, camera.aspect)
+          const close = stellarCloseUpDistance(selectedRadius, camera.fov, camera.aspect)
+          const wasClose = distance <= 2 * stellarCloseUpDistance(previous.radius, camera.fov, camera.aspect)
+          const next = wasClose ? THREE.MathUtils.clamp(distance, fit, 2 * close) : Math.max(distance, fit)
+          camera.position.copy(controls.target).add(offset.setLength(next))
+        }
+      }
+    }
     const pivotRadius = pivotRadiusRef.current
     controls.minDistance = pivotRadius == null ? 0.005 : pivotRadius * 1.5
     const flight = flightRef.current
@@ -507,12 +530,10 @@ function Scene({
         if (highlighted && orbitHidden) return null
         const parentPos = positionMap.get(orbit.parent_id) ?? null
         return (
-          <OrbitLine
-            key={orbit.body_id}
-            orbit={orbit}
-            parentPosition={parentPos}
-            highlighted={highlighted}
-          />
+          <group key={orbit.body_id}>
+            {orbit.comparison && <OrbitLine orbit={orbit.comparison} parentPosition={parentPos} comparison />}
+            <OrbitLine orbit={orbit} parentPosition={parentPos} highlighted={highlighted || !!orbit.comparison} />
+          </group>
         )
       })}
 
@@ -535,7 +556,9 @@ function Scene({
       ))}
 
       {/* Habitable zone */}
-      {hzData && <HabitableZoneRing data={hzData} />}
+      {hzData && <group position={[hzOrigin?.x ?? 0, hzOrigin?.y ?? 0, hzOrigin?.z ?? 0]}>
+        <HabitableZoneRing data={hzData} />
+      </group>}
       </StellarLabels>
       </group>
 
@@ -706,13 +729,18 @@ export default function StellarSystemViewer({
   }, [orbitMap, bodyRadiusAU])
 
   const lastFocusNonceRef = useRef(0)
+  const lastFocused = useRef<string | null>(null)
   const skipInitialFocusRef = useRef(Boolean(initialFocus))
   useEffect(() => {
+    // A live orbit preview changes the position lookup, not the user's framing.
+    const changed = lastFocused.current !== focusBodyId
+    lastFocused.current = focusBodyId ?? null
     if (focusRequest && focusRequest.id === focusBodyId && focusRequest.nonce !== lastFocusNonceRef.current) {
       lastFocusNonceRef.current = focusRequest.nonce
       focusBody(focusRequest.id, focusRequest.mode)
       return
     }
+    if (!changed) return
     if (focusBodyId) {
       if (skipInitialFocusRef.current) {
         skipInitialFocusRef.current = false

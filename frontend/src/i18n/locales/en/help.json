@@ -428,6 +428,22 @@
       "title": "Stellar System 3D View",
       "entries": [
         {
+          "title": "Stellar parameters and preview",
+          "content": "Drag a slider for a live preview. Mass and luminosity use logarithmic scales. Type exact values or use the up and down arrows to fine-tune. Hold Shift for ten times the step. Open Star settings to select a main-sequence star. Compute luminosity from mass or solve for mass from luminosity. Manual mode also lets you set effective temperature. Automatic modes release extra constraints. The preview updates the star, habitable zone and periods of directly orbiting bodies. Use the close-up control to see the surface. Published static worlds are preview-only. Rebuild after saving."
+        },
+        {
+          "title": "Adding and removing bodies",
+          "content": "Select a star to add a planet or a planet to add a moon. Name it and choose a preset, then edit its properties or orbit. No surface map is created. Review all moons before removing a planet. The main build target, bodies with maps or refinements, and bodies referenced by other branches are protected. Rebuild to update other views."
+        },
+        {
+          "title": "Planet and moon properties",
+          "content": "Select a body and open Properties to edit mass, radius and type. Preview gravity, density, escape speed and changes to its orbit and its moons. Changing type preserves terrain and atmospheric inputs. Edit rotation, tilt and Bond albedo in Spin & light."
+        },
+        {
+          "title": "Planet and moon orbits",
+          "content": "Select a body and open Orbits. Choose size, period or the two apsides. Planets can also keep stellar flux fixed. A solid teal line previews the orbit and orange dashes show the last build. Change mean anomaly to move the body along its path. Overlapping radial ranges need not mean a collision. Rebuild after saving."
+        },
+        {
           "title": "Basics",
           "content": "Drag to rotate, scroll or pinch to zoom, and right-drag to pan. The scale and viewing distance appear below the scene.\n\nClick a body or choose it from the Focus menu to select and center it without automatically zooming in. View orbit frames the primary body and the entire orbit, with a crosshair marking the selected body. View close-up frames the body itself. The selection is saved in the URL. Click empty space or choose No body selected to clear it."
         },

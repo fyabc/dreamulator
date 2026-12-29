@@ -22,12 +22,14 @@ interface OrbitLineProps {
   /** Absolute position of the parent body — orbit path is translated by this */
   parentPosition?: [number, number, number] | null
   highlighted?: boolean
+  comparison?: boolean
 }
 
 export default function OrbitLine({
   orbit,
   parentPosition,
   highlighted = false,
+  comparison = false,
 }: OrbitLineProps) {
   const linePoints = useMemo(() => {
     const path = computeOrbitPath(orbit, 128) as [number, number, number][]
@@ -46,10 +48,13 @@ export default function OrbitLine({
   return (
     <Line
       points={linePoints}
-      color={highlighted ? '#9fe5d7' : '#779cce'}
+      dashed={comparison}
+      dashSize={orbit.semi_major_axis_au * 0.05}
+      gapSize={orbit.semi_major_axis_au * 0.04}
+      color={comparison ? '#ffc078' : highlighted ? '#9fe5d7' : '#779cce'}
       lineWidth={highlighted ? 1.8 : 1.25}
       transparent
-      opacity={highlighted ? 0.84 : 0.74}
+      opacity={comparison ? 0.78 : highlighted ? 0.84 : 0.74}
       depthWrite={false}
       renderOrder={highlighted ? 1 : 0}
     />

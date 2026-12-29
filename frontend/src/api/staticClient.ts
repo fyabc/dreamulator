@@ -1,3 +1,6 @@
+import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
+import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 /**
  * Static data client — reads pre-exported JSON from /data/.
@@ -109,11 +112,16 @@ async function browserHeightmapClimateSource(world: string, planet: string, bran
   if (!input) throw new Error('browser_unavailable')
   const catalog = await staticApi.getSystemCatalog(world, branch)
   const body = catalog.bodies?.find(entry => entry.id === planet)
+  const host = catalog.stars?.find(entry => entry.id === body?.parent_id)
   const params = { ...input.params,
+    luminosity: host?.luminosity_sol ?? input.params.luminosity,
+    yearDays: body?.orbit?.period_days ?? input.params.yearDays,
     tiltDeg: body?.physical?.axial_tilt_deg ?? input.params.tiltDeg,
     rotationDays: body?.physical?.rotation_period_days ?? input.params.rotationDays,
     albedo: body?.physical?.albedo ?? input.params.albedo }
   const source = heightmapEbmSource({ ...input, params }, body?.atmosphere, body?.physical)
+  if (source.climateInput && host?.temperature_k) source.climateInput.stellarTemperatureK = host.temperature_k
+  if (source.climateInput && body?.orbit?.eccentricity != null) source.climateInput.eccentricity = body.orbit.eccentricity
   return { ...source, worldParameters: {
     axial_tilt_deg: source.forcing.axial_tilt_deg, rotation_period_days: source.forcing.rotation_period_days,
   } }
@@ -445,7 +453,24 @@ export const staticApi = {
     const { browserParameterLab } = await import('../projects/worldParameters')
     return browserParameterLab(await staticApi.saveWorldParameters(id, branch, { planetId: planet, changes, revision }), branch)
   },
-  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | BrowserLabUpdate) {
+  async getStellarParameters(id: string, branch: string | null): Promise<StellarSettings> {
+    const project = await browserProject(id)
+    if (!project) {
+      const input = await staticApi.getStellarSystem(id, branch)
+      return { stars: input.stars ?? [], orbits: input.orbits ?? [], epoch: input.reference_epoch?.label,
+        bodies: input.orbit_bodies ?? (await staticApi.getSystemCatalog(id, branch)).bodies?.map(b => ({
+          id: b.id, name: b.name, mass_earth: b.physical?.mass_earth, radius_km: b.physical?.radius_km,
+        })) ?? [], read_only: true, revision: 'published' }
+    }
+    if (!project.creationSnapshot || branch) throw new Error('No editable stellar inputs')
+    const { readBrowserSystem } = await import('../stellar/storage')
+    return { ...await readBrowserSystem(project.creationSnapshot, project), read_only: id === 'earth', revision: String(project.updatedAt) }
+  },
+  async saveStellarParameters(id: string, branch: string | null, update: StellarUpdate | OrbitUpdate | BodyUpdate | Addition | Removal, resolved: OrbitResult[], light?: number, proposal?: Proposal) {
+    await staticApi.saveWorldParameters(id, branch, { ...update, resolved, light, proposal })
+    return staticApi.getStellarParameters(id, branch)
+  },
+  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | BrowserLabUpdate | import('../stellar/storage').SystemEdit) {
     const { getProject, updateProject } = await import('../projects/projectStore')
     const project = await getProject(id)
     if (id === 'earth' || !project?.creationSnapshot || project.published || branch) throw new Error('Read-only world')
@@ -459,7 +484,11 @@ export const staticApi = {
       if (task?.job.world === id && busy(task)) throw new DOMException('Build already active', 'InvalidStateError')
     }
     checkLock()
-    const archive = await writeBrowserParameters(project.creationSnapshot, settings, defaults)
+    const archive = 'structure' in settings
+      ? await (await import('../stellar/storage')).writeStructure(project.creationSnapshot, settings, project, settings.proposal)
+      : 'resolved' in settings
+      ? await (await import('../stellar/storage')).writeBrowserStar(project.creationSnapshot, settings, settings.light, settings.resolved)
+      : await writeBrowserParameters(project.creationSnapshot, settings, defaults)
     await updateProject(id, current => {
       checkLock()
       if (current.updatedAt !== project.updatedAt || current.published || !current.creationSnapshot) {

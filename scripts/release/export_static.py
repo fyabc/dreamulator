@@ -257,6 +257,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     render_context = doc_render.load_render_context(world_dir, branch)
 
     # 1. Stellar system (input + derived merged)
+    # The stellar editor reads authored constraints here. Keep computed fields nested.
     stellar_input = resolver.load_layer_yaml("astronomy", "stellar.yaml")
     if stellar_input and isinstance(stellar_input, dict):
         stellar = dict(stellar_input)
@@ -273,6 +274,10 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
                         if star_id and star_id in derived_by_id:
                             star["derived"] = derived_by_id[star_id]
 
+        from dreamulator.stellar_parameters import orbit_bodies
+
+        planets_data = resolver.load_layer_yaml("geological", "planets.yaml")
+        stellar["orbit_bodies"] = orbit_bodies(stellar, planets_data)
         result["stellar"] = stellar
 
         # Normalize bodies (moons, asteroids) to planet-compatible format
@@ -280,7 +285,6 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         if bodies:
             from dreamulator.models.stellar import overlay_planet_physicals
 
-            planets_data = resolver.load_layer_yaml("geological", "planets.yaml")
             if isinstance(planets_data, dict) and isinstance(planets_data.get("planets"), list):
                 overlay_planet_physicals(bodies, planets_data["planets"])
             orbit_lookup = {o["body_id"]: o for o in stellar.get("orbits", []) if "body_id" in o}

@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from dreamulator.engine.stellar_physics import AU_KM, SOLAR_RADIUS_KM
 from dreamulator.query_registry import query
 
 __all__ = [
@@ -38,12 +39,6 @@ __all__ = [
     "umbra_length_km",
     "umbra_radius_at_distance_km",
 ]
-
-# 天文单位（km）。
-AU_KM = 149_597_870.7
-
-# 太阳半径（km）。
-SOLAR_RADIUS_KM = 695_700.0
 
 # 潮汐锁定卫星上，母行星固定在天空的「正下点」——约定本初子午线（lon=0, lat=0）
 # 正对母行星。轴向倾角会把正下点的纬度按季节在 ±tilt 摆动，这里取「平均位置」

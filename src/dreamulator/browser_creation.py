@@ -188,13 +188,37 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
                 ):
                     raise ValueError("Expected a 16-bit grayscale elevation raster")
                 raster.verify()
-        load_yaml_model(staged / "layers/astronomy/input/stellar.yaml", StellarSystem)
+        system = load_yaml_model(staged / "layers/astronomy/input/stellar.yaml", StellarSystem)
         catalog = json.loads((staged / GEO_INPUT / "planets.yaml").read_text(encoding="utf-8"))
         planets = catalog.get("planets") if isinstance(catalog, dict) else None
-        if not isinstance(planets, list) or len(planets) != 1:
-            raise ValueError("Expected one planet in new-world inputs")
-        if Planet.model_validate(planets[0]).id != PLANET:
-            raise ValueError("Invalid planet ID")
+        if (
+            not isinstance(planets, list)
+            or not planets
+            or not isinstance(planets[0], dict)
+            or planets[0].get("id") != PLANET
+        ):
+            raise ValueError("Invalid primary planet")
+        entries = [Planet.model_validate(planet) for planet in planets]
+        if len({p.id for p in entries}) != len(entries):
+            raise ValueError("Duplicate planet")
+        stars = {star.id for star in system.stars}
+        direct = {o.body_id for o in system.orbits if o.parent_id in stars}
+        for planet in entries[1:]:
+            if not re.fullmatch(r"(planet|satellite)_[0-9a-f]{16}", planet.id):
+                raise ValueError("Invalid additional planet ID")
+            satellite = planet.id.startswith("satellite_")
+            parents = direct if satellite else stars
+            records = [b for b in system.bodies if b.id == planet.id]
+            if (
+                planet.orbits not in parents
+                or planet.id in stars
+                or len(records) != 1
+                or records[0].body_type != ("natural_satellite" if satellite else "planet")
+            ):
+                raise ValueError("Invalid additional body or parent")
+            matches = [o for o in system.orbits if o.body_id == planet.id]
+            if len(matches) != 1 or matches[0].parent_id != planet.orbits:
+                raise ValueError("Missing or inconsistent additional body")
         load_yaml_model(staged / "maps" / PLANET / "map.yaml", MapMetadata)
     except (
         KeyError,

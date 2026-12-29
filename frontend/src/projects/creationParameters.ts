@@ -1,13 +1,13 @@
 import { gasIds } from '../atmosphere/mixture'
 import { carbonId, creationParameters, inParameterRange, type ParameterSpec } from '../api/parameterRegistry'
-import { EARTH_PARAMS, temperatureBounds } from '../playground/temperatureDraft'
+import { temperatureBounds } from '../playground/temperatureDraft'
 
 export type ParameterDraft = Record<string, string>
 export type ParameterDefaults = Record<string, number>
 export const tilt = 'planet.axial_tilt_deg'
 export const rotation = 'planet.rotation_period_days'
 export const water = 'planet.water_coverage'
-export const heightmapDefaults = { [rotation]: EARTH_PARAMS.rotationDays, [tilt]: EARTH_PARAMS.tiltDeg }
+export const heightmapDefaults = { [rotation]: __EARTHLIKE_PLANET__.rotation_period_days, [tilt]: __EARTHLIKE_PLANET__.axial_tilt_deg }
 
 export function creationFields(defaults: ParameterDefaults, imported: boolean, budget?: number | null) {
   const fields = creationParameters.filter(item => Object.prototype.hasOwnProperty.call(defaults, item.id)

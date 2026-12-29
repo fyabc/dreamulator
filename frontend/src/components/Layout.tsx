@@ -1,3 +1,5 @@
+import { queryKey as stellarKey } from '../stellar/queries'
+import { reconcileBodies } from '../stellar/structure'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useMatch, useSearchParams } from 'react-router-dom'
@@ -40,7 +42,7 @@ export default function Layout() {
       shell.style.removeProperty('--atlas-context-height')
     }
   }, [worldId])
-  const [search] = useSearchParams()
+  const [search, setSearch] = useSearchParams()
   const map = useMatch('/worlds/:worldName/:view/:planetId?')?.params
   const globalMap = map?.view === 'map' || map?.view === 'globe'
   const inPacks = Boolean(useMatch('/packs'))
@@ -53,16 +55,23 @@ export default function Layout() {
   const catalog = useQuery({
     queryKey: ['systemCatalog', worldId, scope?.branch],
     queryFn: () => api.getSystemCatalog(scope!.id, scope!.branch),
-    enabled: Boolean(scope && focus), retry: false,
+    enabled: Boolean(scope && stellar), retry: false,
   })
-  const selectedPlanet = map?.planetId ?? (catalog.data?.bodies?.some(body => body.id === focus) ? focus : null)
+  const stellarInputs = useQuery({
+    queryKey: stellarKey(worldId ?? '', scope?.branch ?? null),
+    queryFn: () => api.getStellarParameters(scope!.id, scope!.branch),
+    enabled: Boolean(scope && stellar && search.get('clean') !== '1' && catalog.data?.stars?.length), retry: false,
+  })
+  const editorCatalog = reconcileBodies(catalog.data, stellarInputs.data)
+  const selectedPlanet = map?.planetId ?? (editorCatalog?.bodies?.some(body => body.id === focus) ? focus : null)
     ?? (region ? search.get('planet') : null)
   const previousLayer = search.get('layer')
   const preferred: WorldParameterSection = stellar ? 'astronomy'
     : previousLayer && climateLayers.has(previousLayer) ? 'climate' : 'terrain'
   const epsPreview = search.get('ourEpsPreview') === '1'
   const requestedLab = globalMap && (search.get('trial') === 'climate' || search.get('trial') === 'civilization' || search.get('trial') === 'geology' || epsPreview)
-  const requestedEditor = !requestedLab && search.get('tab') === 'parameters' ? 'terrain' : null
+  const requestedEditor = stellar && (search.has('editOrbit') || search.has('editBody')) && !search.has('scale') ? 'astronomy'
+    : !requestedLab && search.get('tab') === 'parameters' ? 'terrain' : null
   const scopeKey = scope ? JSON.stringify([isStaticMode() ? window.location.pathname : import.meta.env.BASE_URL,
     scope.id, scope.branch]) : null
   const [editorPanel, setEditorPanel] = useState<{ key: string; section: WorldParameterSection } | null>(null)
@@ -129,6 +138,12 @@ export default function Layout() {
   }, [preferred, scopeKey, worldId])
   const closeEditor = useCallback(() => {
     setEditorPanel(null)
+    if (search.has('editOrbit') || search.has('editBody')) {
+      const next = new URLSearchParams(search)
+      next.delete('editOrbit')
+      next.delete('editBody')
+      setSearch(next, { replace: true })
+    }
     const trigger = editorTrigger.current
     if (trigger && trigger.getClientRects().length && trigger !== document.body && getComputedStyle(trigger).visibility === 'visible') {
       trigger.focus({ preventScroll: true })
@@ -137,7 +152,7 @@ export default function Layout() {
       if (button && getComputedStyle(button).visibility === 'visible') button.focus({ preventScroll: true })
       else menu.current?.focus({ preventScroll: true })
     }
-  }, [])
+  }, [search, setSearch])
   const openClimateLab = useCallback(() => {
     if (!globalMap || !scopeKey || !worldId) return
     setLabScope(scopeKey)
@@ -241,18 +256,44 @@ export default function Layout() {
               const key = draft.kind === 'world' ? `planet:${draft.planet}` : draft.kind
               reportDraft(key, 0)
             }}
-            onEditDraft={() => openEditor(
-            drafts.some(draft => draft.changes.some(change => change.section === 'climate')) ? 'climate'
-              : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy'
-          )} />
+            onEditDraft={() => {
+              const keys = scopeKey ? Object.keys(draftCounts[scopeKey] ?? {}) : []
+              const orbit = keys.find(key => key.startsWith('orbit:') || key.startsWith('body:'))
+              if (orbit) {
+                const next = new URLSearchParams(search)
+                next.delete('editStar')
+                next.delete('editBody')
+                next.delete('editOrbit')
+                const id = orbit.slice(orbit.indexOf(':') + 1)
+                next.set(orbit.startsWith('body:') ? 'editBody' : 'editOrbit', id)
+                if (stellar) { next.delete('scale'); next.set('focus', id) }
+                setSearch(next, { replace: true })
+                openEditor('astronomy')
+                return
+              }
+              const star = keys.find(key => key.startsWith('stellar:'))
+              if (star) {
+                const next = new URLSearchParams(search)
+                if (stellar) next.delete('scale')
+                next.set(stellar ? 'focus' : 'editStar', star.slice('stellar:'.length))
+                setSearch(next, { replace: true })
+                openEditor('astronomy')
+                return
+              }
+              openEditor(drafts.some(draft => draft.changes.some(change => change.section === 'climate')) ? 'climate'
+                : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy')
+            }} />
         </div>}
 
         <WorldParameterContext.Provider value={{ scope, planet, planetEditor, registerEditor, open: editorOpen, section,
           climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
             show: openClimateLab, close: closeClimateLab, reportTrials },
+          stellarInputs: stellarInputs.data, structureLocked: dirty > 0 || trialLocked,
           openEditor, closeEditor, reportDraft, drafts, reportParameterDraft }}>
           <div className={`flex min-w-0 flex-1 ${workspaceLayout} ${editorOpen || climateLabOpen ? 'atlas-parameter-split' : ''}`}>
-            {scope && scopeKey && <WorldParameterEditor key={scopeKey} world={scope.id} branch={scope.branch}
+            {scope && scopeKey && <WorldParameterEditor key={scopeKey}
+              inViewer={stellar && !['neighborhood', 'galaxy'].includes(search.get('scale') ?? '')}
+              catalog={editorCatalog} world={scope.id} branch={scope.branch}
               scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked} hasDrafts={dirty > 0}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}

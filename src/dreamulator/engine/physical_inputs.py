@@ -60,6 +60,7 @@ from dreamulator.engine.satellite_dynamics import (
 from dreamulator.engine.sky_geometry import AU_KM
 from dreamulator.engine.stellar_physics import (
     EARTH_MASS_SOL,
+    EARTH_RADIUS_KM,
     equilibrium_temperature,
     habitable_zone_boundaries,
     habitable_zone_center,
@@ -69,6 +70,7 @@ from dreamulator.engine.stellar_physics import (
     main_sequence_lifetime,
     polar_circle_latitude_deg,
     solar_day_days,
+    surface_gravity,
 )
 from dreamulator.models.planet import PlanetType
 from dreamulator.models.stellar import ReferenceEpoch
@@ -105,8 +107,6 @@ PHYSICAL_CONFIG_FIELDS = (
     "eccentricity",
 )
 
-# Standard gravity used to convert (mass, radius) in Earth units to m/s².
-_G_EARTH_M_S2 = 9.81
 # Reference surface pressure for 1 atm, in hPa.
 _ONE_ATM_HPA = 1013.25
 # Earth's orbital period (days); fallback when the host star's mass is
@@ -312,7 +312,7 @@ def _index_stellar_data(engine: BaseEngine) -> _StellarIndex:
                 if planet.id not in stellar_body_ids:
                     continue
                 index.body_masses[planet.id] = float(planet.mass)
-                index.body_radii[planet.id] = float(planet.radius) * 6371.0
+                index.body_radii[planet.id] = float(planet.radius) * EARTH_RADIUS_KM
                 if planet.axial_tilt_deg is not None:
                     index.body_tilt[planet.id] = float(planet.axial_tilt_deg)
     return index
@@ -793,8 +793,8 @@ def apply_physical_parameters(
         config.axial_tilt_deg = planet.axial_tilt_deg
     if planet.rotation_period_days is not None:
         config.rotation_period_days = planet.rotation_period_days
-    config.radius_km = float(planet.radius) * 6371.0
-    config.gravity_m_s2 = _G_EARTH_M_S2 * float(planet.mass) / float(planet.radius) ** 2
+    config.radius_km = float(planet.radius) * EARTH_RADIUS_KM
+    config.gravity_m_s2 = surface_gravity(float(planet.mass), float(planet.radius))
     if planet.atmosphere is not None:
         config.surface_pressure_hpa = planet.atmosphere.surface_pressure_atm * _ONE_ATM_HPA
 
@@ -907,7 +907,7 @@ def check_body_field_consistency(
             continue
         pairs = [
             ("mass_earth", _as_float(body.get("mass_earth")), float(planet.mass)),
-            ("radius_km", _as_float(body.get("radius_km")), float(planet.radius) * 6371.0),
+            ("radius_km", _as_float(body.get("radius_km")), float(planet.radius) * EARTH_RADIUS_KM),
             (
                 "rotation_period_days",
                 _as_float(body.get("rotation_period_days")),
@@ -1122,7 +1122,7 @@ def _catalog_bodies(
     # tidal derived quantities.  Radius is R⊕ in planets.yaml → km here.
     for p in planets:
         index.body_masses[p.id] = float(p.mass)
-        index.body_radii[p.id] = float(p.radius) * 6371.0
+        index.body_radii[p.id] = float(p.radius) * EARTH_RADIUS_KM
         if p.axial_tilt_deg is not None:
             index.body_tilt[p.id] = float(p.axial_tilt_deg)
 
@@ -1432,7 +1432,9 @@ def _catalog_body_entry(
     # ---- Physical parameters (planets.yaml authoritative; bodies fallback) ----
     mass_earth = float(planet.mass) if planet is not None else _as_float(raw.get("mass_earth"))
     radius_km = (
-        float(planet.radius) * 6371.0 if planet is not None else _as_float(raw.get("radius_km"))
+        float(planet.radius) * EARTH_RADIUS_KM
+        if planet is not None
+        else _as_float(raw.get("radius_km"))
     )
     rotation = (
         float(planet.rotation_period_days)
@@ -1450,10 +1452,10 @@ def _catalog_body_entry(
         physical["mass_earth"] = float(f"{mass_earth:.6g}")
     if radius_km is not None:
         physical["radius_km"] = round(radius_km, 1)
-        physical["radius_earth"] = round(radius_km / 6371.0, 4)
+        physical["radius_earth"] = round(radius_km / EARTH_RADIUS_KM, 4)
     if mass_earth is not None and radius_km is not None and radius_km > 0:
-        radius_earth = radius_km / 6371.0
-        physical["gravity_m_s2"] = round(_G_EARTH_M_S2 * mass_earth / radius_earth**2, 3)
+        radius_earth = radius_km / EARTH_RADIUS_KM
+        physical["gravity_m_s2"] = round(surface_gravity(mass_earth, radius_earth), 3)
     if rotation is not None:
         physical["rotation_period_days"] = round(rotation, 4)
     if tilt is not None:
@@ -1787,7 +1789,7 @@ def _catalog_sky(
     if parent is not None:
         angular, magnitude, illuminance = _sky_observation(
             sky,
-            float(parent.radius) * 6371.0,
+            float(parent.radius) * EARTH_RADIUS_KM,
             float(parent.albedo),
             a_obs_au,
             m_star,
@@ -1815,7 +1817,7 @@ def _catalog_sky(
         if a_b_au is None:
             continue
         b_parent = str(orbit.get("parent_id")) if orbit.get("parent_id") is not None else None
-        radius_km = float(planet.radius) * 6371.0
+        radius_km = float(planet.radius) * EARTH_RADIUS_KM
         albedo = float(planet.albedo)
 
         # Hierarchical descent: a moon of a sibling satellite shares that
@@ -1915,9 +1917,11 @@ def _catalog_sky(
     result: dict[str, Any] = {"observer_id": observer_id, **bodies}
 
     # Eclipse season (host planet occulting the star) + stellar parallax.
-    parent_radius_km = float(parent.radius) * 6371.0 if parent is not None else None
+    parent_radius_km = float(parent.radius) * EARTH_RADIUS_KM if parent is not None else None
     observer_radius_km = (
-        float(planets_by_id[observer_id].radius) * 6371.0 if observer_id in planets_by_id else None
+        float(planets_by_id[observer_id].radius) * EARTH_RADIUS_KM
+        if observer_id in planets_by_id
+        else None
     )
     if (
         parent_radius_km is not None

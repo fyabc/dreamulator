@@ -384,13 +384,15 @@ def read_world_parameters(
     return WorldParameters(**grid.model_dump(), planet=planet)
 
 
-def _input_editor(resolver: LayerResolver, relative: str) -> tuple[Path, Path, YAML]:
+def _input_editor(
+    resolver: LayerResolver, relative: str, *, layer: str = "geological"
+) -> tuple[Path, Path, YAML]:
     from ruamel.yaml import YAML
 
     root = resolver.world_dir
     source = root / relative
     target = root / "branches" / resolver.branch_name if resolver.branch_name else root
-    path = target / "layers" / "geological" / "input" / source.name
+    path = target / "layers" / layer / "input" / source.name
     if not target.resolve().is_relative_to(root.resolve()) or not path.resolve().is_relative_to(
         target.resolve()
     ):

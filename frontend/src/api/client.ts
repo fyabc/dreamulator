@@ -1,3 +1,6 @@
+import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
+import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
@@ -1393,6 +1396,14 @@ export const api = {
   getBuildGrid: (...args: Parameters<typeof liveOnlyApi.getBuildGrid>) =>
     isStaticMode() ? staticApi.getBuildGrid() : liveOnlyApi.getBuildGrid(...args),
 
+  getStellarParameters: (name: string, branch: string | null) => isStaticMode()
+    ? staticApi.getStellarParameters(name, branch)
+    : fetchJson<StellarSettings>(stellarPath(name, branch), { cache: 'no-store' }),
+
+  saveStellarParameters: (name: string, branch: string | null, update: StellarUpdate | OrbitUpdate | BodyUpdate | Addition | Removal, resolved: OrbitResult[], light?: number, proposal?: Proposal) => isStaticMode()
+    ? staticApi.saveStellarParameters(name, branch, update, resolved, light, proposal)
+    : fetchJson<StellarSettings>(stellarPath(name, branch), { method: 'PUT', body: JSON.stringify(update) }),
+
   getWorldParameters: (name: string, branch: string | null) => isStaticMode()
     ? staticApi.getWorldParameters(name, branch)
     : fetchJson<WorldParameters>(worldParametersPath(name, branch), { cache: 'no-store' }),
@@ -1465,4 +1476,8 @@ export const api = {
     isStaticMode()
       ? Promise.reject(new Error('Not available in static mode'))
       : liveOnlyApi.saveParameterLabBranch(...args),
+}
+
+function stellarPath(world: string, branch: string | null) {
+  return '/worlds/' + encodeURIComponent(world) + '/stellar-parameters' + (branch ? '?branch=' + encodeURIComponent(branch) : '')
 }

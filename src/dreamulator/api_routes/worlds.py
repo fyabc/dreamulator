@@ -35,6 +35,15 @@ from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.planet_catalog import geological_planets
+from dreamulator.stellar_parameters import (
+    Addition,
+    OrbitUpdate,
+    PhysicalUpdate,
+    Removal,
+    StellarUpdate,
+    stellar_settings,
+    write_stellar_settings,
+)
 from dreamulator.world_creation import WorldCreateRequest  # noqa: TC001 — FastAPI request model.
 from dreamulator.world_layer_status import BuildPlan, compute_build_plan
 from dreamulator.world_manager import TemplateInfo, WorldManager
@@ -1415,6 +1424,39 @@ def get_build_grid(world_name: str, branch: str | None = None) -> BuildGrid:
         raise HTTPException(
             status_code=422, detail="Cannot determine the build grid size"
         ) from error
+
+
+@router.get("/{world_name}/stellar-parameters")
+def get_stellar_parameters(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    config, resolver, _ = _resolve_build_target(world_name, branch)
+    try:
+        return stellar_settings(
+            resolver,
+            reference=branch is None and (config.reference_anchor or world_name == "earth"),
+        )
+    except (ValueError, yaml.YAMLError, RoundTripYAMLError) as error:
+        raise HTTPException(status_code=422, detail="Cannot read stellar inputs") from error
+
+
+@router.put("/{world_name}/stellar-parameters")
+def save_stellar_parameters(
+    world_name: str,
+    update: StellarUpdate | OrbitUpdate | PhysicalUpdate | Addition | Removal,
+    branch: str | None = None,
+) -> dict[str, Any]:
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Another local compute job is already active")
+    try:
+        settings = get_stellar_parameters(world_name, branch)
+        _, resolver, _ = _resolve_build_target(world_name, branch)
+        write_stellar_settings(resolver, settings, update)
+        return get_stellar_parameters(world_name, branch)
+    except PermissionError as error:
+        raise HTTPException(status_code=409, detail="Read-only or stale stellar input") from error
+    except (ValueError, ArithmeticError, TypeError, KeyError, RoundTripYAMLError) as error:
+        raise HTTPException(status_code=422, detail="Invalid stellar input") from error
+    finally:
+        local_compute_slot.release()
 
 
 @router.get("/{world_name}/world-parameters", response_model=WorldParameters)

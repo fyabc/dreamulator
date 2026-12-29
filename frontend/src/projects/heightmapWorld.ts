@@ -456,15 +456,19 @@ async function worldFiles(world: HeightmapWorld) {
     layers: Object.fromEntries(worldLayers
       .map(layer => [layer, { engine: layer, configured: ['astronomy', 'geological'].includes(layer) }])),
   })
+  const system = __EARTHLIKE_SYSTEM__
+  const primary = system.stars[0]
   put('layers/astronomy/input/stellar.yaml', {
-    name: title,
-    stars: [{ id: star, name: 'Primary', spectral_class: 'G2', luminosity_class: 'V', luminosity: params.luminosity }],
-    orbits: [{ body_id: heightmapPlanet, parent_id: star, semi_major_axis_au: params.distanceAu, eccentricity: 0 }],
+    ...system, name: title,
+    stars: [{ ...primary, id: star, name: 'Primary', luminosity: params.luminosity,
+      radius: params.luminosity === primary.luminosity ? primary.radius : undefined }],
+    orbits: [{ ...system.orbits[0], body_id: heightmapPlanet, parent_id: star, semi_major_axis_au: params.distanceAu }],
+    bodies: [{ ...system.bodies[0], id: heightmapPlanet, name: title }],
   })
   put(`${geologicalInput}/planets.yaml`, { planets: [{
-    id: heightmapPlanet, name: title, orbits: star, planet_type: 'terrestrial', mass: 1, radius: 1,
+    // The imported raster supplies the coastline, not the procedural ocean coverage target.
+    ...__EARTHLIKE_PLANET__, hydrosphere: undefined, id: heightmapPlanet, name: title, orbits: star,
     rotation_period_days: params.rotationDays, axial_tilt_deg: params.tiltDeg, albedo: params.albedo,
-    atmosphere: { ...__EARTHLIKE_ATMOSPHERE__ },
   }] })
   put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed })
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {

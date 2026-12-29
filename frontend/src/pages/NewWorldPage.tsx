@@ -139,8 +139,8 @@ function WorldForm() {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (!input) throw new Error('No heightmap selected')
     return exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
-      seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? params.tiltDeg,
-        rotationDays: changes[rotation] ?? params.rotationDays }, mapping,
+      seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? heightmapDefaults[tilt],
+        rotationDays: changes[rotation] ?? heightmapDefaults[rotation] }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
   }
   async function folderProject() {

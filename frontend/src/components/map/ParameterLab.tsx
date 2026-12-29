@@ -41,10 +41,11 @@ const labKey = (world: string, branch: string | null, planet: string | null) =>
 
 const LAYER_ORDER = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
 
-export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey, locked, section, saveHost }: {
+export default function ParameterLab({ world, branch, planet, selectedBody, onDraftCount, workspaceKey, locked, section, saveHost }: {
   world: string
   branch: string | null
   planet: string | null
+  selectedBody?: string | null
   onDraftCount: (id: string, count: number) => void
   workspaceKey: string
   locked: boolean
@@ -261,6 +262,11 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     </div>
   )
 
+  if (browser && selectedBody && state?.planet && selectedBody !== state.planet) {
+    return <ParameterNote icon="lock">{t('worlds:bodyEditor.primaryOnly', {
+      name: state.planet_name || celestialName(state.planet),
+    })}</ParameterNote>
+  }
   return (
     <div className="atlas-parameter-text space-y-3">
       {query.isPending && <p role="status" className="text-gray-300">{t('parameterLab.reading')}</p>}
