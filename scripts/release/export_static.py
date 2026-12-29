@@ -716,6 +716,77 @@ def _monthly_fields(path: Path | None) -> list[str] | None:
     return sorted(fields)
 
 
+SURFACE_FILENAME = "explore-surface.msgpack.gz"
+SURFACE_COLUMNS = (
+    "id",
+    "x",
+    "y",
+    "z",
+    "elevation",
+    "water_class",
+    "is_lake",
+    "ice_thickness_m",
+    "biome",
+    "temperature_C",
+    "precipitation_mm",
+)
+
+
+def _export_explore_surface(
+    planet_out: Path, root: Path | None, count: int | None, elevation: Path | None
+) -> dict[str, Any] | None:
+    """Extract lossless display columns from the published mesh, even for incremental builds."""
+    import gzip
+    import hashlib
+
+    import msgpack
+
+    dest = planet_out / SURFACE_FILENAME
+    if count and elevation:
+        source = decode_mesh_payload((planet_out / MESH_FILENAME).read_bytes())
+        columns = source.get("columns", {})
+        if source.get("format") == MESH_FORMAT and all(k in columns for k in SURFACE_COLUMNS):
+            projected = {
+                "format": "explore-surface-v1",
+                "num_cells": count,
+                "columns": {k: columns[k] for k in SURFACE_COLUMNS},
+            }
+            packed = gzip.compress(
+                msgpack.packb(projected, use_bin_type=True), compresslevel=5, mtime=0
+            )
+            _write_map_bytes(packed, dest, root / SURFACE_FILENAME if root else None)
+            return {
+                "bytes": len(packed),
+                "sha256": hashlib.sha256(packed).hexdigest(),
+                "elevation_bytes": elevation.stat().st_size,
+            }
+    dest.unlink(missing_ok=True)
+    return None
+
+
+def _export_elevation_preview(
+    source: Path | None, planet_out: Path, root_planet_out: Path | None
+) -> bool:
+    """Publish a display-only overview, inheriting identical branch images."""
+    from dreamulator.map.elevation_codec import elevation_preview
+
+    name = "elevation-preview.png"
+    dest = planet_out / name
+    if source is not None:
+        try:
+            payload = elevation_preview(source)
+        except OSError:
+            # Some installations have only an LFS pointer for the exchange PNG.
+            print(f"  WARNING: cannot preview {source}")
+        else:
+            shared = _write_map_bytes(
+                payload, dest, root_planet_out / name if root_planet_out else None
+            )
+            return shared or dest.is_file()
+    dest.unlink(missing_ok=True)
+    return False
+
+
 def _export_region_assets(
     manager: MapManager,
     planet: str,
@@ -723,6 +794,7 @@ def _export_region_assets(
     *,
     release: bool,
     pins: dict[str, tuple[str, str, str]],
+    settlements: dict | None = None,
 ) -> bool:
     """Install complete binary sheets (including optional sparse lake levels) before the index.
 
@@ -740,6 +812,14 @@ def _export_region_assets(
     written: set[str] = set()
     if release or ((source / DIRECTORY).is_dir() and not (source / "refinement").exists()):
         windows, files = read_bundle(source, pins)
+        # The full refinement store is intentionally absent in release archives.
+        # Only a verified index for this planet can supersede its missing-root warning.
+        if windows and settlements and settlements.get("planet", {}).get("id") == planet:
+            from dreamulator.engine.civilization_water import with_water_revision
+
+            parent = json.loads(windows["windows/index.json"])["parent"]
+            settlements.pop("water_update_available", None)
+            settlements.update(with_water_revision(settlements, parent))
         for name, path in files.items():
             _write_map_copy(path, directory / name, None)
             written.add(name)
@@ -771,6 +851,7 @@ def _export_map_data(
     has_shipping: bool = False,
     has_naming_regions: bool = False,
     release: bool = False,
+    settlements: dict | None = None,
 ) -> list[str]:
     """Export map data for a world or branch.
 
@@ -970,58 +1051,6 @@ def _export_map_data(
         # Export map metadata (map.yaml → meta.json) + result-contract metadata
         # (format_version + time convention, CONTRACT-01).
         mesh_src = _inherit("mesh_combined")
-        map_yaml = _inherit("map_yaml")
-        if map_yaml is not None:
-            meta = load_yaml(map_yaml)
-            if meta:
-                meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
-                meta["koppen"] = koppen
-                meta["static_layers"] = {
-                    "monthly_fields": _monthly_fields(monthly_msgpack),
-                    "yearly": yearly_msgpack is not None,
-                    "settlements": has_settlements,
-                    "network": has_network,
-                    "shipping": has_shipping,
-                    "naming_regions": has_naming_regions,
-                }
-                from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
-
-                if mesh_src is not None:
-                    atlas = atlas_path(mesh_src, float(meta.get("radius_km") or 6371))
-                    if atlas.is_file():
-                        _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
-                        meta["cloud_atlas"] = atlas_metadata()
-                terrain_dir = planet_out / PYRAMID_DIRECTORY
-                terrain = None if release else published_terrain(manager, planet_id)
-                if terrain is not None:
-                    for asset in terrain.assets:
-                        _write_map_copy(terrain.root / asset, terrain_dir / asset, None)
-                    _write_map_bytes(terrain.manifest, terrain_dir / "native.json", None)
-                    meta["native_refinement"] = terrain.metadata
-                else:
-                    (terrain_dir / "native.json").unlink(missing_ok=True)
-                    shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
-                if _export_region_assets(
-                    manager, planet_id, terrain_dir, release=release, pins=pins.pop(planet_id, {})
-                ):
-                    meta["region_sheets"] = True
-                    meta["flight_sheets"] = True
-                shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
-                if not release:
-                    for asset, path in published_preview(manager, planet_id).items():
-                        _write_map_copy(path, terrain_dir / asset, None)
-                for empty in (terrain_dir / "windows", terrain_dir):
-                    if empty.is_dir() and not any(empty.iterdir()):
-                        empty.rmdir()
-                if _write_map_bytes(
-                    json.dumps(meta, ensure_ascii=False, separators=(",", ":"), default=str).encode(
-                        "utf-8"
-                    ),
-                    planet_out / "meta.json",
-                    root_planet_out / "meta.json" if root_planet_out is not None else None,
-                ):
-                    shared_files.append(f"{planet_id}/meta.json")
-
         # Publish the same mesh archive the API serves. An older source
         # is read through the engine's decoder and written in the current format.
         from dreamulator.map.export import save_cvt_mesh
@@ -1052,6 +1081,87 @@ def _export_map_data(
                     record.pop(key, None)
             else:
                 record.update(fingerprint=fingerprint, num_cells=cells)
+        map_yaml = _inherit("map_yaml")
+        if map_yaml is not None:
+            meta = load_yaml(map_yaml)
+            if meta:
+                meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
+                meta["koppen"] = koppen
+                if _export_elevation_preview(elevation_src, planet_out, root_planet_out):
+                    meta["elevation_preview"] = True
+                    if not (planet_out / "elevation-preview.png").exists():
+                        shared_files.append(f"{planet_id}/elevation-preview.png")
+                surface = _export_explore_surface(
+                    planet_out, root_planet_out, displayed_cells, elevation_src
+                )
+                if surface:
+                    meta["explore_surface"] = surface
+                    if not (planet_out / SURFACE_FILENAME).exists():
+                        shared_files.append(f"{planet_id}/{SURFACE_FILENAME}")
+                # Hash the actual exported bytes, including converted legacy meshes.
+                if release:
+                    import hashlib
+
+                    hashes = {}
+                    for name, asset in (
+                        ("truth.png", truth_png),
+                        (MESH_FILENAME, planet_out / MESH_FILENAME if displayed_cells else None),
+                    ):
+                        if asset is not None:
+                            with asset.open("rb") as stream:
+                                hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+                    meta["asset_sha256"] = hashes
+                meta["static_layers"] = {
+                    "monthly_fields": _monthly_fields(monthly_msgpack),
+                    "yearly": yearly_msgpack is not None,
+                    "settlements": has_settlements,
+                    "network": has_network,
+                    "shipping": has_shipping,
+                    "naming_regions": has_naming_regions,
+                }
+                from dreamulator.media.cloud_atlas import atlas_metadata, atlas_path
+
+                if mesh_src is not None:
+                    atlas = atlas_path(mesh_src, float(meta.get("radius_km") or 6371))
+                    if atlas.is_file():
+                        _write_map_bytes(atlas.read_bytes(), planet_out / "cloud-atlas.png", None)
+                        meta["cloud_atlas"] = atlas_metadata()
+                terrain_dir = planet_out / PYRAMID_DIRECTORY
+                terrain = None if release else published_terrain(manager, planet_id)
+                if terrain is not None:
+                    for asset in terrain.assets:
+                        _write_map_copy(terrain.root / asset, terrain_dir / asset, None)
+                    _write_map_bytes(terrain.manifest, terrain_dir / "native.json", None)
+                    meta["native_refinement"] = terrain.metadata
+                else:
+                    (terrain_dir / "native.json").unlink(missing_ok=True)
+                    shutil.rmtree(terrain_dir / "assets", ignore_errors=True)
+                if _export_region_assets(
+                    manager,
+                    planet_id,
+                    terrain_dir,
+                    release=release,
+                    pins=pins.pop(planet_id, {}),
+                    settlements=settlements,
+                ):
+                    meta["region_sheets"] = True
+                    meta["flight_sheets"] = True
+                shutil.rmtree(terrain_dir / "preview", ignore_errors=True)
+                if not release:
+                    for asset, path in published_preview(manager, planet_id).items():
+                        _write_map_copy(path, terrain_dir / asset, None)
+                for empty in (terrain_dir / "windows", terrain_dir):
+                    if empty.is_dir() and not any(empty.iterdir()):
+                        empty.rmdir()
+                if _write_map_bytes(
+                    json.dumps(meta, ensure_ascii=False, separators=(",", ":"), default=str).encode(
+                        "utf-8"
+                    ),
+                    planet_out / "meta.json",
+                    root_planet_out / "meta.json" if root_planet_out is not None else None,
+                ):
+                    shared_files.append(f"{planet_id}/meta.json")
+
         _export_browser_trial(world_dir, planet_id, branch, planet_out, mesh_src, displayed_cells)
         _write_export_record(planet_out, record)
 
@@ -1385,6 +1495,23 @@ def main() -> None:
         world_out_dir = output_dir / "worlds" / world_name
         world_out_dir.mkdir(parents=True, exist_ok=True)
 
+        # Publish actual grid sizes in map metadata. The live build-grid preview
+        # is not exported because a static site cannot start a build.
+        maps_out_dir = world_out_dir / "maps"
+        # Climate adopted in the API app is part of the normal map products.
+        map_planets = _export_map_data(
+            world_dir,
+            maps_out_dir,
+            release=args.release,
+            settlements=data.get("settlements"),
+            has_shipping=bool((data.get("shipping") or {}).get("routes")),
+            has_network=bool(data.get("roads") and data.get("districts")),
+            has_naming_regions=bool(
+                ((data.get("settlements") or {}).get("naming") or {}).get("regions")
+            ),
+            has_settlements=bool((data.get("settlements") or {}).get("settlements")),
+        )
+
         data["upgrade"] = _upgrade_reports(world_dir)
         for key, value in data.items():
             out_file = world_out_dir / f"{key}.json"
@@ -1401,22 +1528,6 @@ def main() -> None:
             with (world_out_dir / "civ_territory.json").open("w", encoding="utf-8") as f:
                 json.dump(_civ_territory_default(), f, ensure_ascii=False)
         _export_cities(world_dir, world_out_dir, branch=None, settlements=data.get("settlements"))
-
-        # Publish actual grid sizes in map metadata. The live build-grid preview
-        # is not exported because a static site cannot start a build.
-        maps_out_dir = world_out_dir / "maps"
-        # Climate adopted in the API app is part of the normal map products.
-        map_planets = _export_map_data(
-            world_dir,
-            maps_out_dir,
-            release=args.release,
-            has_shipping=bool((data.get("shipping") or {}).get("routes")),
-            has_network=bool(data.get("roads") and data.get("districts")),
-            has_naming_regions=bool(
-                ((data.get("settlements") or {}).get("naming") or {}).get("regions")
-            ),
-            has_settlements=bool((data.get("settlements") or {}).get("settlements")),
-        )
 
         # Export CivMap reference data (GeoJSON + mapping)
         _export_civmap_reference(world_dir, world_out_dir)
@@ -1437,6 +1548,22 @@ def main() -> None:
                 # Always create branch dir with empty placeholders
                 # to avoid 404 console noise in static mode
                 branch_out_dir.mkdir(parents=True, exist_ok=True)
+                # Export branch-specific map data
+                branch_maps_out = branch_out_dir / "maps"
+                branch_map_planets = _export_map_data(
+                    world_dir,
+                    branch_maps_out,
+                    release=args.release,
+                    settlements=branch_data.get("settlements"),
+                    branch=branch_name,
+                    root_maps_out=maps_out_dir,
+                    has_shipping=bool((branch_data.get("shipping") or {}).get("routes")),
+                    has_network=bool(branch_data.get("roads") and branch_data.get("districts")),
+                    has_naming_regions=bool(
+                        ((branch_data.get("settlements") or {}).get("naming") or {}).get("regions")
+                    ),
+                    has_settlements=bool((branch_data.get("settlements") or {}).get("settlements")),
+                )
                 for key, value in branch_data.items():
                     out_file = branch_out_dir / f"{key}.json"
                     with out_file.open("w", encoding="utf-8") as f:
@@ -1448,21 +1575,6 @@ def main() -> None:
                     branch_out_dir,
                     branch=branch_name,
                     settlements=branch_data.get("settlements"),
-                )
-                # Export branch-specific map data
-                branch_maps_out = branch_out_dir / "maps"
-                branch_map_planets = _export_map_data(
-                    world_dir,
-                    branch_maps_out,
-                    release=args.release,
-                    branch=branch_name,
-                    root_maps_out=maps_out_dir,
-                    has_shipping=bool((branch_data.get("shipping") or {}).get("routes")),
-                    has_network=bool(branch_data.get("roads") and branch_data.get("districts")),
-                    has_naming_regions=bool(
-                        ((branch_data.get("settlements") or {}).get("naming") or {}).get("regions")
-                    ),
-                    has_settlements=bool((branch_data.get("settlements") or {}).get("settlements")),
                 )
                 if branch_data or branch_map_planets:
                     branch_count += 1

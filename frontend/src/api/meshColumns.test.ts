@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { composeColumnarMesh, composeColumnarMeshAsync } from './meshColumns'
+import { composeColumnarMesh, composeColumnarMeshAsync, composeExploreSurface } from './meshColumns'
 
 const u32 = (values: number[]) => new Uint8Array(new Uint32Array(values).buffer)
 const f64 = (values: number[]) => new Uint8Array(new Float64Array(values).buffer)
@@ -23,6 +23,27 @@ function fixture() {
 }
 
 describe('columnar mesh assembly', () => {
+  it('projects identical scalar values without geometry and rejects incomplete data', async () => {
+    const mesh = fixture()
+    const col = { t: 'd', data: f64([1, 0, -1]) }
+    const columns = {
+      ...mesh.columns, x: col, y: col, z: col, elevation: col, water_class: mesh.columns.plate_id,
+      biome: mesh.columns.plate_id, temperature_C: mesh.columns.elevation, precipitation_mm: col, ice_thickness_m: col,
+    }
+    const projection = { format: 'explore-surface-v1', num_cells: 3, columns }
+    const surface = await composeExploreSurface(projection)
+    const full = composeColumnarMesh({ ...mesh, columns })!
+    expect(surface.cells).toHaveLength(full.cells.length)
+    for (const [i, cell] of surface.cells.entries()) {
+      expect(full.cells[i]).toMatchObject(cell)
+      expect(cell).not.toHaveProperty('neighbors')
+    }
+    expect(surface.cells[1].temperature_C).toBeNull()
+    expect(surface.cells[0].water_class).toBe('b')
+    await expect(composeExploreSurface({ ...projection, num_cells: 4 })).rejects.toThrow()
+    await expect(composeExploreSurface(mesh)).rejects.toThrow()
+  })
+
   it('preserves ordering, nulls and per-cell lists when yielding between batches', async () => {
     const input = fixture()
     const sync = composeColumnarMesh(input)!

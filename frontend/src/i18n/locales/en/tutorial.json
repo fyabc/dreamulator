@@ -62,7 +62,7 @@
     "repoFailed": "The repository could not load. Retry in the panel or go back a step.",
     "showDevice": "Check the available compute devices here. On a narrow screen or unsupported device, use a compatible desktop for 90 m or 30 m refinement. Continue to the repository.",
     "showDetails": "Expand Cells and statistics at the bottom to view population and water supply for settlement {{key}}.",
-    "repoVisible": "The repository lists saved tiles by resolution. It may be empty before your first refinement.",
+    "repoVisible": "Only locally refined tiles count here. Published sample windows remain available even when the count is zero.",
     "showRefinement": "Expand the highlighted controls to see the method and resolution. You do not need to start a run.",
     "showSettlements": "Open Layers and expand Civilization to find settlement symbols and filters.",
     "failed": "Could not load the example. Check your connection or return to Help.",
@@ -110,9 +110,10 @@
       "summary": "Inspect the area around a settlement, refinement options and the repository. No model run is required.",
       "steps": {
         "selection": "The selection surrounds settlement {{key}}. Open the region or choose Next to continue.",
+        "published": "Explore the published 30 m terrain and water around {{key}}. Next sets a 60 km square to inspect options without starting a job.",
         "open": "Check the map source and resolution. Next opens refinement settings without starting a job.",
         "refine": "Inspect the method and resolution. Try 90 m for a first pass or 30 m for more detail. Choose Next without running a job.",
-        "repo": "Open the global refinement repository under More to inspect tiles by resolution. It may be empty before the first run."
+        "repo": "Open the global refinement repository under More to see locally saved tiles."
       }
     },
     "explorer": {

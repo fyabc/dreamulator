@@ -4,6 +4,7 @@
  * and the live counters the debug HUD reads.
  */
 
+import type { ExploreRegime } from './exploreCamera'
 import { meshArrays } from './exploreTileProtocol'
 import type { PaletteTables } from '../map/surfaceComposer'
 import type {
@@ -32,6 +33,15 @@ export interface ExploreTerrainMesh {
   waterMask: Uint8Array
 }
 
+type ReloadSource = 'truthReady' | 'repoWindow'
+
+/** Only a decoded local surface can keep a walker independent of global heights. */
+export function shouldRefreshTiles(
+  source: ReloadSource, regime: ExploreRegime, current: string | undefined, flights: ReadonlyMap<string, boolean>,
+): boolean {
+  return source === 'repoWindow' || regime !== 'ground' || !current || flights.get(current) !== true
+}
+
 export class ExploreTileClient {
   readonly ready: Promise<void>
   stats: ExploreTileStats = { ...EMPTY_STATS }
@@ -40,7 +50,7 @@ export class ExploreTileClient {
   onStats: ((stats: ExploreTileStats) => void) | null = null
   onError: ((message: string) => void) | null = null
   /** Truth or a new refinement window landed: cached tiles must be recomposed. */
-  onReload: (() => void) | null = null
+  onReload: ((source: ReloadSource) => void) | null = null
   private worker: Worker
   private nextId = 1
   private pending = new Map<number, { resolve: (buffer: ArrayBuffer) => void; reject: (error: Error) => void }>()
@@ -84,7 +94,7 @@ export class ExploreTileClient {
       this.stats = reply.stats
       this.onStats?.(reply.stats)
       if (reply.type === 'ready') this.readyResolve?.()
-      if (reply.type === 'truthReady' || reply.type === 'repoWindow') this.onReload?.()
+      if (reply.type === 'truthReady' || reply.type === 'repoWindow') this.onReload?.(reply.type)
     }
     this.worker.onerror = (event) => {
       const message = event.message || 'explore tile worker failed'

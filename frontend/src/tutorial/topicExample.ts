@@ -4,14 +4,17 @@ import type { CityCatalogEntry } from '../api/city'
 import { settlementUrlKey, type SettlementRecord } from '../api/settlements'
 import { worldBranchesKey } from '../api/worldBranches'
 import { catalogQuery, mapMetaQuery } from '../viewers/map/mapStartup'
+import { matchesCityWindow } from '../viewers/explore/exploreCitySelection'
+import type { RegionWindow } from '../viewers/map/regionWindow'
 import type { TopicTour } from './tutorialTopics'
 
-type Site = Pick<SettlementRecord, 'lat' | 'lon' | 'population' | 'id'> & { water_source?: { kind: string } }
+type Site = Pick<SettlementRecord, 'lat' | 'lon' | 'population' | 'id' | 'name'> & { water_source?: { kind: string } }
 type City = Pick<CityCatalogEntry, 'settlement_key' | 'world' | 'planet' | 'anchor' | 'checks'>
 export interface TopicExample {
   planet?: string
   branch?: string
-  place?: { key: string; lat: number; lon: number; city: boolean; radius: number }
+  region?: { digest: string; view: RegionWindow }
+  place?: { name?: string; key: string; lat: number; lon: number; city: boolean; radius: number }
 }
 
 function validPoint(point: { lat: number; lon: number }) {
@@ -47,7 +50,7 @@ export function choosePlace(world: string, planet: string, radius: number, sites
   const key = settlementUrlKey(best.id)
   const plan = plans.get(key)?.city
   const { lat, lon } = plan?.anchor ?? best
-  return { key, lat, lon, city: !!plan, radius }
+  return { key, name: best.name?.trim() || undefined, lat, lon, city: !!plan, radius }
 }
 
 export async function loadTopicExample(client: QueryClient, tour: TopicTour, refresh = false): Promise<TopicExample> {
@@ -68,5 +71,16 @@ export async function loadTopicExample(client: QueryClient, tour: TopicTour, ref
   if (!doc || !planets.includes(doc.planet.id) || !doc.settlements.length) return {}
   const planet = doc.planet.id
   const meta = await client.fetchQuery({ ...mapMetaQuery(world, planet, null), ...options })
-  return { planet, place: choosePlace(world, planet, meta.radius_km ?? NaN, doc.settlements, catalog?.cities ?? []) }
+  const place = choosePlace(world, planet, meta.radius_km ?? NaN, doc.settlements, catalog?.cities ?? [])
+  const tile = catalog?.cities.find(city => city.settlement_key === place?.key && city.planet === planet)?.tile
+  if (tour === 'refinement' && place?.city && tile?.window) {
+    const index = await client.fetchQuery({ ...options, queryKey: ['region-directory', world, planet, null],
+      queryFn: () => api.getRegionCandidates(world, planet, null) }).catch(() => null)
+    const row = index?.windows[tile.window]
+    if (row && matchesCityWindow(tile, index?.parent, row)) {
+      const { lat, lon, span_km: spanKm, span_km_y: spanKmY } = row.view
+      return { planet, place, region: { digest: tile.window, view: { lat, lon, spanKm, spanKmY } } }
+    }
+  }
+  return { planet, place }
 }

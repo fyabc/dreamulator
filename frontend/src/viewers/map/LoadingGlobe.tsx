@@ -53,9 +53,10 @@ export function LoadingGlobe({ elevation, meta, lat, lon, marker = false }: {
   marker?: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [bitmapReady, setBitmapReady] = useState<Blob | null>(null)
+  // Keep the previous pass visible while the finer bitmap is decoding.
+  const [bitmapReady, setBitmapReady] = useState<ElevationRange | null>(null)
   const size = marker ? 480 : 320
-  const painted = Boolean(meta && elevation && (!(elevation instanceof Blob) || elevation === bitmapReady))
+  const painted = Boolean(meta && elevation && (!(elevation instanceof Blob) || meta === bitmapReady))
 
   // Finish the small preview in the same paint as the decoded raster. Otherwise
   // the next mesh update can keep a blank canvas onscreen for a long task.
@@ -81,7 +82,7 @@ export function LoadingGlobe({ elevation, meta, lat, lon, marker = false }: {
         ctx.drawImage(bitmap, 0, 0)
         const gray = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
         paintGlobe(canvas.current, bitmap.width, bitmap.height, i => gray[i * 4], meta, lat, lon)
-        setBitmapReady(elevation)
+        setBitmapReady(meta)
       } finally {
         bitmap.close()
       }

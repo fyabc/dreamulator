@@ -1855,6 +1855,8 @@
       "clear": "Clear"
     },
     "loading": "Loading terrain…",
+    "downloadSurface": "Downloading surface data…",
+    "decodeSurface": "Decoding surface data…",
     "preparingScene": "Preparing the 3D scene…",
     "preparingView": "Rendering the first view…",
     "loadFailed": "Terrain load failed",

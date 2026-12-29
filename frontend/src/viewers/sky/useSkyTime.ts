@@ -58,7 +58,7 @@ export function useSkyTime(): SkyTimeState {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        if (atCommitted !== 0) next.set('at', String(atCommitted))
+        if (atCommitted !== 0 || prev.has('at')) next.set('at', String(atCommitted))
         else next.delete('at')
         return next
       },

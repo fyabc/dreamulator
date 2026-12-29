@@ -10,9 +10,13 @@ Pillow's ``I;16`` mode is used for 16-bit grayscale I/O.
 from __future__ import annotations
 
 import io
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # 16-bit quantisation range
 _UINT16_MAX = np.uint16(65535)
@@ -49,6 +53,22 @@ def encode_elevation(
     img = Image.fromarray(quantised)  # uint16 -> I;16 natively (mode= deprecated)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=False)
+    return buf.getvalue()
+
+
+def elevation_preview(path: Path) -> bytes:
+    """Display-only 8-bit overview in the exchange image's elevation range."""
+    with Image.open(path) as image:
+        size = (640, 320)
+        if image.mode in ("I;16", "I"):
+            # Filter before rounding, so narrow coasts survive downsampling.
+            small = image.resize(size, Image.Resampling.BOX)
+            codes = np.rint(np.asarray(small, dtype=np.float32) / 257.0)
+            preview = Image.fromarray(codes.clip(0, 255).astype(np.uint8))
+        else:
+            preview = image.convert("L").resize(size, Image.Resampling.BOX)
+    buf = io.BytesIO()
+    preview.save(buf, format="PNG")
     return buf.getvalue()
 
 

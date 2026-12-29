@@ -305,12 +305,17 @@ def get_elevation(
     planet_id: str,
     request: Request,
     branch: str | None = None,
+    preview: bool = False,
 ) -> Response:
-    """Get elevation heightmap as 16-bit PNG."""
+    """Get the 16-bit heightmap or its display-only loading preview."""
     mgr = _get_map_manager(world_name, branch)
     png_path = mgr.find_map_artifact(planet_id, "exchange_png")
     if png_path is None:
         raise HTTPException(status_code=404, detail=f"No elevation data for '{planet_id}'")
+    if preview:
+        from dreamulator.map.elevation_codec import elevation_preview
+
+        return Response(elevation_preview(png_path), media_type="image/png")
     return _file_response(request, png_path, "image/png")
 
 

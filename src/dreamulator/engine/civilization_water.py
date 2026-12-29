@@ -148,14 +148,15 @@ def with_water_status(data: dict[str, Any], world: Path, branch: str | None) -> 
     ):
         return data
     root = active_root(MapManager(world, branch), planet)
+    return with_water_revision(data, root[1] if root else None)
+
+
+def with_water_revision(data: dict[str, Any], revision: str | None) -> dict[str, Any]:
+    """Compare against the active root or a verified published window catalog."""
     items = data.get("inputs", {}).get("hydrology") or []
     record = next(
         (item for item in items if isinstance(item, dict) and item.get("schema") == SCHEMA), {}
     )
-    if (
-        (root and root[1] != record.get("revision"))
-        or record.get("stale")
-        or (not root and record.get("revision"))
-    ):
+    if revision != (record.get("revision") or None) or record.get("stale"):
         return dict(data, water_update_available=True)
     return data

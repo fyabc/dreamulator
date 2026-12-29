@@ -69,6 +69,26 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
+def test_branch_elevation_preview_preserves_source(client: TestClient, tmp_path: Path) -> None:
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from dreamulator.map.elevation_codec import encode_elevation
+
+    height = np.repeat(np.array([[0.0, 0.5, 1.0]]), 640, axis=1)
+    payload = encode_elevation(np.repeat(height, 960, axis=0))
+    _write_bin(tmp_path / "worlds" / "test-world" / "maps" / PLANET / "elevation.png", payload)
+    response = client.get(f"{BASE}/elevation{BRANCH_Q}&preview=true")
+    assert response.headers["content-type"] == "image/png"
+    with Image.open(io.BytesIO(response.content)) as preview:
+        assert preview.mode == "L" and preview.size == (640, 320)
+        assert preview.getextrema() == (0, 255)
+        assert preview.getpixel((320, 160)) in (127, 128)
+    assert client.get(f"{BASE}/elevation{BRANCH_Q}").content == payload
+
+
 def test_branch_meta_falls_back_to_root(client: TestClient) -> None:
     r = client.get(f"{BASE}/meta{BRANCH_Q}")
     assert r.status_code == 200

@@ -121,6 +121,18 @@ describe('topic tutorials', () => {
   const guideAt = (progress: TutorialProgress, path: string, search: string) =>
     guideForRoute(progress, path, search, example)
 
+  it('uses the published footprint while keeping settlement and sky links independent', () => {
+    const place = { ...example.place, name: 'Senan', city: true }
+    const region = { digest: 'd'.repeat(64), view: { lat: 13.1, lon: -7.2, spanKm: 6 } }
+    const site = { ...example, place, region }
+    const [selection, ...regional] = topicTourDef('refinement', site).steps
+    expect(selection.query).toEqual({ window: '13.1,-7.2,6' })
+    expect(regional[0].query).toMatchObject({ ...selection.query, water: region.digest })
+    for (const step of regional.slice(1)) expect(step.query).toMatchObject({ window: '13.1,-7.2,60' })
+    expect(topicTourDef('settlements', site).steps[2].query?.settlement).toBe(place.key)
+    expect(topicTourDef('explorer', site).steps[0].query?.at).toBeUndefined()
+  })
+
   it('joins valid city plans to the inventory and otherwise prefers a populated coast', () => {
     const site = { id: 'civ/settlement/000006', lat: 5, lon: 11, population: 5000 }
     const coast = { ...site, id: '000007', population: 1300, water_source: { kind: 'ocean' } }
@@ -134,6 +146,7 @@ describe('topic tutorials', () => {
       key: '000006', city: true, lat: 5.1, lon: 11.2,
     })
     expect(choosePlace('demo', 'moon', 4000, [site], [])?.key).toBe('000006')
+    expect(choosePlace('demo', 'moon', 4000, [{ ...site, name: ' Senan ' }], [plan])?.name).toBe('Senan')
     expect(choosePlace('demo', 'moon', 4000, [], [plan])).toBeUndefined()
     expect(choosePlace('demo', 'moon', NaN, sites, [])).toBeUndefined()
   })

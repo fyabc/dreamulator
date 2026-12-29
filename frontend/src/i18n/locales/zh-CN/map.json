@@ -1852,6 +1852,8 @@
       "clear": "清除"
     },
     "loading": "正在加载地形…",
+    "downloadSurface": "正在下载地表数据…",
+    "decodeSurface": "正在解析地表数据…",
     "preparingScene": "正在准备三维场景…",
     "preparingView": "正在绘制初始视野…",
     "loadFailed": "地形加载失败",

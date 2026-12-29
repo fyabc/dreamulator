@@ -90,6 +90,7 @@ export default function ExplorePage() {
     world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
     fitCity={compatibleEntry && !legacy && entryLat == null && entryLon == null && !search.has('height')}
+    autoDaylight={!!compatibleEntry && !!cityKey && !cleanMode && !search.has('at')}
     walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
     cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities} />
 }
@@ -107,6 +108,7 @@ interface InnerProps {
   spanKm: number
   spanKmY: number
   walk: boolean
+  autoDaylight: boolean
   cleanMode: boolean
   showTime: boolean
   debug: boolean
@@ -116,7 +118,7 @@ interface InnerProps {
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  walk, cleanMode, showTime, debug, climateResult, fitCity, cityKey, cityEntries }: InnerProps) {
+  walk, autoDaylight, cleanMode, showTime, debug, climateResult, fitCity, cityKey, cityEntries }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
@@ -332,7 +334,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : null}
       <CesiumExplore onFlight={flight.onFlight} world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
-        waitingForCity={Boolean(waitingForCity)} fitCity={fitCity} cityLanding={!!cityKey && walk}
+        waitingForCity={Boolean(waitingForCity)} fitCity={fitCity} cityLanding={!!cityKey && walk} autoDaylight={autoDaylight}
         meta={flight.pending || inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={entering && walk && (!cityKey || !!matched)} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}
@@ -347,7 +349,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
         onCameraChange={onCamera} onSkyInfo={onSkyInfo}
         infoOpen={placeActive} onPlaceProbe={setPlaceProbe}
         onZoomOutPastMin={zoomOutToStellar} onRegimeChange={setRegime}
-        cityPlan={cityPlan} entryPlan={entering && cityKey ? matched : undefined} />
+        currentFlight={flight.current?.digest} cityPlan={cityPlan} entryPlan={entering && cityKey ? matched : undefined} />
     </RegionMapWorkspace>
   )
 }

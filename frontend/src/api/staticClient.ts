@@ -14,6 +14,9 @@ import type { BuildGrid, BuildJob, BuildPlan } from './buildJobs'
 import type { SystemCatalog } from './catalogAdapter'
 import type { CivTerritory, GeoBoundaryCollection } from '../components/civmap/types'
 import type { JointRequest, RefinementRepoStatus, RegionRefinementSource } from '../viewers/packs/types'
+import type { MapMetadata } from '../viewers/map/types'
+import { readBlob, type ReportBytes } from './download'
+import { cachedMapAsset } from './staticMapCache'
 import type { MapResultMetadata } from './resultContract'
 import { decodeMonthlyClimate, type MonthlyClimateData } from './monthlyClimate'
 import { decodeYearlyClimate, type YearlyClimateData } from './yearlyClimate'
@@ -301,21 +304,30 @@ async function fetchBranchAwareJson<T>(
   return read(`/worlds/${name}${rootPath}`)
 }
 
+// Only release metadata can enable cross-navigation reuse. Requests made
+// before metadata arrives simply follow the normal network path.
+const assetHashes = new Map<string, Record<string, string>>()
+
 async function fetchBranchAwareBlob(
   name: string,
   branch: string | null | undefined,
   branchPath: string,
   rootPath: string,
   signal?: AbortSignal,
+  report?: ReportBytes,
+  expectedHash?: string,
 ): Promise<Blob | null> {
-  const read = async (path: string) => {
+  const [,, planet, file] = branchPath.split('/')
+  const digest = expectedHash ?? assetHashes.get(JSON.stringify([name, planet, branch ?? null]))?.[file]
+  const download = async (path: string) => {
     const response = await fetch(`${DATA_BASE}${path}`, { ...FETCH_INIT, signal })
     // Only absent assets can inherit the parent world's file. A transient
     // failure must never substitute a different branch's climate or terrain.
     if (response.status === 404 || (response.ok && response.headers.get('content-type')?.includes('text/html'))) return null
     if (!response.ok) throw new Error(`Static data unavailable: ${path} (HTTP ${response.status})`)
-    return response.blob()
+    return readBlob(response, report)
   }
+  const read = (path: string) => cachedMapAsset(file, digest, () => download(path), signal)
   if (branch && !(await branchFileIsShared(name, branch, branchPath))) {
     const data = await read(`/worlds/${name}/branches/${branch}${branchPath}`)
     if (data !== null) return data
@@ -1010,6 +1022,7 @@ export const staticApi = {
       'throw',
     )
     if (result === null) throw new Error(`No static map metadata for ${planetId}`)
+    assetHashes.set(JSON.stringify([name, planetId, branch ?? null]), result.asset_sha256 ?? {})
     return result
   },
 
@@ -1080,7 +1093,35 @@ export const staticApi = {
     return `${DATA_BASE}/worlds/${encodeURIComponent(world)}${scope}/maps/${encodeURIComponent(planet)}/terrain-pyramid/${asset}`
   },
 
-  getElevationBlob: async (name: string, planetId: string, branch?: string | null) => {
+  getElevationPreview: async (name: string, planet: string, branch?: string | null, signal?: AbortSignal) => {
+    if (await browserProject(name)) return null
+    const path = '/maps/' + encodeURIComponent(planet) + '/elevation-preview.png'
+    return fetchBranchAwareBlob(name, branch, path, path, signal)
+  },
+
+  getExploreSurface: async (
+    name: string, planet: string, branch: string | null | undefined,
+    spec: NonNullable<MapMetadata['explore_surface']>, signal: AbortSignal, report: ReportBytes,
+  ) => {
+    // Without digest verification use the normal mesh, as on older releases.
+    if (!globalThis.crypto?.subtle) return null
+    const path = '/maps/' + encodeURIComponent(planet) + '/explore-surface.msgpack.gz'
+    const blob = await fetchBranchAwareBlob(name, branch, path, path, signal, report, spec.sha256)
+    if (!blob || blob.size !== spec.bytes) throw new Error('Missing or incomplete explorer surface')
+    const [{ decodeMsgpackUrl }, { composeExploreSurface }] = await Promise.all([
+      import('../workers/msgpackClient'), import('./meshColumns'),
+    ])
+    const url = URL.createObjectURL(blob)
+    try {
+      const data = await decodeMsgpackUrl(url, true, 64 * 1024 * 1024)
+      signal.throwIfAborted()
+      return await composeExploreSurface(data)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  },
+
+  getElevationBlob: async (name: string, planetId: string, branch?: string | null, report?: ReportBytes, signal?: AbortSignal) => {
     const project = await browserProject(name)
     if (project) {
       const elevation = !branch && project.build?.files.get(`maps/${planetId}/terrain/exchange.png`)
@@ -1097,6 +1138,7 @@ export const staticApi = {
       branch,
       `/maps/${planetId}/elevation.png`,
       `/maps/${planetId}/elevation.png`,
+      signal, report,
     )
     if (result === null) throw new Error(`No static elevation data for ${planetId}`)
     return result

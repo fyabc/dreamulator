@@ -62,6 +62,7 @@ export function packTopoUrl(pack: string, original = false): string {
 // ---------------------------------------------------------------------------
 
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
+import type { ReportBytes } from './download'
 import { composeColumnarMesh, composeColumnarMeshAsync, isColumnarMesh } from './meshColumns'
 import { mark } from '../utils/perf'
 
@@ -740,9 +741,18 @@ const readApi = {
     return `${API_BASE}/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/terrain-pyramid/${asset}${query}`
   },
 
-  getElevationBlob: (name: string, planetId: string, branch?: string | null) =>
+  getElevationPreview: (name: string, planet: string, branch?: string | null, signal?: AbortSignal) =>
     isStaticMode()
-      ? staticApi.getElevationBlob(name, planetId, branch)
+      ? staticApi.getElevationPreview(name, planet, branch, signal)
+      : fetchBlob('/worlds/' + encodeURIComponent(name) + '/maps/' + encodeURIComponent(planet) +
+          '/elevation?preview=true' + (branch ? '&branch=' + encodeURIComponent(branch) : ''), signal),
+
+  getExploreSurface: (...args: Parameters<typeof staticApi.getExploreSurface>) =>
+    isStaticMode() ? staticApi.getExploreSurface(...args) : null,
+
+  getElevationBlob: (name: string, planetId: string, branch?: string | null, report?: ReportBytes, signal?: AbortSignal) =>
+    isStaticMode()
+      ? staticApi.getElevationBlob(name, planetId, branch, report, signal)
       : fetchBlob(
           `/worlds/${name}/maps/${planetId}/elevation${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),

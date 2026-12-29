@@ -47,6 +47,27 @@ def export_static() -> Any:
     return module
 
 
+def test_elevation_preview_inherits_only_identical_images(
+    export_static: Any, tmp_path: Path
+) -> None:
+    from dreamulator.map.elevation_codec import encode_elevation
+
+    source = tmp_path / "exchange.png"
+    root, branch = tmp_path / "root", tmp_path / "branch"
+    name = "elevation-preview.png"
+    publish = export_static._export_elevation_preview
+    source.write_bytes(encode_elevation(np.zeros((8, 16))))
+    assert publish(source, root, None)
+    assert (root / name).is_file()
+    assert publish(source, branch, root)
+    assert not (branch / name).exists()
+    source.write_bytes(encode_elevation(np.ones((8, 16))))
+    assert publish(source, branch, root)
+    assert (branch / name).read_bytes() != (root / name).read_bytes()
+    assert not publish(None, branch, root)
+    assert not (branch / name).exists()
+
+
 def test_sky_solver_is_standalone(export_static: Any, tmp_path: Path) -> None:
     """The browser runs original query sources with Pydantic but no pipeline dependencies."""
     from pathlib import Path
@@ -853,6 +874,41 @@ def _tiny_mesh(cells: int) -> dict:
         "regions": [],
         "seed": cells,
     }
+
+
+def test_explorer_projection_keeps_source_columns_and_deduplicates(
+    export_static: Any, tmp_path: Path
+) -> None:
+    from dreamulator.map.export import decode_mesh_payload
+
+    root = tmp_path / "root"
+    branch = tmp_path / "branch"
+    elevation = tmp_path / "elevation.png"
+    elevation.write_bytes(b"height")
+    for directory in (root, branch):
+        directory.mkdir()
+        save_cvt_mesh(directory / MESH_FILENAME, _tiny_mesh(7))
+    project = export_static._export_explore_surface
+    info = project(root, None, 7, elevation)
+    name = export_static.SURFACE_FILENAME
+    data = (root / name).read_bytes()
+    assert info == {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+        "elevation_bytes": elevation.stat().st_size,
+    }
+    full = decode_mesh_payload((root / MESH_FILENAME).read_bytes())
+    reduced = decode_mesh_payload(data)
+    assert set(reduced) == {"format", "columns", "num_cells"}
+    assert reduced["format"] == "explore-surface-v1"
+    assert reduced["columns"] == {k: full["columns"][k] for k in export_static.SURFACE_COLUMNS}
+    assert project(branch, root, 7, elevation) == info
+    assert not (branch / name).exists()
+    save_cvt_mesh(branch / MESH_FILENAME, _tiny_mesh(8))
+    assert project(branch, root, 8, elevation) != info
+    assert (branch / name).exists()
+    assert project(branch, root, None, elevation) is None
+    assert not (branch / name).exists()
 
 
 def _write_monthly(map_dir: Path, cells: int, temperature_c: float) -> None:

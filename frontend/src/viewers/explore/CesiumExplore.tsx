@@ -24,11 +24,12 @@ import {
 } from 'cesium'
 import { api, API_BASE } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
+import { useExploreSurface } from './useExploreSurface'
 import useCellIdMap from '../map/useCellIdMap'
 import { usePaletteStore } from '../../stores/paletteStore'
 import { createOvershootDetector, heightToSpanKm } from '../map/crossScaleZoom'
 import { scatteringMix } from '../voxel/atmosphereSky'
-import { ExploreTileClient, sharedExploreClient } from './exploreTileClient'
+import { ExploreTileClient, sharedExploreClient, shouldRefreshTiles } from './exploreTileClient'
 import {
   makeEllipsoid, makeImageryProvider, makeTerrainProvider, makeTilingScheme, type ProviderCounters,
 } from './cesiumProviders'
@@ -177,7 +178,9 @@ export interface CesiumExploreProps {
   /** City plan overlays (ground land use, roads, water and 3D building massing). */
   cityPlan?: CityPlan
   entryPlan?: CityPlan
+  currentFlight?: string
   fitCity: boolean
+  autoDaylight: boolean
   cityLanding: boolean
   cityEntries?: CityCatalogEntry[]
   onFlyTo: (lat: number, lon: number, heightKm: number) => void
@@ -254,6 +257,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     lon: observerLon,
     atDays: skyTime.atLive,
     enabled: skyEnabled,
+    daylight: props.autoDaylight && !skyTime.interacting && skyTime.atLive === 0
+      ? { stars: skyCatalog?.stars ?? [], commit: skyTime.setAt } : undefined,
   })
   const skyDayRef = useRef<number | null>(null)
   skyDayRef.current = skyResult?.solar_day_days ?? null
@@ -288,25 +293,23 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const entryRef = useRef(props)
   entryRef.current = props
 
-  const mesh = useQuery({
-    queryKey: ['cvtMesh', world, planet, branch],
-    queryFn: () => api.getCvtMesh(world, planet, branch),
-    enabled: !!meta, retry: false, staleTime: Infinity,
-  })
+  const { mesh, exchange, progress } = useExploreSurface(world, planet, branch, meta)
   const cellIdMap = useCellIdMap({ cvtMesh: mesh.data ?? null, width: CELL_MAP_WIDTH, height: CELL_MAP_HEIGHT })
-  const exchange = useQuery({
-    queryKey: ['elevationBlob', world, planet, branch],
-    queryFn: () => api.getElevationBlob(world, planet, branch),
-    enabled: !!meta, retry: false, staleTime: Infinity,
+  const preview = useQuery({
+    queryKey: ['elevationPreview', world, planet, branch],
+    queryFn: ({ signal }) => api.getElevationPreview(world, planet, branch, signal),
+    enabled: !!meta && !exchange.data && !meta.browser_heightmap && (!isStaticMode() || !!meta.elevation_preview),
+    retry: false, staleTime: Infinity,
   })
   const truth = useQuery({
     queryKey: ['surfaceTruth', world, planet, branch],
     queryFn: () => api.getTruthPngBlob(world, planet, branch),
-    enabled: !!meta, retry: false, staleTime: Infinity,
+    // Published city flights already supply local terrain. Keep the global
+    // height field off the critical path until the first scene is ready.
+    enabled: !!meta && (!isStaticMode() || !(props.waitingForCity || props.entryPlan) || !sources.flights?.length || status === 'ready'),
+    retry: false, staleTime: Infinity,
   })
 
-  // Decode the full height field in parallel with mesh assembly and the
-  // cell-ID worker. Slow downloads still upgrade an already visible globe.
   const clientKey = useMemo(() => meta && JSON.stringify([
     world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.elevation_min_m, meta.elevation_max_m,
     sources.flights?.map(f => ['flight-v3', f.parent, f.entry.digest, f.priority]), meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
@@ -404,10 +407,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // Retain more terrain/imagery tiles across camera moves so short
       // excursions and LOD revisits do not re-request the whole view.
       globe.tileCacheSize = 800
-      // A hidden street view can go straight to the visible detail level.
-      // Keep normal parent loading on coasts: mixed land/water parents warm
-      // reflective ocean programs that would otherwise link on the first turn.
-      const directStreet = street && street.hydrology.ocean?.polygon_count === 0
+      // Go directly to visible street detail. The hidden horizon and near
+      // frames also exercise the coastal water path when it is in view.
+      const directStreet = Boolean(street)
       const defaultLimit = globe.loadingDescendantLimit
       const defaultPreload = globe.preloadAncestors
       if (directStreet) {
@@ -607,9 +609,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           orientation: { heading: 0, pitch: CesiumMath.toRadians(-90), roll: 0 },
         })
       }
-      // Cesium caches composed tiles; when the truth decode or a new refinement
-      // window lands, the cached tiles are stale, so both providers are replaced
-      // (public API) and the globe recomposes with cross-fade. Replacing providers
+      // A changed terrain source can invalidate both the imagery and the
+      // geometry of Cesium's composed tiles. Replacing providers
       // recomposes EVERY cached tile, so a reload per fetch read as repeated
       // whole-globe refreshes while zooming: coalesce to one reload, after the
       // camera settles and at most one per 2.5 s.
@@ -641,7 +642,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         arm(500)
       }
       let treeHeightsDirty = false
-      client.onReload = () => {
+      client.onReload = (source) => {
+        // A decoded joint window already owns the ground under the camera.
+        // The worker has switched global samples and invalidated its own cache.
+        // Keep visible tiles until normal LOD replacement: swapping providers
+        // here strips the street of both imagery and terrain for several frames.
+        const current = entryRef.current.currentFlight
+        if (!shouldRefreshTiles(source, cameraController.regime, current, client.flights)) return
         walkTiles.clear()
         treeHeightsDirty = true
         scheduleReload()
@@ -1816,6 +1823,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               return
             }
             if (!scene.globe.tilesLoaded) return
+            // Once the street is populated, let the hidden turns fetch the
+            // coarser coastal horizon. Otherwise the first visible turn can
+            // synchronously link the fogged ocean programs.
+            if (street && street.hydrology.ocean?.polygon_count !== 0) globe.preloadAncestors = defaultPreload
             // The first look around brings in fogged horizon tiles and nearby
             // fill tiles without imagery. Exercise both shader paths while the
             // canvas is hidden, one frame each, without moving the observer.
@@ -2247,9 +2258,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           {t('explore.loadFailed')}: {failure || mesh.error?.message || exchange.error?.message}
         </p>
       ) : !navigationView && (
-        <ExploreLoading elevation={exchange.data} meta={meta} lat={props.lat} lon={props.lon}
-          city={props.entryPlan}
-          phase={status === 'ready' ? 'preparingView' : cellIdMap ? 'preparingScene' : 'loading'} />
+        <ExploreLoading elevation={exchange.data ?? preview.data ?? undefined} meta={meta} lat={props.lat} lon={props.lon}
+          city={props.entryPlan} progress={progress}
+          phase={status === 'ready' ? 'preparingView' : cellIdMap && exchange.data ? 'preparingScene' : 'loading'} />
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}
       {props.timeOpen && props.cleanMode && skyEnabled && skyResult && (

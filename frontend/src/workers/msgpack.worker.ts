@@ -103,7 +103,7 @@ function isMeshLike(d: unknown): d is MeshLike {
 
 function isColumnarPayload(d: unknown): d is Record<string, unknown> {
   const fmt = (d as Record<string, unknown> | null)?.format
-  return fmt === 'mesh-columns-v1'
+  return fmt === 'mesh-columns-v1' || fmt === 'explore-surface-v1'
 }
 
 /** Recursively replace bin-blob views with owning aligned copies and collect

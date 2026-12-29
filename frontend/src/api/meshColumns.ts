@@ -1,4 +1,4 @@
-import type { CVTMesh, CVTVertex, VoronoiCell } from '../viewers/map/types'
+import type { CVTMesh, CVTVertex, SurfaceCell, SurfaceMesh, VoronoiCell } from '../viewers/map/types'
 
 const NULL_IDX = 0xffffffff
 
@@ -90,8 +90,11 @@ export function composeColumnarMesh(value: unknown): CVTMesh | null {
 
 /** Let the browser handle input and paint while a large mesh is being unpacked. */
 export async function composeColumnarMeshAsync(value: unknown): Promise<CVTMesh | null> {
+  return drainAsync(meshBatches(value))
+}
+
+async function drainAsync<T>(batches: Generator<void, T>) {
   const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
-  const batches = meshBatches(value)
   let start = performance.now()
   for (;;) {
     const step = batches.next()
@@ -100,6 +103,39 @@ export async function composeColumnarMeshAsync(value: unknown): Promise<CVTMesh 
     if (scheduler?.yield) await scheduler.yield()
     else await new Promise<void>(resolve => setTimeout(resolve, 0))
     start = performance.now()
+  }
+}
+
+const surfaceKeys = ['id', 'x', 'y', 'z', 'elevation', 'water_class', 'is_lake', 'ice_thickness_m',
+  'biome', 'temperature_C', 'precipitation_mm'] as const
+
+export function composeExploreSurface(value: unknown): Promise<SurfaceMesh> {
+  return drainAsync(surfaceBatches(value))
+}
+
+function* surfaceBatches(value: unknown): Generator<void, SurfaceMesh> {
+  const raw = value as { format: string; num_cells: number; columns: Record<string, ColumnPack> }
+  const n = raw?.num_cells
+  if (raw?.format !== 'explore-surface-v1' || !Number.isSafeInteger(n) || n <= 0) {
+    throw new Error('Invalid explorer surface')
+  }
+  const views = surfaceKeys.map(key => viewOf(raw.columns[key]))
+  checkLengths(views, n)
+  const cells = new Array<SurfaceCell>(n)
+  for (let i = 0; i < n; i++) {
+    if (i % 2048 === 0) yield
+    const cell: Record<string, unknown> = {}
+    for (let k = 0; k < surfaceKeys.length; k++) cell[surfaceKeys[k]] = readAt(views[k], i)
+    if (!Number.isInteger(cell.id) || !Number.isFinite(cell.x) || !Number.isFinite(cell.y) ||
+        !Number.isFinite(cell.z) || !Number.isFinite(cell.elevation)) throw new Error('Invalid surface coordinates')
+    cells[i] = cell as SurfaceCell
+  }
+  return { cells }
+}
+
+function checkLengths(views: ColumnView[], count: number) {
+  if (!views.length || views.some(v => (v.number?.length ?? v.b?.length ?? v.idx?.length) !== count)) {
+    throw new Error('Invalid mesh column length')
   }
 }
 
@@ -114,9 +150,7 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
   const columns = Object.entries((geo.columns as Record<string, ColumnPack>) ?? {}).map(
     ([name, col]) => [name, viewOf(col)] as const,
   )
-  if (!columns.length || columns.some(([, col]) =>
-    (col.number?.length ?? col.b?.length ?? col.idx?.length) !== n
-  )) throw new Error('Invalid mesh column length')
+  checkLengths(columns.map(([, view]) => view), n)
 
   // Vertices: flat f64 blob → {id, lon, lat} (same math as the combined path).
   const vbytes = alignedBytes(geo.vertices as Uint8Array, 8)

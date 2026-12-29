@@ -430,7 +430,7 @@ def test_featured_cube_release(
         )
         for span in (0.5, 0.45, 0.4)
     ]
-    pins = {digest: (cube_store.revision, pair.revision)}
+    pins = {digest: (cube_store.revision, pair.revision, "strict")}
     restored = tmp_path / "restored"
     planet = restored / "maps/test"
     shutil.copytree(cube_store.planet, planet, ignore=shutil.ignore_patterns("refinement"))
@@ -450,7 +450,24 @@ def test_featured_cube_release(
     (out / "ground").mkdir(parents=True)
     stale = out / f"ground/{unselected}.30m.msgpack"
     stale.write_bytes(b"old")
-    assert export._export_region_assets(MapManager(restored), "test", out, release=True, pins=pins)
+    from dreamulator.engine.civilization_water import SCHEMA, with_water_revision
+
+    water = {"schema": SCHEMA, "revision": cube_store.revision}
+    doc = {
+        "planet": {"id": "test"},
+        "inputs": {"hydrology": [water]},
+        "water_update_available": True,
+    }
+    assert export._export_region_assets(
+        MapManager(restored), "test", out, release=True, pins=pins, settlements=doc
+    )
+    assert "water_update_available" not in doc
+    assert with_water_revision(doc, "other")["water_update_available"]
+    assert with_water_revision(doc, None)["water_update_available"]
+    assert with_water_revision({}, cube_store.revision)["water_update_available"]
+    assert not with_water_revision({}, None)
+    water["stale"] = True
+    assert with_water_revision(doc, cube_store.revision)["water_update_available"]
     index = (out / "windows/index.json").read_bytes()
     assert set(json.loads(index)["windows"]) == {digest, extra}
     assert not stale.exists()
@@ -460,7 +477,7 @@ def test_featured_cube_release(
     with pytest.raises(ValueError, match="manifest"):
         featured.read_bundle(planet, {unselected: pins[digest]})
     with pytest.raises(ValueError, match="strict"):
-        featured.read_bundle(planet, {digest: (cube_store.revision, "f" * 64)})
+        featured.read_bundle(planet, {digest: (cube_store.revision, "f" * 64, "strict")})
     truth = planet / "terrain/truth.json"
     original = truth.read_bytes()
     truth.write_text("{}", encoding="utf-8")
@@ -665,6 +682,7 @@ def test_city_reads_pinned_cube_window(
 
     mode = WaterMode(water_mode)
     display = mode != WaterMode.STRICT
+    preview_only = mode == WaterMode.DISPLAY
     terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=mode)
     lon = -136 if display else -45
     span = 2 if display else 0.5
@@ -675,10 +693,12 @@ def test_city_reads_pinned_cube_window(
         0, lon, span, tier="30m", output=output, publish=True, pair=pair.revision
     )
     planet = cube_store.planet
-    if display:
-        with pytest.raises(ValueError, match="Display water"):
+    if preview_only:
+        with pytest.raises(ValueError, match="simple or strict water"):
             build_city_plan(planet, {}, window=digest)
-    frame, water = city_window_inputs(planet, digest, local_preview=display, clearance_margin_m=20)
+    frame, water = city_window_inputs(
+        planet, digest, local_preview=preview_only, clearance_margin_m=20
+    )
     assert isinstance(frame.ref, WindowRef)
     assert frame.ref.pair == pair.revision and frame.ref.parent == cube_store.revision
     assert frame.tile_sha256 == digest
@@ -698,7 +718,7 @@ def test_city_reads_pinned_cube_window(
         "site": {"lat": 10, "lon": lon},
     }
     with pytest.raises(ValueError, match="outside"):
-        build_city_plan(planet, settlement, window=digest, local_preview=display)
+        build_city_plan(planet, settlement, window=digest, local_preview=preview_only)
     coarse = cube_store.export_view(0, lon, span, tier="truth", output=output, publish=True)
     with pytest.raises(ValueError, match="30m"):
         build_city_plan(planet, settlement, window=coarse, local_preview=True)

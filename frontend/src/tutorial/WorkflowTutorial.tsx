@@ -235,7 +235,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     if (!guide.active) return progress.step === 'backup' ? 'return.backup' : 'return.default'
     return `hint.${message}`
   }
-  const hint = t(hintKey(), { branch: site?.branch, key: site?.place?.key })
+  const hint = t(hintKey(), { branch: site?.branch, key: site?.place?.name || site?.place?.key })
   const canAdvance = guide.active && anchored && !blocked && topicStepReady(progress.step, name, layout.pressed)
   const sourceTarget = previewAnchors.includes(name) ? 'configure' : name === 'configure' ? 'saveWorld' : null
   const nextLabel = progress.step === 'explore' ? 'goExport' : progress.step === 'export' ? 'skipExport' : null

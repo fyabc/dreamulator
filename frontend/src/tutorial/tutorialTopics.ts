@@ -27,16 +27,19 @@ export interface TopicTourDef {
 }
 
 export function topicTourDef(tour: TopicTour, example: TopicExample = {}): TopicTourDef {
-  const { planet, place, branch } = example
+  const { planet, place, branch, region } = example
   const body = planet ? '/' + encodeURIComponent(planet) : ''
   const demoMap = '/worlds/demo/globe' + body
   const location = place ? { lat: String(place.lat), lon: String(place.lon) } : undefined
-  const selection = place ? { window: encodeRegionWindow({ lat: place.lat, lon: place.lon, spanKm: 60 }) } : undefined
+  const selection = place ? { window: encodeRegionWindow(region?.view ?? { lat: place.lat, lon: place.lon, spanKm: 60 }) } : undefined
   const demoRegionQuery = { world: 'demo', ...(planet && { planet }), ...selection,
-    ...(place && { radius: String(place.radius) }) }
-  // The sample world's epoch is night on the example coast. Start the tour
-  // later in the day, then let the user move the sky clock freely.
-  const explore = { ...location, at: '1.6', ...(place && { radius: String(place.radius),
+    ...(region && { water: region.digest }), ...(place && { radius: String(place.radius) }) }
+  // The published city footprint can be smaller than the browser solver's
+  // input range. Show its exact product first, then inspect a viable area.
+  const trialQuery = region ? { ...demoRegionQuery, window: encodeRegionWindow({
+    lat: region.view.lat, lon: region.view.lon, spanKm: 60,
+  }) } : demoRegionQuery
+  const explore = { ...location, ...(place && { radius: String(place.radius),
     ...(place.city ? { city: place.key } : { height: String(Math.round(place.radius / 5)) }) }) }
   const sky = { ...location, ...(planet && { from: planet }) }
   const definitions: Record<TopicTour, TopicTourDef> = {
@@ -159,19 +162,19 @@ export function topicTourDef(tour: TopicTour, example: TopicExample = {}): Topic
           path: '/packs',
           query: demoRegionQuery,
           anchors: ['tierSwitch', 'regionTools'],
-          hintKey: 'topics.refinement.steps.open',
+          hintKey: region ? 'topics.refinement.steps.published' : 'topics.refinement.steps.open',
         },
         {
           id: 'refine',
           path: '/packs',
-          query: demoRegionQuery,
+          query: trialQuery,
           anchors: ['regionMethod', 'regionChecking', 'regionDevice', 'refine', 'browserRefine', 'regionAdvanced', 'regionTools'],
           hintKey: 'topics.refinement.steps.refine',
         },
         {
           id: 'repo',
           path: '/packs',
-          query: demoRegionQuery,
+          query: trialQuery,
           anchors: ['repoPanel', 'repoLoading', 'repoFailed', 'repoOpen', 'regionMore'],
           hintKey: 'topics.refinement.steps.repo',
         },

@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react'
 import { mark } from '../../utils/perf'
 import { fillCellIdMap, type CellArrays } from './cellIdRaster'
-import type { CVTMesh } from './types'
+import type { SurfaceMesh } from './types'
 
 /**
  * Pre-computed cell-ID map: for each equirectangular pixel, the ID of the
@@ -24,7 +24,7 @@ import type { CVTMesh } from './types'
 export type CellIdMap = Uint32Array
 
 interface UseCellIdMapOptions {
-  cvtMesh: CVTMesh | null | undefined
+  cvtMesh: SurfaceMesh | null | undefined
   width: number
   height: number
 }
@@ -35,12 +35,12 @@ interface UseCellIdMapOptions {
  * result is deterministic for a given (mesh, width, height), so sharing one
  * array across consumers is safe.
  */
-let cellIdCache: { mesh: CVTMesh; width: number; height: number; map: CellIdMap } | null = null
+let cellIdCache: { mesh: SurfaceMesh; width: number; height: number; map: CellIdMap } | null = null
 // The satellite preview and full-size map start together. A single pending
 // slot would let the preview evict the full build before MapViewer subscribes.
-const pending = new WeakMap<CVTMesh, Map<string, Promise<CellIdMap>>>()
+const pending = new WeakMap<SurfaceMesh, Map<string, Promise<CellIdMap>>>()
 
-function cellArrays(cvtMesh: CVTMesh): CellArrays {
+function cellArrays(cvtMesh: SurfaceMesh): CellArrays {
   const cells = cvtMesh.cells
   const ids = new Uint32Array(cells.length)
   const x = new Float64Array(cells.length)
@@ -53,14 +53,14 @@ function cellArrays(cvtMesh: CVTMesh): CellArrays {
       x[i] = cell.x
       y[i] = cell.y
       z[i] = cell.z
-    } else {
+    } else if ('lon' in cell) {
       const lonRad = (cell.lon * Math.PI) / 180
       const latRad = (cell.lat * Math.PI) / 180
       const cosLat = Math.cos(latRad)
       x[i] = cosLat * Math.cos(lonRad)
       y[i] = Math.sin(latRad)
       z[i] = cosLat * Math.sin(lonRad)
-    }
+    } else throw new Error('Missing cell coordinates')
   }
   return { ids, x, y, z }
 }
@@ -68,7 +68,7 @@ function cellArrays(cvtMesh: CVTMesh): CellArrays {
 /** Derive a coarser map from an already-built larger map of the same mesh so
  *  consumers such as the stellar-view satellite picture do not rebuild the
  *  KD-tree pass at a different resolution after the explorer/map viewer. */
-function deriveFromCachedCellIdMap(cvtMesh: CVTMesh, width: number, height: number): CellIdMap | null {
+function deriveFromCachedCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): CellIdMap | null {
   if (!cellIdCache || cellIdCache.mesh !== cvtMesh) return null
   if (cellIdCache.width === width && cellIdCache.height === height) return cellIdCache.map
   if (cellIdCache.width < width || cellIdCache.height < height || width < 2 || height < 2) return null
@@ -89,7 +89,7 @@ function deriveFromCachedCellIdMap(cvtMesh: CVTMesh, width: number, height: numb
   return map
 }
 
-function loadCellIdMap(cvtMesh: CVTMesh, width: number, height: number): Promise<CellIdMap> {
+function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Promise<CellIdMap> {
   if (cellIdCache && cellIdCache.mesh === cvtMesh && cellIdCache.width === width &&
     cellIdCache.height === height) {
     return Promise.resolve(cellIdCache.map)

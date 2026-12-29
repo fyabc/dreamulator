@@ -26,6 +26,9 @@ export interface StaticLayerIndex {
 
 export interface MapMetadata {
   static_layers?: StaticLayerIndex
+  elevation_preview?: boolean
+  explore_surface?: { sha256: string; bytes: number; elevation_bytes: number }
+  asset_sha256?: Record<string, string>
   planet_id: string
   projection: MapProjection
   width: number
@@ -273,6 +276,13 @@ export interface CVTRegion {
   plate_id: string | null
   boundaries: Record<string, BoundaryType> | null
 }
+
+/** A render-only projection, never a replacement for the analytic mesh. */
+export type SurfaceCell = Pick<VoronoiCell,
+  'id' | 'elevation' | 'water_class' | 'is_lake' | 'ice_thickness_m' | 'biome' | 'temperature_C' | 'precipitation_mm'
+> & ({ x: number; y: number; z: number } | Pick<VoronoiCell, 'x' | 'y' | 'z' | 'lon' | 'lat'>)
+
+export interface SurfaceMesh { cells: SurfaceCell[] }
 
 /** Complete CVT mesh output from the backend. */
 export interface CVTMesh {

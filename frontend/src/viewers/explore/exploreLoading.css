@@ -1,0 +1,24 @@
+.explore-loading-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+}
+
+@container (height < 360px) and (width >= 460px) {
+  .explore-loading-layout {
+    flex-direction: row;
+    gap: 5cqw;
+    width: 92cqw;
+    justify-content: center;
+  }
+}
+
+@container (height < 360px) and (width < 460px) {
+  .explore-loading-layout {
+    gap: 1rem;
+  }
+  .explore-loading-layout > [aria-hidden] {
+    max-width: max(0px, 100cqh - 10rem);
+  }
+}
