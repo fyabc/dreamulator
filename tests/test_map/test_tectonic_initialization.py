@@ -13,10 +13,10 @@ import pytest
 
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.map.fault_surface import fault_bands, shear_response
-from dreamulator.map.fold_fronts import fold_exchange, joined_ends
+from dreamulator.map.fold_fronts import fold_exchange, joined_ends, shortening_fronts
 from dreamulator.map.geography import GeographyFeature, GeographySpec
 from dreamulator.map.layout import PlanetLayout
-from dreamulator.map.mountain_raster import _front_endpoints, _receipts
+from dreamulator.map.mountain_raster import _front_endpoints, _receipts, _separated_points
 from dreamulator.map.orogen_surface import mountain_sources
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import uses_material_plates
@@ -447,6 +447,41 @@ def test_mountain_sections_stop_at_kind_changes_and_wrap_longitude():
             with pytest.raises(ValueError, match="Orogen"):
                 solve()
         setattr(config, field, 1.0)
+
+
+def test_fold_candidates_check_all_points_in_adjacent_bins_in_draw_order():
+    cover = np.array([[-1, 0], [0, 0], [1, 0], [2, 0]])
+    order = np.array([1, 1, 0, 2, 3])
+    points = np.array(
+        [[0.0625, 0.0625], [0.9375, 0.9375], [-0.0625, 0.0625], [1.9375, 0.9375], [2, 0.9]]
+    )
+    expected = [True, True, False, True, False]
+    plain = getattr(_separated_points, "py_func", _separated_points)
+    for select in (plain, _separated_points):
+        np.testing.assert_array_equal(select(cover, order, points, 1.0), expected)
+
+
+def test_parallel_fold_profiles_accumulate_overlaps_in_serial_order():
+    count = 1031
+    centres = np.column_stack((3.0 * np.arange(count), np.zeros(count)))
+    vertices = (centres[:, None, :] + np.array([[-1.0, 0.0], [1.0, 0.0]])).reshape(-1, 2)
+    edges = np.arange(2 * count).reshape(count, 2)
+    inputs = dict(
+        vertices=vertices,
+        edges=edges,
+        resistance=np.zeros(len(vertices)),
+        query=centres + [0.125, 0.25],
+        amount=np.linspace(1, 2, count),
+        moment=np.tile([-1.0, 0.0], (count, 1)),
+        facing=np.column_stack((np.zeros(count), np.linspace(-1, 1, count))),
+        spacing_km=2.0,
+        pitch_km=0.5,
+    )
+    serial = shortening_fronts(**inputs)
+    parallel = shortening_fronts(**inputs, workers=3)
+    assert serial.selected.all() and np.all(serial.factor > 0)
+    for field in ("selected", "pressure", "polarity", "factor"):
+        assert getattr(serial, field).tobytes() == getattr(parallel, field).tobytes()
 
 
 def test_fold_exchange_is_bounded_and_joins_only_mutual_continuations():

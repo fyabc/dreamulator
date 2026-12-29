@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
+from ._kernel_runtime import njit
 from .cube_grid import face_areas_km2
 from .display_raster import _encode_dem
 from .fold_fronts import fold_exchange, rank_exchange, shortening_fronts
@@ -76,6 +77,39 @@ def _material_limit(surface: RidgeSurface, points: np.ndarray, pitch: float) -> 
     return limit
 
 
+@njit(cache=True)
+def _separated_points(
+    cover: np.ndarray, order: np.ndarray, points: np.ndarray, spacing: float
+) -> np.ndarray:
+    """Accept candidates in draw order, linking accepted points in each occupied bin."""
+    heads = {(cell[0], cell[1]): -1 for cell in cover}
+    previous = np.empty(len(order), dtype=np.int64)
+    accepted = np.zeros(len(order), dtype=np.bool_)
+    for index, slot in enumerate(order):
+        column, row = cover[slot]
+        point = points[index]
+        blocked = False
+        for offset in range(9):
+            key = (column + offset // 3 - 1, row + offset % 3 - 1)
+            if key not in heads:
+                continue
+            other = heads[key]
+            while other >= 0:
+                horizontal = point[0] - points[other, 0]
+                vertical = point[1] - points[other, 1]
+                if horizontal**2 + vertical**2 < spacing**2:
+                    blocked = True
+                    break
+                other = previous[other]
+            if blocked:
+                break
+        if not blocked:
+            accepted[index] = True
+            previous[index] = heads[column, row]
+            heads[column, row] = index
+    return accepted
+
+
 def _candidates(query: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
     """Seed a separated network in the footprint, rather than its whole bounding rectangle."""
     spacing = _FOLD_SPACING_KM / 1.5
@@ -86,25 +120,9 @@ def _candidates(query: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray
     offsets = np.arange(-1, 2)
     covered = np.unique(packed[:, None, None] + offsets[:, None] * stride + offsets)
     cover = np.column_stack(np.divmod(covered, stride)) + origin
-    grid: dict[tuple[int, int], list[np.ndarray]] = {}
-    vertices = []
-    for index in rng.permutation(len(cover) * 12):
-        column, row = cover[index % len(cover)]
-        point = (cover[index % len(cover)] + rng.random(2)) * spacing
-        neighbours = (
-            other
-            for left in range(column - 1, column + 2)
-            for top in range(row - 1, row + 2)
-            for other in grid.get((left, top), ())
-        )
-        if any(
-            (point[0] - other[0]) ** 2 + (point[1] - other[1]) ** 2 < spacing**2
-            for other in neighbours
-        ):
-            continue
-        vertices.append(point)
-        grid.setdefault((column, row), []).append(point)
-    points = np.asarray(vertices)
+    order = rng.permutation(len(cover) * 12) % len(cover)
+    draws = (cover[order] + rng.random((len(order), 2))) * spacing
+    points = draws[_separated_points(cover, order, draws, spacing)]
     if len(points) < 3:
         return points, np.empty((0, 2), dtype=int)
     triangles = np.sort(Delaunay(points).simplices, axis=1)
@@ -156,6 +174,7 @@ def _folds(
     side: np.ndarray,
     pitch: float,
     room: np.ndarray,
+    workers: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     config = surface.config
     rows, inverse = np.unique(group, return_inverse=True)
@@ -202,6 +221,7 @@ def _folds(
         facing=facing,
         spacing_km=_FOLD_SPACING_KM,
         pitch_km=pitch,
+        workers=workers,
     )
     contrast, gate = _zones(query, total, area)
     available = room * (1 - config.orogen_relief_localization * (1 - gate))
@@ -222,6 +242,8 @@ def apply_mountains(
     codes: np.ndarray,
     fields: DisplayFields,
     fold_fields: dict[str, np.ndarray] | None = None,
+    *,
+    workers: int = 1,
 ) -> dict[str, int | float]:
     sources = surface.seafloor.mountains
     native = surface.seafloor.native_orogen_m
@@ -292,6 +314,7 @@ def apply_mountains(
                 receipts.side[selected],
                 pitch,
                 room[slots],
+                workers,
             )
             fronts += len(lines)
             if fold_fields is not None and len(lines):

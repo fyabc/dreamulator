@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import batched, chain
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -124,6 +126,7 @@ def shortening_fronts(
     facing: np.ndarray,
     spacing_km: float,
     pitch_km: float,
+    workers: int = 1,
 ) -> FoldFronts:
     """Project the local double-angle compression moment onto candidate fold normals.
 
@@ -143,7 +146,11 @@ def shortening_fronts(
     normals = np.column_stack([-tangent[:, 1], tangent[:, 0]])
     tree = cKDTree(query)
     radius = spacing_km / 2
-    for index, neighbours in enumerate(tree.query_ball_point(centres, radius, return_sorted=False)):
+    neighborhoods = chain.from_iterable(
+        tree.query_ball_point(centres[start : start + 1024], radius, return_sorted=False)
+        for start in range(0, len(centres), 1024)
+    )
+    for index, neighbours in enumerate(neighborhoods):
         if not neighbours:
             continue
         slots = np.asarray(neighbours, dtype=np.intp)
@@ -160,7 +167,8 @@ def shortening_fronts(
     keep = _extend(edges, tangent, scores, _select(edges, centres, scores, spacing_km))
     joined = joined_ends(edges, tangent, keep, scores, resistance)
     sigma = spacing_km / 4
-    for index in np.flatnonzero(keep).tolist():
+
+    def project(index: int) -> tuple[np.ndarray, np.ndarray]:
         centre = centres[index]
         length = lengths[index]
         slots = np.asarray(tree.query_ball_point(centre, length / 2 + 8 * sigma), dtype=np.intp)
@@ -170,7 +178,19 @@ def shortening_fronts(
         width = sigma * (1 - np.sign(across) * polarity[index] / 3)
         count = int(np.ceil(length / pitch_km))
         boundaries = np.linspace(-length / 2, length / 2, count + 1)
-        ends = ndtr((boundaries[:, None] - along) / sigma)
+        ends = boundaries[:, None] - along
+        ends /= sigma
+        ndtr(ends, out=ends)
         profile = _taper(boundaries, joined[index]) @ np.diff(ends, axis=0)
-        signal[slots] += profile * np.exp(-0.5 * (across / width) ** 2)
+        return slots, profile * np.exp(-0.5 * (across / width) ** 2)
+
+    selected = np.flatnonzero(keep).tolist()
+    if workers <= 1 or len(selected) < 32:
+        for slots, values in map(project, selected):
+            signal[slots] += values
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for batch in batched(selected, 4 * workers):
+                for slots, values in pool.map(project, batch):
+                    signal[slots] += values
     return FoldFronts(keep, scores, polarity, -0.5 * np.expm1(-signal))

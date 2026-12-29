@@ -403,7 +403,9 @@ def materialize_truth(
         if ridge_surface.seafloor.mountains is not None:
             from .mountain_raster import apply_mountains
 
-            mountain_stats = apply_mountains(ridge_surface, full, fields, fold_fields)
+            mountain_stats = apply_mountains(
+                ridge_surface, full, fields, fold_fields, workers=min(attempt, 8)
+            )
     from .models import CubeWorkGrid
 
     landscape = None
