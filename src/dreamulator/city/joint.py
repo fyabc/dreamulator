@@ -17,6 +17,7 @@ from dreamulator.map.water_snapshot import CUBE_SCHEMA, WaterSnapshot
 
 from .city_hydrology import CityHydrology, WindowWater, city_water_fields
 from .frame import TileFrame, WindowRef
+from .water_policy import city_window_mode
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -74,9 +75,9 @@ def project_city_window(
         or not header.get("pair")
     ):
         raise ValueError("City planning requires a joint 30m cube window without fallback")
-    if not local_preview and header["state"] != "accepted":
+    if not local_preview and city_window_mode(header) is None:
         raise ValueError(
-            "Display water requires --local-preview. Official cities require strict water."
+            "Official cities require simple or strict water. Use --local-preview for display water."
         )
     parent = store.revision
     del header, store

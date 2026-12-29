@@ -210,7 +210,7 @@ export interface CityPlan {
   settlement: CityCatalogSettlement
   planet: string
   world: string
-  tile: CityCatalogTile & { sha256?: string; shape?: number[] }
+  tile: CityCatalogTile & { sha256?: string; shape?: number[]; view?: { span_km: number; lat: number; lon: number; radius_km: number } }
   anchor: CityCatalogAnchor & {
     local_x_m?: number
     local_y_m?: number

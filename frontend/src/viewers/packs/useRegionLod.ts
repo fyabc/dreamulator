@@ -31,7 +31,7 @@ export function displayDepth(kmPerPx: number, max: number, previous?: number) {
   return depth
 }
 
-function useBand({ world, planet, branch, entry, parent, radius }: Source, enabled: boolean, band?: JointTier) {
+export function useBand({ world, planet, branch, entry, parent, radius }: Source, enabled: boolean, band?: JointTier) {
   return useQuery({
     queryKey: ['region-ground', world, planet, branch, parent, entry?.digest, band],
     enabled: enabled && !!entry,

@@ -7,6 +7,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+from dreamulator.city.water_policy import city_window_mode
 from dreamulator.map.cube_snapshot import TIERS
 from dreamulator.map.published_terrain import verified_window
 from dreamulator.map.region_sheet import has_ground, region_ground, region_overview, region_sheet
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 DIRECTORY = "_featured"
 SCHEMA = "featured-windows-v1"
 DIGEST = re.compile("[0-9a-f]{64}")
-Pins = dict[str, tuple[str, str]]
+Pins = dict[str, tuple[str, str, str]]
 
 
 def city_pins(scope: Path) -> dict[str, Pins]:
@@ -54,23 +55,25 @@ def city_pins(scope: Path) -> dict[str, Pins]:
         ):
             raise ValueError(f"Invalid city window reference: {path}")
         pins = result.setdefault(entry["planet"], {})
-        pin = (tile["parent"], tile["pair"])
+        pin = (tile["parent"], tile["pair"], plan["hydrology"]["water_mode"])
         if pins.setdefault(tile["window"], pin) != pin:
             raise ValueError(f"Conflicting city window references: {path}")
     return result
 
 
-def _check(data: dict[str, Any], pin: tuple[str, str] | None) -> None:
+def _check(data: dict[str, Any], pin: tuple[str, str, str] | None) -> None:
+    mode = city_window_mode(data)
     if (
-        data["state"] != "accepted"
-        or data.get("water_mode", "strict") != "strict"
-        or data.get("strict_verified", True) is not True
+        mode is None
+        or (pin is None and mode != "strict")
         or not has_ground(data)
         or data.get("fallback")
         or data["tier"] != data["requested_tier"]
-        or (pin and (pin != (data["parent"], data["pair"]) or data["tier"] != "30m"))
+        or (pin and (pin != (data["parent"], data["pair"], mode) or data["tier"] != "30m"))
     ):
-        raise ValueError("Featured windows require strict, matching terrain and water")
+        raise ValueError(
+            "Featured windows require matching strict water or a city's simple 30m window"
+        )
 
 
 def _products(digest: str, data: dict[str, Any]) -> Iterator[str]:

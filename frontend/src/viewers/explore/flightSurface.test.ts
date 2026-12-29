@@ -42,7 +42,7 @@ it('keeps a metre-scale bank across the date line and does not extend water into
   expect(sample(1.003, 0.5)?.kind).toBe('land')
   expect(sample(1, 0.5, 0.01)?.opacity).toBeCloseTo(0.4)
   expect(sample(-3.01, 0.5)).toBeUndefined()
-  const weight = flightWeight(field.frame, true)
+  const weight = flightWeight(field.frame, 2)
   const at = (x: number) => {
     const { lon, lat } = kmToLonLat(x, 0, frame)
     return weight(lat, lon)
@@ -72,5 +72,24 @@ it('uses the nearest segment through a wide channel even when the previous end c
     const sample = field.water(lon, lat, 0.005)
     expect(sample).toMatchObject({ kind: 'river', flow, opacity: 1 })
     expect(sample?.bank).toBeCloseTo(0)
+  }
+})
+
+it('keeps the first coastal collar unblended without expanding the registered rivers', () => {
+  const field = flightField({
+    frame, spacing: 30, sea: 0,
+    raster: { width: 3, height: 3, values: new Float32Array(9).fill(20) },
+    surround: new Float32Array(81).fill(-5),
+    mask: new Uint8Array(9), widths: [],
+    rivers: { segs: [], flows: [], regimes: [], flowMax: 0 },
+  })
+  expect(field.raster.width).toBe(9)
+  expect(field.raster.values[40]).toBe(20)
+  expect(field.raster.values[13]).toBe(-5)
+  const weight = flightWeight(field.frame, 3)
+  for (const [y, expected] of [[5.6, 1], [7.5, 0.5], [9.01, 0]]) {
+    const { lon, lat } = kmToLonLat(0, y, frame)
+    expect(weight(lat, lon)).toBeCloseTo(expected)
+    expect(field.water(lon, lat)).toBeUndefined()
   }
 })

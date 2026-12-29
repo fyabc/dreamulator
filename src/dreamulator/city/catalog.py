@@ -20,12 +20,15 @@ def _as_dict(value: Any) -> dict[str, Any]:
 def is_local_preview(plan: dict[str, Any]) -> bool:
     """A custom profile can place a preview alongside published plans."""
     water = _as_dict(plan.get("hydrology"))
-    if water.get("source") == "local-preview" or water.get("water_mode") in ("display", "simple"):
+    if water.get("source") == "local-preview":
         return True
-    return bool(_as_dict(plan.get("tile")).get("window")) and not (
+    if not _as_dict(plan.get("tile")).get("window"):
+        return water.get("water_mode") is not None or water.get("source") == "joint-window"
+    mode = water.get("water_mode")
+    return not (
         water.get("source") == "joint-window"
-        and water.get("water_mode") == "strict"
-        and water.get("strict_verified") is True
+        and mode in ("strict", "simple")
+        and water.get("strict_verified") is (mode == "strict")
     )
 
 

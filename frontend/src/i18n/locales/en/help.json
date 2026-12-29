@@ -517,7 +517,7 @@
         },
         {
           "title": "Refine terrain and water",
-          "content": "In the local app, choose a resolution for a world with cube-grid hydrology. Extend the current version or start a new one. Simple hydrology adjusts riverbeds by default. Display hydrology preserves the terrain. Official city plans require strict checks. Cut existing coverage directly or choose a smaller area or coarser level if needed. Open results from **Current map**. The static site supports published water maps and terrain-only refinement."
+          "content": "In the local app, choose a resolution for a world with cube-grid hydrology. Extend the current version or start a new one. Simple hydrology adjusts riverbeds by default. Display hydrology preserves the terrain. Official city plans support 30 m simple or strict hydrology. Display hydrology is for previews only. Cut existing coverage directly or choose a smaller area or coarser level if needed. Open results from **Current map**. The static site supports published water maps and terrain-only refinement."
         },
         {
           "title": "Export a regional map",

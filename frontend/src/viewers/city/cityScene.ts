@@ -1,8 +1,9 @@
 /** Static vector batches in local metres. Camera coordinates are east and north. */
 import * as THREE from 'three'
+import type { cityTerrain } from './cityTerrain'
 import type { CityPlan, CityPoint } from '../../api/city'
 import {
-  cityBackground, cityBatches,
+  cityBackground, cityBatches, cityWindowBounds,
   type CityBatch, type CityLayerVisibility, type CityLine, type CityPolygon, type CityViewport,
 } from './cityMapRenderer'
 
@@ -116,6 +117,7 @@ export function strokes(batch: CityBatch) {
 
 export function createCityScene(plan: CityPlan) {
   const scene = new THREE.Scene()
+  const footprint = cityWindowBounds(plan)
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10)
   const scale = { value: 1 }
   const pixelRatio = { value: 1 }
@@ -169,7 +171,7 @@ export function createCityScene(plan: CityPlan) {
 
   function draw(
     renderer: THREE.WebGLRenderer, view: CityViewport, width: number, height: number,
-    layers: CityLayerVisibility,
+    layers: CityLayerVisibility, backdrop?: ReturnType<typeof cityTerrain>,
   ) {
     scale.value = view.scale
     pixelRatio.value = renderer.getPixelRatio()
@@ -180,8 +182,28 @@ export function createCityScene(plan: CityPlan) {
     camera.bottom = -camera.top
     camera.updateProjectionMatrix()
     for (const { layer, mesh } of meshes) mesh.visible = layer === 'bridges' || layers[layer]
+    if (footprint) {
+      // Clear outside the verified cut separately. Otherwise the clear colour
+      // reads as land, and regional exit roads continue into unknown terrain.
+      renderer.setClearColor('#344550')
+      if (backdrop) {
+        backdrop.update(layers)
+        renderer.render(backdrop.mesh, camera)
+      } else renderer.clear()
+      // Round inward so edge antialiasing cannot expose a sliver of land at sea.
+      const ratio = pixelRatio.value
+      const inside = (v: number, max: number, high: boolean) =>
+        Math.min(max, Math.max(0, (high ? Math.floor : Math.ceil)(v * ratio) / ratio))
+      const x = (m: number, high = false) => inside(width / 2 + (m - view.centerX) * view.scale, width, high)
+      const y = (m: number, high = false) => inside(height / 2 + (m - view.centerY) * view.scale, height, high)
+      const left = x(footprint.minX), bottom = y(footprint.minY)
+      renderer.setScissor(left, bottom, Math.max(0, x(footprint.maxX, true) - left),
+        Math.max(0, y(footprint.maxY, true) - bottom))
+      renderer.setScissorTest(true)
+    }
     renderer.setClearColor(cityBackground(plan, layers))
     renderer.render(scene, camera)
+    if (footprint) renderer.setScissorTest(false)
   }
 
   return {

@@ -40,7 +40,7 @@ export function flightField(sheet: Sheet) {
   const tree = new RBush<Reach>()
   tree.load(rivers.segs.map((line, index) => reachBox(line, index, widths![index] / 2000)))
   const values = surround ?? raster.values
-  const scale = surround ? 2 : 1
+  const scale = surround ? Math.sqrt(surround.length / raster.values.length) : 1
   const width = raster.width * scale,
     height = raster.height * scale
   const levels = new Map<number, number>()
@@ -110,7 +110,9 @@ export function flightBoxes(source: FlightSource, radius: number): CoverageBox[]
   const { entry, planet, parent, url } = source
   const frame = regionPackWindow(sheetRegion(entry), radius)
   const { view } = entry
-  const bounds = windowBounds({ ...view, span_km: view.span_km * 2, span_km_y: view.span_km_y * 2 }, radius)
+  // Index the largest supported collar before fetching the packet. Sampling
+  // uses its actual extent, including pre-existing double-width packets.
+  const bounds = windowBounds({ ...view, span_km: view.span_km * 3, span_km_y: view.span_km_y * 3 }, radius)
   return bounds.map(({ minX, maxX, minY, maxY }) => ({
     id: 'flight/' + entry.digest,
     priority: source.priority,
@@ -127,11 +129,14 @@ export function flightBoxes(source: FlightSource, radius: number): CoverageBox[]
   }))
 }
 
-export function flightWeight(frame: PackWindow, hasSurround: boolean) {
+export function flightWeight(frame: PackWindow, scale: number) {
+  // Blend only in the outer half-window. A coastal packet retains a full
+  // window radius of unblended terrain so the global DEM cannot dam an inlet.
+  const fade = scale > 1 ? 2 * scale : 12
   return (lat: number, lon: number) => {
     const { x, y } = lonLatToKm({ lon, lat }, frame)
     const r = Math.max(Math.abs(x) / frame.extentKmX, Math.abs(y) / frame.extentKmY)
-    const t = Math.max(0, Math.min(1, (0.5 - r) * (hasSurround ? 4 : 12)))
+    const t = Math.max(0, Math.min(1, (0.5 - r) * fade))
     return t * t * (3 - 2 * t)
   }
 }

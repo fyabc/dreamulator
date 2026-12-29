@@ -34,7 +34,7 @@ DX_M = 10.0
 
 
 def test_city_does_not_route_local_water_by_default(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="jointly accepted 30m terrain and water"):
+    with pytest.raises(ValueError, match="matching 30m simple or strict water window"):
         build_city_plan(tmp_path, {"site": {"lat": 0.0, "lon": 0.0}})
 
 
@@ -686,7 +686,7 @@ def test_vectorize_lakes_empty_mask() -> None:
     assert vectorize_lakes(frame, chyd) == []
 
 
-def test_vectorize_ocean_merges_runs_and_clips() -> None:
+def test_vectorize_ocean_preserves_window_edges() -> None:
     elevation = np.full((64, 64), 100.0, dtype=np.float64)
     elevation[0:10, 0:20] = -5.0
     frame = _frame((64, 64), elevation=elevation)
@@ -695,6 +695,8 @@ def test_vectorize_ocean_merges_runs_and_clips() -> None:
     assert len(ocean) == 1
     assert ocean[0]["id"] == "ocean_00"
     assert ocean[0]["area_m2"] == pytest.approx(200 * DX_M * DX_M, rel=0.03)
-    clipped = vectorize_ocean(frame, chyd, clip_box_px=(0.0, 0.0, 9.0, 4.0))
-    assert len(clipped) == 1
-    assert clipped[0]["area_m2"] == pytest.approx(50 * DX_M * DX_M, rel=0.05)
+    ring = np.array(ocean[0]["exterior"])
+    for col, row in [(-0.5, -0.5), (19.5, -0.5), (-0.5, 9.5)]:
+        assert (ring == frame.px_to_local(col, row)).all(axis=1).any()
+    # Only the interior bend is rounded.
+    assert not (ring == frame.px_to_local(19.5, 9.5)).all(axis=1).any()

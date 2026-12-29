@@ -1464,7 +1464,10 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     assert packet["lake_levels"] == flight["lake_levels"]
     assert len(flight["lake_levels"]) == 4 * packet["mask"].count(2)
     assert np.isfinite(np.frombuffer(flight["surround"], dtype="<f4")).all()
-    assert len(flight["surround"]) == 4 * len(packet["elevation"])
+    mask = np.frombuffer(packet["mask"], dtype="u1").reshape(packet["height"], packet["width"])
+    borders = np.r_[mask[0], mask[-1], mask[:, 0], mask[:, -1]]
+    scale = 3 if 1 in borders else 2
+    assert len(flight["surround"]) == scale**2 * len(packet["elevation"])
     with pytest.raises(ValueError, match="digest"):
         region_sheet(payload + b" ", digest)
     assert view["water_mode"] == mode and not view["strict_verified"]

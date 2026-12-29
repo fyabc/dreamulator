@@ -115,7 +115,7 @@ export function decodeSheet(
       !widths ||
       !lakeLevels ||
       !mask.every((m) => m <= 2) ||
-      (surround && (surround.length !== 4 * values.length || !surround.every(Number.isFinite))))
+      (surround && (![4, 9].includes(surround.length / values.length) || !surround.every(Number.isFinite))))
   ) {
     throw new Error('Invalid flight terrain')
   }

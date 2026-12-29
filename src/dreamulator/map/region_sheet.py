@@ -75,7 +75,12 @@ def region_sheet(payload: bytes, digest: str, *, flight: MapManager | None = Non
     if flight is not None:
         packet["radius"] = data["grid"]["radius_km"]
         if data.get("pair") and "face_pixels" in data["grid"] and side <= 512:
-            packet["surround"] = _flight_ground(flight, data, width, height)
+            # Reserve an unblended collar for inlets crossing the cut. Otherwise the
+            # coarse land surface can close a strait before the fine data ends.
+            ocean = fields["ocean"]
+            coastal = ocean[[0, -1]].any() or ocean[:, [0, -1]].any()
+            scale = 3 if coastal else 2
+            packet["surround"] = _flight_ground(flight, data, width, height, scale)
     return bytes(msgpack.packb(packet, use_bin_type=True))
 
 
@@ -135,7 +140,9 @@ def _level_samples(
     return interpolate(faces, coords, size, sample)
 
 
-def _flight_ground(manager: MapManager, data: dict[str, Any], width: int, height: int) -> bytes:
+def _flight_ground(
+    manager: MapManager, data: dict[str, Any], width: int, height: int, scale: int
+) -> bytes:
     """A bounded terrain-only skirt. Never extend a registered river or lake into it."""
     from .cube_grid import interpolate, inverse
     from .cube_snapshot import TIERS
@@ -145,10 +152,10 @@ def _flight_ground(manager: MapManager, data: dict[str, Any], width: int, height
     store, pair = _ground_source(manager, data)
     grid = store.grid
     assert grid is not None and store.elevation_m is not None
-    # Even margins keep every sample in the registered window exactly on the sheet lattice.
     view = data["view"]
-    x = (np.arange(width * 2) + 0.5 - width) * view["span_km"] / width
-    y = (height - np.arange(height * 2) - 0.5) * view["span_km_y"] / height
+    cols, rows = width * scale, height * scale
+    x = (np.arange(cols) + 0.5 - cols / 2) * view["span_km"] / width
+    y = (rows / 2 - np.arange(rows) - 0.5) * view["span_km_y"] / height
     lat, lon = _geometry(data).xy_to_latlon(*np.meshgrid(x, y))
     faces, coords = inverse(unit_vectors(lat, lon))
     root = store.elevation_m.ravel()

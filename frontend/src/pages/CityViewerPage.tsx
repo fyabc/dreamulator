@@ -12,6 +12,7 @@ import { isStaticMode } from '../api/mode'
 import AtlasIcon from '../components/AtlasIcon'
 import WebGLView from '../components/WebGLView'
 import { cityDisplayName, type CityCatalogEntry, type CityPlan } from '../api/city'
+import { useBand } from '../viewers/packs/useRegionLod'
 import CityPlan2D from '../viewers/city/CityPlan2D'
 import CityPlan3D from '../viewers/city/CityPlan3D'
 import { DEFAULT_CITY_LAYERS, type CityLayerVisibility } from '../viewers/city/cityMapRenderer'
@@ -83,6 +84,11 @@ function CityStats({ plan }: { plan: CityPlan }) {
     <div className="grid grid-cols-2 gap-3 border-t border-space-border pt-4 text-sm tabular-nums [&_.stat-label]:text-xs [&_.stat-label]:text-space-muted" data-testid="city-stats">
       <div><div className="stat-label">{t('city.info.population')}</div><div>{formatNumber(recipe.population)}</div></div>
       <div><div className="stat-label">{t('city.info.area')}</div><div>{formatNumber(recipe.area_km2, 2)} km²</div></div>
+      {plan.hydrology?.source === 'joint-window' && (
+        <div className="col-span-2 text-space-muted">{plan.tile.tier_id} · {t(
+          plan.hydrology.water_mode === 'simple' ? 'joint.simple' : 'desk.verified',
+        )}</div>
+      )}
       <div><div className="stat-label">{t('city.info.blocks')}</div><div>{formatNumber(checks.block_count ?? plan.blocks?.length)}</div></div>
       <div><div className="stat-label">{t('city.info.buildings')}</div><div>{formatNumber(checks.building_count ?? plan.buildings?.length)}</div></div>
       <div><div className="stat-label">{t('city.info.parcels')}</div><div>{formatNumber(checks.parcel_count ?? plan.parcels?.length)}</div></div>
@@ -119,6 +125,16 @@ export default function CityViewerPage() {
     staleTime: 60_000,
   })
   const plan = listed ? planQuery.data : null
+  // Share the regional cache. Do not wait for the backdrop to open the city.
+  const tile = plan?.tile
+  const cut = tile?.view
+  const entry = cut && tile.window && tile.pair && tile.parent && tile.tier_id === '30m'
+    ? { digest: tile.window, pair: tile.pair, tier: tile.tier_id, requested_tier: tile.tier_id,
+        fallback: null, tiles: [], bytes: 0, view: { ...cut, span_km_y: cut.span_km } }
+    : undefined
+  const terrain = useBand({
+    world, planet: plan?.planet ?? '', branch, entry, parent: tile?.parent, radius: cut?.radius_km ?? 0,
+  }, !!entry, '90m').data
   const maps = useQuery({
     queryKey: ['mapPlanets', world, branch],
     queryFn: () => api.listMapPlanets(world, branch),
@@ -346,8 +362,8 @@ export default function CityViewerPage() {
           <div className="relative min-h-0 flex-1">
             <WebGLView view="city">
               {view === '2d'
-                ? <CityPlan2D plan={plan} layers={layers} resetToken={resetToken} className="h-full w-full" />
-                : <CityPlan3D plan={plan} resetToken={resetToken} className="h-full w-full" />}
+                ? <CityPlan2D plan={plan} terrain={terrain} layers={layers} resetToken={resetToken} className="h-full w-full" />
+                : <CityPlan3D plan={plan} terrain={terrain} resetToken={resetToken} className="h-full w-full" />}
             </WebGLView>
           </div>
         </div>

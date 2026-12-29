@@ -1,3 +1,4 @@
+import { cityTerrain } from './cityTerrain'
 import { cityWalkHeading } from '../explore/cityGround'
 import { describe, expect, it } from 'vitest'
 import type { CityPlan, CityPoint } from '../../api/city'
@@ -6,6 +7,7 @@ import {
   cityGroundBounds,
   cityGroundLayers,
   cityPlanBounds,
+  cityWindowBounds,
   DEFAULT_CITY_LAYERS,
   drawCityPlan,
   fieldLayout,
@@ -164,4 +166,45 @@ it('covers channel banks in lakes but leaves the channel open at shore crossings
   expect(base.map(b => b.layer)).toEqual(['landUse'])
   expect(detail.map(b => b.layer)).toEqual(['water', 'water', 'water', 'bridges'])
   expect(cityBatches(city, { ...DEFAULT_CITY_LAYERS, water: false }).some(b => b.layer === 'water')).toBe(false)
+})
+
+it('keeps the full source shore offset from the city without inking the cut', () => {
+  const city = plan({
+    anchor: { lat: 0, lon: 0, tile_x_m: -316.4, tile_y_m: 35.2 },
+    tile: { view: { span_km: 6, lat: 0, lon: 0, radius_km: 6371 } },
+    hydrology: { rivers: [], ocean: { polygons: [{
+      id: 'coast', area_m2: 100, exterior: [[0, 0], [10, 0], [10, 10]], holes: [],
+    }] } },
+  })
+  expect(cityWindowBounds(city)).toEqual({
+    minX: -2683.6, maxX: 3316.4, minY: -3035.2, maxY: 2964.8,
+  })
+  expect(cityWindowBounds(plan())).toBeUndefined()
+  expect(cityPlanBounds(city)).toEqual(cityPlanBounds(plan()))
+  expect(cityGroundLayers(city).base.find(b => b.layer === 'water')).toMatchObject({
+    edge: undefined, edgePx: 0,
+  })
+})
+
+it('aligns a north-up regional band with the displaced anchor and honors water masks', () => {
+  const city = plan({
+    anchor: { lat: 0, lon: 0, tile_x_m: -80, tile_y_m: 20 },
+    tile: { view: { span_km: 6, lat: 0, lon: 0, radius_km: 6371 } },
+  })
+  const band = {
+    frame: { centerLat: 0, centerLon: 0, extentKmX: 6, extentKmY: 6, radiusKm: 6371,
+      projection: 'azimuthal_equidistant' as const },
+    levels: [{ width: 2, height: 2, left: -2, top: 0, tier: '90m' as const, step: .09,
+      low: -5, quantum: 1, values: new Uint16Array(4), alpha: Uint8Array.of(255, 255, 255, 0),
+      seaAt: (u: number) => u < .5 }],
+  }
+  const plane = cityTerrain(city, band)!
+  expect(plane.mesh.position.toArray()).toEqual([-10, -110, 0])
+  const pixels = plane.mesh.material.map!.image.data
+  expect([pixels[0], pixels[4], pixels[15]]).toEqual([255, 0, 0])
+  const scene = cityTerrain(city, band, { x: 40, y: 20 })!
+  expect(scene.mesh.position.toArray()).toEqual([-50, 0, 130])
+  expect(cityTerrain(plan(), band)).toBeUndefined()
+  plane.dispose()
+  scene.dispose()
 })

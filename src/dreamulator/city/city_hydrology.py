@@ -273,7 +273,7 @@ def smooth_river_centerline(
     return pts, w
 
 
-def _chaikin_closed(points: Any, iterations: int = 2) -> Any:
+def _chaikin_closed(points: Any, frame: TileFrame, iterations: int = 2) -> Any:
     """Closed Chaikin corner cutting for polygon rings (removes grid stair-steps)."""
     pts = np.asarray(points, dtype=np.float64)
     if len(pts) > 1 and np.allclose(pts[0], pts[-1]):
@@ -285,7 +285,12 @@ def _chaikin_closed(points: Any, iterations: int = 2) -> Any:
         rolled = np.roll(pts, -1, axis=0)
         nxt[0::2] = pts * 0.75 + rolled * 0.25
         nxt[1::2] = pts * 0.25 + rolled * 0.75
-        pts = nxt
+        # Window edges are cuts, not coastline. Pin their endpoints and corners.
+        limit = np.array([frame.width, frame.height]) * (frame.dx_m / 2)
+        fixed = (np.abs(pts) >= limit - 1e-6).any(axis=1)
+        nxt[0::2][fixed] = pts[fixed]
+        nxt[1::2][fixed] = pts[fixed]
+        pts = nxt[np.any(nxt != np.roll(nxt, 1, axis=0), axis=1)]
     return pts
 
 
@@ -339,7 +344,7 @@ def vectorize_lakes(
                     [float(x), float(y)]
                     for x, y in zip(x_arr.tolist(), y_arr.tolist(), strict=True)
                 ]
-                smoothed = _chaikin_closed(raw, iterations=2)
+                smoothed = _chaikin_closed(raw, frame)
                 return [[float(x), float(y)] for x, y in smoothed.tolist()]
 
             exterior = ring_m(polygon.exterior.coords)
@@ -376,15 +381,12 @@ def vectorize_ocean(
     frame: TileFrame,
     chyd: CityHydrology,
     *,
-    clip_box_px: tuple[float, float, float, float] | None = None,
     simplify_tolerance_m: float | None = None,
 ) -> list[dict[str, Any]]:
     """Vectorize the connected ocean mask into simplified local-metre polygons.
 
     Runs of ocean cells are merged per row before unioning, so a coastal tile
-    (hundreds of thousands of sea cells) stays fast.  ``clip_box_px`` limits
-    the result to a pixel-space box (``min_col, min_row, max_col, max_row``);
-    the returned rings use tile-local metres like :func:`vectorize_lakes`.
+    (hundreds of thousands of sea cells) stays fast. Use the full input extent.
     """
     ocean = chyd.ocean_mask(frame)
     if not ocean.any():
@@ -392,14 +394,6 @@ def vectorize_ocean(
     from shapely.geometry import Polygon, box
     from shapely.ops import unary_union
 
-    if clip_box_px is not None:
-        min_c, min_r, max_c, max_r = clip_box_px
-        rows = np.arange(frame.height, dtype=np.float64)
-        cols = np.arange(frame.width, dtype=np.float64)
-        ocean = ocean & ((rows[:, None] >= min_r) & (rows[:, None] <= max_r))
-        ocean = ocean & ((cols[None, :] >= min_c) & (cols[None, :] <= max_c))
-        if not ocean.any():
-            return []
     runs: list[Any] = []
     for row in range(frame.height):
         row_mask = ocean[row]
@@ -414,11 +408,6 @@ def vectorize_ocean(
     if not runs:
         return []
     geometry = unary_union(runs)
-    if clip_box_px is not None:
-        min_c, min_r, max_c, max_r = clip_box_px
-        geometry = geometry.intersection(
-            box(float(min_c) - 0.5, float(min_r) - 0.5, float(max_c) + 0.5, float(max_r) + 0.5)
-        )
     tolerance_m = (
         frame.dx_m * 0.75 if simplify_tolerance_m is None else max(simplify_tolerance_m, 0.0)
     )
@@ -441,7 +430,7 @@ def vectorize_ocean(
             raw = [
                 [float(x), float(y)] for x, y in zip(x_arr.tolist(), y_arr.tolist(), strict=True)
             ]
-            smoothed = _chaikin_closed(raw, iterations=2)
+            smoothed = _chaikin_closed(raw, frame)
             return [[float(x), float(y)] for x, y in smoothed.tolist()]
 
         exterior = ring_m(polygon.exterior.coords)

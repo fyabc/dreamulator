@@ -1203,7 +1203,7 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 ## 城市街区（city）
 
 `city build` 为文明层的 `city` 和 `metropolis` 聚落生成街区计划（`city-plan-v1`）。
-正式规划使用当前行星上已经通过严格验水的 30 米联合窗口。先围绕聚落的 `site` 坐标运行
+正式规划使用当前行星上未降档的 30 米联合窗口，可选默认的简化水文或严格验水。先围绕聚落的 `site` 坐标运行
 `region hydrology-refine`，再用同一根版本和联合版本运行 `region hydrology-export`。
 导出时指定 `--tier 30m --pair <联合版本> --publish`，将打印的完整窗口摘要传给 `--window`。
 这里的 `--publish` 将窗口登记在本地工程中，供本机接口和静态导出读取。
@@ -1218,7 +1218,7 @@ dreamulator city build <世界名> --settlement <聚落完整ID> --profile plann
 |------|------|------|
 | `--settlement` | `settlements.json` 中的聚落完整 ID（如 `civ/settlement/sb9f805cd3c9cf89b`） | 必填 |
 | `--window` | 传入已登记的正方形联合窗口的完整 SHA-256。降级窗口不能用于规划。 | 正式规划必填 |
-| `--local-preview` | 生成预览，允许使用简化水文或展示水文。省略窗口时只在已有旧格式瓦片上计算局部水文。 | 关闭 |
+| `--local-preview` | 生成不进入正式目录的预览。展示水文必须选择此项。省略窗口时只在已有旧格式瓦片上计算局部水文。 | 关闭 |
 | `--profile` | 城市生成 profile（必填）：内置名（`voronoi`、`planned_grid`）或 YAML 文件路径；字段见 `data/profiles/city/README.md` | 必填 |
 
 城市生成参数全部保存在 YAML profile 中，profile 字段包括

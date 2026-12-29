@@ -722,7 +722,7 @@ def _export_region_assets(
     directory: Path,
     *,
     release: bool,
-    pins: dict[str, tuple[str, str]],
+    pins: dict[str, tuple[str, str, str]],
 ) -> bool:
     """Install complete binary sheets (including optional sparse lake levels) before the index.
 

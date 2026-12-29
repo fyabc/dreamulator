@@ -73,7 +73,18 @@ describe('joint city windows', () => {
     expect(cityWindows([catalog], { ...directory, parent: 'elsewhere' }).size).toBe(0)
   })
 
-  it('requires a strict matching window, plan and catalog; permits legacy plans', () => {
+  it('matches simple plans without treating them as strictly verified', () => {
+    const simple = { ...row, water_mode: 'simple' as const, strict_verified: false as const }
+    const simplePlan = { ...plan, hydrology: { ...plan.hydrology, water_mode: 'simple', strict_verified: false } } as CityPlan
+    expect(cityWindows([catalog], { planet: 'home', parent: 'root', windows: { window: simple } }).has('window')).toBe(true)
+    expect(compatibleCityPlan(simplePlan, catalog, 'root', simple)).toBe(true)
+    expect(compatibleCityPlan(simplePlan, catalog, 'root', row)).toBe(false)
+    expect(compatibleCityPlan(plan, catalog, 'root', simple)).toBe(false)
+    expect(compatibleCityPlan(simplePlan, catalog, 'root', { ...simple, water_mode: 'display' })).toBe(false)
+    expect(compatibleCityPlan(simplePlan, catalog, 'root', { ...simple, fallback: '90m' })).toBe(false)
+  })
+
+  it('requires a matching window, plan and catalog; permits legacy plans', () => {
     expect(compatibleCityPlan(plan, catalog, 'root', row)).toBe(true)
     expect(compatibleCityPlan({ tile: {} } as CityPlan, undefined, undefined, undefined)).toBe(true)
     expect(compatibleCityPlan(plan, catalog, 'root', undefined)).toBe(false)

@@ -4,9 +4,12 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { CityPlan } from '../../api/city'
+import type { RegionGround } from '../packs/regionGround'
+import { cityTerrain } from './cityTerrain'
 import {
   DEFAULT_CITY_LAYERS,
   cityPlanBounds,
+  cityWindowBounds,
   cityGroundLayers,
   drawCityPlan,
   squareBounds,
@@ -123,12 +126,14 @@ function canopyGeometry(batch: Canopy[], poses: CityBuildingPose[], centerX: num
   return geometry
 }
 
-export default function CityPlan3D({ plan, className, resetToken = 0 }: {
+export default function CityPlan3D({ plan, terrain, className, resetToken = 0 }: {
   plan: CityPlan
+  terrain?: RegionGround
   className?: string
   resetToken?: number
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const sceneRef = useRef<THREE.Scene | null>(null)
   const orbitRef = useRef<OrbitControls | null>(null)
 
   useEffect(() => {
@@ -145,6 +150,7 @@ export default function CityPlan3D({ plan, className, resetToken = 0 }: {
     const container = containerRef.current
     if (!container) return
     const scene = new THREE.Scene()
+    sceneRef.current = scene
     scene.background = new THREE.Color('#dfe8ef')
     const bounds = squareBounds(cityPlanBounds(plan))
     const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, 100)
@@ -192,31 +198,42 @@ export default function CityPlan3D({ plan, className, resetToken = 0 }: {
     sun.shadow.normalBias = 0.25
     scene.add(sun)
 
+    // Frame the camera around buildings, but draw the whole registered square.
+    const footprint = cityWindowBounds(plan)
+    const terrain = footprint ?? bounds
+    const groundSpan = footprint ? terrain.maxX - terrain.minX : span
+    const groundX = (terrain.minX + terrain.maxX) / 2
+    const groundY = (terrain.minY + terrain.maxY) / 2
     const { base, detail } = cityGroundLayers(plan)
     const mapCanvas = document.createElement('canvas')
     mapCanvas.width = mapCanvas.height = 2048
-    drawCityPlan(mapCanvas.getContext('2d')!, plan, { centerX, centerY, scale: mapCanvas.width / span },
+    drawCityPlan(mapCanvas.getContext('2d')!, plan, {
+      centerX: groundX, centerY: groundY, scale: mapCanvas.width / groundSpan,
+    },
       mapCanvas.width, mapCanvas.height, DEFAULT_CITY_LAYERS, base)
     const mapTexture = new THREE.CanvasTexture(mapCanvas)
     mapTexture.colorSpace = THREE.SRGBColorSpace
     mapTexture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
-    const groundGeometry = new THREE.PlaneGeometry(span, span)
+    const groundGeometry = new THREE.PlaneGeometry(groundSpan, groundSpan)
     const groundMaterial = new THREE.MeshLambertMaterial({ map: mapTexture })
     const ground = new THREE.Mesh(groundGeometry, groundMaterial)
     ground.rotation.x = -Math.PI / 2
     ground.position.set(0, 0, 0)
     ground.receiveShadow = true
     const gl = renderer.getContext()
-    const surface = createGroundDetail(detail, centerX, centerY, span, gl.getParameter(gl.SAMPLES) > 1)
+    const surface = createGroundDetail(detail, groundX, groundY, groundSpan, gl.getParameter(gl.SAMPLES) > 1)
+    surface.group.position.set(groundX - centerX, 0, centerY - groundY)
     surface.group.add(ground)
     scene.add(surface.group)
-    const backdropGeometry = new THREE.PlaneGeometry(span * 8, span * 8)
-    const backdropMaterial = new THREE.MeshLambertMaterial({ color: 0xceddb8 })
-    const backdrop = new THREE.Mesh(backdropGeometry, backdropMaterial)
-    backdrop.rotation.x = -Math.PI / 2
-    backdrop.position.y = -Math.max(span * 0.012, 2)
-    backdrop.receiveShadow = true
-    scene.add(backdrop)
+    const legacy = footprint ? null : new THREE.Mesh(
+      new THREE.PlaneGeometry(span * 8, span * 8), new THREE.MeshLambertMaterial({ color: 0xceddb8 }),
+    )
+    if (legacy) {
+      legacy.rotation.x = -Math.PI / 2
+      legacy.position.y = -Math.max(span * 0.012, 2)
+      legacy.receiveShadow = true
+      scene.add(legacy)
+    }
 
     const buildings = describeBuildings(plan, 'plan')
     const atlas = new THREE.CanvasTexture(createCityAtlas())
@@ -294,7 +311,8 @@ export default function CityPlan3D({ plan, className, resetToken = 0 }: {
       surface.dispose()
       mapTexture.dispose()
       groundMaterial.dispose()
-      backdropMaterial.dispose()
+      sceneRef.current = null
+      legacy?.material.dispose()
       const geometries = new Set<THREE.BufferGeometry>()
       scene.traverse(object => {
         if (object instanceof THREE.InstancedMesh) object.dispose()
@@ -307,6 +325,21 @@ export default function CityPlan3D({ plan, className, resetToken = 0 }: {
       }
     }
   }, [plan])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene || !terrain) return
+    const b = cityPlanBounds(plan)
+    const backdrop = cityTerrain(plan, terrain, {
+      x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2,
+    })
+    if (!backdrop) return
+    scene.add(backdrop.mesh)
+    return () => {
+      scene.remove(backdrop.mesh)
+      backdrop.dispose()
+    }
+  }, [plan, terrain])
 
   return <div ref={containerRef} className={className ?? 'h-full w-full'} data-testid="city-plan-3d" />
 }

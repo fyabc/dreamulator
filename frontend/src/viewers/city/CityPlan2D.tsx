@@ -3,21 +3,25 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WebGLRenderer } from 'three'
 import type { CityPlan } from '../../api/city'
+import type { RegionGround } from '../packs/regionGround'
+import { cityTerrain } from './cityTerrain'
 import { cityPlanBounds, fitCityViewport, type CityLayerVisibility } from './cityMapRenderer'
 import { createCityScene } from './cityScene'
 import { moveCityViewport } from './cityViewport'
 
 interface Props {
   plan: CityPlan
+  terrain?: RegionGround
   layers: CityLayerVisibility
   resetToken?: number
   className?: string
 }
 
-export default function CityPlan2D({ plan, layers, resetToken = 0, className }: Props) {
+export default function CityPlan2D({ plan, terrain, layers, resetToken = 0, className }: Props) {
   const { t } = useTranslation('map')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const layersRef = useRef(layers)
+  const backdrop = useRef<ReturnType<typeof cityTerrain>>(undefined)
   const controls = useRef<{ refresh: () => void; reset: () => void } | null>(null)
   const [error, setError] = useState<'webglRequired' | 'contextLost' | null>(null)
 
@@ -27,6 +31,12 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
   }, [layers])
 
   useEffect(() => { controls.current?.reset() }, [resetToken])
+
+  useEffect(() => {
+    backdrop.current = terrain && cityTerrain(plan, terrain)
+    controls.current?.refresh()
+    return () => { backdrop.current?.dispose(); backdrop.current = undefined }
+  }, [plan, terrain])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -51,7 +61,7 @@ export default function CityPlan2D({ plan, layers, resetToken = 0, className }: 
         frame = 0
         if (!width || !height || gl.isContextLost()) return
         scene ??= createCityScene(plan)
-        scene.draw(renderer, view, width, height, layersRef.current)
+        scene.draw(renderer, view, width, height, layersRef.current, backdrop.current)
       })
     }
     function reset() {

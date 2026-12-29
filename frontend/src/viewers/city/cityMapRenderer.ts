@@ -55,7 +55,7 @@ const CITY_COLORS: Record<string, UseColors> = {
 const PAPER = '#f8f4e9'
 const NATURE_FILL = '#ceddb8'
 const FARMLAND_FILLS = ['#e1e0a4', '#d3d293']
-const RIVER_FILL = '#2c5c82'
+export const RIVER_FILL = '#2c5c82'
 const RIVER_EDGE = '#1e405c'
 const STREET_FILL = '#ffffff'
 const STREET_CASING = '#9a9384'
@@ -85,6 +85,15 @@ function parseHex(hex: string): [number, number, number] {
 
 export function colorForUse(use: string | undefined): UseColors {
   return CITY_COLORS[use ?? 'residential'] ?? CITY_COLORS.residential
+}
+
+/** A joint plan is expressed relative to its anchor, not the window centre. */
+export function cityWindowBounds(plan: CityPlan): CityBounds | undefined {
+  const span = plan.tile?.view?.span_km
+  const { tile_x_m: east, tile_y_m: north } = plan.anchor ?? {}
+  if (!span || span <= 0 || east == null || north == null) return
+  const half = span * 500
+  return { minX: -half - east, maxX: half - east, minY: -half - north, maxY: half - north }
 }
 
 export function cityPlanBounds(plan: CityPlan): CityBounds {
@@ -250,7 +259,8 @@ function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility) {
     })
   }
   if (enabled('water')) {
-    polygons('water', plan.hydrology?.ocean?.polygons ?? [], RIVER_FILL, RIVER_EDGE, 0.5)
+    // The window cut closes the fill but is not a shoreline to ink.
+    polygons('water', plan.hydrology?.ocean?.polygons ?? [], RIVER_FILL)
   }
   const blocks = enabled('landUse') || enabled('blockOutlines')
     ? (plan.blocks ?? []).map(b => ({ exterior: b.polygon })) : []

@@ -69,10 +69,12 @@ export function shadeTile(input: ShadeInput): ShadedTile {
         b = b * (1 - rockMix) + Math.max(0, Math.min(1, ROCK_B * tone)) * rockMix
       }
       // Coastal band: sandy low shore and a wet darker line at the waterline.
-      const above = input.finalM[k] - seaLevelM
+      // Dry basins may lie below the datum. Fade on either side of it so
+      // sand and wetness weights never extrapolate past the waterline.
+      const shoreDistance = Math.abs(input.finalM[k] - seaLevelM)
       let sandMix = 0
-      if (above < 8 && sl < 0.45) {
-        sandMix = 0.5 * (1 - above / 8) * (1 - rockMix)
+      if (shoreDistance < 8 && sl < 0.45) {
+        sandMix = 0.5 * (1 - shoreDistance / 8) * (1 - rockMix)
         r = r * (1 - sandMix) + SAND_R * (1 + grainV * 0.05) * sandMix
         g = g * (1 - sandMix) + SAND_G * (1 + grainV * 0.05) * sandMix
         b = b * (1 - sandMix) + SAND_B * (1 + grainV * 0.05) * sandMix
@@ -100,10 +102,10 @@ export function shadeTile(input: ShadeInput): ShadedTile {
           b = b * (1 - soilMix) + sb * soilMix
         }
       }
-      // Wet shore: a darker, slightly cooler band up to ~2.2 m above the
+      // Wet shore: a darker, slightly cooler band up to ~2.2 m from the
       // waterline with grain breakup so the coast is not a uniform stripe.
-      if (above < 2.2) {
-        const wetT = 1 - above / 2.2
+      if (shoreDistance < 2.2) {
+        const wetT = 1 - shoreDistance / 2.2
         const wet = 1 - 0.22 * wetT * (0.85 + 0.15 * grainV)
         r *= wet * (1 - 0.02 * wetT)
         g *= wet * (1 - 0.01 * wetT)

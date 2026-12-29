@@ -707,8 +707,8 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
       const cellKm = Math.min(usedFrame.extentKmX / Math.max(1, width - 1), usedFrame.extentKmY / Math.max(1, height - 1))
       const mips = buildMips(values, width, height, cellKm)
       return {
-        ...usedFrame, flight, nativeWeight: flight ? flightWeight(usedFrame,usedFrame.extentKmX>frame.extentKmX) : box.nativeWeight,
-        stamp: tileStore ? windowStamp(flight ? 'joint-v4/' + box.id : box.id, usedFrame, width, height, values) : Promise.resolve(null),
+        ...usedFrame, flight, nativeWeight: flight ? flightWeight(usedFrame, usedFrame.extentKmX / frame.extentKmX) : box.nativeWeight,
+        stamp: tileStore ? windowStamp(flight ? 'joint-v5/' + box.id : box.id, usedFrame, width, height, values) : Promise.resolve(null),
         mips,
         lastFootprintKm: -1,
         lastMip: mips[0],

@@ -49,6 +49,7 @@ from dreamulator.city.growth import (
 )
 from dreamulator.city.site import CityAnchor, refine_anchor
 from dreamulator.city.styles import PlannedGridStyle, get_style
+from dreamulator.city.water_policy import accepts_city_water
 from dreamulator.entity_ids import settlement_display_name
 
 if TYPE_CHECKING:
@@ -1396,7 +1397,7 @@ def generate_city_plan(
     population = float(settlement["population"])
     site_px = frame.latlon_to_px(site_lat, site_lon)
     if isinstance(frame.ref, WindowRef):
-        if not local_preview and frame.ref.state != "accepted":
+        if not local_preview and not accepts_city_water(frame.ref.state, frame.ref.water_mode):
             raise ValueError("Display water requires --local-preview")
         if not frame.contains_px(np.asarray(site_px[0]), np.asarray(site_px[1])):
             raise ValueError("Settlement site lies outside the registered city window")
@@ -2137,14 +2138,8 @@ def generate_city_plan(
     lake_info["polygon_count"] = len(lakes_out)
     lake_info["polygons"] = lakes_out
     ocean_out: list[dict[str, Any]] = []
-    ocean_extent_px = float(surroundings.extent_m) * 1.05 / frame.dx_m
-    clip_box = (
-        float(anchor.px_col) - ocean_extent_px,
-        float(anchor.px_row) - ocean_extent_px,
-        float(anchor.px_col) + ocean_extent_px,
-        float(anchor.px_row) + ocean_extent_px,
-    )
-    for ocean in vectorize_ocean(frame, chyd, clip_box_px=clip_box):
+    # Water coverage follows the source window, independent of the city's farmland radius.
+    for ocean in vectorize_ocean(frame, chyd):
         exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ocean["exterior"]]
         holes = [
             [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
@@ -2433,7 +2428,7 @@ def build_city_plan(
     else:
         if not local_preview:
             raise ValueError(
-                "City planning requires jointly accepted 30m terrain and water; "
+                "City planning requires a matching 30m simple or strict water window; "
                 "pass --window with its SHA-256 or use --local-preview for a legacy study."
             )
         ref = tile_ref_for_site(planet_dir, float(site["lat"]), float(site["lon"]), tier_id=tier_id)

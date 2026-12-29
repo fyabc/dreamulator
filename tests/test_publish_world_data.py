@@ -62,7 +62,11 @@ def test_city_window_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     plan["content_sha256"] = _content_sha256(plan)
     path = cities / "test.json"
     path.write_text(json.dumps(plan), encoding="utf-8")
-    assert featured.city_pins(tmp_path) == {"test": {digest: (parent, pair)}}
+    assert featured.city_pins(tmp_path) == {"test": {digest: (parent, pair, "strict")}}
+    plan["hydrology"].update(water_mode="simple", strict_verified=False)
+    plan["content_sha256"] = _content_sha256(plan)
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    assert featured.city_pins(tmp_path) == {"test": {digest: (parent, pair, "simple")}}
     settlements.write_text(json.dumps({**document, "settlements": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid city"):
         featured.city_pins(tmp_path)
@@ -80,6 +84,29 @@ def test_featured_extras_require_strict_water(monkeypatch: pytest.MonkeyPatch) -
         state="accepted", pair="b" * 64, grid={"face_pixels": 512}, tier="90m", requested_tier="90m"
     )
     featured._check(data, None)
+    simple = dict(
+        data,
+        state="display",
+        water_mode="simple",
+        strict_verified=False,
+        parent="a" * 64,
+        tier="30m",
+        requested_tier="30m",
+    )
+    pin = (simple["parent"], simple["pair"], "simple")
+    featured._check(simple, pin)
+    for wrong in (None, (*pin[:2], "strict")):
+        with pytest.raises(ValueError):
+            featured._check(simple, wrong)
+    for change in (
+        dict(water_mode="display"),
+        dict(strict_verified=True),
+        dict(state="accepted"),
+        dict(fallback="90m"),
+        dict(tier="90m", requested_tier="90m"),
+    ):
+        with pytest.raises(ValueError):
+            featured._check({**simple, **change}, pin)
     for change in (
         dict(water_mode="display"),
         dict(strict_verified=False),

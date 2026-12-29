@@ -50,7 +50,10 @@ export function matchesCityWindow(
   if (!tile?.window || !tile.pair || !tile.parent || !row) return false
   return tile.parent === parent && tile.pair === row.pair && tile.tier_id === '30m' &&
     row.tier === tile.tier_id && row.requested_tier === row.tier &&
-    !row.fallback && !row.water_mode && row.strict_verified !== false
+    !row.fallback && (
+      (row.water_mode === undefined && row.strict_verified === undefined) ||
+      (row.water_mode === 'simple' && row.strict_verified === false)
+    )
 }
 
 export function cityWindows(
@@ -76,7 +79,8 @@ export function compatibleCityPlan(
   return !!city && plan.settlement_id === city.settlement_id &&
     (!city.content_sha256 || city.content_sha256 === plan.content_sha256) &&
     tile?.window === city.tile?.window && tile?.sha256 === tile?.window &&
-    plan.hydrology?.source === 'joint-window' && plan.hydrology.strict_verified === true &&
-    plan.hydrology.water_mode === 'strict' && matchesCityWindow(tile, parent, row) &&
+    plan.hydrology?.source === 'joint-window' && matchesCityWindow(tile, parent, row) &&
+    plan.hydrology.water_mode === (row?.water_mode ?? 'strict') &&
+    plan.hydrology.strict_verified === (row?.water_mode === undefined) &&
     matchesCityWindow(city.tile, parent, row)
 }

@@ -92,7 +92,7 @@ def test_city_catalog_scans_derived_cities_dir(tmp_path: Path) -> None:
     assert empty == {"schema": CITY_CATALOG_SCHEMA, "cities": []}
 
 
-def test_only_strict_joint_plans_enter_the_catalog(tmp_path: Path) -> None:
+def test_only_official_simple_and_strict_joint_plans_enter_the_catalog(tmp_path: Path) -> None:
     cities = tmp_path / "cities"
     cities.mkdir()
     for key, source, mode, verified in (
@@ -100,12 +100,14 @@ def test_only_strict_joint_plans_enter_the_catalog(tmp_path: Path) -> None:
         ("preview", "local-preview", "strict", True),
         ("display", "joint-window", "display", False),
         ("simple", "joint-window", "simple", False),
+        ("trial", "local-preview", "simple", False),
+        ("mismatch", "joint-window", "simple", True),
         ("incomplete", "joint-window", "strict", False),
     ):
         plan = _plan()
         plan["tile"] = {"window": "w", "pair": "p", "parent": "r"}
         plan["hydrology"] = {"source": source, "water_mode": mode, "strict_verified": verified}
         (cities / f"{key}.json").write_text(json.dumps(plan), encoding="utf-8")
-    (entry,) = city_catalog_from_derived_dir(tmp_path)["cities"]
-    assert entry["settlement_key"] == "strict"
-    assert entry["tile"]["window"] == "w"
+    entries = city_catalog_from_derived_dir(tmp_path)["cities"]
+    assert [entry["settlement_key"] for entry in entries] == ["simple", "strict"]
+    assert all(entry["tile"]["window"] == "w" for entry in entries)
