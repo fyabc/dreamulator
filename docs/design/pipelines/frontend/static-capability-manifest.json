@@ -7,10 +7,11 @@
       "static": "可",
       "api": "可",
       "cli": "不适用",
-      "notes": "全球地图、恒星系、城市街区绘图和探索器启动前检查 WebGL 2。不可用时显示处理建议，用户可在原页面重新检测或打开世界概览。",
+      "notes": "全球地图、恒星系、城市街区绘图和探索器启动前检查 WebGL 2。不可用时显示处理建议，用户可在原页面重新检测或打开世界概览。页面模块加载失败时保留侧栏导航，由用户决定是否重新加载页面。",
       "ui": ["map2d", "map3d", "stellar", "explorer"],
       "files": [
         "frontend/src/components/WebGLView.tsx",
+        "frontend/src/components/ErrorBoundary.tsx",
         "frontend/src/viewers/map/gpuCaps.ts",
         "frontend/src/pages/CityViewerPage.tsx"
       ],
@@ -26,7 +27,7 @@
       "static": "可",
       "api": "可",
       "cli": "不适用",
-      "notes": "基础教程支持使用「群岛与海湾」高度图或自选地图构建世界、看图、导出分层 ZIP 和备份恢复指引。示例可下载原始高度图和同源黑白轮廓，原图自动匹配高程范围。基础教程分别等待用户确认收到图层 ZIP 和世界备份，出图可跳过。静态站的世界管理页提供换站迁移指引。基础流程无需 WebGPU。帮助页按正文生成可折叠目录，可查找标题并直达小节。地图里的帮助链接沿用当前站点的路由。进阶教程覆盖聚落、分层地图、分支、区域细化和探索器。示例地点取自当前世界，缺少数据时可以重试或返回。地图支持平面和球面视图，窄屏有折叠入口和设备说明。",
+      "notes": "恒星系帮助的八个主题各有独立链接。基础教程支持使用「群岛与海湾」高度图或自选地图构建世界、看图、导出分层 ZIP 和备份恢复指引。示例可下载原始高度图和同源黑白轮廓，原图自动匹配高程范围。基础教程分别等待用户确认收到图层 ZIP 和世界备份，出图可跳过。静态站的世界管理页提供换站迁移指引。基础流程无需 WebGPU。帮助页按正文生成可折叠目录，可查找标题并直达小节。地图里的帮助链接沿用当前站点的路由。进阶教程覆盖聚落、分层地图、分支、区域细化和探索器。示例地点取自当前世界，缺少数据时可以重试或返回。地图支持平面和球面视图，窄屏有折叠入口和设备说明。",
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "frontend/src/pages/HelpPage.tsx",
@@ -148,10 +149,11 @@
       "name": "备份、恢复与清理世界",
       "static": "自建世界可导出、恢复和删除。支持目录授权时可另存到空目录，从网页工程恢复独立副本，也可读取兼容命令行模板的基础设定。ID 冲突时可预览并另存独立副本。已发布世界可备份、确认合并或清理浏览器附加资料。",
       "api": "可下载本机世界快照。世界数据页可预览并确认合并同一世界的浏览器附加资料。",
-      "cli": "snapshot export 和 snapshot restore 可在独立目录往返。region index 可重建窗口索引。",
-      "notes": "两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。本机可单独恢复包内的 creation.tar.gz。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
+      "cli": "snapshot export 和 snapshot restore 可在独立目录往返。恢复命令也可直接读取浏览器自建世界的 .tar 备份。region index 可重建窗口索引。",
+      "notes": "从其他站点或浏览器打开当前环境找不到的世界时，页面提供备份导入和世界管理入口。两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。网页按世界 ID 显示恢复和构建命令。本机恢复创建设定和原始素材，需重新构建。仅含附加资料的备份应在网页中导入。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
       "ui": ["world", "data"],
-      "files": ["frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowCatalog.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py"],
+      "files": ["frontend/src/components/world/useWorldLinkNotice.tsx",
+        "frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowCatalog.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py", "src/dreamulator/browser_backup.py"],
       "static_evidence": ["frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx"],
       "tests": ["frontend/src/projects/projectDirectory.test.ts", "frontend/src/projects/projectReader.test.ts", "tests/test_map/test_window_catalog.py", "tests/test_world_snapshot.py", "frontend/src/projects/heightmapWorld.test.ts", "frontend/src/projects/worldDataIntegrity.test.ts", "frontend/src/projects/worldImport.test.ts", "frontend/src/projects/starterWorld.test.ts", "frontend/src/projects/elevationProject.test.ts"]
     },
@@ -328,9 +330,11 @@
       "static": "自建世界和发布世界共用板块读取逻辑。两种视图都可显示没有板块的高度图世界。",
       "api": "可",
       "cli": "可制图和裁切，不提供交互视图。",
-      "notes": "浏览器禁止本地存储时，静态站仍可查看和导出发布目录中的地图。静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
+      "notes": "平面与球面地图共用随天体轴倾角变化的回归线和极圈，可在原页重试失败的数据请求。月度下载失败和没有月度结果分别提示。过期分支或天体链接由用户选择替代目标。浏览器禁止本地存储时，静态站仍可查看和导出发布目录中的地图。静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
+        "frontend/src/components/map/MapEmptyState.tsx",
+        "frontend/src/viewers/map/latitudeGuides.ts",
         "frontend/src/pages/MapViewerPage.tsx",
         "frontend/src/pages/GlobeViewerPage.tsx",
         "frontend/src/components/map/MapLayerPanel.tsx",
@@ -371,6 +375,7 @@
         "frontend/src/api/staticClient.ts"
       ],
       "tests": [
+        "frontend/src/viewers/map/latitudeGuides.test.ts", "frontend/src/api/staticMapRecovery.test.ts",
         "frontend/src/api/staticClientBrowserWorld.test.ts",
         "frontend/src/components/map/layerSearch.test.ts",
         "frontend/src/hooks/inspectorLayout.test.ts",
@@ -444,7 +449,7 @@
       "static": "发布世界按需读取聚落、选址水体、道路、航线和区界。没有匹配的全球水文时，构建使用地形和模型湖泊。浏览器自建世界可选择一阶或二阶细分，最多计算 220 万个子格。浏览器自建世界默认按地域命名，也可统一选择地貌式或架空音节式。",
       "api": "创建世界时可选命名风格与细分级别。聚落、道路、航线和政区接口按分支读取同批数据。",
       "cli": "`init` 支持 `--naming` 和 `--civilization-level`，`build --layer civilization --force` 重新生成聚落、道路、航线与政区。",
-      "notes": "平面和球面地图均可查看构建时的选址水体。使用全球水文时，聚落避开海洋、湖泊及水位未定的湖盆。水文换版后需重建文明层。同格聚落使用独立标识。全球地图可按缩放查看三级道路，检查直连目的地、道路等级、里程和治所。陆海交通需求影响道路等级。政区考虑道路等级和相邻治所人口，允许经一次短途航行管辖近岸岛屿。作者名称优先。平面与球面地图可切换地方命名圈、起点分区与传播特质，查看近岸联系、传播权重、可达海港数量和取名依据，并按名称或编号定位。再次点击标记、点击地图空白处或按 Esc 可取消选中并保留聚落图层。区域地图和探索器使用同一批名称。地貌式根据网格岸线或水文证据选取通名，湿润气候本身不代表有河流。",
+      "notes": "链接指向的聚落不存在时，地图提示重新搜索。读取失败时保留目标供重试。平面和球面地图均可查看构建时的选址水体。使用全球水文时，聚落避开海洋、湖泊及水位未定的湖盆。水文换版后需重建文明层。同格聚落使用独立标识。全球地图可按缩放查看三级道路，检查直连目的地、道路等级、里程和治所。陆海交通需求影响道路等级。政区考虑道路等级和相邻治所人口，允许经一次短途航行管辖近岸岛屿。作者名称优先。平面与球面地图可切换地方命名圈、起点分区与传播特质，查看近岸联系、传播权重、可达海港数量和取名依据，并按名称或编号定位。再次点击标记、点击地图空白处或按 Esc 可取消选中并保留聚落图层。区域地图和探索器使用同一批名称。地貌式根据网格岸线或水文证据选取通名，湿润气候本身不代表有河流。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "src/dreamulator/engine/civilization_grid.py",
@@ -559,7 +564,7 @@
       "static": "浏览器需要 WebGL2。可按需读取随静态世界发布的地形水文图件，也可使用本地保存的固定瓦片。",
       "api": "浏览器按需打开校验后的地形水文窗口，也能按固定瓦片读取服务器仓库。",
       "cli": "命令行不提供交互视图。",
-      "notes": "两端共用地表合成器。局地河道按流量估算宽度，简化水文、展示水文与严格验水分开标识。世界可附带预烘焙的双层云图，缺少图集时仍可无云浏览。两端支持聚落标记、飞往目标和测量地表距离。聚落标签避开导航控件，取消重新选点可保留当前目标。窄屏可点当前视角查看相机读数、切换视角或降落。电脑端可从工具栏起飞，按问号键可重看当前视角的操作提示。位置信息面板提供坐标复制和全球地图、区域地图、天球视图的定位入口。时间面板支持切换单位和调整播放速度。仓库按档位显示可用覆盖情况，支持重试、瓦片跳转和打开区域地图。环绕支持双指平移和缩放，悬停与地面支持双指缩放视野。触屏可用摇杆移动，并可跳跃、起飞或升降。纯净模式可保留时间面板，钟楼显示城市中心的当地太阳时。没有聚落数据时仍可选择地表点。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
+      "notes": "两端共用地表合成器。绘图中断后可在当前页面重新打开场景，尝试恢复视角和相机模式。局地河道按流量估算宽度，简化水文、展示水文与严格验水分开标识。世界可附带预烘焙的双层云图，缺少图集时仍可无云浏览。两端支持聚落标记、飞往目标和测量地表距离。聚落标签避开导航控件，取消重新选点可保留当前目标。窄屏可点当前视角查看相机读数、切换视角或降落。电脑端可从工具栏起飞，按问号键可重看当前视角的操作提示。位置信息面板提供坐标复制和全球地图、区域地图、天球视图的定位入口。时间面板支持切换单位和调整播放速度。仓库按档位显示可用覆盖情况，支持重试、瓦片跳转和打开区域地图。环绕支持双指平移和缩放，悬停与地面支持双指缩放视野。触屏可用摇杆移动，并可跳跃、起飞或升降。纯净模式可保留时间面板，钟楼显示城市中心的当地太阳时。没有聚落数据时仍可选择地表点。没有细化覆盖时，探索器使用原始高程，原始高程缺失时使用交换图。",
       "ui": ["explorer"],
       "files": [
         "frontend/src/pages/ExplorePage.tsx",

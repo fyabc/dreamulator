@@ -1,4 +1,13 @@
 {
+  "recovery": {
+    "retry": "Reload data",
+    "retrying": "Retrying…",
+    "monthly": "Monthly data failed to load. Retry to see the selected month.",
+    "settlement": "Could not load settlements. Please retry.",
+    "missingSettlement": "The linked settlement is unavailable on this map. Search again in the Civilization layers.",
+    "dismiss": "Dismiss",
+    "defaultPlanet": "Open default body map"
+  },
   "atmosphere": {
     "open": "Edit atmosphere",
     "view": "View atmosphere",
@@ -1107,6 +1116,7 @@
     "colorScale": "{{layer}} color scale",
     "elevationScale": "Elevation colors. Lighting affects the colors drawn on the map.",
     "monthlyLoading": "Loading monthly data…",
+    "monthlyFailed": "Monthly data failed to load. Showing the full-period result.",
     "monthlyMissing": "No monthly data available. Any colors shown use the full-period result.",
     "fullSeason": "Full annual cycle",
     "seasonalMissing": "This layer requires twelve months of climate data."
@@ -1138,6 +1148,10 @@
     "importHeightmap": "Import will overwrite the current elevation and resample the Voronoi network:\n{{name}}\n\nContinue?"
   },
   "emptyMap": {
+    "missingPlanet": {
+      "title": "The linked map is unavailable",
+      "description": "This body is not in the map list for this world or branch. Open the default map or select another body in the toolbar."
+    },
     "unbuilt": {
       "title": "The map hasn’t been built",
       "description": "Open the world overview and select Build in World Build. The flat map and globe will be available once terrain has been generated."
@@ -1152,7 +1166,7 @@
     },
     "error": {
       "title": "Could not load the map",
-      "description": "Check your connection and try again, or switch to another branch."
+      "description": "Check your connection and reload this map."
     },
     "openBuild": "Go to world build",
     "openOverview": "Back to world overview",
@@ -1169,7 +1183,7 @@
     "noMapData": "No map data for this planet",
     "noPreviewData": "No map data",
     "decodingHeightmap": "Decoding heightmap...",
-    "dataLoadFailed": "Some data failed to load. Check your connection or switch branches.",
+    "dataLoadFailed": "Some map data failed to load.",
     "layerSettings": "Layer Settings",
     "switchTo2D": "Switch to 2D map view",
     "switchToStellar": "Switch to stellar system 3D view",
@@ -1742,6 +1756,9 @@
     "transitionToExplore": "Keep zooming in to enter the explorer"
   },
   "explore": {
+    "graphicsLost": "Explorer rendering interrupted",
+    "graphicsHint": "Reopen the scene to try to restore your last position and view.",
+    "reopenScene": "Reopen scene",
     "timeLoading": "Loading time data…",
     "compact": {"info": "Place", "time": "Time", "repo": "Tiles", "city": "City"},
     "touchOrbit": "Drag to orbit. Use two fingers to pan or zoom.",

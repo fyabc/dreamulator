@@ -43,7 +43,7 @@ import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import AtlasIcon from '../components/AtlasIcon'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import MapDataLoading from '../components/map/MapDataLoading'
-import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
+import { HeightmapOnlyNotice, MapEmptyState, MapRecoveryNotice } from '../components/map/MapEmptyState'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
@@ -142,6 +142,7 @@ export default function GlobeViewerPage() {
   }, [displayState, changeDisplayLayers])
   const {
     selectedSettlement, hoveredSettlement, setHoveredSettlement, selectSettlement, focusPoint,
+    missingSettlement, dismissMissingSettlement,
   } = useSettlementDeepLink({
     worldName,
     planet: selectedPlanet,
@@ -446,7 +447,7 @@ export default function GlobeViewerPage() {
   const legend = (inline = false) => !cleanMode && displayTexture && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
       eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
-        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading} monthlyFailed={vs.monthlyFailed}
       monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
     {display.state.layers.namingRegions > 0 && <NamingLegend regions={settlementDoc?.naming?.regions} inline={inline} />}
     {(display.state.layers.settlements ?? 0) > 0 && (
@@ -599,15 +600,13 @@ export default function GlobeViewerPage() {
           </button>}
         </div>
       )}
-      {!emptyMap && mapLoadError && (
-        <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">
-          {t('label.dataLoadFailed')}
-        </div>
-      )}
+      {!emptyMap && <MapRecoveryNotice partial={mapLoadError} monthly={vs.monthlyFailed}
+        settlement={settlementsQuery.isError && vs.loadSettlements} missing={missingSettlement}
+        dismiss={dismissMissingSettlement} retry={vs.retryMap} />}
       {!cleanMode && awaitingBuild && <HeightmapOnlyNotice browser={Boolean(meta?.browser_heightmap)} />}
 
       {/* Main content */}
-      {emptyMap ? <MapEmptyState status={emptyMap} world={worldName} branch={selectedBranch} /> : (
+      {emptyMap ? <MapEmptyState retry={vs.retryMap} firstPlanet={mapPlanets?.[0]} status={emptyMap} world={worldName} branch={selectedBranch} /> : (
       <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (visible only < md) === */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:hidden">
@@ -642,7 +641,7 @@ export default function GlobeViewerPage() {
                 solarDeclinationDeg={solarDeclination}
                 dayNight={dayNightEnabled}
                 autoSpin={autoSpin}
-                chrome={!cleanMode}
+                axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
                 interactive={!cleanMode}
                 frameless={cleanMode}
                 globeProjectRef={globeProjectRef}
@@ -752,7 +751,7 @@ export default function GlobeViewerPage() {
             solarDeclinationDeg={solarDeclination}
             dayNight={dayNightEnabled}
             autoSpin={autoSpin}
-            chrome={!cleanMode}
+            axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
             interactive={!cleanMode}
             frameless={cleanMode}
             globeProjectRef={globeProjectRef}

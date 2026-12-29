@@ -89,8 +89,10 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
           <span className="font-mono text-xs text-space-muted">{staticMode ? '.tar' : '.dreamulator.tar.gz'}</span>
         </header>
         <div className="space-y-1 text-sm leading-relaxed text-space-muted">
-          {staticMode ? <BrowserBackupScope project={world} /> : <p>{label('build.snapshotScope')}</p>}
-          <p>{t(staticMode ? 'browserRestore' : 'serverSnapshotHelp')}</p>
+          {staticMode ? <BrowserBackupScope project={world} /> : <>
+            <p>{label('build.snapshotScope')}</p>
+            <p>{t('serverSnapshotHelp')}</p>
+          </>}
         </div>
         {staticMode ? <div className="mt-auto flex flex-wrap items-center gap-2">
           {world.creationSnapshot && !world.published && <DirectoryTransfer create={async () => world} disabled={busy} />}

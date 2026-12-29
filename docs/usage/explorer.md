@@ -183,7 +183,7 @@ uv run python scripts/media/bake_cloud_atlas.py data/worlds/earth/maps/planet_ea
 
 静态站（GitHub Pages）没有后端 API，探索器在浏览器内完成同样的渲染与瓦片合成：
 
-- 需要支持 WebGL2 的浏览器。
+- 需要支持 WebGL 2 的浏览器。若绘图中断，点「重新打开场景」即可在当前页面重建视图。进入探索后，重建会尝试保留位置、朝向和相机模式。加载期间中断时会重新执行初始定位。
 - 地形与影像读取静态导出的 truth、exchange、CVT 网格、气候与生态字段；细化覆盖来自
   浏览器可用的固定细化瓦片与已采纳的原生高程，不读取后端细化仓库。
 - 无精细化覆盖时回退到原始高程与交换栅格；无天文数据时回退到 Cesium 默认星空与光照。

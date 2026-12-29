@@ -1,4 +1,15 @@
 {
+  "link": {
+    "missingWorld": "World “{{world}}” is not available here",
+    "recover": "Browser worlds stay on the device, browser profile and site where you created them. Return there to download a backup, then import it here. If someone shared this link, ask them for the backup file.",
+    "retry": "Retry",
+    "library": "Back to worlds",
+    "unavailable": "Could not load the world or branch list. Check your connection and try again.",
+    "branch": "Branch “{{branch}}” not found",
+    "branchHint": "This branch is not listed for the current world. Open the base world or ask the sender to check the link.",
+    "base": "Open base world",
+    "checking": "Checking world link…"
+  },
   "directory": {
     "save": "Save to folder",
     "restore": "Restore from folder",
@@ -373,7 +384,15 @@
     "sourceInUse": "Saved results use this source. Delete those results first.",
     "deleteFailed": "Could not delete. Existing data is unchanged.",
     "attachmentsTitle": "Local additions",
-    "browserRestore": "Import the backup on the static site on another device. A link alone cannot transfer your data.",
+    "browserRestore": "To switch browsers, devices or sites, import the entire .tar file in Worlds to keep editing.",
+    "attachmentsRestore": "Import this data in the web app. It has no creation settings and cannot restore a local world on its own.",
+    "cliHint": "The CLI reads .tar files directly. See World data for instructions.",
+    "cliTitle": "Continue building locally with the CLI",
+    "copyCommand": "Copy",
+    "copied": "Copied",
+    "manualCopy": "Copy manually",
+    "cliRestore": "Open a terminal in the download folder. Restore settings and source files without extracting the archive. Adjust the filename if needed. Existing worlds are never overwritten.",
+    "cliBuild": "After a successful restore, run this command to rebuild the map. Keep the backup to recover existing builds, trials and regional data in the web app.",
     "attachmentsBackup": "Back up additions",
     "inputsOnly": "Includes settings, sources and saved results. Run the first build after restoring to generate the full map.",
     "regionalBackupHelp": "Includes saved regional data and experiments.",

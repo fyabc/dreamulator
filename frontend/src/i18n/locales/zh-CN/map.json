@@ -1,4 +1,13 @@
 {
+  "recovery": {
+    "retry": "重新加载",
+    "retrying": "正在重试…",
+    "monthly": "月度数据加载失败。请重试以查看所选月份。",
+    "settlement": "聚落数据加载失败，请重试。",
+    "missingSettlement": "当前地图中找不到链接指定的聚落。可在文明图层重新搜索。",
+    "dismiss": "知道了",
+    "defaultPlanet": "打开默认天体地图"
+  },
   "atmosphere": {
     "open": "编辑大气组成",
     "view": "查看大气组成",
@@ -1105,6 +1114,7 @@
     "colorScale": "{{layer}}色阶",
     "elevationScale": "高程配色。光照会影响地图上的实际颜色。",
     "monthlyLoading": "正在读取月度数据…",
+    "monthlyFailed": "月度数据加载失败，当前显示完整时段的结果。",
     "monthlyMissing": "没有可用的月度数据，图层颜色仍按完整时段的结果显示。",
     "fullSeason": "全年月场",
     "seasonalMissing": "此图层需要完整的十二个月气候数据。"
@@ -1136,6 +1146,10 @@
     "importHeightmap": "导入将覆盖当前 elevation 并重采样 Voronoi 网络：\n{{name}}\n\n继续？"
   },
   "emptyMap": {
+    "missingPlanet": {
+      "title": "找不到链接指定的天体地图",
+      "description": "该天体不在当前世界或分支的地图列表中。可以打开默认地图，或在顶栏选择其他天体。"
+    },
     "unbuilt": {
       "title": "地图尚未构建",
       "description": "在世界概览的「世界构建」中点击「构建」。地形生成后，就可以在平面和球面地图中查看。"
@@ -1150,7 +1164,7 @@
     },
     "error": {
       "title": "地图加载失败",
-      "description": "请检查网络连接后重试，或切换到其他分支。"
+      "description": "请检查网络连接，重新加载当前地图。"
     },
     "openBuild": "前往世界构建",
     "openOverview": "返回世界概览",
@@ -1167,7 +1181,7 @@
     "noMapData": "该行星暂无地图数据",
     "noPreviewData": "无地图数据",
     "decodingHeightmap": "解码高度图中...",
-    "dataLoadFailed": "部分数据加载失败，请检查网络连接或切换分支重试。",
+    "dataLoadFailed": "部分地图数据加载失败。",
     "layerSettings": "图层设置",
     "switchTo2D": "切换到 2D 地图视图（等距圆柱投影）",
     "switchToStellar": "切换到恒星系 3D 视图（行星轨道、宜居带）",
@@ -1739,6 +1753,9 @@
     "transitionToExplore": "继续放大进入探索器"
   },
   "explore": {
+    "graphicsLost": "探索器绘图中断",
+    "graphicsHint": "重新打开场景时，将尝试恢复刚才的位置和视角。",
+    "reopenScene": "重新打开场景",
     "timeLoading": "正在读取时间数据…",
     "compact": {"info": "位置", "time": "时间", "repo": "仓库", "city": "街区"},
     "touchOrbit": "单指旋转，双指平移或缩放。",

@@ -4,7 +4,7 @@ import { storageIssue } from '../../projects/projectStore'
 import { BackupIntegrityError } from '../../projects/worldDataIntegrity'
 import AtlasIcon from '../AtlasIcon'
 import WorldImportDialog from './WorldImportDialog'
-import type { useWorldImport } from './useWorldImport'
+import { useWorldImport } from './useWorldImport'
 
 type ImportState = ReturnType<typeof useWorldImport>
 
@@ -50,4 +50,15 @@ export function WorldImportStatus({ restore }: { restore: ImportState }) {
       : restore.error.message === t('worldData.restoreHereFailed') ? t('worldData.restoreHereFailed') : t('worldData.importFailed')}</BackupErrorMessage>
   </p>
   return null
+}
+
+export function MissingWorld({ world }: { world: string }) {
+  const { t } = useTranslation('worlds')
+  const restore = useWorldImport()
+  return <>
+    <h2 className="text-lg font-semibold">{t('link.missingWorld', { world })}</h2>
+    <p className="text-sm leading-relaxed text-gray-300">{t('link.recover')}</p>
+    <WorldImportButton restore={restore} />
+    <WorldImportStatus restore={restore} />
+  </>
 }

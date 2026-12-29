@@ -42,7 +42,7 @@ import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import { FormalMapViewControls } from '../components/map/MapFieldSelect'
 import MapDataLoading from '../components/map/MapDataLoading'
-import { HeightmapOnlyNotice, MapEmptyState } from '../components/map/MapEmptyState'
+import { HeightmapOnlyNotice, MapEmptyState, MapRecoveryNotice } from '../components/map/MapEmptyState'
 import RegionWindowPanel from '../components/map/RegionWindowPanel'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
@@ -124,6 +124,7 @@ export default function MapViewerPage() {
   }, [displayState, changeDisplayLayers])
   const {
     selectedSettlement, hoveredSettlement, setHoveredSettlement, selectSettlement, focusPoint,
+    missingSettlement, dismissMissingSettlement,
   } = useSettlementDeepLink({
     worldName,
     planet: selectedPlanet,
@@ -302,7 +303,7 @@ export default function MapViewerPage() {
   const legend = (inline = false) => !cleanMode && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}
       eps={epsDemo ? { period: epsDemo.period, field: epsDemo.mapField,
-        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading}
+        seaLevelPressurePa: epsDemo.runEnvironment?.forcing.seaLevelPressurePa } : undefined} displayingMonthly={!epsDemo && displayingMonthly} monthlyMode={!epsDemo && monthlyMode} monthlyData={monthlyData} monthlyLoading={monthlyLoading} monthlyFailed={vs.monthlyFailed}
       monthIndex={monthlyMonth} yearlyData={yearlyData} meta={meta} terrainRange={terrainRange} />
     {display.state.layers.namingRegions > 0 && <NamingLegend regions={settlementDoc?.naming?.regions} inline={inline} />}
     {(display.state.layers.settlements ?? 0) > 0 && (
@@ -379,11 +380,9 @@ export default function MapViewerPage() {
       )}
 
       {/* Error banner */}
-      {!emptyMap && mapLoadError && (
-        <div className="bg-red-900/20 border-b border-red-700/30 px-4 py-2 text-sm text-red-300 text-center">
-          {t('label.dataLoadFailed')}
-        </div>
-      )}
+      {!emptyMap && <MapRecoveryNotice partial={mapLoadError} monthly={vs.monthlyFailed}
+        settlement={settlementsQuery.isError && vs.loadSettlements} missing={missingSettlement}
+        dismiss={dismissMissingSettlement} retry={vs.retryMap} />}
       {!cleanMode && awaitingBuild && <HeightmapOnlyNotice browser={Boolean(meta?.browser_heightmap)} />}
 
       {/* Import result banner */}
@@ -404,7 +403,7 @@ export default function MapViewerPage() {
       )}
 
       {/* Main content */}
-      {emptyMap && worldName ? <MapEmptyState status={emptyMap} world={worldName} branch={selectedBranch} /> : (
+      {emptyMap && worldName ? <MapEmptyState retry={vs.retryMap} firstPlanet={mapPlanets?.[0]} status={emptyMap} world={worldName} branch={selectedBranch} /> : (
       <div className="relative isolate flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* === Mobile layout (default, hidden ≥ md) === */}
         <div className="flex flex-col flex-1 min-h-0 min-w-0 lg:hidden">
@@ -455,7 +454,7 @@ export default function MapViewerPage() {
                     month={monthlyMonth} windMonths={monthlyData?.months}
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
-                    showGraticule={!cleanMode}
+                    axialTiltDeg={axialTiltDeg} showGraticule={!cleanMode}
                     network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
@@ -583,7 +582,7 @@ export default function MapViewerPage() {
                     month={monthlyMonth} windMonths={monthlyData?.months}
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
-                    showGraticule={!cleanMode}
+                    axialTiltDeg={axialTiltDeg} showGraticule={!cleanMode}
                     network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}

@@ -321,6 +321,35 @@ export class ExploreCameraController {
     return this.flight !== null
   }
 
+  /** Copy the stable camera rig only. Never retain the old Viewer or resume
+   * input gestures and asynchronous flights after a graphics reset. */
+  snapshot() {
+    const { positionCartographic, heading, pitch, roll, frustum } = this.viewer.camera
+    return {
+      position: Cartographic.clone(positionCartographic),
+      orientation: { heading, pitch, roll },
+      fov: 'fov' in frustum ? frustum.fov : undefined,
+      regime: this.regime, observer: { ...this.obs },
+      orbit: this.orbit && { ...this.orbit, targetObs: null, targetRadius: null },
+    }
+  }
+
+  restore(snapshot: ReturnType<ExploreCameraController['snapshot']>): void {
+    const { regime, orbit, observer, fov } = snapshot
+    const { frustum } = this.viewer.camera
+    if (fov != null && 'fov' in frustum) frustum.fov = fov
+    // The entry warm-up already restored the absolute camera pose.
+    if (regime === 'space') return
+    this.obs = { ...observer }
+    this.regime = regime
+    this.hasObserver = true
+    this.setNativeEnabled(false)
+    this.orbit = orbit && { ...orbit }
+    this.orbitDirty = !!orbit
+    this.terrainCacheM = observer.surfaceM
+    this.update(0)
+  }
+
   /** While the street is hidden, start at the local ground probe and let
    * the normal walk sampler place the eye. Blending from sea level here
    * renders underground tiles and shader variants the user will never see. */

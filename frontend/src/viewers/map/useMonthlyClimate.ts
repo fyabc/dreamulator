@@ -133,6 +133,7 @@ export interface MonthlyClimateResult {
   /** Raw decoded monthly arrays (for wind arrows etc.), or null. */
   data: MonthlyClimateData | null
   loading: boolean
+  failed: boolean
   pending: boolean
   displayingMonthly: boolean
 }
@@ -157,7 +158,7 @@ export function useMonthlyClimate({
   outputHeight = Math.min(height, 2048),
   flipHorizontal,
 }: UseMonthlyClimateArgs): MonthlyClimateResult {
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isError } = useQuery({
     queryKey: ['monthlyClimate', worldName, planetId, branch],
     queryFn: () => api.getMonthlyClimate(worldName!, planetId!, branch),
     enabled: enabled && !trialData && !!worldName && !!planetId,
@@ -197,5 +198,6 @@ export function useMonthlyClimate({
   }, [monthly, bakeMonth, field, displayingMonthly, seasonal, seasonValues, request, pixels, cvtMesh, cellIdMap, width, height, flipHorizontal])
   useEffect(() => () => texture?.texture.dispose(), [texture])
 
-  return { texture, pending, data: monthly, loading: !trialData && isFetching, displayingMonthly }
+  return { texture, pending, data: monthly, loading: !trialData && isFetching,
+    failed: !!worldName && enabled && !trialData && isError, displayingMonthly }
 }

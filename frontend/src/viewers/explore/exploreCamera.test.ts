@@ -36,6 +36,21 @@ function cameraFixture() {
   return { controller, camera, controls, pointer, canvas: viewer.canvas }
 }
 
+it('retains a ground observer and lens across a fresh viewer', () => {
+  const first = cameraFixture()
+  first.controller.startStreet(940)
+  first.camera.frustum.fov = 0.7
+  const pose = first.controller.snapshot()
+  first.controller.dispose()
+  const next = cameraFixture()
+  next.controller.restore(pose)
+  expect(next.controller.regime).toBe('ground')
+  expect(next.camera.positionCartographic.height).toBeCloseTo(941.7)
+  expect(next.camera.heading).toBeCloseTo(1)
+  expect(next.camera.frustum.fov).toBeCloseTo(0.7)
+  next.controller.dispose()
+})
+
 it('starts above the terrain and restores the sampled eye and heading after hidden turns', async () => {
   const { controller, camera, controls } = cameraFixture()
   controller.setTerrainSampler(async () => 930)

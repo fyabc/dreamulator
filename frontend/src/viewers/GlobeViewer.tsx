@@ -23,6 +23,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Line, OrbitControls, Stars } from '@react-three/drei'
 import * as THREE from 'three'
 
+import { latitudeGuides } from './map/latitudeGuides'
 import { sunDirection } from './utils/solar'
 import { measureFromStart } from '../utils/perf'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
@@ -110,6 +111,7 @@ interface GlobeViewerProps {
   /** Slow continuous camera orbit for video recording (?spin=1). Pauses while
    *  the user drags or during the N-key north-pole fly animation. */
   autoSpin?: boolean
+  axialTiltDeg?: number
   /** Render scene chrome (graticule + polar axis). Off for clean/recording mode. */
   chrome?: boolean
   /** Enable pointer interactions (hover / click cell picking). Off in clean mode
@@ -160,11 +162,11 @@ function SunLight({ sunLongitudeDeg = 0, solarDeclinationDeg = 0 }: { sunLongitu
 const GRID_STEP = 30
 const GRID_R = SPHERE_RADIUS * 1.003
 
-function Graticule() {
+function Graticule({ axialTiltDeg }: { axialTiltDeg?: number }) {
   const lines = useMemo(() => {
-    const result: { points: [number, number, number][]; key: string }[] = []
+    const result: { points: [number, number, number][]; key: string; guide?: { dash: number; gap: number } }[] = []
 
-    for (let lat = -90 + GRID_STEP; lat < 90; lat += GRID_STEP) {
+    for (const { lat, kind, dash, gap } of latitudeGuides(axialTiltDeg)) {
       const phi = THREE.MathUtils.degToRad(lat)
       const r = GRID_R * Math.cos(phi)
       const y = GRID_R * Math.sin(phi)
@@ -173,7 +175,12 @@ function Graticule() {
         const theta = (i / 128) * Math.PI * 2
         pts.push([r * Math.cos(theta), y, r * Math.sin(theta)])
       }
-      result.push({ points: pts, key: `lat-${lat}` })
+      // Fit an integer number of dash cycles around the parallel.
+      const circumference = 2 * Math.PI * r
+      const cycles = dash ? Math.max(1, Math.round(circumference * 240 / (dash + gap))) : 1
+      const unit = dash ? circumference / cycles / (dash + gap) : 0
+      const guide = kind === 'grid' ? undefined : { dash: dash * unit, gap: gap * unit }
+      result.push({ points: pts, key: `lat-${lat}`, guide })
     }
 
     for (let lon = -180; lon < 180; lon += GRID_STEP) {
@@ -188,11 +195,18 @@ function Graticule() {
       result.push({ points: pts, key: `lon-${lon}` })
     }
     return result
-  }, [])
+  }, [axialTiltDeg])
 
   return (
     <group>
-      {lines.map(({ points, key }) => (
+      {lines.map(({ points, key, guide }) => guide ? (
+        <group key={key}>
+          <Line points={points} dashed={!!guide.dash} dashSize={guide.dash} gapSize={guide.gap}
+            color="#07151e" lineWidth={2.5} opacity={0.26} depthWrite={false} transparent toneMapped={false} renderOrder={1} />
+          <Line points={points} dashed={!!guide.dash} dashSize={guide.dash} gapSize={guide.gap}
+            color="#fff" lineWidth={1} opacity={guide.dash ? 0.76 : 0.44} depthWrite={false} transparent toneMapped={false} renderOrder={2} />
+        </group>
+      ) : (
         <line key={key}>
           <bufferGeometry>
             <bufferAttribute
@@ -377,6 +391,7 @@ interface GlobeSceneProps {
   solarDeclinationDeg?: number
   dayNight?: boolean
   autoSpin?: boolean
+  axialTiltDeg?: number
   chrome?: boolean
   interactive?: boolean
   /** Ref that receives a (lon,lat)→screen{x,y}|null projector, updated every frame. */
@@ -403,7 +418,7 @@ function GlobeScene({
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
-  autoSpin = false, chrome = true, interactive = true,
+  autoSpin = false, axialTiltDeg, chrome = true, interactive = true,
   globeProjectRef, globePointProjectRef,
 }: GlobeSceneProps) {
   const camera = useThree((state) => state.camera)
@@ -878,7 +893,7 @@ function GlobeScene({
       {SelectionHighlights}
       {regionBoundary && <RegionOutline boundary={regionBoundary} />}
 
-      {chrome && <Graticule />}
+      {chrome && <Graticule axialTiltDeg={axialTiltDeg} />}
       {chrome && <PolarAxis />}
 
       {/* Atmosphere shell */}
@@ -906,7 +921,7 @@ export default function GlobeViewer({
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
-  autoSpin = false, chrome = true, interactive = true, frameless = false,
+  autoSpin = false, axialTiltDeg, chrome = true, interactive = true, frameless = false,
   globeProjectRef, globePointProjectRef,
 }: GlobeViewerProps) {
   const { t } = useTranslation('map')
@@ -1009,7 +1024,7 @@ export default function GlobeViewer({
             sunLongitudeDeg={sunLongitudeDeg} solarDeclinationDeg={solarDeclinationDeg}
             dayNight={dayNight}
             autoSpin={autoSpin}
-            chrome={chrome} interactive={interactive}
+            axialTiltDeg={axialTiltDeg} chrome={chrome} interactive={interactive}
             globeProjectRef={globeProjectRef}
             globePointProjectRef={globePointProjectRef}
           />

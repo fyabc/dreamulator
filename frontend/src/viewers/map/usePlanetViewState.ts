@@ -23,6 +23,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { movingPlates } from './plateMotion'
+import { worldBranchesKey } from '../../api/worldBranches'
 import { api, ApiError } from '../../api/client'
 import { buildPlanKey } from '../../api/buildJobs'
 import { isStaticMode } from '../../api/mode'
@@ -63,7 +64,7 @@ import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
 
 /** The two pages this hook serves — decides the planet-redirect URL base. */
 export type PlanetViewKind = 'map' | 'globe'
-export type EmptyMapState = 'unbuilt' | 'needsHeightmap' | 'error'
+export type EmptyMapState = 'unbuilt' | 'needsHeightmap' | 'missingPlanet' | 'error'
 const EMPTY_ELEVATION_DIMENSIONS = { w: 0, h: 0 }
 type ImportMessage = { ok: boolean; text: string; temperatureOrigin?: TemperatureOrigin }
 const assetMissing = (error: unknown) => error instanceof ApiError && error.status === 404
@@ -145,6 +146,8 @@ export interface PlanetViewState {
   setShowPlateMotion: (enabled: boolean) => void
   platesError: boolean
   mapLoadError: boolean
+  monthlyFailed: boolean
+  retryMap: () => Promise<void>
   emptyMap: EmptyMapState | null
   /** The map has a stored heightmap but no mesh yet (imported, not built). */
   awaitingBuild: boolean
@@ -402,7 +405,7 @@ export function usePlanetViewState(
   const selectedPlanet = routePlanetId ?? mapPlanets?.[0] ?? worldPlanets?.[0]?.id ?? ''
   const savedRoute = !isStaticMode() && searchParams.has('climateResult')
   useEffect(() => {
-    if (!savedRoute && mapPlanets?.length && (!routePlanetId || !mapPlanets.includes(routePlanetId))) {
+    if (!savedRoute && mapPlanets?.length && !routePlanetId) {
       const qs = searchParams.toString()
       navigate(`/worlds/${worldName}/${viewKind}/${mapPlanets[0]}${qs ? `?${qs}` : ''}`, {
         replace: true,
@@ -417,7 +420,9 @@ export function usePlanetViewState(
   // Older published snapshots may lack the map index, so retain their direct lookup.
   const noOfficialMap = !ebm && !searchParams.get('climateResult') && !mapCatalogError &&
     mapPlanets?.length === 0 && (!staticMode || browserWorld)
-  const loadOfficialMap = useOfficialMap && !noOfficialMap && !mapCatalogPending &&
+  const missingPlanet = !savedRoute && !mapCatalogError && !!routePlanetId && !!mapPlanets?.length &&
+    !mapPlanets.includes(routePlanetId)
+  const loadOfficialMap = useOfficialMap && !noOfficialMap && !missingPlanet && !mapCatalogPending &&
     (!staticMode || mapPlanets?.length !== 0 || !project.isPending) && !!worldName && !!selectedPlanet
   const { data: formalMeta, error: formalMetaFailure } = useQuery({
     ...mapMetaQuery(worldName!, selectedPlanet, selectedBranch),
@@ -505,7 +510,8 @@ export function usePlanetViewState(
       !(checkingMapBuild && assetMissing(error)))) || currentElevation?.data === null)
   const publishedMapUnavailable = staticMode && !ebm && project.isSuccess && !browserWorld &&
     !mapCatalogPending && !selectedPlanet && worldPlanetsLoaded
-  const emptyMap: EmptyMapState | null = noOfficialMap ? browserWorld ? 'needsHeightmap' : 'unbuilt'
+  const emptyMap: EmptyMapState | null = missingPlanet ? 'missingPlanet'
+    : noOfficialMap ? browserWorld ? 'needsHeightmap' : 'unbuilt'
     : mapAssetsUnbuilt ? 'unbuilt' : !elevation && (mapLoadError || publishedMapUnavailable) ? 'error' : null
 
   // Legacy voronoi fallback — fetched only when the CVT mesh is unavailable
@@ -687,7 +693,7 @@ export function usePlanetViewState(
   const demand = climateDownloads(layerIndex, activeMainLayer, activeColorMode, monthlyMode, inspectCell, experimental)
   const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
     layerState.layers.roads > 0 || layerState.layers.shipping > 0 || layerState.layers.districts > 0 || layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
-  const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, displayingMonthly } = useMonthlyClimate({
+  const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, failed: monthlyFailed, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly, enabled: demand.monthly,
@@ -804,8 +810,33 @@ export function usePlanetViewState(
   }, [selectedPlanet, bodyByName, ebm])
   const solarDeclination = solarDeclinationDeg(seasonDeg, axialTiltDeg)
 
-  // --- Heightmap import (write op; live mode only) ---
   const queryClient = useQueryClient()
+  // Keep the mounted renderer and camera. A decoded PNG can fail even when
+  // the fetch succeeded, so explicitly request that blob again in this case.
+  const retryMap = async () => {
+    if (!worldName) return
+    const keys = [
+      worldBranchesKey(worldName),
+      buildPlanKey(worldName, selectedBranch),
+      ['cities', worldName, selectedBranch ?? ''],
+      ['planets', worldName, selectedBranch],
+      ['astronomy', worldName, selectedBranch],
+      catalogQuery(worldName, selectedBranch).queryKey,
+      ['worldPlanets', worldName, selectedBranch],
+      mapMetaQuery(worldName, selectedPlanet, selectedBranch).queryKey,
+      elevationQuery(worldName, selectedPlanet, selectedBranch).queryKey,
+      ['cvtMesh', worldName, selectedPlanet, selectedBranch],
+      ['monthlyClimate', worldName, selectedPlanet, selectedBranch],
+      ['settlements', worldName, selectedBranch ?? ''],
+    ]
+    await Promise.all(keys.map(queryKey => queryClient.refetchQueries({
+      queryKey, exact: true, type: 'active',
+      predicate: query => query.state.status === 'error' ||
+        (queryKey[0] === 'elevationBlob' && currentElevation?.data === null) ||
+        (queryKey[0] === 'mapPlanets' && publishedMapUnavailable),
+    }, { cancelRefetch: false })))
+  }
+  // --- Heightmap import (write op; live mode only) ---
   const [importMsg, setImportMsg] = useState<ImportMessage | null>(null)
   const handleImported = useCallback(
     (r: ImportElevationResult) => {
@@ -865,7 +896,7 @@ export function usePlanetViewState(
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
-    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld,
+    selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld, monthlyFailed, retryMap,
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,

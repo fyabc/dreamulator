@@ -2,13 +2,15 @@ import { queryKey as stellarKey } from '../stellar/queries'
 import { reconcileBodies } from '../stellar/structure'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Outlet, useMatch, useSearchParams } from 'react-router-dom'
+import { Link, Outlet, useLocation, useMatch, useSearchParams } from 'react-router-dom'
+import ErrorBoundary from './ErrorBoundary'
 import AtlasIcon from './AtlasIcon'
 import Sidebar, { AppBrand } from './Sidebar'
 import { useSidebarPreference } from './useSidebarPreference'
 import SettingsDrawer from './SettingsDrawer'
 import WorkflowTutorial from '../tutorial/WorkflowTutorial'
 import BrowserBuildNotice from './world/BrowserBuildNotice'
+import { useWorldLinkNotice } from './world/useWorldLinkNotice'
 import WorldContext from './world/WorldContext'
 import { useWorldScope } from './world/useWorldScope'
 import { WorldParameterEditor } from './world/WorldParameterEditor'
@@ -25,8 +27,11 @@ const climateLayers = new Set(['temperature', 'precipitation', 'pressure', 'slp'
 const draftCountsKey = 'dreamulator-parameter-workspace-draft-counts-v1'
 
 export default function Layout() {
+  const { pathname } = useLocation()
   const { t } = useTranslation()
-  const scope = useWorldScope()
+  const route = useWorldScope()
+  const linkNotice = useWorldLinkNotice()
+  const scope = linkNotice ? null : route
   const worldId = scope?.id
   const contextBar = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -298,7 +303,7 @@ export default function Layout() {
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}
             <main id="main-content" ref={main} tabIndex={-1} className="relative min-w-0 flex-1 overflow-auto">
-              <Outlet />
+              {linkNotice ?? <ErrorBoundary route={pathname}><Outlet /></ErrorBoundary>}
             </main>
             {globalMap && <WorldWorkspacePane id={climateLabPanelId} title={t('map:workbench.lab')}
               open={climateLabOpen} close={closeClimateLab} closeLabel={t('map:workbench.collapseLab')} compact

@@ -133,6 +133,7 @@ interface MapViewerProps {
   particleMode?: boolean
   /** Planet radius (metres) for the particle integrator. */
   planetRadiusM?: number
+  axialTiltDeg?: number
   /** Render the SVG graticule. Off in clean/recording mode. */
   showGraticule?: boolean
   /** Fired when the user deliberately scrolls in past MAX_ZOOM. */
@@ -221,7 +222,7 @@ export default function MapViewer({
   month = 0,
   particleMode = false,
   planetRadiusM,
-  showGraticule = true,
+  axialTiltDeg, showGraticule = true,
   onZoomInPastMax,
   onZoomOutPastMin,
   network,
@@ -442,7 +443,13 @@ export default function MapViewer({
     cameraRef.current = camera
     setRendererReady(true)
     return () => {
-      try { rendererRef.current?.dispose() } catch { /* ignore */ }
+      renderer.dispose()
+      // dispose() releases Three's caches, but the browser can keep the
+      // detached drawing buffer alive. StrictMode can reuse this canvas
+      // in a second setup before the microtask runs.
+      queueMicrotask(() => {
+        if (rendererRef.current?.domElement !== canvas) renderer.forceContextLoss()
+      })
       scene.clear()
       rendererRef.current = null
       sceneRef.current = null
@@ -1087,6 +1094,7 @@ export default function MapViewer({
           monthlyWindEast={monthlyWindEast}
           monthlyWindNorth={monthlyWindNorth}
           month={month}
+          axialTiltDeg={axialTiltDeg}
           showGraticule={showGraticule}
         />
 

@@ -17,6 +17,7 @@ interface ClimateLegendProps {
   displayingMonthly: boolean
   monthlyMode: boolean
   monthlyLoading: boolean
+  monthlyFailed?: boolean
   monthlyData: MonthlyClimateData | null
   monthIndex: number
   yearlyData: YearlyClimateData | null
@@ -31,7 +32,7 @@ interface ClimateLegendProps {
 }
 
 export default function ClimateLegend({
-  layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyData, monthIndex, yearlyData, meta, preview,
+  layer, mesh, displayingMonthly, monthlyMode, monthlyLoading, monthlyFailed, monthlyData, monthIndex, yearlyData, meta, preview,
   inline = false, eps, terrainRange = null, seaLevelM = null,
 }: ClimateLegendProps & { inline?: boolean }) {
   const { t, i18n } = useTranslation(['map', 'help'])
@@ -65,7 +66,7 @@ export default function ClimateLegend({
 
   if (seasonal && !seasonalAvailable) return <div className={position}>
     <span role="status" className="rounded border border-space-border bg-space-panel px-2 py-1 text-xs text-gray-200">
-      {t(monthlyLoading ? 'legend.monthlyLoading' : 'legend.seasonalMissing')}
+      {t(monthlyLoading ? 'legend.monthlyLoading' : monthlyFailed ? 'recovery.monthly' : 'legend.seasonalMissing')}
     </span>
   </div>
   if (!scale || !layer) return null
@@ -87,7 +88,7 @@ export default function ClimateLegend({
   const unit = scale.unit === 'mm/day' ? t('playground:epsPreview.world.precipitationRateUnit') : scale.unit
   const help = [label, scale.log ? t('legend.logScale') : null,
     !preview && monthlyMode && !displayingMonthly && isScalarLayer(layer) && 'monthly' in scalarFields[layer]
-      ? t(monthlyLoading ? 'legend.monthlyLoading' : 'legend.monthlyMissing') : null].filter(Boolean).join(' · ')
+      ? t(monthlyLoading ? 'legend.monthlyLoading' : monthlyFailed ? 'legend.monthlyFailed' : 'legend.monthlyMissing') : null].filter(Boolean).join(' · ')
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: scale.unit === 'm' && Math.abs(scale.max - scale.min) > 100 ? 0 : 2 })
   const clamped = layer !== 'terrain' && layer !== 'habitable' && layer !== 'agriculture' && layer !== 'npp'
 

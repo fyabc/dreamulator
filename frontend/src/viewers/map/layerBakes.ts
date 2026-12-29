@@ -205,6 +205,14 @@ function disposeBase(textures: BaseTextures): void {
   textures.coastlines.dispose()
 }
 
+/** Keep the CPU raster cache, but detach Three's per-renderer disposal
+ * listeners. Otherwise each shared texture retains every former canvas. */
+export function releaseLayerUploads(): void {
+  if (bakeCache) disposeBase(bakeCache.textures)
+  for (const texture of overlayCache.values()) texture?.dispose()
+  placeholderTexture?.dispose()
+}
+
 function baseReady(inputs: BakeInputs): boolean {
   return !!bakeCache && sameRasterInputs(bakeCache.inputs, inputs) &&
     bakeCache.raster === rasterTerrain(inputs) && (bakeCache.raster || sameMeshInputs(bakeCache.inputs, inputs))

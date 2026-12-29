@@ -46,7 +46,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   worlds.set(scope.id, scope.name)
   const branchName = scope.branch ?? t('context.base')
   const branchOptions = new Map((branches.data ?? []).map(item => [item.name, item.description]))
-  if (scope.branch && !branchOptions.has(scope.branch)) branchOptions.set(scope.branch, undefined)
+  const unlisted = scope.branch && !branchOptions.has(scope.branch) ? scope.branch : null
 
   const changeBranch = (branch: string, created = false) => {
     const next = new URLSearchParams(search)
@@ -88,8 +88,10 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
         <span aria-hidden="true" className="h-3 shrink-0 border-l border-space-border" />
         <label data-tutorial-anchor="branchContext" className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
           <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.branch')}</span>
-          {branchOptions.size > 0 ? <select aria-label={t('context.switchBranch')} className={controlClass}
+          {(branchOptions.size > 0 || unlisted) ? <select aria-label={t('context.switchBranch')} className={controlClass}
             value={scope.branch ?? ''} onChange={event => changeBranch(event.target.value)}>
+            {unlisted && <option disabled value={unlisted}>{branches.isSuccess
+              ? t('worlds:link.branch', { branch: scope.branch }) : branchName}</option>}
             <option value="">{t('context.base')}</option>
             {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
           </select> : <span className="truncate text-slate-200">{branchName}</span>}

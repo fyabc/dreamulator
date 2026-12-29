@@ -6,6 +6,7 @@
  */
 
 import { useMemo } from 'react'
+import { latitudeGuides } from '../../viewers/map/latitudeGuides'
 import { projectRegionOutline } from '../../viewers/map/regionWindow'
 import { mapFrame, type LonLat } from '../../viewers/map/utils/mapCoords'
 import type {
@@ -46,6 +47,7 @@ interface MapSvgOverlayProps {
   monthlyWindNorth?: Float32Array | null
   month?: number
 
+  axialTiltDeg?: number
   /** Render the 30° graticule. Off in clean/recording mode. */
   showGraticule?: boolean
 
@@ -67,7 +69,7 @@ export default function MapSvgOverlay({
   monthlyWindEast = null,
   monthlyWindNorth = null,
   month = 0,
-  showGraticule = true,
+  axialTiltDeg, showGraticule = true,
 }: MapSvgOverlayProps) {
   const { width: worldWidth, insetX } = mapFrame({ width: viewWidth, height: viewHeight }, zoom)
   const regionOutline = useMemo(() => regionBoundary
@@ -97,9 +99,16 @@ export default function MapSvgOverlay({
   // Equirectangular parallels and meridians are straight, including at the seam.
   const graticuleElements = useMemo(() => {
     const lines: JSX.Element[] = []
-    for (let lat = -60; lat <= 60; lat += 30) {
+    for (const { lat, kind, dash, gap } of latitudeGuides(axialTiltDeg)) {
       const { y } = project(0, lat)
-      lines.push(<line key={`lat${lat}`} x1={insetX} x2={viewWidth - insetX} y1={y} y2={y} />)
+      const segment = { x1: insetX, x2: viewWidth - insetX, y1: y, y2: y }
+      if (kind === 'grid') lines.push(<line key={lat} {...segment} />)
+      else lines.push(
+        <g key={lat} data-parallel={kind} data-latitude={lat} strokeDasharray={dash ? `${dash} ${gap}` : undefined}>
+          <line {...segment} stroke="#07151e" strokeWidth={2.5} strokeOpacity={0.26} />
+          <line {...segment} stroke="#fff" strokeOpacity={dash ? 0.76 : 0.44} />
+        </g>,
+      )
     }
     const top = project(0, 90).y
     const bottom = project(0, -90).y
@@ -108,7 +117,7 @@ export default function MapSvgOverlay({
       lines.push(<line key={`lon${lon}`} x1={x} x2={x} y1={top} y2={bottom} />)
     }
     return <g stroke="rgba(255,255,255,0.16)" strokeWidth={1}>{lines}</g>
-  }, [project, viewWidth, insetX])
+  }, [project, viewWidth, insetX, axialTiltDeg])
 
   // Stroke width scales inversely with zoom
   const strokeWidth = Math.max(0.5, 1.5 / zoom)

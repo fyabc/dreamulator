@@ -49,6 +49,7 @@ export default function useSettlementDeepLink({
   const [selectedSettlement, setSelectedSettlement] = useState<SettlementRecord | null>(null)
   const [hoveredSettlement, setHoveredSettlement] = useState<SettlementRecord | null>(null)
   const [focusPoint, setFocusPoint] = useState<{ id: string; lon: number; lat: number } | null>(null)
+  const [missingSettlement, setMissingSettlement] = useState(false)
   const skipFocusRef = useRef(false)
   const handledFocusRef = useRef<string | null>(null)
   const settlementsOpacityRef = useRef(settlementsOpacity)
@@ -61,6 +62,7 @@ export default function useSettlementDeepLink({
   useEffect(() => {
     setSelectedSettlement(null)
     setHoveredSettlement(null)
+    setMissingSettlement(false)
     setFocusPoint(null)
     skipFocusRef.current = false
     handledFocusRef.current = null
@@ -79,6 +81,7 @@ export default function useSettlementDeepLink({
       handledFocusRef.current = null
       skipFocusRef.current = false
       if ((resolution.state === 'clear' || resolution.state === 'invalid') && settlementParam !== null) {
+        setMissingSettlement(true)
         setSearchParams((previous) => {
           if (!previous.has('settlement')) return previous
           const next = new URLSearchParams(previous)
@@ -88,6 +91,7 @@ export default function useSettlementDeepLink({
       }
       return
     }
+    setMissingSettlement(false)
     const { record } = resolution
     setSelectedSettlement(record)
     const key = `${scopeKey}|${record.id}`
@@ -124,6 +128,8 @@ export default function useSettlementDeepLink({
   }, [selectedSettlement, settlementParam, setSearchParams])
 
   return {
+    missingSettlement,
+    dismissMissingSettlement: () => setMissingSettlement(false),
     selectedSettlement,
     setSelectedSettlement,
     hoveredSettlement,

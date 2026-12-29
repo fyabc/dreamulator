@@ -79,6 +79,9 @@
     "noWorld": "未选择世界"
   },
   "error": {
+    "pageFailed": "页面未能打开",
+    "pageRecovery": "请检查网络，或从侧栏打开其他页面。重新加载会中断正在运行的任务，请先保存修改。",
+    "reloadPage": "重新加载页面",
     "renderError": "渲染错误",
     "fallbackMessage": "此组件在渲染时发生了错误。请尝试刷新页面。"
   },

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import tarfile
 from io import BytesIO
@@ -221,6 +223,123 @@ def test_cli_round_trip(world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "already exists" in result.output
     assert _contents(worlds / world.name) == contents
     assert list(worlds.iterdir()) == [worlds / world.name]
+
+
+def _browser_tar(target: Path, files: dict[str, bytes], *, version: int = 2) -> None:
+    """Mirror the browser's USTAR framing, without Python's extra record padding."""
+    if version == 2:
+        entries = [
+            {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for name, data in files.items()
+        ]
+        files = {**files, "checksums.json": json.dumps({"version": 1, "entries": entries}).encode()}
+    with target.open("wb") as output:
+        for name, data in files.items():
+            header = tarfile.TarInfo(name)
+            header.size = len(data)
+            output.write(header.tobuf(format=tarfile.USTAR_FORMAT))
+            output.write(data)
+            output.write(bytes(-len(data) % 512))
+        output.write(bytes(1024))
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_restore_browser_template(tmp_path: Path, version: int) -> None:
+    from dreamulator.browser_backup import restore_browser_backup
+    from dreamulator.world_creation import STARTER_TAG
+
+    world = WorldManager(tmp_path / "base").create_world("template-test", template="minimal")
+    config = world / "world.yaml"
+    metadata = yaml.safe_load(config.read_text(encoding="utf-8"))
+    metadata["metadata"]["tags"] = [STARTER_TAG]
+    config.write_text(json.dumps(metadata), encoding="utf-8")
+    inner = tmp_path / "inner"
+    export_snapshot(world, inner)
+    header = dict(
+        type="dreamulator-world-data",
+        version=version,
+        id=world.name,
+        name="Starter",
+        layers=[],
+        published=False,
+        creation="starter",
+    )
+    backup = tmp_path / "starter.tar"
+    _browser_tar(
+        backup,
+        {
+            "world-data.json": json.dumps(header).encode(),
+            "world.yaml": config.read_bytes(),
+            "creation.tar.gz": inner.read_bytes(),
+        },
+        version=version,
+    )
+    restored = restore_browser_backup(backup, tmp_path / "loaded")
+    assert _contents(restored) == _contents(world)
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "attachments",
+        "bad-index",
+        "unlisted",
+        "missing-inner",
+        "corrupt-inner",
+        "wrong-config",
+        "future",
+        "truncated",
+        "extra-data",
+        "unsafe",
+        "wrong-kind",
+    ],
+)
+def test_invalid_browser_backup_never_publishes(tmp_path: Path, problem: str) -> None:
+    from dreamulator.browser_backup import restore_browser_backup
+
+    world = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    inner = tmp_path / "inner"
+    export_snapshot(world, inner)
+    header = dict(
+        type="dreamulator-world-data",
+        version=3 if problem == "future" else 2,
+        id=world.name,
+        name="Test",
+        layers=[],
+        published=problem == "attachments",
+        creation="starter" if problem == "wrong-kind" else "heightmap",
+    )
+    files = {
+        "world-data.json": json.dumps(header).encode(),
+        "world.yaml": (world / "world.yaml").read_bytes(),
+        "creation.tar.gz": inner.read_bytes(),
+        "build/result": b"test-result",
+    }
+    if problem in ("missing-inner", "attachments"):
+        del files["creation.tar.gz"]
+    elif problem == "corrupt-inner":
+        files["creation.tar.gz"] = b"invalid"
+    elif problem == "wrong-config":
+        files["world.yaml"] += b" "
+    elif problem == "unsafe":
+        files["../invalid"] = b""
+    backup = tmp_path / "backup.tar"
+    _browser_tar(backup, files)
+    if problem == "truncated":
+        backup.write_bytes(backup.read_bytes()[:-512])
+    elif problem == "extra-data":
+        backup.write_bytes(backup.read_bytes() + bytes(512))
+    elif problem == "bad-index":
+        backup.write_bytes(backup.read_bytes().replace(b"test-result", b"bad--result", 1))
+    elif problem == "unlisted":
+        extra = tarfile.TarInfo("extra.txt").tobuf(format=tarfile.USTAR_FORMAT)
+        backup.write_bytes(extra + backup.read_bytes())
+    target = tmp_path / "loaded"
+    with pytest.raises(
+        (ValueError, OSError), match="web app" if problem == "attachments" else None
+    ):
+        restore_browser_backup(backup, target)
+    assert not target.exists() or not list(target.iterdir())
 
 
 @pytest.mark.parametrize("kind", ["checksum", "truncated", "traversal", "link", "sparse"])

@@ -176,8 +176,10 @@ export async function worldDataFiles(world: LocalProject) {
   return files
 }
 
+export const worldBackupName = (id: string) => `${id}-world-data.tar`
+
 export async function downloadWorldBackup(world: LocalProject) {
-  downloadBlob(await exportWorldData(world), `${world.id}-world-data.tar`)
+  downloadBlob(await exportWorldData(world), worldBackupName(world.id))
 }
 
 // Dispatch on the archive schema, never the app release. Validate the original

@@ -1,11 +1,24 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LinearMipmapLinearFilter, RepeatWrapping } from 'three'
 import { bakeTerrainBuffers, type TerrainJob } from './terrainBuffers'
-import { cachedLayers, prepareBase, bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
+import { cachedLayers, prepareBase, releaseLayerUploads, bakeAnnualWindSpeed, bakeMonthlyLayer, getLayerTextures, type OverlayName } from './layerBakes'
 import type { CVTMesh, VoronoiCell } from './types'
 import { temperatureColor } from './utils/colorScales'
 import { scalarColor, windSpeedScale } from './scalarLayers'
 import { GLOBAL_TEXTURE_ANISOTROPY } from './textureQuality'
+
+it('releases GPU listeners without rebaking the cached raster', () => {
+  const inputs = { cvtMesh: null, cellIdMap: null, elevation: Float32Array.of(1, 0), width: 2, height: 1,
+    seaLevel: 0, elevMinM: -1, elevMaxM: 1, waterDepthFactor: 1, flipHorizontal: false }
+  const layers = getLayerTextures(inputs, new Set())
+  const released = vi.fn()
+  const textures = [layers.terrainThematic, layers.coastlines, layers.temperature]
+  for (const texture of textures) texture.addEventListener('dispose', released)
+  releaseLayerUploads()
+  expect(released).toHaveBeenCalledTimes(textures.length)
+  for (const texture of textures) texture.removeEventListener('dispose', released)
+  expect(cachedLayers(inputs, new Set())?.terrainThematic).toBe(layers.terrainThematic)
+})
 
 it('keeps one-pixel coastlines available to a smaller climate render target', () => {
   const { coastlines } = getLayerTextures({

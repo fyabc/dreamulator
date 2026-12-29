@@ -9,6 +9,11 @@ describe('help navigation', () => {
     const i18n = createInstance()
     await i18n.init({ lng, fallbackLng: false, resources: { [lng]: { help } } })
     const chapters = helpChapters(key => i18n.t(key))
+    const stellar = chapters.find(c => c.id === 'stellar-viewer')
+    expect(stellar?.entries.map(entry => entry.id)).toEqual(
+      ['parameters', 'structure', 'properties', 'orbits', 'controls', 'textures', 'habitable-zone', 'details']
+        .map(slug => 'stellar-viewer-' + slug),
+    )
     const packs = chapters.find(c => c.id === 'packs')
     expect(packs?.entries.find(e => e.id === 'packs-refinement')?.title).toBe(help.section.packs.entries[1].title)
     expect(packs?.entries.find(e => e.id === 'packs-export')?.title).toBe(help.section.packs.entries[2].title)

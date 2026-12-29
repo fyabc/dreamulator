@@ -12,19 +12,26 @@ interface Props {
   children: ReactNode
   /** Optional custom message shown to the user. */
   message?: string
+  /** Route changes clear the failure without remounting healthy workspaces. */
+  route?: string
 }
 
 interface State {
   hasError: boolean
+  route?: string
 }
 
 export default class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props)
-    this.state = { hasError: false }
+    this.state = { hasError: false, route: props.route }
   }
 
-  static getDerivedStateFromError(): State {
+  static getDerivedStateFromProps(props: Props, state: State) {
+    return props.route !== state.route ? { hasError: false, route: props.route } : null
+  }
+
+  static getDerivedStateFromError() {
     return { hasError: true }
   }
 
@@ -33,6 +40,9 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   handleRetry = () => {
+    // React.lazy caches rejected imports. Reload the document to obtain
+    // the current deployment's chunk URLs, only after an explicit click.
+    if (this.props.route) return window.location.reload()
     this.setState({ hasError: false })
   }
 
@@ -40,16 +50,16 @@ export default class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="flex items-center justify-center h-full min-h-[300px]">
-          <div className="glass-panel p-6 text-center max-w-sm">
-            <p className="text-red-400 font-semibold mb-2">{i18n.t('error.renderError')}</p>
+          <div role="alert" className="glass-panel p-6 text-center max-w-sm">
+            <p className="text-red-400 font-semibold mb-2">{i18n.t(this.props.route ? 'error.pageFailed' : 'error.renderError')}</p>
             <p className="text-gray-400 text-sm mb-4">
-              {this.props.message ?? i18n.t('error.fallbackMessage')}
+              {this.props.message ?? i18n.t(this.props.route ? 'error.pageRecovery' : 'error.fallbackMessage')}
             </p>
             <button
               onClick={this.handleRetry}
               className="px-4 py-2 text-sm rounded bg-space-surface text-gray-300 hover:text-neon-cyan border border-space-border hover:border-neon-cyan/30 transition-colors"
             >
-              {i18n.t('action.retry')}
+              {i18n.t(this.props.route ? 'error.reloadPage' : 'action.retry')}
             </button>
           </div>
         </div>

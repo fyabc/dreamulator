@@ -123,7 +123,7 @@ Python 的 `WorldCreateRequest` 和浏览器的 `worldCreation.ts` 共同读取 
 
 本机新建页从 `GET /api/templates` 读取清单。静态导出将同一清单、世界配置和各层输入写入 `starter-templates.json`。模板变更后需要重新导出。浏览器使用与页面所示清单同批的输入生成带 SHA-256 校验的本地快照。两种站点都在构建时生成地图。
 
-静态站可以从世界列表恢复浏览器数据包和旧版创建快照。浏览器数据包中的 `creation.tar.gz` 可用 `dreamulator snapshot restore` 恢复到本机。模板和高度图项目都可以在「世界概览」运行正式构建。
+静态站可以从世界列表恢复浏览器数据包和独立创建快照。本机的 `dreamulator snapshot restore` 可直接读取浏览器自建世界的 `.tar` 备份。命令校验外层清单，将内层 `creation.tar.gz` 交给快照恢复流程，核对世界 ID 和配置后发布到新目录。浏览器构建、试算与区域资料由网页恢复。模板和高度图项目都可以在「世界概览」运行正式构建。
 
 ### 浏览器存储不可用时
 

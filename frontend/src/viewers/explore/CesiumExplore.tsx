@@ -218,6 +218,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [navigationView, setNavigationView] = useState<NavigationView | null>(null)
   const [failure, setFailure] = useState('')
+  const [interrupted, setInterrupted] = useState(false)
+  const resumePose = useRef<ReturnType<ExploreCameraController['snapshot']> | null>(null)
   const [hud, setHud] = useState<ExploreHudData | null>(null)
   const [grid, setGrid] = useState(debug)
   const [zoomOutProgress, setZoomOutProgress] = useState(0)
@@ -321,8 +323,13 @@ export default function CesiumExplore(props: CesiumExploreProps) {
 
   useEffect(() => {
     const container = containerRef.current
-    const entry = entryRef.current
-    if (waitingForCity || !clientKey || !container || !meta || !exchange.data || !mesh.data || !cellIdMap) return
+    if (interrupted || waitingForCity || !clientKey || !container || !meta || !exchange.data || !mesh.data || !cellIdMap) return
+    const resume = resumePose.current
+    const entry = resume ? {
+      ...entryRef.current, walk: false, fitCity: false, cityLanding: false,
+      lat: CesiumMath.toDegrees(resume.position.latitude), lon: CesiumMath.toDegrees(resume.position.longitude),
+      heightKm: resume.position.height / 1000,
+    } : entryRef.current
     let cancelled = false
     let viewer: Viewer | null = null
     const cleanupExtras: Array<() => void> = []
@@ -410,6 +417,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // Unloaded imagery tiles show the deep-ocean tone, not Cesium's default blue.
       globe.baseColor = Color.fromCssColorString('#091836')
       viewer = new Viewer(container, {
+        showRenderLoopErrors: false,
         ellipsoid,
         globe,
         mapProjection: new GeographicProjection(ellipsoid),
@@ -441,6 +449,23 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       viewer.imageryLayers.addImageryProvider(makeImageryProvider(client, scheme, counters, grid, filming))
       appliedGridRef.current = grid
       const scene = viewer.scene
+      let acceptingInput = false
+      const interrupt = () => {
+        if (cancelled) return
+        if (acceptingInput && cameraControllerRef.current) {
+          resumePose.current = cameraControllerRef.current.snapshot()
+        }
+        setInterrupted(true)
+      }
+      // A render error can precede the DOM event. Stop and dispose the
+      // entire viewer through effect cleanup, including its input handlers.
+      const surface = viewer.canvas
+      surface.addEventListener('webglcontextlost', interrupt)
+      cleanupExtras.push(() => surface.removeEventListener('webglcontextlost', interrupt))
+      cleanupExtras.push(scene.renderError.addEventListener((_scene, error) => {
+        console.error('[Explorer]', error)
+        interrupt()
+      }))
       scene.globe.enableLighting = false
       const hasAir = scatteringMix(entry.pressureAtm) > 0.02
       globe.showGroundAtmosphere = hasAir
@@ -546,9 +571,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // Missing city data must not drop a walker below a plateau, even for
       // older street links that specified an absolute height near zero.
       const minimum = !street && (entry.cityLanding || entry.fitCity) ? warmupGroundM + 800 : 20
-      const entryHeightM = pose ? warmupGroundM + pose.aboveGround : Math.max(minimum, entry.heightKm * 1000)
+      const entryHeightM = resume ? resume.position.height
+        : pose ? warmupGroundM + pose.aboveGround : Math.max(minimum, entry.heightKm * 1000)
       const entryDestination = Cartesian3.fromDegrees(entryLon, entryLat, entryHeightM, ellipsoid)
-      const entryOrientation = {
+      const entryOrientation = resume?.orientation ?? {
         heading: street ? cityWalkHeading(street) : 0,
         pitch: street ? CesiumMath.toRadians(-2) : entryHeightM >= 2_000_000 ? -Math.PI / 2 : -depression,
         roll: 0,
@@ -1841,6 +1867,9 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               shaderWarmup = 'done'
               globe.loadingDescendantLimit = defaultLimit
               if (street) viewer!.canvas.style.opacity = ''
+              if (resume) cameraController.restore(resume)
+              resumePose.current = null
+              acceptingInput = true
               setNavigationView({ viewer: viewer!, controller: cameraController })
             }
           }
@@ -2133,7 +2162,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       clientRef.current = null
       // The shared worker stays alive across route mounts (see sharedExploreClient).
     }
-  }, [meta, exchange.data, mesh.data, cellIdMap, clientKey, waitingForCity, world, planet, branch, radiusKm, tier, sources])
+  }, [meta, exchange.data, mesh.data, cellIdMap, clientKey, interrupted, waitingForCity, world, planet, branch, radiusKm, tier, sources])
 
   // Repository tile jumps move the camera through the regime controller, which
   // re-anchors pivot/orientation for whichever regime owns the view afterwards.
@@ -2202,7 +2231,18 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           <ExploreTouchControls controller={navigationView.controller} mode={props.inputMode} />}
       </>}
       <CrossScaleZoomHint label={t('viewer.transitionToStellar')} progress={zoomOutProgress} />
-      {status === 'error' || mesh.isError || exchange.isError ? (
+      {interrupted ? (
+        <div role="alert" className="absolute inset-0 z-[470] grid place-items-center overflow-auto bg-space-bg p-4">
+          <div className="glass-panel max-w-sm space-y-3 p-5 text-center">
+            <h2 className="font-semibold">{t('explore.graphicsLost')}</h2>
+            <p className="text-sm text-space-muted">{t('explore.graphicsHint')}</p>
+            <button className="atlas-tool-button" onClick={() => {
+              setStatus('loading')
+              setInterrupted(false)
+            }}>{t('explore.reopenScene')}</button>
+          </div>
+        </div>
+      ) : status === 'error' || mesh.isError || exchange.isError ? (
         <p role="alert" className="absolute left-3 top-3 z-[460] rounded border border-space-border bg-space-panel/90 px-2 py-1 text-xs text-gray-300">
           {t('explore.loadFailed')}: {failure || mesh.error?.message || exchange.error?.message}
         </p>

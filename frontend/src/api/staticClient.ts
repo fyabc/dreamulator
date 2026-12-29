@@ -308,20 +308,19 @@ async function fetchBranchAwareBlob(
   rootPath: string,
   signal?: AbortSignal,
 ): Promise<Blob | null> {
+  const read = async (path: string) => {
+    const response = await fetch(`${DATA_BASE}${path}`, { ...FETCH_INIT, signal })
+    // Only absent assets can inherit the parent world's file. A transient
+    // failure must never substitute a different branch's climate or terrain.
+    if (response.status === 404 || (response.ok && response.headers.get('content-type')?.includes('text/html'))) return null
+    if (!response.ok) throw new Error(`Static data unavailable: ${path} (HTTP ${response.status})`)
+    return response.blob()
+  }
   if (branch && !(await branchFileIsShared(name, branch, branchPath))) {
-    try {
-      return await fetchStaticBlob(`/worlds/${name}/branches/${branch}${branchPath}`, signal)
-    } catch {
-      signal?.throwIfAborted()
-      // Fall through to root
-    }
+    const data = await read(`/worlds/${name}/branches/${branch}${branchPath}`)
+    if (data !== null) return data
   }
-  try {
-    return await fetchStaticBlob(`/worlds/${name}${rootPath}`, signal)
-  } catch {
-    signal?.throwIfAborted()
-    return null
-  }
+  return read(`/worlds/${name}${rootPath}`)
 }
 
 /** Fetch the canonical mesh for a published planet or branch. */
@@ -864,7 +863,7 @@ export const staticApi = {
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
       return file ? settlementDocument(JSON.parse(await file.text())) : null
     }
-    return settlementDocument(await fetchBranchAwareJson<SettlementDocument | null>(name, branch, '/settlements.json', '/settlements.json'))
+    return settlementDocument(await fetchBranchAwareJson<SettlementDocument | null>(name, branch, '/settlements.json', '/settlements.json', 'throw'))
   },
   getCities: async (name: string, branch?: string | null): Promise<CityCatalog> => {
     const project = await browserProject(name)
@@ -988,6 +987,7 @@ export const staticApi = {
       branch,
       '/maps/maps.json',
       '/maps/maps.json',
+      'throw',
     )
     return result ?? []
   },
@@ -1007,6 +1007,7 @@ export const staticApi = {
       branch,
       `/maps/${planetId}/meta.json`,
       `/maps/${planetId}/meta.json`,
+      'throw',
     )
     if (result === null) throw new Error(`No static map metadata for ${planetId}`)
     return result

@@ -510,7 +510,7 @@ export function helpChapters(t: TFunc): HelpChapter[] {
     },
     chapter('map-time', 'mapTime', ['months', 'lighting', 'resolution']),
     chapter('region-selection', 'regionSelection', ['extent', 'move', 'inspect']),
-    chapter('stellar-viewer', 'stellarViewer', ['controls', 'textures', 'habitable-zone', 'details']),
+    chapter('stellar-viewer', 'stellarViewer', ['parameters', 'structure', 'properties', 'orbits', 'controls', 'textures', 'habitable-zone', 'details']),
     chapter('globe-viewer', 'globeViewer', ['controls', 'layers', 'metrics']),
     chapter('explore-controls', 'exploreControls', ['camera', 'settlements', 'entry', 'shortcuts', 'debug']),
     chapter('sky-viewer', 'skyViewer', ['overview', 'orientation', 'time', 'events', 'culture']),

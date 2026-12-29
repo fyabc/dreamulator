@@ -227,7 +227,7 @@
     },
     "sunToggle": {
       "action": "Lighting toggle",
-      "description": "2D/3D left panel: turn day/night lighting on/off (off by default). GPU-driven on both 2D and 3D. Settings synced via URL (?sun=&season=&night=) and shareable across 2D↔3D."
+      "description": "2D/3D left panel: turn day/night lighting on/off (off by default). GPU-driven on both 2D and 3D. Settings synced via URL (?sun=&season=&night=) and shareable across 2D↔3D. Long dashes mark the tropics and short dashes mark the polar circles. Their latitudes follow the axial tilt and remain visible with lighting off."
     },
     "hoverCell": {
       "action": "Hover a cell",
@@ -316,7 +316,7 @@
         "action": "Inspect and refine a region",
         "description": "Use Region refinement on the flat map or globe. Choose Move to selection to centre the view, then View region. Inspect the original elevation or use the local options to refine terrain or extract rivers and lakes."
       },
-      "backup": "Choose Preview project in Worlds to inspect a browser backup or, where supported, a folder containing world.yaml without importing it. Preview reads the window index and checks individual selections. Full check verifies every window. On the static site, save a new or existing world to an empty folder during creation or in World data. Restore from folder in Worlds creates an independent copy without syncing local changes. If folder access is unavailable, download a world backup in World data and import it in another browser. Restore a full local snapshot with the CLI and back up local browser additions separately."
+      "backup": "Choose Preview project in Worlds to inspect a browser backup or, where supported, a folder containing world.yaml without importing it. Preview reads the window index and checks individual selections. Full check verifies every window. On the static site, save a new or existing world to an empty folder during creation or in World data. Restore from folder in Worlds creates an independent copy without syncing local changes. In World data, download the .tar backup. Import it in another browser to keep your results. For worlds created from a template or heightmap, the local command dreamulator snapshot restore reads this file directly. It restores settings and source files. Rebuild the map locally and keep the original backup for browser results, trials and regional data. Restore a full local snapshot with the CLI and back up local browser additions separately."
     },
     "static": {
       "intro": "Explore published worlds, create and build a browser world (astronomy, terrain, climate, ecology, and civilization), or save your own regional elevation in this browser.",
@@ -412,15 +412,15 @@
       "entries": [
         {
           "title": "Time & monthly",
-          "content": "Use Annual and Monthly at the top of the inspector to change which data the map shows. When the selected layer has monthly data, the chart shows a mean for each month. Select a bar to display that month without running the model again. Layers without monthly data do not show a chart. On narrow screens, open Cells and statistics to find these controls."
+          "content": "Use Annual and Monthly in the map toolbar. Select a bar in the metrics panel to change months without rerunning the model. If the download fails, use Reload data to retry the same month. Layers without monthly values show the full period."
         },
         {
           "title": "Day/night lighting",
-          "content": "The Lighting controls in the left panel set the time of day and the season. The time of day sets the subsolar longitude, and the season sets the subsolar latitude. Neither changes the selected data month. Lighting and month settings carry across the map and globe."
+          "content": "Lighting in the left panel changes the subsolar longitude and latitude independently of the selected month. Lighting and month selections persist between flat and globe views."
         },
         {
           "title": "Model grid and downscaling",
-          "content": "At the top of the layer panel, Model grid shows the original grid results. Downscaled interpolates supported continuous fields such as temperature, precipitation, and pressure. When imported fine terrain and precipitation data are available, it also adjusts the temperature for elevation differences. This changes only the map display, not the simulation or overlays. The inspector and chart continue to use model-grid data."
+          "content": "In the map toolbar, Model grid shows the original grid values. Smooth 4K interpolates continuous fields such as temperature and precipitation. Temperature uses an elevation correction when available. These display settings leave model results unchanged."
         }
       ]
     },

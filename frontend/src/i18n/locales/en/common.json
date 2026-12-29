@@ -79,6 +79,9 @@
     "noWorld": "No world selected"
   },
   "error": {
+    "pageFailed": "Page unavailable",
+    "pageRecovery": "The connection may have failed or the site may have been updated. Use the sidebar to leave, or check your connection and reload. Reloading stops running tasks. Check unsaved edits first.",
+    "reloadPage": "Reload page",
     "renderError": "Render error",
     "fallbackMessage": "This component failed to render. Please try refreshing the page."
   },

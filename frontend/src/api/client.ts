@@ -803,9 +803,14 @@ const readApi = {
     const query = branch ? `?branch=${encodeURIComponent(branch)}` : ''
     mark('monthly-fetch-start')
     return fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planetId)}/climate-monthly${query}`)
-      .then((r) => r.arrayBuffer())
+      .then(r => {
+        if (r.status === 404) return null
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.arrayBuffer()
+      })
       .then((buf) => {
         mark('monthly-fetch-end')
+        if (buf === null) return null
         mark('monthly-decode-start')
         try {
           return decodeMonthlyClimate(buf)
@@ -813,7 +818,6 @@ const readApi = {
           mark('monthly-decode-end')
         }
       })
-      .catch(() => null)
   },
 
   getYearlyClimate: (

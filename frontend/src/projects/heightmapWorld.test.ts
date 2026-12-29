@@ -357,9 +357,11 @@ describe('heightmap world snapshots', () => {
       const snapshot = await writeBrowserParameters(await exportHeightmapWorld(world), {
         planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 22 }, revision: '1',
       }, { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } })
-      const file = join(root, 'world.tar.gz')
+      const file = join(root, 'world-data.tar')
       const dataDir = join(root, 'worlds')
-      await writeFile(file, new Uint8Array(await snapshot.arrayBuffer()))
+      const backup = await exportWorldData({ id: world.id, name: world.title, updatedAt: 0, layers: [],
+        creationSnapshot: snapshot })
+      await writeFile(file, new Uint8Array(await backup.arrayBuffer()))
       const cli = (...args: string[]) => spawnSync('uv', ['run', 'dreamulator', ...args, '--data-dir', dataDir],
         { cwd: new URL('../../..', import.meta.url), encoding: 'utf8', timeout: 90_000, env: { ...process.env, OPENBLAS_NUM_THREADS: '2' } })
       const restored = cli('snapshot', 'restore', file)

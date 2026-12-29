@@ -35,7 +35,7 @@ import type { ScalarTexture } from './useMonthlyClimate'
 import type { OverlayName } from './layerBakes'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
-import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, makeTexture, cachedLayers, warmClimate, type LayerTextures } from './layerBakes'
+import { DEFAULT_WATER_DEPTH_FACTOR, prepareBase, makeTexture, cachedLayers, warmClimate, releaseLayerUploads, type LayerTextures } from './layerBakes'
 import { epsSmoothWidth, epsSmoothHeight } from './epsElevation'
 import { epsOnlyLayers } from './epsScalarLayers'
 import { sitingGLSL, sitingUniforms, waterTexture } from './sitingWater'
@@ -347,6 +347,12 @@ export default function useGPUTerrain({
   hillshade = false,
   reliefRaster = null,
 }: UseGPUTerrainOptions): GPUTerrainResult {
+  useEffect(() => () => {
+    releaseLayerUploads()
+    _emptyTex?.dispose()
+  }, [])
+  useEffect(() => () => baseImage?.dispose(), [baseImage])
+
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
   const needed = useMemo(() => neededOverlays(layers), [layers])
   const inputs = useMemo(() => {

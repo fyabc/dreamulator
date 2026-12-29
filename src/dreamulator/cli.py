@@ -97,21 +97,32 @@ def snapshot_export(
 
 @snapshot_app.command("restore")
 def snapshot_restore(
-    archive: Path = typer.Argument(help="Dreamulator snapshot archive"),
+    archive: Path = typer.Argument(help="Local snapshot (.tar.gz) or browser world backup (.tar)"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
-    """Verify and restore a snapshot into a new world directory without building."""
+    """Restore a local snapshot or browser creation inputs without building or overwriting."""
+    import zlib
+
     from yaml import YAMLError
 
+    from dreamulator.browser_backup import restore_browser_backup
     from dreamulator.world_snapshot import restore_snapshot
 
     _set_data_dir(data_dir)
     try:
-        destination = restore_snapshot(archive, WorldManager().worlds_dir)
-    except (OSError, ValueError, YAMLError) as error:
+        with archive.open("rb") as stream:
+            native = stream.read(2) == b"\x1f\x8b"
+        restore = restore_snapshot if native else restore_browser_backup
+        destination = restore(archive, WorldManager().worlds_dir)
+    except (OSError, ValueError, YAMLError, zlib.error) as error:
         typer.echo(f"Snapshot restore failed: {error}", err=True)
         raise typer.Exit(code=1) from error
-    typer.echo(f"Snapshot restored to {destination}")
+    if native:
+        typer.echo(f"Snapshot restored to {destination}")
+    else:
+        typer.echo(f"Browser world creation inputs restored to {destination}")
+        typer.echo("Keep the original backup for browser results, trials and regional data.")
+        typer.echo(f'dreamulator build {destination.name} --data-dir "{destination.parent}"')
 
 
 @guard_app.command("check")
