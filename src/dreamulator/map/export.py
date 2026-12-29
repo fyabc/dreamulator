@@ -18,8 +18,16 @@ from typing import TYPE_CHECKING, Any, Union
 import numpy as np
 from PIL import Image
 
+from .grid_columns import IndexRows, cell_column
 from .layout import LAYOUT_VERSION, PlanetLayout
-from .mesh_columns import MESH_FORMAT, pack_mesh, unpack_mesh
+from .mesh_columns import (
+    MESH_FORMAT,
+    MeshColumns,
+    SharedAdjacency,
+    column_mesh,
+    pack_mesh,
+    unpack_mesh,
+)
 from .palettes import ColorStop, hex_to_rgb, sequential_color
 from .pipeline_types import TerrainPipelineConfig, make_equirect_grid
 
@@ -52,8 +60,7 @@ def build_export_tree(mesh: SurfaceGrid) -> cKDTree:
     """
     from scipy.spatial import cKDTree
 
-    cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells])
-    return cKDTree(cell_xyz)
+    return cKDTree(mesh.cell_xyz)
 
 
 def export_cell_index_grid(
@@ -385,7 +392,6 @@ def render_plate_motion_layer(
     true bearing despite the equirectangular east-west compression.
     """
     import colorsys
-    import math
 
     from PIL import Image, ImageDraw
 
@@ -580,21 +586,46 @@ DYNAMIC_CELL_FIELDS: dict[str, str] = {
 _MESH_GZIP_LEVEL = 1
 
 
+def _normalize_cell_column(name: str, values: list[Any]) -> list[Any]:
+    """Apply the original JSON precision and field validation to a single column."""
+    from types import GenericAlias
+
+    from pydantic import TypeAdapter
+
+    from .models import VoronoiCell
+
+    field = VoronoiCell.model_fields[name]
+    if field.default is None and values.count(None) == len(values):
+        return values
+    if not field.is_required() and field.default is not None and None in values:
+        values = [
+            field.get_default(call_default_factory=True) if value is None else value
+            for value in values
+        ]
+    adapter: TypeAdapter[list[Any]] = TypeAdapter(GenericAlias(list, field.rebuild_annotation()))
+    return adapter.validate_json(_truncate_float_precision(adapter.dump_json(values)))
+
+
 def _normalize_build_mesh(mesh: CVTMesh) -> CVTMesh:
-    """Use the established discretization at the first layer handoff."""
+    """Keep the original model independent and hand off normalized, packed cells."""
     from pydantic import TypeAdapter
 
     from .models import CVTMesh
 
     adapter = TypeAdapter(CVTMesh)
-    normalized = adapter.validate_json(
-        _truncate_float_precision(adapter.dump_json(mesh, exclude_none=True))
+    shared = len(mesh.adjacency) == len(mesh.cells) and all(
+        mesh.adjacency.get(str(cell.id)) == cell.neighbors for cell in mesh.cells
     )
-    # Missing boundary distance in the serialized grid is null, whereas the
-    # in-memory model defaults to infinity before the boundary step runs.
-    for cell in normalized.cells:
-        if cell.distance_to_boundary_km == math.inf:
-            cell.distance_to_boundary_km = None
+    excluded = {"cells", "adjacency"} if shared else {"cells"}
+    normalized = adapter.validate_json(
+        _truncate_float_precision(adapter.dump_json(mesh, exclude=excluded, exclude_none=True))
+    )
+    normalized.cells = MeshColumns.from_cells(mesh.cells, _normalize_cell_column)
+    normalized.regions = IndexRows.from_rows(normalized.regions)
+    normalized.vertices = np.asarray(normalized.vertices, dtype="<f8").reshape(-1, 3)
+    normalized.vertices.setflags(write=False)
+    if shared:
+        normalized.adjacency = SharedAdjacency(normalized.cells)
     return normalized
 
 
@@ -713,7 +744,10 @@ def load_cvt_mesh(path: Path) -> dict[str, Any]:
 
     meshes = _BUILD_MESHES.get()
     if meshes is not None and path in meshes:
-        payload: dict[str, Any] = sanitize_nonfinite(meshes[path].model_dump(mode="json"))
+        model = meshes[path]
+        if isinstance(model.cells, MeshColumns):
+            return unpack_mesh(pack_mesh(model))
+        payload: dict[str, Any] = sanitize_nonfinite(model.model_dump(mode="json"))
         return payload
     return decode_mesh_bytes(path.read_bytes())
 
@@ -750,18 +784,23 @@ def read_cvt_mesh_cell_count(path: Path) -> int | None:
     return None
 
 
-def load_cvt_mesh_model(path: Path, *, reset_dynamic: bool = False) -> CVTMesh:
+def load_cvt_mesh_model(
+    path: Path, *, reset_dynamic: bool = False, columnar: bool = False
+) -> CVTMesh:
     """Load a validated mesh. Trials start with model defaults for derived fields."""
     from .models import CVTMesh
 
     meshes = _BUILD_MESHES.get()
     if meshes is not None and path in meshes:
+        model = meshes[path]
         if not reset_dynamic:
-            return meshes[path]
-        payload = meshes[path].model_dump()
+            return model
+        payload = pack_mesh(model) if isinstance(model.cells, MeshColumns) else model.model_dump()
     else:
         payload = decode_mesh_payload(path.read_bytes())
     if payload.get("format") == MESH_FORMAT:
+        if meshes is not None or columnar:
+            return column_mesh(payload, DYNAMIC_CELL_FIELDS if reset_dynamic else ())
         if reset_dynamic:
             # Drop whole columns before expanding rows. Pydantic supplies fresh defaults.
             for name in DYNAMIC_CELL_FIELDS:
@@ -976,8 +1015,8 @@ def write_engine_climate_yearly(
     if t_monthly is None or p_monthly is None:
         return
 
-    is_land = np.array([c.water_class == "land" for c in mesh.cells])
-    elevation_m = np.array([float(c.elevation) for c in mesh.cells])
+    is_land = cell_column(mesh.cells, "water_class", object) == "land"
+    elevation_m = cell_column(mesh.cells, "elevation")
     et_monthly = potential_evapotranspiration_hamon_monthly(t_monthly, REFERENCE_MONTH_DAYS)
     arrays = yearly_cell_arrays(
         t_monthly,
@@ -1098,7 +1137,7 @@ def _export_climate_diagnostic_rasters(
     indices = export_cell_index_grid(mesh, width, height)
 
     # 1. Temperature raster
-    temp_grid = np.array([cell.temperature_C for cell in mesh.cells], dtype=float)[indices]
+    temp_grid = cell_column(mesh.cells, "temperature_C")[indices]
     t_min, t_max = _nice_range(
         float(np.nanmin(temp_grid)), float(np.nanmax(temp_grid)), -40.0, 50.0
     )
@@ -1106,7 +1145,7 @@ def _export_climate_diagnostic_rasters(
     logger.info("  Exported temperature.png [%.0f, %.0f] °C", t_min, t_max)
 
     # 2. Precipitation raster
-    precip_grid = np.array([cell.precipitation_mm for cell in mesh.cells], dtype=float)[indices]
+    precip_grid = cell_column(mesh.cells, "precipitation_mm")[indices]
     p_min, p_max = _nice_range(
         float(np.nanmin(precip_grid)), float(np.nanmax(precip_grid)), 0.0, 6000.0
     )
@@ -1146,10 +1185,11 @@ def export_climate_layers(
     )
 
     # 3. Köppen classification vector data (per cell)
-    koppen_by_cell = {}
-    for c in mesh.cells:
-        if c.koppen_class is not None:
-            koppen_by_cell[str(c.id)] = c.koppen_class
+    ids = cell_column(mesh.cells, "id", int).tolist()
+    classes = cell_column(mesh.cells, "koppen_class", object)
+    koppen_by_cell = {
+        str(key): code for key, code in zip(ids, classes, strict=True) if code is not None
+    }
 
     # Aggregate Köppen class counts for climate summary
     from collections import Counter
@@ -1312,7 +1352,6 @@ def _nice_range(
     Returns:
         (nice_min, nice_max) rounded to the nearest 10.
     """
-    import math
 
     rmin = math.floor(min(data_min, fallback_min) / 10.0) * 10.0
     rmax = math.ceil(max(data_max, fallback_max) / 10.0) * 10.0

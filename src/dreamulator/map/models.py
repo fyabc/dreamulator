@@ -8,11 +8,20 @@ from enum import StrEnum
 from typing import Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, InstanceOf, TypeAdapter, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    InstanceOf,
+    TypeAdapter,
+    field_serializer,
+    model_validator,
+)
 
 from dreamulator.result_contract import result_metadata
 
-from .grid_columns import GridColumns
+from .grid_columns import CellColumns, GridColumns, IndexRows
+from .mesh_columns import MeshColumns, SharedAdjacency
 
 # ---------------------------------------------------------------------------
 # JSON safety
@@ -706,19 +715,19 @@ class SurfaceGrid(BaseModel):
     seed: int = Field(description="RNG seed used for generation")
     num_cells: int = Field(gt=0, description="Number of cells in the mesh")
 
-    cells: list[VoronoiCell] | InstanceOf[GridColumns] = Field(default_factory=list)
+    cells: list[VoronoiCell] | InstanceOf[CellColumns] = Field(default_factory=list)
     land_mean_elevation_m: list[float | None] | None = Field(
         default=None,
         description="Land-only area-mean elevation in cell order, when the source provides it",
     )
-    adjacency: dict[str, list[int]] = Field(
+    adjacency: InstanceOf[SharedAdjacency] | dict[str, list[int]] = Field(
         default_factory=dict,
         description="Cell adjacency graph (cell_id as string → neighbor IDs)",
     )
 
     # SphericalVoronoi vertex data for polygon rendering
     vertices: list[list[float]] | np.ndarray = Field(default_factory=list)
-    regions: list[list[int]] | np.ndarray = Field(default_factory=list)
+    regions: list[list[int]] | np.ndarray | InstanceOf[IndexRows] = Field(default_factory=list)
 
     # ---- lazily cached coordinate arrays (set via property) ----
     _xyz: np.ndarray | None = None
@@ -730,6 +739,8 @@ class SurfaceGrid(BaseModel):
         """(n, 3) array of cell positions on the unit sphere, computed once."""
         if isinstance(self.cells, GridColumns):
             return self.cells.xyz
+        if isinstance(self.cells, MeshColumns):
+            return np.column_stack([self.cells.column(axis) for axis in ("x", "y", "z")])
         if self._xyz is None:
             self._xyz = np.array([[c.x, c.y, c.z] for c in self.cells], dtype=np.float64)
         return self._xyz
@@ -737,7 +748,7 @@ class SurfaceGrid(BaseModel):
     @property
     def cell_lon(self) -> np.ndarray:
         """(n,) array of cell longitudes in degrees."""
-        if isinstance(self.cells, GridColumns):
+        if isinstance(self.cells, CellColumns):
             return self.cells.column("lon")
         if self._lon is None:
             self._lon = np.array([c.lon for c in self.cells], dtype=np.float64)
@@ -746,7 +757,7 @@ class SurfaceGrid(BaseModel):
     @property
     def cell_lat(self) -> np.ndarray:
         """(n,) array of cell latitudes in degrees."""
-        if isinstance(self.cells, GridColumns):
+        if isinstance(self.cells, CellColumns):
             return self.cells.column("lat")
         if self._lat is None:
             self._lat = np.array([c.lat for c in self.cells], dtype=np.float64)
@@ -756,16 +767,38 @@ class SurfaceGrid(BaseModel):
 class CVTMesh(SurfaceGrid):
     """Centroidal Voronoi grid for downstream simulation and map exchange."""
 
-    cells: list[VoronoiCell] = Field(default_factory=list, description="All Voronoi cells")
-    vertices: list[list[float]] = Field(
+    cells: list[VoronoiCell] | InstanceOf[MeshColumns] = Field(
+        default_factory=list, description="All Voronoi cells"
+    )
+    vertices: InstanceOf[np.ndarray] | list[list[float]] = Field(
         default_factory=list, description="Voronoi vertices as [x, y, z] on unit sphere"
     )
-    regions: list[list[int]] = Field(
+    regions: InstanceOf[IndexRows] | list[list[int]] = Field(
         default_factory=list,
         description="Per-cell vertex indices (cell i → vertices[regions[i][j]])",
     )
     jitter_sigma: float = Field(default=0.3, description="Jitter applied to initial lattice")
     lloyd_iterations: int = Field(default=8, description="Number of Lloyd relaxation iterations")
+
+    @field_serializer("cells")
+    def _serialize_cells(self, cells: list[VoronoiCell] | MeshColumns) -> list[VoronoiCell]:
+        return cells.records() if isinstance(cells, MeshColumns) else cells
+
+    @field_serializer("regions")
+    def _serialize_regions(self, rows: list[list[int]] | IndexRows) -> list[list[int]]:
+        if isinstance(rows, IndexRows):
+            return [rows.read(index) for index in range(len(rows))]
+        return rows
+
+    @field_serializer("vertices")
+    def _serialize_vertices(self, vertices: list[list[float]] | np.ndarray) -> list[list[float]]:
+        return vertices.tolist() if isinstance(vertices, np.ndarray) else vertices
+
+    @field_serializer("adjacency")
+    def _serialize_adjacency(
+        self, adjacency: dict[str, list[int]] | SharedAdjacency
+    ) -> dict[str, list[int]]:
+        return adjacency.materialize() if isinstance(adjacency, SharedAdjacency) else adjacency
 
 
 class CubeWorkGrid(SurfaceGrid):

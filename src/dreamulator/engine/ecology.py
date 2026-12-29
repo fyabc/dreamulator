@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -27,6 +29,7 @@ from dreamulator.engine.physical_inputs import (
     resolve_stellar_forcing,
 )
 from dreamulator.map.biogeography import partition_biogeographic_provinces
+from dreamulator.map.grid_columns import cell_column, set_cell_column
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.layers import Layer
 
@@ -87,8 +90,8 @@ class EcologyEngine(BaseEngine):
 
         # ---- 2. Verify climate data present ----
         n_cells = mesh.num_cells
-        cells_with_temp = sum(1 for c in mesh.cells if c.temperature_C is not None)
-        cells_with_precip = sum(1 for c in mesh.cells if c.precipitation_mm is not None)
+        cells_with_temp = np.count_nonzero(~np.isnan(cell_column(mesh.cells, "temperature_C")))
+        cells_with_precip = np.count_nonzero(~np.isnan(cell_column(mesh.cells, "precipitation_mm")))
         if cells_with_temp == 0 or cells_with_precip == 0:
             return EngineResult(
                 engine_name=self.name,
@@ -151,8 +154,9 @@ class EcologyEngine(BaseEngine):
         self.report_step("biosphere", n_cells, n_cells)
         self.report_step("provinces")
         province_ids, province_meta = partition_biogeographic_provinces(mesh)
-        for cell, pid in zip(mesh.cells, province_ids, strict=True):
-            cell.biogeographic_province = pid
+        set_cell_column(
+            mesh.cells, "biogeographic_province", np.asarray(province_ids, dtype=object)
+        )
 
         # ---- 6. Write ecology data back to source mesh ----
         self.report_step("save_ecology")

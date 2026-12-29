@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from dreamulator.map.coast_distance import mesh_radius_km
+from dreamulator.map.grid_columns import IndexRows, cell_column
 from dreamulator.map.node_runtime import node_ts_runtime
 from dreamulator.map.water_bodies import resolve_land_mask
 
@@ -76,13 +77,16 @@ def _rings(
     # Orient all rings consistently and rotate each to its lowest vertex.
     # Do this on contiguous buffers rather than allocating per-polygon arrays.
     v = _unit(np.asarray(mesh.vertices, dtype=np.float64))
-    sizes = np.fromiter(map(len, mesh.regions), dtype=np.int32)
+    regions = (
+        mesh.regions.compact()
+        if isinstance(mesh.regions, IndexRows)
+        else IndexRows.from_rows(mesh.regions)
+    )
+    off = regions.offsets.astype(np.int32, copy=False)
+    sizes = np.diff(off)
     if len(sizes) != mesh.num_cells or np.any(sizes < 3):
         raise ValueError("Incomplete civilization mesh")
-    off = np.r_[0, sizes.cumsum()].astype(np.int32)
-    idx = np.fromiter(
-        (i for ring in mesh.regions for i in ring), dtype=np.int32, count=int(off[-1])
-    )
+    idx = regions.indices
     parent = np.repeat(np.arange(len(sizes), dtype=np.int32), sizes)
     seq = np.arange(len(idx), dtype=np.int32)
     nxt = np.roll(idx, -1)
@@ -221,12 +225,12 @@ def prepare(
     if np.any(capacity >= 2**32):
         raise ValueError("Per-cell population exceeds the civilization grid range")
     cells = mesh.cells
-    ids = np.array([c.id for c in cells])
-    lon, lat = np.deg2rad([(c.lon, c.lat) for c in cells]).T
+    ids = cell_column(cells, "id", int)
+    lon, lat = np.deg2rad(mesh.cell_lon), np.deg2rad(mesh.cell_lat)
     centers = np.column_stack([np.cos(lon) * np.cos(lat), np.sin(lat), np.cos(lat) * np.sin(lon)])
-    lake = np.array([bool(c.is_lake) for c in cells])
+    lake = cell_column(cells, "is_lake", bool)
     land = resolve_land_mask(cells) & ~lake
-    height = np.array([c.elevation for c in cells])
+    height = cell_column(cells, "elevation")
     vert, off, idx, twin, parent = _rings(mesh, centers)
     use = land | lake
     use[parent[twin[land[parent]]]] = True
@@ -242,7 +246,7 @@ def prepare(
     # Preserve the parent area budget. Round to the output precision
     # before converting to float32 so sub-resolution CVT noise cannot move
     # a value across a binary rounding boundary on a different runtime.
-    area = np.array([c.area_km2 for c in cells])
+    area = cell_column(cells, "area_km2")
     fields = [
         (ids[use], "u4"),
         (centers[use], "f4"),

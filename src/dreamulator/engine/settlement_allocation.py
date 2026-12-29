@@ -18,6 +18,7 @@ from dreamulator.engine.settlement_names import assign_names
 from dreamulator.engine.water_evidence import WaterEvidence, mesh_water_evidence
 from dreamulator.entity_ids import settlement_id_for_site
 from dreamulator.map.coast_distance import mesh_radius_km
+from dreamulator.map.grid_columns import cell_column, cell_edges
 from dreamulator.map.query import lonlat_to_xyz, mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.civilization import SettlementType
@@ -87,11 +88,12 @@ def _primary_function(functions: list[SettlementFunction]) -> SettlementFunction
 def _cell_vectors(mesh: CVTMesh) -> list[tuple[float, float, float]]:
     """Unit vectors from stored xyz when valid, otherwise from lon/lat."""
     vectors: list[tuple[float, float, float]] = []
-    for cell in mesh.cells:
-        norm = math.sqrt(cell.x * cell.x + cell.y * cell.y + cell.z * cell.z)
+    for index, (coord_x, coord_y, coord_z) in enumerate(mesh.cell_xyz.tolist()):
+        norm = math.sqrt(coord_x * coord_x + coord_y * coord_y + coord_z * coord_z)
         if norm > 0.5 and math.isfinite(norm):
-            vectors.append((cell.x / norm, cell.y / norm, cell.z / norm))
+            vectors.append((coord_x / norm, coord_y / norm, coord_z / norm))
         else:
+            cell = mesh.cells[index]
             vectors.append(lonlat_to_xyz(cell.lon, cell.lat))
     return vectors
 
@@ -113,8 +115,8 @@ def _land_graph(
 ) -> tuple[list[list[int]], list[list[float]], float]:
     """Adjacency and edge lengths restricted to passable land cells."""
     adj = adjacency if adjacency is not None else mesh_adjacency(mesh)[0]
-    land_adj: list[list[int]] = [[] for _ in mesh.cells]
-    land_edge: list[list[float]] = [[] for _ in mesh.cells]
+    land_adj: list[list[int]] = [[] for _ in range(len(mesh.cells))]
+    land_edge: list[list[float]] = [[] for _ in range(len(mesh.cells))]
     total = 0.0
     count = 0
     for index in range(mesh.num_cells):
@@ -137,8 +139,9 @@ def naming_graph_for_document(
     mesh: CVTMesh, document: SettlementDocument
 ) -> tuple[list[list[int]], list[list[float]]] | None:
     """Only project missing names when the saved sites still match this land mesh."""
-    indices = {cell.id: i for i, cell in enumerate(mesh.cells)}
-    passable = resolve_land_mask(mesh.cells) & ~np.asarray([bool(c.is_lake) for c in mesh.cells])
+    ids = cell_column(mesh.cells, "id", int).tolist()
+    indices = {cell_id: index for index, cell_id in enumerate(ids)}
+    passable = resolve_land_mask(mesh.cells) & ~cell_column(mesh.cells, "is_lake", bool)
     for site in document.settlements:
         i = indices.get(site.cell_id)
         if i is None or not passable[i]:
@@ -158,7 +161,7 @@ def mesh_inputs_sha256(mesh: CVTMesh) -> str:
     def add_array(values: np.ndarray) -> None:
         digest.update(np.ascontiguousarray(values).tobytes())
 
-    add_array(np.asarray([cell.id for cell in cells], dtype="<i8"))
+    add_array(cell_column(cells, "id", int).astype("<i8", copy=False))
     for field_name in (
         "lon",
         "lat",
@@ -171,25 +174,20 @@ def mesh_inputs_sha256(mesh: CVTMesh) -> str:
         "precipitation_mm",
         "npp_gc_m2_yr",
     ):
-        values = []
-        for cell in cells:
-            value = getattr(cell, field_name)
-            values.append(float("nan") if value is None else float(value))
-        add_array(np.asarray(values, dtype="<f8"))
-    add_array(
-        np.asarray([1 if cell.water_class == "land" else 0 for cell in cells], dtype=np.uint8)
-    )
-    add_array(np.asarray([1 if cell.is_lake else 0 for cell in cells], dtype=np.uint8))
+        add_array(cell_column(cells, field_name).astype("<f8", copy=False))
+    add_array(np.asarray(cell_column(cells, "water_class", object) == "land", dtype=np.uint8))
+    add_array(cell_column(cells, "is_lake", bool).astype(np.uint8))
+    fertility = cell_column(cells, "soil_fertility", object)
+    biomes = cell_column(cells, "biome", object)
     digest.update(
-        "\x1f".join(f"{cell.soil_fertility or ''}|{cell.biome or ''}" for cell in cells).encode(
-            "utf-8"
-        )
+        "\x1f".join(
+            f"{soil or ''}|{biome or ''}" for soil, biome in zip(fertility, biomes, strict=True)
+        ).encode("utf-8")
     )
-    flat_neighbors: list[int] = []
-    for cell in cells:
-        flat_neighbors.extend(int(neighbor) for neighbor in cell.neighbors)
-        flat_neighbors.append(-1)
-    add_array(np.asarray(flat_neighbors, dtype="<i8"))
+    origins, targets = cell_edges(cells)
+    flat_neighbors = np.full(len(targets) + len(cells), -1, dtype="<i8")
+    flat_neighbors[origins + np.arange(len(targets))] = targets
+    add_array(flat_neighbors)
     return digest.hexdigest()
 
 
@@ -208,18 +206,14 @@ def compute_cell_capacity(mesh: CVTMesh, config: SettlementConfig) -> np.ndarray
     is_land = resolve_land_mask(cells)
     f_arable = config.calibration.f_arable
     arable_pp = config.calibration.arable_per_person_ha
-    for index, cell in enumerate(cells):
-        if not is_land[index] or cell.is_lake:
-            continue
-        score = cell.agriculture_score
-        if score is None or not math.isfinite(score) or score <= 0.0:
-            continue
-        area = cell.area_km2
-        if not math.isfinite(area) or area <= 0.0:
-            continue
-        raw = area * (min(float(score), 100.0) / 100.0) * f_arable * 100.0 / arable_pp
-        if raw > 0.0:
-            capacities[index] = int(math.floor(raw + 0.5))
+    score = cell_column(cells, "agriculture_score")
+    area = cell_column(cells, "area_km2")
+    valid = is_land & ~cell_column(cells, "is_lake", bool)
+    valid &= np.isfinite(score) & (score > 0) & np.isfinite(area) & (area > 0)
+    raw = area[valid] * (np.minimum(score[valid], 100.0) / 100.0) * f_arable * 100.0 / arable_pp
+    if np.any(raw >= 2**63):
+        raise OverflowError("Cell capacity exceeds the signed 64-bit range")
+    capacities[valid] = np.floor(raw + 0.5).astype(np.int64)
     return capacities
 
 
@@ -610,7 +604,7 @@ def build_settlement_document(
     cells = mesh.cells
     adjacency, _ = mesh_adjacency(mesh)
     is_land = resolve_land_mask(cells)
-    is_lake = np.asarray([bool(cell.is_lake) for cell in cells], dtype=bool)
+    is_lake = cell_column(cells, "is_lake", bool)
     passable = is_land & ~is_lake
     capacity = compute_cell_capacity(mesh, cfg)
     evidence = mesh_water_evidence(mesh, cfg, adjacency=adjacency)
@@ -631,7 +625,7 @@ def build_settlement_document(
     grid = None
     spatial = None
     nodes: dict[str, int] = {}
-    if mesh.regions and mesh.vertices and np.any(passable):
+    if len(mesh.regions) and len(mesh.vertices) and np.any(passable):
         spatial = prepare(mesh, planet_id, maps, capacity, cfg.grid_level)
         orders = []
         for order in cfg.center_place.orders:
@@ -856,7 +850,7 @@ def validate_settlement_document(
     cells = mesh.cells
     adjacency, id_to_index = mesh_adjacency(mesh)
     is_land = resolve_land_mask(cells)
-    is_lake = np.asarray([bool(cell.is_lake) for cell in cells], dtype=bool)
+    is_lake = cell_column(cells, "is_lake", bool)
     passable = is_land & ~is_lake
     capacity = compute_cell_capacity(mesh, cfg)
     evidence = mesh_water_evidence(mesh, cfg, adjacency=adjacency)

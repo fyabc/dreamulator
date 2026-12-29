@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from dreamulator.map.grid_columns import cell_column
+from dreamulator.map.query import mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
 
 if TYPE_CHECKING:
@@ -53,21 +55,16 @@ def partition_biogeographic_provinces(
     n = mesh.num_cells
     cells = mesh.cells
 
-    id_to_index = {c.id: i for i, c in enumerate(cells)}
+    biomes = cell_column(cells, "biome", object)
     # Authoritative water split (water_class, connectivity fallback) minus
     # lake surfaces: a lake is a basin *inside* a landmass, so excluding it
     # does not break realm connectivity — the surrounding land stays one
     # connected realm, and lake cells get no province (like the ocean).
     is_land_mask = resolve_land_mask(cells)
-    is_land = [bool(is_land_mask[i]) and not cells[i].is_lake for i in range(n)]
+    is_land = (is_land_mask & ~cell_column(cells, "is_lake", bool)).tolist()
 
     # ---- adjacency (id → index, keep only in-range) ----
-    adj: list[list[int]] = [[] for _ in range(n)]
-    for i, c in enumerate(cells):
-        for nid in c.neighbors:
-            j = id_to_index.get(nid)
-            if j is not None:
-                adj[i].append(j)
+    adj, _ = mesh_adjacency(mesh)
 
     # ---- realm = connected land components ----
     realm = [-1] * n
@@ -89,18 +86,13 @@ def partition_biogeographic_provinces(
     n_prov = 0
     for i in range(n):
         if is_land[i] and prov[i] == -1:
-            biome = cells[i].biome
+            biome = biomes[i]
             prov[i] = n_prov
             stack = [i]
             while stack:
                 u = stack.pop()
                 for v in adj[u]:
-                    if (
-                        is_land[v]
-                        and prov[v] == -1
-                        and realm[v] == realm[i]
-                        and cells[v].biome == biome
-                    ):
+                    if is_land[v] and prov[v] == -1 and realm[v] == realm[i] and biomes[v] == biome:
                         prov[v] = n_prov
                         stack.append(v)
             n_prov += 1
@@ -201,7 +193,7 @@ def partition_biogeographic_provinces(
         # Representative biome = most common biome across the province's cells.
         biome_counts: dict[str, int] = {}
         for u in prov_cells[p]:
-            b = cells[u].biome
+            b = biomes[u]
             if b is not None:
                 biome_counts[b] = biome_counts.get(b, 0) + 1
         rep_biome = max(biome_counts, key=lambda b: biome_counts[b]) if biome_counts else "unknown"

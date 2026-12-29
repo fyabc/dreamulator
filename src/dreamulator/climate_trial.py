@@ -303,7 +303,7 @@ def compute_trial(
     publish()
     with source.mesh_path.open("rb") as stream:
         mesh_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
-    mesh = load_cvt_mesh_model(source.mesh_path, reset_dynamic=True)
+    mesh = load_cvt_mesh_model(source.mesh_path, reset_dynamic=True, columnar=True)
     progress.cells = mesh.num_cells
     if trial_mesh_bytes(max(mesh.num_cells, len(mesh.cells))) > budget:
         raise TrialUnavailableError("memory_budget")

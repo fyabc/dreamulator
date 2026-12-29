@@ -18,6 +18,7 @@ import logging
 import shutil
 import subprocess
 import time
+from collections import Counter
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,7 @@ from dreamulator.engine.physical_inputs import (
     stellar_epoch_mean_anomaly_deg,
 )
 from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, local_gcm_pin
+from dreamulator.map.grid_columns import cell_column
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.models.branch import BranchMetadata, ClimateSource
 from dreamulator.models.layers import Layer
@@ -354,11 +356,8 @@ class ClimateEngine(BaseEngine):
         self._write_yaml("climate_summary.yaml", summary)
 
         n_cells = mesh.num_cells
-        n_land = sum(1 for c in mesh.cells if c.elevation >= 0.0)
-        koppen_counts: dict[str, int] = {}
-        for c in mesh.cells:
-            if c.koppen_class:
-                koppen_counts[c.koppen_class] = koppen_counts.get(c.koppen_class, 0) + 1
+        n_land = np.count_nonzero(cell_column(mesh.cells, "elevation") >= 0.0)
+        koppen_counts = dict(Counter(filter(None, cell_column(mesh.cells, "koppen_class", object))))
 
         logger.info(
             "Climate engine complete: %d cells, %d land, %d Köppen classes",
@@ -928,18 +927,9 @@ def climate_summary(
         Dict suitable for YAML serialization.
     """
     cells = mesh.cells
-    len(cells)
-
-    # Extract arrays
-    elev = np.array([c.elevation for c in cells], dtype=np.float64)
-    temp = np.array(
-        [(c.temperature_C if c.temperature_C is not None else np.nan) for c in cells],
-        dtype=np.float64,
-    )
-    precip = np.array(
-        [(c.precipitation_mm if c.precipitation_mm is not None else np.nan) for c in cells],
-        dtype=np.float64,
-    )
+    elev = cell_column(cells, "elevation")
+    temp = cell_column(cells, "temperature_C")
+    precip = cell_column(cells, "precipitation_mm")
 
     land_mask = elev >= 0.0
     ocean_mask = ~land_mask
@@ -947,20 +937,8 @@ def climate_summary(
     # Seasonal temperature range (hottest − coldest month) — the statistic the
     # harness interrogation cites (e.g. "季节温差中位数 ~0.8°C" for a 9°-obliquity
     # / 67-day-year world). See harness.md §5.2.
-    hot = np.array(
-        [
-            (c.temperature_hottest_month_C if c.temperature_hottest_month_C is not None else np.nan)
-            for c in cells
-        ],
-        dtype=np.float64,
-    )
-    cold = np.array(
-        [
-            (c.temperature_coldest_month_C if c.temperature_coldest_month_C is not None else np.nan)
-            for c in cells
-        ],
-        dtype=np.float64,
-    )
+    hot = cell_column(cells, "temperature_hottest_month_C")
+    cold = cell_column(cells, "temperature_coldest_month_C")
     seasonal_range = hot - cold
     land_range = seasonal_range[land_mask]
     land_range = land_range[~np.isnan(land_range)]
@@ -996,10 +974,8 @@ def climate_summary(
         }
 
     # Köppen class distribution
-    from collections import Counter
-
     koppen_counts = Counter(
-        c.koppen_class for c in cells if c.koppen_class and c.koppen_class != "Ocean"
+        code for code in cell_column(cells, "koppen_class", object) if code and code != "Ocean"
     )
 
     return {

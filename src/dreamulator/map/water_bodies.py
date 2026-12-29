@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .grid_columns import cell_column
+from .grid_columns import cell_column, neighbor_reader
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -271,7 +271,7 @@ def compute_land_mask(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) ->
     return land
 
 
-def resolve_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.ndarray:
+def resolve_land_mask(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) -> np.ndarray:
     """Authoritative land mask for downstream engines (ecology / civilization).
 
     ``water_class`` is the authoritative land/ocean split (written by the
@@ -294,14 +294,14 @@ def resolve_land_mask(cells: list[VoronoiCell], sea_level_m: float = 0.0) -> np.
         Boolean land mask, shape (N,).  True = land (incl. small lakes and
         dry below-sea-level basins), False = ocean (incl. large inland seas).
     """
-    is_land = np.array([c.water_class == "land" for c in cells], dtype=bool)
+    is_land = np.asarray(cell_column(cells, "water_class", object) == "land", dtype=bool)
     if not is_land.any():
         is_land = compute_land_mask(cells, sea_level_m)
     return is_land
 
 
 def graph_distance_to_coast(
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     is_land: np.ndarray,
     *,
     radius_km: float = 6371.0,
@@ -333,6 +333,8 @@ def graph_distance_to_coast(
     dist = [float("inf")] * n
     val = [float("nan")] * n if ocean_value is not None else None
     visited = [False] * n
+    neighbors = neighbor_reader(cells)
+    coord_x, coord_y, coord_z = (cell_column(cells, field).tolist() for field in ("x", "y", "z"))
 
     # Seed: all ocean cells at distance 0
     heap: list[tuple[float, int]] = []
@@ -348,13 +350,11 @@ def graph_distance_to_coast(
         if visited[i]:
             continue
         visited[i] = True
-        ci = cells[i]
-        for j in ci.neighbors:
+        for j in neighbors(i):
             if j < 0 or j >= n or visited[j]:
                 continue
             # Great-circle distance between cell centres (unit sphere)
-            cj = cells[j]
-            dot = ci.x * cj.x + ci.y * cj.y + ci.z * cj.z
+            dot = coord_x[i] * coord_x[j] + coord_y[i] * coord_y[j] + coord_z[i] * coord_z[j]
             dot = max(-1.0, min(1.0, dot))
             edge_km = radius_km * math.acos(dot)
             nd = d + edge_km

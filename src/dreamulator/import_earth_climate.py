@@ -55,6 +55,8 @@ from .earth_cache import BECK_TIF, SODA_CURRENTS_NC, beck_raster, work_dir
 from .map.koppen_product import OBSERVED_KOPPEN_FILE, has_observed_koppen
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dreamulator.map.models import CVTMesh, VoronoiCell
 
 
@@ -364,7 +366,7 @@ _MIN_BASIN_CELLS = 20
 
 
 def _compute_ocean_currents(
-    cells: list[VoronoiCell], wind_east: np.ndarray, wind_north: np.ndarray
+    cells: Sequence[VoronoiCell], wind_east: np.ndarray, wind_north: np.ndarray
 ) -> None:
     """Write per-cell surface currents from the engine's Stommel gyre solver.
 
@@ -501,7 +503,7 @@ def _sample_monthly_nan_tolerant(
 
 
 def _apply_observed_currents(
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     lats: np.ndarray,
     lons: np.ndarray,
     u_clim: np.ndarray,

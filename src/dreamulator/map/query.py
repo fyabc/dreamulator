@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
+from dreamulator.map.grid_columns import cell_column, neighbor_reader
 from dreamulator.query_registry import query
 
 if TYPE_CHECKING:
@@ -29,10 +30,12 @@ def mesh_adjacency(mesh: CVTMesh) -> tuple[list[list[int]], dict[int, int]]:
     ``VoronoiCell.neighbors`` stores cell ids; engines work on list indices.
     Unknown ids are dropped, matching the existing seed-discovery helper.
     """
-    id_to_index = {cell.id: index for index, cell in enumerate(mesh.cells)}
-    adjacency: list[list[int]] = [[] for _ in mesh.cells]
-    for index, cell in enumerate(mesh.cells):
-        for neighbor_id in cell.neighbors:
+    ids = cell_column(mesh.cells, "id", int).tolist()
+    id_to_index = {cell_id: index for index, cell_id in enumerate(ids)}
+    adjacency: list[list[int]] = [[] for _ in ids]
+    neighbors = neighbor_reader(mesh.cells)
+    for index in range(len(ids)):
+        for neighbor_id in neighbors(index):
             neighbor_index = id_to_index.get(neighbor_id)
             if neighbor_index is not None:
                 adjacency[index].append(neighbor_index)

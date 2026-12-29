@@ -19,6 +19,7 @@ from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, war
 from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
 from .export import build_export_tree
+from .grid_columns import cell_column, set_cell_column
 from .node_runtime import node_ts_runtime
 from .water_bodies import graph_distance_to_coast, resolve_land_mask
 
@@ -102,8 +103,8 @@ def _monthly_mesh_fields(
     """Map monthly means to CVT footprints and start the exported year at spring equinox."""
     areas = np.asarray(footprints.sum(axis=1)).ravel()
     empty = areas == 0
-    lat = np.array([cell.lat for cell in mesh.cells])
-    lon = np.array([cell.lon for cell in mesh.cells])
+    lat = mesh.cell_lat
+    lon = mesh.cell_lon
     rows = np.minimum(_ROWS - 1, ((90 - lat) * _ROWS / 180).astype(int))
     columns = (((lon + 180) % 360) * _COLUMNS / 360).astype(int)
     nearest = rows * _COLUMNS + columns
@@ -142,7 +143,7 @@ def solve_fast_climate(
         raise ValueError("Quick climate requires a nonempty terrain mesh")
     start = time.perf_counter()
     is_land = resolve_land_mask(mesh.cells, config.sea_level_offset_m)
-    height_km = np.array([cell.elevation for cell in mesh.cells]) / 1000
+    height_km = cell_column(mesh.cells, "elevation") / 1000
     above_sea_km = np.maximum(height_km - config.sea_level_offset_m / 1000, 0)
     footprints = _footprints(mesh)
     area = np.asarray(footprints.sum(axis=0)).ravel()
@@ -329,13 +330,9 @@ def _write_mesh_fields(
         ("ocean_current_north_m_s", np.where(is_land, 0, on.mean(axis=1))),
         ("sst_anomaly_c", np.where(is_land, 0, ocean_anomaly)),
     ):
-        for cell, number in zip(mesh.cells, value.tolist(), strict=True):
-            setattr(cell, key, number)
-    coast_values = coast.astype(object)
-    coast_values[~np.isfinite(coast)] = None
-    for cell, code, distance in zip(mesh.cells, codes, coast_values.tolist(), strict=True):
-        cell.koppen_class = str(code)
-        cell.distance_to_coast_km = distance
+        set_cell_column(mesh.cells, key, value)
+    set_cell_column(mesh.cells, "koppen_class", np.asarray(codes, dtype=str))
+    set_cell_column(mesh.cells, "distance_to_coast_km", np.where(np.isfinite(coast), coast, np.nan))
     for key, field in (
         ("_t_monthly_c", t),
         ("_p_monthly_mm", p),

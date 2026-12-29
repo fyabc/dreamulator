@@ -48,6 +48,8 @@ import numpy as np
 from dreamulator.earth_cache import earth_cache
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dreamulator.map.models import CVTMesh
 
 # A parsed plate outline: ``{"name": str, "rings": [[(lon, lat), ...], ...]}``.
@@ -455,7 +457,7 @@ def euler_pole_from_latlon_rate(
 
 
 def build_tectonic_plates(
-    mesh_cells: list[Any],
+    mesh_cells: Sequence[Any],
     plate_id: np.ndarray,
     plates: dict[str, PlateEntry],
     poles: dict[str, Pole],

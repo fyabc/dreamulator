@@ -59,6 +59,7 @@ from dreamulator.engine.sky_culture import (
     validate_cultures,
 )
 from dreamulator.io.loader import load_yaml_model
+from dreamulator.map.grid_columns import cell_column, neighbor_reader
 from dreamulator.map.manager import MapManager
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.water_bodies import resolve_land_mask
@@ -85,14 +86,15 @@ def _compute_near_freshwater(mesh: CVTMesh, is_land: np.ndarray, is_lake: np.nda
     signal at all; a large inland sea (``water_class == "ocean"``) already
     reads as coastal, and the bonus simply adds the freshwater signal on top.
     """
-    id_to_index = {c.id: i for i, c in enumerate(mesh.cells)}
+    ids = cell_column(mesh.cells, "id", int).tolist()
+    id_to_index = {cell_id: index for index, cell_id in enumerate(ids)}
     near = np.zeros(mesh.num_cells, dtype=bool)
-    for i, cell in enumerate(mesh.cells):
-        if is_lake[i]:
-            for nid in cell.neighbors:
-                j = id_to_index.get(nid)
-                if j is not None and is_land[j] and not is_lake[j]:
-                    near[j] = True
+    neighbors = neighbor_reader(mesh.cells)
+    for index in np.flatnonzero(is_lake):
+        for neighbor in neighbors(int(index)):
+            position = id_to_index.get(neighbor)
+            if position is not None and is_land[position] and not is_lake[position]:
+                near[position] = True
     return near
 
 
@@ -296,10 +298,14 @@ class CivilizationEngine(BaseEngine):
 
         # ---- 2. Verify climate data present ----
         n_cells = mesh.num_cells
-        cells_with_temp = sum(1 for c in mesh.cells if c.temperature_C is not None)
-        cells_with_precip = sum(1 for c in mesh.cells if c.precipitation_mm is not None)
-        cells_with_t_hot = sum(1 for c in mesh.cells if c.temperature_hottest_month_C is not None)
-        cells_with_dist = sum(1 for c in mesh.cells if c.distance_to_coast_km is not None)
+        cells_with_temp = np.count_nonzero(~np.isnan(cell_column(mesh.cells, "temperature_C")))
+        cells_with_precip = np.count_nonzero(~np.isnan(cell_column(mesh.cells, "precipitation_mm")))
+        cells_with_t_hot = np.count_nonzero(
+            ~np.isnan(cell_column(mesh.cells, "temperature_hottest_month_C"))
+        )
+        cells_with_dist = np.count_nonzero(
+            ~np.isnan(cell_column(mesh.cells, "distance_to_coast_km"))
+        )
         if not (cells_with_temp and cells_with_precip and cells_with_t_hot and cells_with_dist):
             return EngineResult(
                 engine_name=self.name,
@@ -342,7 +348,7 @@ class CivilizationEngine(BaseEngine):
         # settlement, no agriculture (their shores get the freshwater bonus
         # below, but the lake cell itself is uninhabitable).
         is_land_arr = resolve_land_mask(mesh.cells)
-        is_lake_arr = np.array([c.is_lake for c in mesh.cells], dtype=bool)
+        is_lake_arr = cell_column(mesh.cells, "is_lake", bool)
         near_freshwater = _compute_near_freshwater(mesh, is_land_arr, is_lake_arr)
         for i, cell in enumerate(mesh.cells):
             if self.on_step and i and i % 1024 == 0:

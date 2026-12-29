@@ -24,7 +24,11 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import gmres
 
+from .grid_columns import cell_column, cell_edges
+
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from dreamulator.map.models import VoronoiCell
 
 # ---------------------------------------------------------------------------
@@ -62,44 +66,31 @@ UPWELLING_ANOMALY_C: float = -3.0  # cold anomaly cap (°C) at upwelling sites
 # ===================================================================
 
 
-def _extract_nodes_xyz(cells: list[VoronoiCell]) -> np.ndarray:
+def _extract_nodes_xyz(cells: Sequence[VoronoiCell]) -> np.ndarray:
     """Cell-centre positions on unit sphere, shape (N, 3)."""
-    n = len(cells)
-    xyz = np.zeros((n, 3), dtype=np.float64)
-    for i in range(n):
-        c = cells[i]
-        xyz[i, 0] = c.x
-        xyz[i, 1] = c.y
-        xyz[i, 2] = c.z
-    return xyz
+    return np.column_stack([cell_column(cells, axis) for axis in ("x", "y", "z")])
 
 
-def _extract_areas_km2(cells: list[VoronoiCell]) -> np.ndarray:
+def _extract_areas_km2(cells: Sequence[VoronoiCell]) -> np.ndarray:
     """Cell areas in km², shape (N,)."""
-    return np.array([c.area_km2 for c in cells], dtype=np.float64)
+    return cell_column(cells, "area_km2")
 
 
-def _extract_lat_rad(cells: list[VoronoiCell]) -> np.ndarray:
+def _extract_lat_rad(cells: Sequence[VoronoiCell]) -> np.ndarray:
     """Cell-centre latitudes in radians, shape (N,)."""
-    return np.radians(np.array([c.lat for c in cells], dtype=np.float64))
+    return np.asarray(np.radians(cell_column(cells, "lat")))
 
 
-def _build_directed_edge_table(cells: list[VoronoiCell]) -> tuple[np.ndarray, np.ndarray]:
+def _build_directed_edge_table(cells: Sequence[VoronoiCell]) -> tuple[np.ndarray, np.ndarray]:
     """Flat (src, dst) arrays for every directed edge in the CVT adjacency graph.
 
     Returns:
         src: int64 array of source cell ids.
         dst: int64 array of destination cell ids.
     """
-    n = len(cells)
-    _src: list[int] = []
-    _dst: list[int] = []
-    for i in range(n):
-        for j in cells[i].neighbors:
-            if 0 <= j < n:
-                _src.append(i)
-                _dst.append(j)
-    return np.asarray(_src, dtype=np.int64), np.asarray(_dst, dtype=np.int64)
+    sources, targets = cell_edges(cells)
+    valid = (targets >= 0) & (targets < len(cells))
+    return sources[valid], targets[valid].astype(np.int64, copy=False)
 
 
 # ===================================================================
@@ -337,7 +328,7 @@ def compute_divergence(
 
 
 def detect_ocean_basins(
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     sea_level_m: float = 0.0,
 ) -> tuple[np.ndarray, list[np.ndarray]]:
     """Partition ocean cells into connected basins via BFS.
@@ -399,7 +390,7 @@ def _global_to_local(basin_cells: np.ndarray, n_global: int) -> np.ndarray:
 def assemble_graph_laplacian(
     basin_cells: np.ndarray,
     areas_m2: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
 ) -> sparse.csr_matrix:
     """Uniform-weighted graph Laplacian on a single ocean basin.
 
@@ -447,7 +438,7 @@ def assemble_graph_laplacian(
 
 def assemble_east_gradient(
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     east: np.ndarray,
     radius_m: float = EARTH_RADIUS_M,
@@ -541,7 +532,7 @@ def assemble_east_gradient(
 
 def assemble_stommel_operator(
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     areas_km2: np.ndarray,
     beta: np.ndarray,
@@ -586,7 +577,7 @@ def apply_dirichlet_coastal(
     A: sparse.csr_matrix,
     rhs: np.ndarray,
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     sea_level_m: float = 0.0,
 ) -> tuple[sparse.csr_matrix, np.ndarray]:
     """Apply ψ=0 Dirichlet BC at coastal cells (ocean cells with land neighbours).
@@ -640,7 +631,7 @@ def apply_dirichlet_coastal(
 
 def solve_ocean_gyre(
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     areas_km2: np.ndarray,
     curl_z: np.ndarray,
@@ -758,7 +749,7 @@ def solve_ocean_gyre(
 
 def _is_coastal(
     gi: int,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     n_global: int,
     basin_id: np.ndarray,
 ) -> bool:
@@ -778,7 +769,7 @@ def _is_coastal(
 
 def compute_upwelling_index(
     wind: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     east: np.ndarray,
     north: np.ndarray,
@@ -905,7 +896,7 @@ def advect_sst_relaxation(
     sst_ref: np.ndarray,
     current_velocity: np.ndarray,
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     coastal_distance_km: np.ndarray | None = None,
     n_passes: int = DEFAULT_SST_PASSES,
@@ -1015,7 +1006,7 @@ def advect_sst_relaxation(
 def _trace_upstream(
     start_gi: int,
     vel_global: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     radius_m: float,
     max_dist_m: float,
@@ -1077,7 +1068,7 @@ def advect_sst_semilagrangian(
     sst_ref: np.ndarray,
     current_velocity: np.ndarray,
     basin_cells: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     radius_m: float,
     tau_days: float = DEFAULT_SST_TAU_DAYS,
@@ -1157,7 +1148,7 @@ def advect_temperature_anomaly(
     wind_unit: np.ndarray,
     wind_speed: np.ndarray,
     is_ocean: np.ndarray,
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     nodes_xyz: np.ndarray,
     radius_m: float,
     diffusivity: float = DEFAULT_TEMP_DIFFUSIVITY,
@@ -1240,7 +1231,7 @@ def advect_temperature_anomaly(
 
 
 def detect_straits(
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     basin_id: np.ndarray,
     sea_level_m: float = 0.0,
     max_width_km: float = 300.0,
@@ -1310,7 +1301,7 @@ def compute_strait_flux(
     straits: list[dict[str, Any]],
     psi_by_basin: dict[int, np.ndarray],
     basin_cells_list: list[np.ndarray],
-    cells: list[VoronoiCell],
+    cells: Sequence[VoronoiCell],
     sea_level_m: float = 0.0,
     c_d: float = 1.0,
     g_prime: float = 0.02,

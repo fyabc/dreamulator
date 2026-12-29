@@ -21,13 +21,15 @@ import numpy as np
 from .grid_columns import GridColumns, cell_column
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .models import SurfaceGrid
 
 
 def priority_flood_fill(
     elevation: np.ndarray,
     is_land: np.ndarray,
-    neighbors: list[list[int]] | np.ndarray,
+    neighbors: Sequence[list[int]] | np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Priority-flood depression fill (Barnes et al. 2014).
 

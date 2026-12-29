@@ -83,6 +83,10 @@ def test_trial_mesh_load_resets_only_dynamic_fields(tmp_path, legacy):
             field = VoronoiCell.model_fields[name]
             setattr(item, name, field.get_default(call_default_factory=True))
     assert reset == original
+    trial = load_cvt_mesh_model(path, reset_dynamic=True, columnar=True)
+    assert trial.model_dump() == reset.model_dump()
+    trial.cells[0].domesticable_tags.append("grain")
+    assert trial.cells[1].domesticable_tags == []
     assert load_cvt_mesh_model(path).cells[0].temperature_C == 29.0
 
 
@@ -93,6 +97,108 @@ def test_float_truncation_preserves_the_existing_mesh_encoding():
     assert _truncate_float_precision(b'["1.123456.234567","abc.234567"]') == (
         b'["1.1234.234567","abc.234567"]'
     )
+
+
+def test_initial_columns_match_whole_mesh_json_precision():
+    from pydantic import TypeAdapter
+
+    from dreamulator.map.export import _normalize_build_mesh
+    from dreamulator.map.mesh_columns import MeshColumns, pack_mesh
+
+    original = _tiny_mesh()
+    original.vertices = [[-0.000055, 1.2345678e-12, 0.12345678]]
+    original.regions = [[0], [], [0, 0]]
+    original.land_mean_elevation_m = [None, -1.01234567, 1.9876543e18]
+    original.jitter_sigma = 0.1234567
+    samples = [-0.000055, 1.123459e-15, -9.999999e21, -0.0, 10.99999, -10.99999, 5e-324, 0.0]
+    for index, cell in enumerate(original.cells):
+        cell.id = 100 - index
+        cell.neighbors = [100, 99][: index % 3]
+        cell.elevation = samples[index]
+        cell.plate_id = f"1.12345{index}.234567"
+        cell.domesticable_tags = ["a.123456", "2.123456"]
+        cell.habitable_coast = [None, False, True][index % 3]
+        cell.temperature_C = [None, float("inf"), float("nan"), -1.234567][index % 4]
+    original.cells[0].distance_to_boundary_km = None
+    original.cells[1].distance_to_boundary_km = float("-inf")
+    original.cells[2].distance_to_boundary_km = 9.97654321
+    original.adjacency = {str(cell.id): cell.neighbors for cell in original.cells}
+    adapter = TypeAdapter(CVTMesh)
+    source = adapter.dump_json(original, exclude_none=True)
+    reference = adapter.validate_json(_truncate_float_precision(source))
+    for cell in reference.cells:
+        if cell.distance_to_boundary_km == float("inf"):
+            cell.distance_to_boundary_km = None
+
+    normalized = _normalize_build_mesh(original)
+    assert isinstance(normalized.cells, MeshColumns)
+    assert pack_mesh(normalized) == pack_mesh(reference)
+    assert normalized.model_dump() == reference.model_dump()
+    assert normalized.model_dump_json(exclude_none=True) == reference.model_dump_json(
+        exclude_none=True
+    )
+    assert adapter.dump_json(original, exclude_none=True) == source
+    assert normalized.cells[0].id == 100
+    assert np.signbit(normalized.cells[0].elevation)
+
+
+def test_build_column_writes_are_isolated_and_survive_repacking(tmp_path):
+    from dreamulator.map.export import (
+        MESH_FILENAME,
+        load_cvt_mesh,
+        load_cvt_mesh_model,
+        reuse_build_meshes,
+        save_cvt_mesh,
+    )
+    from dreamulator.map.grid_columns import cell_column, set_cell_column
+    from dreamulator.map.mesh_columns import pack_mesh
+
+    path = tmp_path / MESH_FILENAME
+    original = _tiny_mesh()
+    with reuse_build_meshes():
+        save_cvt_mesh(path, original, normalize_initial=True)
+        model = load_cvt_mesh_model(path)
+        packed = pack_mesh(model)
+        elevation = cell_column(model.cells, "elevation")
+        assert not elevation.flags.writeable
+        assert np.shares_memory(elevation, np.frombuffer(packed["columns"]["elevation"]["data"]))
+        temperatures = np.linspace(-10.1234567, 8.7654321, len(model.cells))
+        set_cell_column(model.cells, "temperature_C", temperatures)
+        model.cells[0].temperature_C = None
+        model.cells[0].agricultural_core = False
+        model.cells[1].agricultural_core = True
+        model.cells[0].neighbors.append(1)
+        model.cells[0].domesticable_tags.append("grain")
+        model.cells[1].biome = "desert"
+        assert model.cells[1].domesticable_tags == []
+        assert original.cells[0].neighbors == []
+        assert original.cells[0].domesticable_tags == []
+        assert original.cells[1].temperature_C is None
+        model.adjacency["0"] = [1]
+        plain = load_cvt_mesh(path)
+        assert plain == model.model_dump(mode="json")
+        plain["adjacency"]["0"].append(2)
+        assert model.adjacency["0"] == [1]
+        assert (
+            pack_mesh(model)["columns"]["elevation"]["data"]
+            is packed["columns"]["elevation"]["data"]
+        )
+        trial = load_cvt_mesh_model(path, reset_dynamic=True)
+        assert trial.cells[1].temperature_C is None and trial.cells[0].domesticable_tags == []
+        assert model.cells[1].temperature_C == temperatures[1]
+        save_cvt_mesh(path, model)
+    assert load_cvt_mesh_model(path).model_dump() == model.model_dump()
+
+
+def test_build_column_handoff_validates_mutated_coordinates():
+    from pydantic import ValidationError
+
+    from dreamulator.map.export import _normalize_build_mesh
+
+    mesh = _tiny_mesh()
+    mesh.cells[0].lat = 100.0
+    with pytest.raises(ValidationError):
+        _normalize_build_mesh(mesh)
 
 
 def test_save_outputs_writes_self_contained_map_yaml(tmp_path):
@@ -192,6 +298,95 @@ class TestColumnarMesh:
         assert payload["format"] == MESH_FORMAT
         assert payload["adjacency"] is True
         assert load_cvt_mesh(path) == json.loads(mesh.model_dump_json())
+
+    def test_reopen_borrows_buffers_and_keeps_branch_edits_local(self, tmp_path):
+        from dreamulator.map.export import (
+            MESH_FILENAME,
+            decode_mesh_payload,
+            load_cvt_mesh_model,
+            reuse_build_meshes,
+            save_cvt_mesh,
+        )
+        from dreamulator.map.grid_columns import IndexRows, cell_edges
+        from dreamulator.map.mesh_columns import (
+            MeshColumns,
+            SharedAdjacency,
+            column_mesh,
+            pack_mesh,
+        )
+
+        source = self._tiny_mesh()
+        source.cells[0].id = 107
+        source.cells[1].neighbors = []
+        source.regions[0] = []
+        source.adjacency = {str(cell.id): cell.neighbors for cell in source.cells}
+        root = tmp_path / MESH_FILENAME
+        branch = tmp_path / "branch" / MESH_FILENAME
+        save_cvt_mesh(root, source)
+        raw = root.read_bytes()
+        payload = decode_mesh_payload(raw)
+        model = column_mesh(payload)
+        assert isinstance(model.cells, MeshColumns)
+        assert isinstance(model.regions, IndexRows)
+        assert isinstance(model.adjacency, SharedAdjacency)
+        assert not model.vertices.flags.writeable
+        assert np.shares_memory(model.vertices, np.frombuffer(payload["vertices"]))
+        origins, targets = cell_edges(model.cells)
+        assert targets.base is payload["neighbors"]["idx"]
+        expected = load_cvt_mesh_model(root)
+        np.testing.assert_array_equal((origins, targets), cell_edges(expected.cells))
+        assert pack_mesh(model)["regions"]["off"] is payload["regions"]["off"]
+        assert model.model_dump() == expected.model_dump()
+        with reuse_build_meshes():
+            reopened = load_cvt_mesh_model(root)
+            assert isinstance(reopened.cells, MeshColumns)
+            save_cvt_mesh(branch, reopened)
+            assert branch.read_bytes() == raw
+            reopened.cells[0].neighbors.append(99)
+            reopened.cells[1].neighbors.extend([107, 4])
+            reopened.cells[-1].neighbors.clear()
+            reopened.regions[-1].append(0)
+            reopened.cells[0].domesticable_tags.append("grain")
+            reopened.cells[1].temperature_C = -1.23456789
+            assert reopened.adjacency["107"] == [1, 2]
+            assert cell_edges(reopened.cells)[1][:5].tolist() == [1, 2, 99, 107, 4]
+            assert cell_edges(reopened.cells)[0][-1] == source.num_cells - 2
+            save_cvt_mesh(branch, reopened)
+        assert root.read_bytes() == raw
+        assert load_cvt_mesh_model(branch).model_dump() == reopened.model_dump()
+        assert load_cvt_mesh_model(branch, columnar=True).model_dump() == reopened.model_dump()
+
+    def test_reopen_validates_buffers_and_accepts_older_optional_fields(self):
+        from dreamulator.map.mesh_columns import column_mesh, pack_mesh, unpack_mesh
+
+        source = self._tiny_mesh()
+        payload = pack_mesh(source)
+        del payload["columns"]["soil_type"]
+        assert (
+            column_mesh(payload).model_dump()
+            == CVTMesh.model_validate(unpack_mesh(payload)).model_dump()
+        )
+        for field, key, data in (
+            ("lat", "data", np.full(source.num_cells, 91, dtype="<f8").tobytes()),
+            ("area_km2", "data", np.full(source.num_cells, -1, dtype="<f8").tobytes()),
+            ("temperature_C", "data", b""),
+            ("is_lake", "data", b"\x02" * source.num_cells),
+            ("habitable_coast", "data", b"\x03" * source.num_cells),
+            ("crust_type", "idx", b"\xff" * (4 * source.num_cells)),
+            ("biome", "idx", b"\x10" * (4 * source.num_cells)),
+            ("id", "t", "d"),
+        ):
+            payload = pack_mesh(source)
+            payload["columns"][field][key] = data
+            with pytest.raises(ValueError):
+                column_mesh(payload)
+        for name in ("neighbors", "regions"):
+            payload = pack_mesh(source)
+            offsets = np.frombuffer(payload[name]["off"], dtype="<u4").copy()
+            offsets[2] = 0
+            payload[name]["off"] = offsets.tobytes()
+            with pytest.raises(ValueError, match="offsets"):
+                column_mesh(payload)
 
     def test_deferred_mesh_packing_matches_disk_backed_build(self, tmp_path):
         from dreamulator.map.export import (

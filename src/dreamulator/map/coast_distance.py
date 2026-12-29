@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .grid_columns import cell_column
+
 if TYPE_CHECKING:
     from .models import SurfaceGrid
 
@@ -58,7 +60,7 @@ def coast_distance_km(mesh: SurfaceGrid, sea_level_m: float = 0.0) -> np.ndarray
 
 def mesh_radius_km(mesh: SurfaceGrid) -> float:
     """Estimate the sphere radius from cell areas (fallback 6371 km)."""
-    areas = np.asarray([cell.area_km2 for cell in mesh.cells], dtype=np.float64)
+    areas = cell_column(mesh.cells, "area_km2")
     total = float(np.nansum(areas))
     if total <= 0:
         return 6371.0

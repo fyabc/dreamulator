@@ -39,6 +39,7 @@ from .region_inputs import td_temperature_lapse_c_per_m
 from .td_core import recipe_constants
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from dreamulator.gcm.native_partition import NativePrecipitationField
@@ -663,7 +664,7 @@ def _save_precipitation_coverage(
     }
 
 
-def _cloud_column(cells: list[Any]) -> np.ndarray | None:
+def _cloud_column(cells: Sequence[Any]) -> np.ndarray | None:
     """Annual total cloud per cell, or None when the climate carries none (engine worlds)."""
     vals = [getattr(c, "cloud_total_frac", None) for c in cells]
     if all(v is None for v in vals):
