@@ -172,7 +172,7 @@ plates:
   # In quick mode, material fits curved plates and assembles continental fragments
   # before sampling the grid. Select cortial2019 for the original grid-based shapes.
   # Both algorithms accept geography.yaml. Evolving mode uses the grid-based solver.
-  plate_algorithm: cortial2019
+  plate_algorithm: material
   # Use null for the solver default (quick Material: 0.35, grid: 0.6) or raise toward 1 for closer outlines.
   # Lower it toward 0 to allow more seed-driven islands and shifts of the main landmasses.
   anchor_weight: null

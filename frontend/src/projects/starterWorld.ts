@@ -95,14 +95,14 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
   }
   if (settings.plate_algorithm && settings.plate_algorithm !== template.info?.plate_algorithm) {
     const section = template.info?.material_section
-    if (section == null || settings.plate_algorithm !== 'material') throw new Error('Unsupported plate algorithm')
+    if (section == null || !['material', 'cortial2019'].includes(settings.plate_algorithm)) throw new Error('Unsupported plate algorithm')
     const path = 'layers/geological/input/terrain_config.yaml'
     const original = template.inputs[path]
     const { isScalar, parseDocument } = await import('yaml')
     const doc = parseDocument(original)
     const key = section ? [section, 'plate_algorithm'] : ['plate_algorithm']
     const node = doc.getIn(key, true)
-    if (doc.errors.length || !isScalar(node) || !node.range || node.value !== 'cortial2019') {
+    if (doc.errors.length || !isScalar(node) || !node.range || node.value !== template.info?.plate_algorithm) {
       throw new Error('Template inputs do not match the catalog')
     }
     files.set(path, new Blob([original.slice(0, node.range[0]), settings.plate_algorithm, original.slice(node.range[1])],

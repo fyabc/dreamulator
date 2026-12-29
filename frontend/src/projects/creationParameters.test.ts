@@ -43,27 +43,28 @@ function planetTemplate() {
   return { path, source, template } as const
 }
 
-it('uses fast plates unless an available material variant is explicitly selected', async () => {
-  const { template } = planetTemplate()
-  const { info } = template
-  const terrain = 'layers/geological/input/terrain_config.yaml'
-  const config = 'plates:\n  plate_algorithm: cortial2019 # quick\n  num_plates: 80\n'
-  const earthlike = { ...template,
-    info: { ...info, plate_algorithm: 'cortial2019', material_section: 'plates' },
-    inputs: { ...template.inputs, [terrain]: config } }
-  const base = { id: 'coast', template: 'example', title: 'Coast', seed: 42 }
-  const stamp = new Date().toISOString()
-  const named = await readCreationSnapshot(await exportStarterWorld({ ...base, naming: 'syllabic' }, earthlike, stamp))
-  expect(await named.parse('layers/civilization/input/settlement_config.yaml')).toEqual({ naming: 'syllabic' })
-  const fast = await readCreationSnapshot(await exportStarterWorld(base, earthlike, stamp))
-  expect(await fast.files.get(terrain)?.text()).toBe(config)
-  const trial = await readCreationSnapshot(await exportStarterWorld(
-    { ...base, plate_algorithm: 'material' }, earthlike, stamp))
-  expect(await trial.files.get(terrain)?.text()).toBe(config.replace('cortial2019', 'material'))
-  expect(earthlike.inputs[terrain]).toBe(config)
-  await expect(exportStarterWorld({ ...base, plate_algorithm: 'material' },
-    { ...earthlike, info: { ...earthlike.info, material_section: undefined } }, stamp)).rejects.toThrow('Unsupported')
-})
+it.each([['material', 'cortial2019'], ['cortial2019', 'material']] as const)(
+  'preserves the %s template and supports a %s override', async (original, alternate) => {
+    const { template } = planetTemplate()
+    const { info } = template
+    const terrain = 'layers/geological/input/terrain_config.yaml'
+    const config = `plates:\n  plate_algorithm: ${original} # quick\n  num_plates: 80\n`
+    const earthlike = { ...template,
+      info: { ...info, plate_algorithm: original, material_section: 'plates' },
+      inputs: { ...template.inputs, [terrain]: config } }
+    const base = { id: 'coast', template: 'example', title: 'Coast', seed: 42 }
+    const stamp = new Date().toISOString()
+    const named = await readCreationSnapshot(await exportStarterWorld({ ...base, naming: 'syllabic' }, earthlike, stamp))
+    expect(await named.parse('layers/civilization/input/settlement_config.yaml')).toEqual({ naming: 'syllabic' })
+    const defaults = await readCreationSnapshot(await exportStarterWorld(base, earthlike, stamp))
+    expect(await defaults.files.get(terrain)?.text()).toBe(config)
+    const trial = await readCreationSnapshot(await exportStarterWorld(
+      { ...base, plate_algorithm: alternate }, earthlike, stamp))
+    expect(await trial.files.get(terrain)?.text()).toBe(config.replace(original, alternate))
+    expect(earthlike.inputs[terrain]).toBe(config)
+    await expect(exportStarterWorld({ ...base, plate_algorithm: alternate },
+      { ...earthlike, info: { ...earthlike.info, material_section: undefined } }, stamp)).rejects.toThrow('Unsupported')
+  })
 
 it('edits only the chosen scalars of the first planet and preserves template comments', async () => {
   const { path, source, template } = planetTemplate()

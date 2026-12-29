@@ -21,7 +21,7 @@ from dreamulator.map.plate_generator import uses_material_plates
 from dreamulator.models.layers import Layer
 from dreamulator.parameter_registry import load_registry, storage_values
 from dreamulator.resolver import LayerResolver
-from dreamulator.world_creation import validate_creation_id
+from dreamulator.world_creation import PlateAlgorithm, validate_creation_id
 from dreamulator.world_snapshot import publish_staged_world, snapshot_world_id
 
 ANGLES = ("spin_axis_ecliptic_longitude_deg", "prime_meridian_phase_at_epoch_deg")
@@ -57,10 +57,10 @@ def _locations(data: dict[str, Any]) -> list[str]:
 
 
 def material_section(config: TerrainPipelineConfig, path: Path) -> str | None:
-    """Expose an opt-in only for an explicit, editable grid solver in quick mode."""
+    """Locate templates that can switch between Material and Cortial in quick mode."""
     from dataclasses import replace
 
-    if config.plate_algorithm != "cortial2019" or not path.is_file():
+    if config.plate_algorithm not in ("cortial2019", "material") or not path.is_file():
         return None
     if not uses_material_plates(replace(config, plate_algorithm="material")):
         return None
@@ -68,14 +68,14 @@ def material_section(config: TerrainPipelineConfig, path: Path) -> str | None:
     return locations[-1] if locations else None
 
 
-def write_material_plates(staged: Path, section: str) -> None:
+def write_plate_algorithm(staged: Path, section: str, algorithm: PlateAlgorithm) -> None:
     from ruamel.yaml import YAML
 
     editor = YAML()
     editor.preserve_quotes = True
     path = staged / "layers/geological/input/terrain_config.yaml"
     data = editor.load(path.read_text(encoding="utf-8"))
-    (data[section] if section else data)["plate_algorithm"] = "material"
+    (data[section] if section else data)["plate_algorithm"] = algorithm
     with path.open("w", encoding="utf-8") as stream:
         editor.dump(data, stream)
 
@@ -253,7 +253,7 @@ def _apply(staged: Path, request: UpgradeCopy, report: dict[str, Any]) -> None:
             editor.dump(data, stream)
         load_yaml_model(path, StellarSystem)
     if "plates" in request.options:
-        write_material_plates(staged, report["current"]["section"])
+        write_plate_algorithm(staged, report["current"]["section"], "material")
 
 
 def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = None) -> Path:

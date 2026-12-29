@@ -353,7 +353,7 @@ def templates() -> None:
         typer.echo(
             f"{item.id}{default}    {item.title.en}    "
             f"{item.plate_algorithm}    {item.num_nodes} cells"
-            + ("    optional: material" if item.material_section is not None else "")
+            + ("    choices: material, cortial2019" if item.material_section is not None else "")
             + (f"    presets: {', '.join(item.presets)}" if item.presets else "")
         )
 
@@ -416,7 +416,7 @@ def init(
         None, help="Settlement names: regional (default), geographic or syllabic"
     ),
     plate_algorithm: PlateAlgorithm | None = typer.Option(
-        None, help="Plate generator for compatible templates"
+        None, help="Plate generator (earthlike defaults to material, cortial2019 is faster)"
     ),
     quality: GridPreset | None = typer.Option(None, help="Grid preset instead of --cells"),
     cells: int | None = typer.Option(

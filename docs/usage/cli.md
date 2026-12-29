@@ -15,7 +15,7 @@ dreamulator init another-world --template minimal
 dreamulator init sketch --quality draft
 dreamulator init archipelago --preset ocean --parameters '{"planet.axial_tilt_deg":40}' --seed 42
 dreamulator init custom --cells 75000
-dreamulator init atlas --template earthlike --seed 42 --plate-algorithm material
+dreamulator init atlas --template earthlike --seed 42 --plate-algorithm cortial2019
 dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 ```
 
@@ -27,7 +27,7 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
 - `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
 - `--quality draft` 选择 5 万格，`--quality standard` 选择 20 万格。也可以单独用 `--cells` 指定 100 到 200000 之间的整数。两项互斥。省略时使用模板的默认网格，类地行星为 20 万格，最简世界为 10 万格。
-- 类地模板默认使用快速板块算法 `cortial2019`。选择 `--plate-algorithm material` 可联合生成板块和陆壳，计算时间更长。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
+- 类地模板默认使用 `material` 联合生成板块和陆壳。若要缩短构建时间，可选择 `--plate-algorithm cortial2019`。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
 
 网格单元数控制推演采样密度。两个内置模板在本机生成地形时，达到 10 万格便会额外生成 8192 × 4096 像素的全球高程。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器构建也跳过这一步。导入的高度图保留原始像素尺寸。
@@ -1395,7 +1395,7 @@ plates:
                                # 16 更接近海湾/岬角尺度
   crust_kinematic_inference: true  # 从板块速度与周界类型推断陆壳比例
   crust_kinematic_exponent: 0.8    # 陆壳比例对运动学分数的敏感度（0=均匀）
-  plate_algorithm: cortial2019
+  plate_algorithm: material
   plate_subseeds: 1        # 每块板块的 Voronoi 子种子数；>1 允许凹形板块
   plate_size_factor_min: -0.8  # 板块面积权重的对数均匀下限
   plate_size_factor_max: 0.8   # 上限；越宽，极少数大板块越突出

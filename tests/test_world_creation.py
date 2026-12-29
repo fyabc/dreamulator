@@ -78,15 +78,15 @@ def test_creation_contract(case: dict[str, Any], creation: tuple[TestClient, Pat
             assert path.read_bytes() == (world / path.relative_to(template)).read_bytes()
 
 
-def test_default_template_is_public_and_offers_material_plates() -> None:
+def test_default_template_uses_material_and_offers_fast_plates() -> None:
     by_id = {item.id: item for item in WorldManager.list_templates(starters_only=True)}
-    assert by_id[DEFAULT_TEMPLATE].plate_algorithm == "cortial2019"
+    assert by_id[DEFAULT_TEMPLATE].plate_algorithm == "material"
     assert by_id[DEFAULT_TEMPLATE].num_nodes == 200_000
     assert by_id[DEFAULT_TEMPLATE].material_section is not None
     assert by_id["minimal"].material_section is None
 
 
-@pytest.mark.parametrize("algorithm", [None, "material"])
+@pytest.mark.parametrize("algorithm", [None, "material", "cortial2019"])
 def test_creation_plates(creation: tuple[TestClient, Path], algorithm: str | None) -> None:
     client, root = creation
     options = {"plate_algorithm": algorithm} if algorithm else {}
@@ -99,7 +99,7 @@ def test_creation_plates(creation: tuple[TestClient, Path], algorithm: str | Non
     assert result.exit_code == 0, result.output
     for folder in [root / "cli/coast", root / "api/coast"]:
         terrain = folder / "layers/geological/input/terrain_config.yaml"
-        assert "plate_algorithm: " + (algorithm or "cortial2019") in terrain.read_text(
+        assert "plate_algorithm: " + (algorithm or "material") in terrain.read_text(
             encoding="utf-8"
         )
     invalid = {"name": "unsupported", "template": "minimal", "plate_algorithm": "material"}

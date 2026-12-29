@@ -14,7 +14,7 @@
 | 正向演化、少于四块板块或网格板块算法 | [网格构造](grid-tectonics.md)使用格邻接、相对运动和可用的历史记录。 | 第 7 节说明网格地形合成与参数。 |
 | 外部高程 | [地图导入](../map/map-system.md)保留高程来源。 | 导入不运行随机构造地貌生成器。由高程推断板块是[独立流程](../map/plate-inference.md)。 |
 
-`earthlike` 模板使用快速模式 `quick`，默认按 `cortial2019` 剖分 20 万格。创建时可显式选择 `material`，联合生成板块和陆壳分布。
+`earthlike` 模板和内置 `demo` 使用构造模式 `quick`，默认用 `material` 联合生成板块和陆壳分布，模拟网格为 20 万格。创建类地世界时可选择更快的 `cortial2019` 网格剖分。已有世界沿用各自的输入。
 `material` 的独立地表路径要求自动生成高程、使用 `cortial2019_asymmetric`、启用标准六面高程并完整执行地质阶段。
 非标准尺寸、部分阶段和指定构造快照不经过这条路径。其他模式的范围见[网格解耦提案](../../proposals/geology/terrain-grid-independence.md)。
 

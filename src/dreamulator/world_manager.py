@@ -236,11 +236,11 @@ class WorldManager:
                     encoding="utf-8",
                 )
             if request.plate_algorithm and request.plate_algorithm != info.plate_algorithm:
-                from dreamulator.world_upgrade import write_material_plates
+                from dreamulator.world_upgrade import write_plate_algorithm
 
-                if request.plate_algorithm != "material" or info.material_section is None:
+                if info.material_section is None:
                     raise ValueError("Template does not support the requested plate generator")
-                write_material_plates(staged, info.material_section)
+                write_plate_algorithm(staged, info.material_section, request.plate_algorithm)
             config = load_world(staged)
             if request.preset and request.preset not in info.presets:
                 raise ValueError("Unknown template preset")

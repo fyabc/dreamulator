@@ -55,12 +55,15 @@ from dreamulator.map.terrane import triangle_area_sr
 from dreamulator.world_manager import WorldManager
 
 
-def test_earthlike_defaults_to_fast_plates():
-    template = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
-    config = TerrainPipelineConfig.from_yaml(template, world_seed=0)
-    assert config.seed == 0 and config.plate_algorithm == "cortial2019"
-    assert config.effective_anchor_weight == TerrainPipelineConfig().effective_anchor_weight == 0.6
-    assert not uses_material_plates(config)
+@pytest.mark.parametrize("source", ["templates/earthlike", "worlds/demo"])
+def test_earthlike_and_demo_default_to_material_plates(source):
+    path = Path("data") / source / "layers/geological/input/terrain_config.yaml"
+    config = TerrainPipelineConfig.from_yaml(path, world_seed=42)
+    assert config.seed == 42 and uses_material_plates(config)
+    assert config.effective_anchor_weight == 0.35
+    fast = replace(config, plate_algorithm="cortial2019")
+    assert fast.effective_anchor_weight == TerrainPipelineConfig().effective_anchor_weight == 0.6
+    assert not uses_material_plates(fast)
 
 
 @pytest.fixture

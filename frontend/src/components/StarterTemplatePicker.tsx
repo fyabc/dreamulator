@@ -27,13 +27,13 @@ export default function StarterTemplatePicker({ templates }: { templates: Return
         {selected.material_section != null ? <div className="space-y-1 pt-2">
           <label className="flex flex-col gap-1 text-gray-200">
             {t('creation.starter.plateMethod')}
-            <select className="atlas-field" value={templates.material ? 'material' : selected.plate_algorithm}
-              onChange={event => templates.setMaterial(event.target.value === 'material')}>
-              <option value={selected.plate_algorithm}>{t('creation.starter.fastPlates')}</option>
-              <option value="material">{t('creation.starter.materialPlates')}</option>
+            <select className="atlas-field" value={templates.algorithm}
+              onChange={event => templates.setAlgorithm(event.target.value === 'material' ? 'material' : 'cortial2019')}>
+              <option value="material">{t('creation.starter.materialPlates')}{selected.plate_algorithm === 'material' && t('creation.starter.default')}</option>
+              <option value="cortial2019">{t('creation.starter.fastPlates')}{selected.plate_algorithm === 'cortial2019' && t('creation.starter.default')}</option>
             </select>
           </label>
-          <p className="text-xs leading-5">{t(templates.material ? 'creation.starter.materialHint' : 'creation.starter.fastHint')}</p>
+          <p className="text-xs leading-5">{t(templates.algorithm === 'material' ? 'creation.starter.materialHint' : 'creation.starter.fastHint')}</p>
         </div> : <p className="text-xs">{t('creation.starter.defaults', {
           cells: selected.num_nodes.toLocaleString(i18n.language), algorithm: selected.plate_algorithm,
         })}</p>}

@@ -133,7 +133,7 @@ function WorldForm() {
   function starterSettings(title: string) {
     if (!templates.selected || !changes) throw new Error(t('creation.starter.unavailable'))
     return { id, title, naming, civilization_level: level, template: templates.selected.id, seed, num_cells: cells,
-      ...(templates.material && { plate_algorithm: 'material' as const }), parameters: changes }
+      ...(templates.algorithm && { plate_algorithm: templates.algorithm }), parameters: changes }
   }
   async function heightmapArchive(title: string) {
     if (!changes) throw new Error(t('creation.planet.invalid'))
