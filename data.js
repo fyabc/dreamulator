@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798447393902,
+  "lastUpdate": 1798565851425,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2268,6 +2268,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.004829695834500822",
             "extra": "mean: 93.00389500000108 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "988faca90b47712df62b5970c514e09968fe4434",
+          "message": "feat(astronomy): edit stellar constraints, planetary orbits and system structure with live 3D previews",
+          "timestamp": "2026-12-29T19:56:27+08:00",
+          "tree_id": "a9bcbed38dff1d5918828aaa1774c0bdde6ec2bf",
+          "url": "https://github.com/fyabc/dreamulator/commit/988faca90b47712df62b5970c514e09968fe4434"
+        },
+        "date": 1798565850548,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 4.1039798114397765,
+            "unit": "iter/sec",
+            "range": "stddev: 0.17470192237827184",
+            "extra": "mean: 243.66591600000476 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.363701911812215,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6683032292047549",
+            "extra": "mean: 423.065190666667 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 66.17569857085505,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00012580934109252142",
+            "extra": "mean: 15.111287400000606 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 11.176392169407809,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0006222587388274187",
+            "extra": "mean: 89.47431200000437 msec\nrounds: 5"
           }
         ]
       }
