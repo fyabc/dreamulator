@@ -105,6 +105,8 @@ class CubeDrainage:
         runoff = float(self.runoff_m3s.sum())
         incoming = float(self.imports_m3s.sum())
         exported = float(self.discharge_m3s[self.receiving_body < 0].sum())
+        for pool in self.audit.get("repair", {}).get("pools", []):
+            exported -= float(np.mean(pool["out_m3s"]))
         return {
             "runoff_m3s": runoff,
             "imports_m3s": incoming,
@@ -192,7 +194,11 @@ def _complete_edges(
 
 
 def _display_frame(
-    terrain: CubeTerrain, depth: int, frame: np.ndarray, parent: CubeDrainage | None
+    terrain: CubeTerrain,
+    depth: int,
+    frame: np.ndarray,
+    parent: CubeDrainage | None,
+    spills: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Treat inherited lakes as reservoirs with prescribed spill, not submerged gauges."""
     if parent is None:
@@ -203,9 +209,13 @@ def _display_frame(
         targets = water.receiver.ravel()[frame].copy()
         flow = np.zeros((len(frame), 12))
         land = bodies == 0
-        flow[land] = monthly_discharge_m3s(
-            water, ClimateRunoff.read(terrain.store.planet), terrain.grid.radius_km, frame[land]
-        )
+        climate = ClimateRunoff.read(terrain.store.planet)
+        if spills is not None:
+            flow[land] = monthly_discharge_m3s(
+                water, climate, terrain.grid.radius_km, frame[land], upstream_spills_m3s=spills
+            )
+        else:
+            flow[land] = monthly_discharge_m3s(water, climate, terrain.grid.radius_km, frame[land])
         assert water.catchment_km2 is not None
         area = water.catchment_km2.ravel()[frame]
     else:
@@ -216,6 +226,7 @@ def _display_frame(
             or parent.generator != terrain.method
             or np.any(slots < 0)
             or parent.audit.get("strict_verified") is not False
+            or ("repair" in parent.audit) != (terrain.water_mode == WaterMode.SIMPLE)
         ):
             raise ValueError("Missing or incompatible display parent coverage")
         bodies = np.where(parent.submerged()[slots], parent.receiving_body[slots], 0)
@@ -229,14 +240,18 @@ def _display_frame(
 
 
 def _frame(
-    terrain: CubeTerrain, depth: int, covered: np.ndarray, parent: CubeDrainage | None
+    terrain: CubeTerrain,
+    depth: int,
+    covered: np.ndarray,
+    parent: CubeDrainage | None,
+    spills: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Read direct donors and the sparse downstream influence on the previous level."""
     size = terrain.grid.level(depth - 1).size
     frame = np.unique(pixel_stencils(covered, size))
     frame = frame[frame >= 0]
-    if terrain.water_mode == WaterMode.DISPLAY:
-        return frame, *_display_frame(terrain, depth, frame, parent)
+    if terrain.water_mode != WaterMode.STRICT:
+        return frame, *_display_frame(terrain, depth, frame, parent, spills)
     if parent is None:
         if depth != 2:
             raise ValueError("Provide the direct coarser drainage trial")
@@ -461,10 +476,32 @@ def route_tiles(
     ids = np.concatenate(addresses)
     order = np.argsort(ids)
     ids = ids[order]
+
+    def pinned_pixels() -> np.ndarray:
+        mask = np.zeros(len(ids), bool)
+        for tile, pixels in zip(selection, addresses, strict=True):
+            if tile in terrain.pinned:
+                mask[np.searchsorted(ids, pixels)] = True
+        return mask
+
+    def store_ground(patch: CubeDrainage) -> None:
+        for tile, pixels in zip(selection, addresses, strict=True):
+            if tile not in terrain.pinned:
+                adjusted = patch.ground_m[np.searchsorted(ids, pixels)].reshape(
+                    terrain.cache[tile].shape
+                )
+                adjusted.flags.writeable = False
+                terrain.cache[tile] = adjusted
+
     cells = _parent_ids(ids, size, factor)
     covered, groups = np.unique(cells, return_inverse=True)
-    frame, targets, flow, virtual, parent_area = _frame(terrain, depth, covered, parent)
-    display = terrain.water_mode == WaterMode.DISPLAY
+    simple = terrain.water_mode == WaterMode.SIMPLE
+    if simple:
+        spills = np.zeros((len(terrain.store.water.lake_outlets) if parent is None else 0, 12))
+        frame, targets, flow, virtual, parent_area = _frame(terrain, depth, covered, parent, spills)
+    else:
+        frame, targets, flow, virtual, parent_area = _frame(terrain, depth, covered, parent)
+    display = terrain.water_mode != WaterMode.STRICT
     inside = _indices(covered, frame)
     source = inside >= 0
     downstream = _indices(covered, targets)
@@ -515,7 +552,13 @@ def route_tiles(
         if np.any(inherited == OCEAN):
             low = (ground <= terrain.store.meta["sea_level_m"]) & (outside < 0)
             inherited[_connected_sea(graph, low, inherited)] = OCEAN
-        levels = _water_surface(terrain, inherited)
+        if simple and parent is not None:
+            levels = np.full(len(ids), -np.inf)
+            lake = (inherited < 0) & (inherited != OCEAN)
+            levels[lake] = parent.filled_m[_indices(parent.pixels, cells[lake])]
+            levels[inherited == OCEAN] = terrain.store.meta["sea_level_m"]
+        else:
+            levels = _water_surface(terrain, inherited)
         wet = ground <= levels
         terminal[wet] = inherited[wet]
     bridges = np.full(len(ids), -1, dtype=np.int64)
@@ -561,7 +604,7 @@ def route_tiles(
             uphill_river_pixels=int((uphill & visible).sum()),
             river_pixels=int(visible.sum()),
         )
-        return CubeDrainage(
+        patch = CubeDrainage(
             terrain.store.revision,
             terrain.method.value,
             depth,
@@ -581,6 +624,20 @@ def route_tiles(
             delta,
             audit,
         )
+        if not simple:
+            return patch
+        from .cube_simple import repair
+
+        fitted = repair(
+            terrain.store, patch, parent, graph, vectors, areas, pinned_pixels(), spills
+        )
+        delta[:] = fitted.monthly_m3s[outlets] - flow[outgoing]
+        fitted.audit.update(
+            outlet_max_delta_m3s=float(np.max(abs(delta), initial=0)),
+            return_candidate_m3s=float(fitted.monthly_m3s[outlets[back]].sum(axis=0).mean()),
+        )
+        store_ground(fitted)
+        return fitted
     expected_area = parent_area[outgoing][~back].sum()
     original = _indices(frame, targets)
     if parent is None:
@@ -652,10 +709,7 @@ def route_tiles(
     initial = route(ground)
     if initial.audit["passed"] or depth != 2 or terrain.method != Terrain720m.VALLEYS:
         return initial
-    fixed = np.asarray((graph < 0).any(axis=1))
-    for tile, pixels in zip(selection, addresses, strict=True):
-        if tile in terrain.pinned:
-            fixed[np.searchsorted(ids, pixels)] = True
+    fixed = (graph < 0).any(axis=1) | pinned_pixels()
     floor = ValleyFloor(
         graph,
         groups,
@@ -667,13 +721,7 @@ def route_tiles(
     )
     fitted = floor.fit(initial, route)
     if fitted is not initial:
-        for tile, pixels in zip(selection, addresses, strict=True):
-            if tile not in terrain.pinned:
-                adjusted = fitted.ground_m[np.searchsorted(ids, pixels)].reshape(
-                    terrain.cache[tile].shape
-                )
-                adjusted.flags.writeable = False
-                terrain.cache[tile] = adjusted
+        store_ground(fitted)
     return fitted
 
 
@@ -744,16 +792,25 @@ def export_trial(
     }
     if terrain.headward:
         report["valley_recipe"] = "headward-v1"
-    display = terrain.water_mode == WaterMode.DISPLAY
+    display = terrain.water_mode != WaterMode.STRICT
     if display:
-        report.update(schema="cube-display-trial-v1", water_mode="display", strict_verified=False)
+        mode = terrain.water_mode.value
+        report.update(schema=f"cube-{mode}-trial-v1", water_mode=mode, strict_verified=False)
     with TemporaryDirectory(dir=output.parent) as temporary:
         staging = Path(temporary) / "trial"
         staging.mkdir()
         parent = None
         covered = np.empty(0, np.int64)
         for depth, cores in plan.items():
-            patch = route_tiles(terrain, cores, parent)
+            if (
+                base is not None
+                and terrain.water_mode == WaterMode.SIMPLE
+                and set(adoption_tiles(terrain.grid, cores)) <= terrain.pinned
+            ):
+                terrain.cover(cores)
+                patch = base.read(depth)
+            else:
+                patch = route_tiles(terrain, cores, parent)
             selection = sorted(tile for tile in terrain.adoption if tile.depth == depth)
             if depth == 2:
                 level = terrain.grid.level(depth)

@@ -9,7 +9,13 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m, WaterMode
+from dreamulator.map.models import (
+    DEFAULT_CUBE_WATER,
+    DEFAULT_TERRAIN_720M,
+    FineTerrain,
+    Terrain720m,
+    WaterMode,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -637,7 +643,8 @@ def region_hydrology_refine(
         WaterMode | None,
         typer.Option(
             "--water-mode",
-            help="Cube water: strict (default), or display without strict flow certification. "
+            help=f"Cube water: {DEFAULT_CUBE_WATER} (default) repairs channels, "
+            "strict verifies flows, display leaves terrain unchanged. "
             "Inherited with --parent.",
         ),
     ] = None,
@@ -708,7 +715,7 @@ def region_hydrology_refine(
             if parent and terrain_720m is not None:
                 raise ValueError("Omit --terrain-720m when extending --parent")
             base = CubePair.open(store, parent) if parent else None
-            mode = water_mode or (base.water_mode if base else WaterMode.STRICT)
+            mode = water_mode or (base.water_mode if base else DEFAULT_CUBE_WATER)
             if base and mode != base.water_mode:
                 raise ValueError("Cannot change --water-mode when extending --parent")
             parts = window_tiles(store.grid, tier, *window) if window is not None else []
@@ -860,8 +867,11 @@ def region_hydrology_export(
 
             snapshot = json.loads(output.read_bytes())
             actual = snapshot["tier"]
-            if snapshot.get("water_mode") == "display":
-                typer.echo("Display water only; strict flow verification not performed.", err=True)
+            if snapshot.get("strict_verified") is False:
+                typer.echo(
+                    f"Water mode: {snapshot['water_mode']}; no strict flow verification.",
+                    err=True,
+                )
             typer.echo(f"Requested {tier}; using {actual} for both elevation and water.", err=True)
         typer.echo(digest)
     except (OSError, ValueError) as exc:

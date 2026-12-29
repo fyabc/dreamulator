@@ -24,6 +24,13 @@ describe('published terrain and water snapshots', () => {
     const display = { ...snapshot, state: 'display', water_mode: 'display', strict_verified: false }
     payload = new Blob([JSON.stringify(display)])
     expect(await read()).toEqual(display)
+    const simple = { ...display, water_mode: 'simple' }
+    payload = new Blob([JSON.stringify(simple)])
+    expect(await read()).toEqual(simple)
+    await expect(api.getTerrainWaterWindow('demo', 'gaia', parent, await sha256(payload), null, pair, false, true)).rejects.toThrow('strict_required')
+    payload = new Blob([JSON.stringify({ ...simple, strict_verified: true })])
+    await expect(read()).rejects.toThrow('corrupt')
+    payload = new Blob([JSON.stringify(display)])
     await expect(api.getTerrainWaterWindow('demo', 'gaia', parent, await sha256(payload), null, pair, false, true)).rejects.toThrow('strict_required')
     payload = new Blob([JSON.stringify({ ...display, state: 'accepted' })])
     await expect(read()).rejects.toThrow('corrupt')

@@ -17,7 +17,7 @@ from .cube_grid import (
     solid_angle,
     unfolded_pixels,
 )
-from .models import DEFAULT_TERRAIN_720M, Terrain720m, WaterMode
+from .models import DEFAULT_CUBE_WATER, DEFAULT_TERRAIN_720M, Terrain720m, WaterMode
 from .native_adoption import blend_detail, corner_field
 from .native_landscape import HALO, SIDE, erode_domain
 from .native_spline import NativeSpline
@@ -131,7 +131,7 @@ class CubeTerrain:
         *,
         fields: dict[int, TDField] | None = None,
         headward: bool = False,
-        water_mode: WaterMode = WaterMode.STRICT,
+        water_mode: WaterMode = DEFAULT_CUBE_WATER,
     ) -> None:
         if store.grid is None or store.elevation_m is None:
             raise ValueError("Cube refinement requires a cube root")

@@ -171,8 +171,8 @@ class WaterSnapshot:
                 result["rejection"] = deepcopy(self._data["rejection"])
             if "pair" in self._data:
                 result["pair"] = self._data["pair"]
-            if self._data.get("water_mode") == "display":
-                result.update(water_mode="display", strict_verified=False)
+            if self._data.get("strict_verified") is False:
+                result.update(water_mode=self._data["water_mode"], strict_verified=False)
         return result
 
     def window(

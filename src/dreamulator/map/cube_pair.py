@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 SCHEMA = "cube-inland-pair-v2"
 LEGACY_SCHEMA = "cube-inland-pair-v1"
 DISPLAY_SCHEMA = "cube-display-pair-v1"
+SIMPLE_SCHEMA = "cube-simple-pair-v1"
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,9 @@ class CubePair:
                 raise ValueError(
                     f"Cube water rejected at {reason}; use --trial-output for diagnostics"
                 )
-            if terrain.water_mode == WaterMode.DISPLAY:
+            if terrain.water_mode == WaterMode.SIMPLE:
+                report.update(schema=SIMPLE_SCHEMA, state="display")
+            elif terrain.water_mode == WaterMode.DISPLAY:
                 report.update(schema=DISPLAY_SCHEMA, state="display")
             else:
                 report.update(schema=SCHEMA, state="accepted")
@@ -87,12 +90,15 @@ class CubePair:
         if hashlib.sha256(payload).hexdigest() != revision:
             raise ValueError("Corrupt cube pair manifest")
         manifest = json.loads(payload)
-        display = manifest.get("schema") == DISPLAY_SCHEMA
+        mode = {DISPLAY_SCHEMA: WaterMode.DISPLAY, SIMPLE_SCHEMA: WaterMode.SIMPLE}.get(
+            manifest.get("schema"), WaterMode.STRICT
+        )
+        display = mode != WaterMode.STRICT
         if (
             store.grid is None
-            or manifest.get("schema") not in (SCHEMA, LEGACY_SCHEMA, DISPLAY_SCHEMA)
+            or manifest.get("schema") not in (SCHEMA, LEGACY_SCHEMA, DISPLAY_SCHEMA, SIMPLE_SCHEMA)
             or manifest.get("state") != ("display" if display else "accepted")
-            or manifest.get("water_mode", "strict") != ("display" if display else "strict")
+            or manifest.get("water_mode", "strict") != mode
             or manifest.get("valley_recipe") not in (None, "headward-v1")
             or (display and manifest.get("strict_verified") is not False)
             or manifest.get("root") != store.revision
@@ -126,6 +132,7 @@ class CubePair:
                 or tuple(Tile(*entry) for entry in level["tiles"]) != tiles
                 or level["audit"]["passed"] is not True
                 or (display and level["audit"].get("strict_verified") is not False)
+                or (mode == WaterMode.SIMPLE and "repair" not in level["audit"])
                 or level["file"] != filename
                 or file_sha256(directory / filename) != level["sha256"]
             ):

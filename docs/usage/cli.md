@@ -444,12 +444,16 @@ if ($LASTEXITCODE -ne 0) { throw "No verified fine pair was produced." }
 
 用 `--parent` 追加瓦片或继续细化时，省略 `--terrain-720m` 和已有档的生成器选项。程序保留已有核心的地面，按新范围重算过渡带和水路，不允许中途更换同一档的生成器或水文模式。需要新算模型块时仍需模型环境。TD 可跨立方体面缝，也可跨南北纬 25° 的模型分界线。每个瓦片连同计算外围须位于南北纬 50° 之间，不含两端，且不能跨日界线。不满足条件时命令报错，不会改用样条。失败不改写原版。单档含过渡带最多处理 1,048,576 个子像元，导出窗口连同插值外围最多包含 262,144 个像元。
 
-**选择水文模式。** 默认的 `--water-mode strict` 核验父子河网与下游湖泊收支，核心或过渡带覆盖登记湖海或湖泊溢流入口时不发布。只为看地形或制图时，可以显式使用 `--water-mode display`。该模式沿用父层水体和水位，核对选区逐月进出水量，但不保证每条河流的去向、各湖收支或真实河床处处下坡。湖海边缘可能沿父格截断。快照的 `state` 为 `display`，查询和制图回执都标明 `strict_verified: false`。严格模式失败不会自动切换到展示模式。
+**选择水文模式。** 新建六面联合版本默认使用 `--water-mode simple`。程序在各档局部挖低或填高河床，调整两岸地形并重算支流。与外海隔开的近岸洼地按月蓄水，水位达到溢口后才排水。地图显示这些湖盆的满水范围，不是逐月岸线。续建时沿用父版的水文模式，已有版本不会自动改变。
+
+需要严格核验父子河网与下游湖泊收支时，使用 `--water-mode strict`。核心或过渡带覆盖登记湖海或湖泊溢流入口时不发布。细化允许局部分水岭移动。本地产水改流到其他湖泊或海洋的总量只作诊断，外来水去向、主河跨边流量和接收水体月量仍须通过核验。
+
+要查看未经河床修整的地形，使用 `--water-mode display`。该模式沿用父层水体和水位，湖海边缘可能沿父格截断。`simple` 和 `display` 都核对选区逐月水量，不保证每段河床处处下坡，也不重算全球湖泊收支。两者的快照均为 `state: display`，查询和制图回执用 `water_mode` 区分具体算法，并标明 `strict_verified: false`。三种模式在失败时都不会自动切换。
 
 以下命令从已构建的六面世界直接生成两档 TD 细节并制图。请把模型路径和选区替换为本机实际值。若只想验通文件流程，省略两个 `td` 选项和 `--td` 路径即可使用样条。
 
 ```powershell
-$pair = uv run dreamulator region hydrology-refine myworld --revision $root --tier 30m --window 27.0629 -43.7096 6 --water-mode display --terrain-90m td --terrain-30m td --td C:\models\terrain-diffusion
+$pair = uv run dreamulator region hydrology-refine myworld --revision $root --tier 30m --window 27.0629 -43.7096 6 --terrain-90m td --terrain-30m td --td C:\models\terrain-diffusion
 if ($LASTEXITCODE -ne 0) { throw "No display pair was produced." }
 $sha = uv run dreamulator region hydrology-export myworld --revision $root --pair $pair --tier 30m --lat 27.0629 --lon -43.7096 --span-km 6 --publish -o exports/display.json
 if ($LASTEXITCODE -ne 0) { throw "No display window was produced." }

@@ -86,8 +86,8 @@ def published_windows(
                 records[digest]["rejection"] = data["rejection"]
             if "pair" in data:
                 records[digest]["pair"] = data["pair"]
-            if data.get("water_mode") == "display":
-                records[digest].update(water_mode="display", strict_verified=False)
+            if data.get("strict_verified") is False:
+                records[digest].update(water_mode=data["water_mode"], strict_verified=False)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
         if not index_only:

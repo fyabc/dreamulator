@@ -53,7 +53,7 @@ def validate(data: dict[str, Any], kinds: frozenset[str]) -> float:
     if (display or "water_mode" in data or "strict_verified" in data) and (
         not display
         or tier == "truth"
-        or data.get("water_mode") != "display"
+        or data.get("water_mode") not in ("display", "simple")
         or data.get("strict_verified") is not False
     ):
         raise ValueError("Invalid display water registration")

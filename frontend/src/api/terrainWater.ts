@@ -5,7 +5,7 @@ export interface TerrainWaterRejection {
 }
 
 interface WaterQuality {
-  water_mode?: 'display'
+  water_mode?: 'display' | 'simple'
   strict_verified?: false
 }
 
@@ -121,7 +121,7 @@ export async function readTerrainWaterWindow(
       || (pair !== undefined && data.pair !== pair)) throw new Error('terrain_water_stale')
   if (data.state === 'display' || data.water_mode !== undefined || data.strict_verified !== undefined) {
     if (data.schema !== 'terrain-water-cube-v1' || data.tier === 'truth' || data.state !== 'display'
-        || data.water_mode !== 'display' || data.strict_verified !== false) throw new Error('terrain_water_corrupt')
+        || (data.water_mode !== 'display' && data.water_mode !== 'simple') || data.strict_verified !== false) throw new Error('terrain_water_corrupt')
     if (requireStrict) throw new Error('terrain_water_strict_required')
   }
   if (data.schema === 'terrain-water-cube-v1') {

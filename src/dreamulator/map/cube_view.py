@@ -108,7 +108,8 @@ def cube_window(
             body_ref = _ref(int(code))
             assert body_ref is not None
             refs[int(code)] = body_ref
-            bodies[body_ref] = store._body(int(code))
+            local = patch.audit.get("local_lakes", {}).get(str(code))
+            bodies[body_ref] = local if local is not None else store._body(int(code))
         for code in np.unique(codes[codes > 0]):
             last = int(code) - 1
             ref = f"river/{actual}/{patch.pixels[last]}"
@@ -136,11 +137,12 @@ def cube_window(
         tile_key(Tile(depth, *divmod(int(key), level.count)))
         for key in np.unique(_tiles(grid, depth, cells, 1))
     ]
-    display = depth > 1 and joint is not None and joint.water_mode == WaterMode.DISPLAY
+    mode = joint.water_mode if depth > 1 and joint is not None else WaterMode.STRICT
+    display = mode != WaterMode.STRICT
     return {
         "schema": CUBE_SCHEMA,
         "state": "display" if display else "accepted",
-        **({"water_mode": "display", "strict_verified": False} if display else {}),
+        **({"water_mode": mode.value, "strict_verified": False} if display else {}),
         "parent": store.revision,
         "planet": store.meta["planet"],
         "sea_level_m": store.meta["sea_level_m"],

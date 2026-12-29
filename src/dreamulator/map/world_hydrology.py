@@ -395,13 +395,18 @@ class LakeReplay:
 
 
 def monthly_discharge_m3s(
-    water: WorldWater, climate: ClimateRunoff, radius_km: float, pixels: np.ndarray
+    water: WorldWater,
+    climate: ClimateRunoff,
+    radius_km: float,
+    pixels: np.ndarray,
+    *,
+    upstream_spills_m3s: np.ndarray | None = None,
 ) -> np.ndarray:
     """Replay only the monthly basins needed by land gauges and sea contacts.
 
     A gauge is a zero-demand pass-through node in the existing lake cascade.
     Its local catchment excludes upstream gauges, so nested observations do not
-    double count. No monthly hydrograph is inferred from an annual mean.
+    double count. The optional spill buffer only covers lakes upstream of these stations.
     """
     bodies = water.bodies.ravel()
     receiver = water.receiver.ravel()
@@ -415,6 +420,8 @@ def monthly_discharge_m3s(
     ):
         raise ValueError("Invalid monthly station registration")
     stations, inverse = np.unique(pixels, return_inverse=True)
+    if upstream_spills_m3s is not None:
+        upstream_spills_m3s.fill(0)
     if not len(stations):
         return np.empty((0, 12))
     if ((bodies[stations] < 0) & (bodies[stations] != OCEAN)).any():
@@ -425,6 +432,8 @@ def monthly_discharge_m3s(
         table.order, table.downstream, len(table.order), table.local_m3, table.demand_m3
     )
     result = outflow[: len(stations)] / MONTH_SECONDS
+    if upstream_spills_m3s is not None:
+        upstream_spills_m3s[:] = outflow[len(stations) :] / MONTH_SECONDS
     if not np.allclose(
         result.mean(axis=1), water.discharge_m3s.ravel()[stations], rtol=1e-9, atol=1e-10
     ):

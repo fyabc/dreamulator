@@ -9,12 +9,22 @@ import numpy as np
 
 from .cube_grid import Edge, Tile
 from .cube_snapshot import TIERS
-from .native_water_audit import SOURCE_LIMIT, _propagate, discharge_allowance_m3s
+from .native_water_audit import SMALL_RIVER_LIMIT, SOURCE_LIMIT, _propagate
 from .river_routing import accumulate
 from .world_hydrology import CHANNEL_Q_M3S, RIVER_Q_M3S, river_mask
 
 if TYPE_CHECKING:
     from .cube_grid import CubeGrid
+
+
+FLOW_LIMIT = {"720m": 0.03, "90m": 0.01, "30m": 0.005}
+
+
+def flow_allowance_m3s(tier: str, reference_m3s: float, *, crossing: bool = False) -> float:
+    """Apply the child tier's discharge tolerance independently of source budgets."""
+    floor = 5.0 if tier == "720m" else RIVER_Q_M3S[tier]
+    small_river = CHANNEL_Q_M3S if crossing else min(reference_m3s, CHANNEL_Q_M3S)
+    return max(floor, FLOW_LIMIT[tier] * reference_m3s, SMALL_RIVER_LIMIT * small_river)
 
 
 def _tiles(grid: CubeGrid, depth: int, parent_pixels: np.ndarray, scale: int) -> np.ndarray:
@@ -185,8 +195,7 @@ def compare_flows(
     refined = previous[groups]
     after = _groups(candidate, refined, grid, depth - 1)
     registered = river_mask(TIERS[depth - 2], reference.monthly.mean(axis=1), parent_area_km2)
-    floor = RIVER_Q_M3S[TIERS[depth - 1]]
-    edge_floor = max(floor, discharge_allowance_m3s(CHANNEL_Q_M3S))
+    tier = TIERS[depth - 1]
     sections: dict[tuple[int, int, int], dict[str, Any]] = {}
     sources = candidate.sources()
     for key, original in before.items():
@@ -196,7 +205,7 @@ def compare_flows(
         count = grid.level(depth - 1).count
         actual = after.get(key, np.empty(0, dtype=np.int64))
         expected = reference.monthly[original].sum(axis=0)
-        allowed = max(edge_floor, discharge_allowance_m3s(float(expected.mean())))
+        allowed = flow_allowance_m3s(tier, float(expected.mean()), crossing=True)
         item = _compare(expected, candidate.monthly[actual].sum(axis=0), allowed)
         upstream = np.zeros(len(covered), dtype=bool)
         upstream[original] = True
@@ -250,7 +259,7 @@ def compare_flows(
                 actual_flow = np.maximum(
                     candidate.monthly[after.get(key, empty)].sum(axis=0) - returns[1], 0
                 )
-                allowed = max(edge_floor, discharge_allowance_m3s(float(expected.mean())))
+                allowed = flow_allowance_m3s(tier, float(expected.mean()), crossing=True)
                 through = _compare(expected, actual_flow, allowed)
                 through["passed"] = bool(
                     through["passed"] and (actual_flow.mean() > 1e-10 or expected.mean() <= 1e-10)
@@ -262,7 +271,7 @@ def compare_flows(
         old = original_exits[reference.destination[original_exits] == body]
         new = candidate_exits[candidate.destination[candidate_exits] == body]
         expected = reference.monthly[old].sum(axis=0)
-        allowance = max(floor, discharge_allowance_m3s(float(expected.mean())))
+        allowance = flow_allowance_m3s(tier, float(expected.mean()))
         actual_flow = candidate.monthly[new].sum(axis=0)
         item = _compare(expected, actual_flow, allowance)
         item["monthly_delta_m3s"] = (actual_flow - expected).tolist()
@@ -275,14 +284,15 @@ def compare_flows(
         totals = np.bincount(indices, amount)
         redirected = np.bincount(indices, amount * moved)
         for index in np.flatnonzero(redirected > 0):
-            allowed = max(floor, SOURCE_LIMIT * float(totals[index]))
+            allowed = max(RIVER_Q_M3S[tier], SOURCE_LIMIT * float(totals[index]))
             budgets.append(
                 {
                     "tile": divmod(int(tiles[index]), grid.level(depth).count),
                     "source": name,
                     "moved_m3s": float(redirected[index]),
                     "allowance_m3s": allowed,
-                    "passed": bool(redirected[index] <= allowed + 1e-10),
+                    "diagnostic_only": name == "local",
+                    "passed": name == "local" or bool(redirected[index] <= allowed + 1e-10),
                 }
             )
     return {

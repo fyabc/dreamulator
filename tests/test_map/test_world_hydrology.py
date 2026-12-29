@@ -140,7 +140,11 @@ def test_flat_basin_is_not_an_artificial_outlet(demand: float, spills: bool) -> 
         water.budget["net_lake_loss_m3s"] * 12 * MONTH_SECONDS
     )
     outlets = np.flatnonzero(water.bodies == OCEAN)
-    monthly = monthly_discharge_m3s(water, _climate(demand), 6371, outlets)
+    upstream = np.empty_like(budget.spill_m3)
+    monthly = monthly_discharge_m3s(
+        water, _climate(demand), 6371, outlets, upstream_spills_m3s=upstream
+    )
+    np.testing.assert_allclose(upstream, budget.spill_m3 / MONTH_SECONDS)
     np.testing.assert_allclose(monthly.mean(axis=1), water.discharge_m3s.flat[outlets])
     with pytest.raises(ValueError, match="submerged"):
         monthly_discharge_m3s(water, _climate(demand), 6371, np.array([15 * 64 + 30]))
@@ -427,9 +431,9 @@ def test_sparse_inland_water_uses_only_direct_parent_and_counts_once(
     from dreamulator.map.cube_drainage import route_tiles, water_coverage
     from dreamulator.map.cube_grid import Edge, Tile
     from dreamulator.map.cube_refinement import CubeTerrain
-    from dreamulator.map.models import Terrain720m
+    from dreamulator.map.models import Terrain720m, WaterMode
 
-    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE)
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.STRICT)
     grid = terrain.grid
     core = Tile(4, 0, grid.level(4).count // 2)
     other, _ = grid.neighbour(core, Edge.WEST)
@@ -494,6 +498,7 @@ def test_cube_trial_cli_is_explicit_and_never_an_accepted_pair(
     report = json.loads((target / "trial.json").read_bytes())
     assert report == json.loads(result.output)
     assert report["state"] == "trial" and report["root"] == cube_store.revision
+    assert report["water_mode"] == "simple" and report["strict_verified"] is False
     assert not (cube_store.directory / "pairs").exists()
     with np.load(target / "depth-2.npz", allow_pickle=False) as arrays:
         assert np.isfinite(arrays["ground_m"]).all()
@@ -528,6 +533,14 @@ def test_cube_cli_window_extends_and_exports_with_identical_footprint(
     assert refined.exit_code == 0, refined.output
     view = cube_store.around(0, -45, 0.5, tier="30m", pair=refined.output.strip())
     assert view["tier"] == "30m" and view["fallback"] is None
+    assert view["water_mode"] == "simple" and view["strict_verified"] is False
+    assert (
+        runner.invoke(
+            app,
+            [*args, "--tier", "30m", "--parent", base.output.strip(), "--water-mode", "display"],
+        ).exit_code
+        != 0
+    )
     assert len(view["tiles"]) >= 2
 
 
@@ -825,7 +838,92 @@ def test_cube_crossing_preserves_direction_body_and_monthly_budget(
     assert report["passed"] is passed
     assert report["crossings"][0]["lost_m3s"] == pytest.approx(reference)
     if body != -1:
-        assert not report["redirected"][0]["passed"]
+        assert report["redirected"][0]["diagnostic_only"]
+        assert not report["crossings"][0]["passed"]
+
+
+@pytest.mark.parametrize(
+    ("depth", "relative_allowance", "body_floor"), [(2, 30.0, 5.0), (3, 10.0, 0.1), (4, 5.0, 0.01)]
+)
+def test_cube_flow_limits_follow_child_tier(
+    depth: int, relative_allowance: float, body_floor: float
+) -> None:
+    from dreamulator.map.cube_grid import CubeGrid
+    from dreamulator.map.cube_snapshot import TIERS
+    from dreamulator.map.cube_water_audit import FlowGraph, compare_flows, flow_allowance_m3s
+    from dreamulator.map.world_hydrology import CHANNEL_Q_M3S
+
+    tier = TIERS[depth - 1]
+    assert flow_allowance_m3s(tier, 0.05) == pytest.approx(body_floor)
+    assert flow_allowance_m3s(tier, 0.05, crossing=True) == pytest.approx(
+        max(body_floor, 0.1 * CHANNEL_Q_M3S)
+    )
+    grid = CubeGrid.plan(6371)
+    start = grid.level(depth - 1).edges[1] - 1
+    ids = np.array([start, start + 1])
+    outlet = np.array([1])
+
+    def graph(delta: float) -> FlowGraph:
+        monthly = np.full((2, 12), 1000.0) + np.tile([-delta, delta], 6)
+        return FlowGraph.connect(np.array([1, -1]), monthly, np.zeros(2, bool), np.array([-1]))
+
+    for delta, passed in ((relative_allowance, True), (relative_allowance + 0.01, False)):
+        report = compare_flows(
+            grid,
+            depth,
+            ids,
+            np.arange(2),
+            graph(0),
+            graph(delta),
+            np.array([1000.0, 0.0]),
+            np.zeros(2),
+            outlet,
+            outlet,
+            np.full(2, 1e6),
+        )
+        for key in ("crossings", "bodies"):
+            (item,) = report[key]
+            assert item["allowance_m3s"] == pytest.approx(relative_allowance)
+            assert item["passed"] is passed
+
+
+@pytest.mark.parametrize("depth", [2, 3, 4])
+@pytest.mark.parametrize("external", [False, True])
+def test_cube_local_divide_shift_is_diagnostic_but_imports_are_protected(
+    depth: int, external: bool
+) -> None:
+    from dreamulator.map.cube_grid import CubeGrid
+    from dreamulator.map.cube_snapshot import TIERS
+    from dreamulator.map.cube_water_audit import FlowGraph, compare_flows
+    from dreamulator.map.world_hydrology import RIVER_Q_M3S
+
+    def graph(destinations: list[int]) -> FlowGraph:
+        return FlowGraph.connect(
+            np.array([-1, -1]), np.full((2, 12), 10.0), np.zeros(2, bool), np.array(destinations)
+        )
+
+    ids = np.arange(2)
+    amount = np.full(2, 10.0)
+    report = compare_flows(
+        CubeGrid.plan(6371),
+        depth,
+        ids,
+        ids,
+        graph([-1, -2]),
+        graph([-2, -1]),
+        np.zeros(2) if external else amount,
+        amount if external else np.zeros(2),
+        ids,
+        ids,
+        np.full(2, 100.0),
+    )
+    assert all(item["passed"] for item in report["bodies"])
+    (movement,) = report["redirected"]
+    assert movement["allowance_m3s"] == pytest.approx(max(RIVER_Q_M3S[TIERS[depth - 1]], 0.1))
+    assert movement["moved_m3s"] == 20.0 > movement["allowance_m3s"]
+    assert movement["diagnostic_only"] is not external
+    assert movement["passed"] is not external
+    assert report["passed"] is not external
 
 
 @pytest.mark.parametrize(("sign", "belt"), [(1, "mid_n"), (-1, "mid_s")])
@@ -940,9 +1038,11 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     assert rerun.output.strip() == pair.revision
 
 
+@pytest.mark.parametrize("mode", ["simple", "display"])
 def test_display_water_crosses_coast_and_keeps_its_quality_label(
     cube_store: TerrainPyramid,
     tmp_path: Path,
+    mode: str,
 ) -> None:
     from dreamulator.map.cube_drainage import water_coverage
     from dreamulator.map.cube_pair import CubePair
@@ -953,12 +1053,12 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     from dreamulator.map.water_snapshot import query_published_site
 
     def fresh() -> CubeTerrain:
-        return CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.DISPLAY)
+        return CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode(mode))
 
     grid = fresh().grid
     tiles = window_tiles(grid, "30m", 0, -136, 2)
     plan = water_coverage(grid, tiles)
-    strict = CubeTerrain(cube_store, Terrain720m.SPLINE)
+    strict = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.STRICT)
     with pytest.raises(ValueError, match="inland"):
         CubePair.build(strict, plan[2])
     coarse = CubePair.build(fresh(), plan[2])
@@ -967,6 +1067,7 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     pair = CubePair.build(fresh(), tiles, base=coarse)
     assert pair.revision == CubePair.build(fresh(), tiles).revision
     assert pair.manifest["state"] == "display" and not pair.manifest["strict_verified"]
+    assert pair.manifest["water_mode"] == mode
     for depth in (2, 3, 4):
         patch = pair.read(depth)
         wet = patch.submerged()
@@ -983,12 +1084,50 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     payload = published[f"windows/{digest}.json"]
     assert payload == output.read_bytes()
     view = json.loads(payload)
-    assert view["water_mode"] == "display" and not view["strict_verified"]
+    assert view["water_mode"] == mode and not view["strict_verified"]
     assert view["fallback"] is None and view["tier"] == "30m"
     assert "ocean" in view["water"]
     query = {"lat": 0, "lon": -136, "radius_km": 1, "kinds": ["ocean"], "max_spacing_m": 100}
     result = query_published_site(payload, "test", digest, cube_store.revision, query)
     assert result["status"] == "found" and result["strict_verified"] is False
+    assert result["water_mode"] == mode
+
+
+def test_simple_repairs_uphill_reach_without_moving_fixed_banks() -> None:
+    from dreamulator.map.cube_simple import profile
+    from dreamulator.map.cube_valleys import GRADE_M
+
+    ground = np.array([100.0, 40.0, 80.0, 20.0])
+    fixed = np.array([True, False, False, True])
+    fitted = profile(
+        ground,
+        np.array([1, 2, 3, -1]),
+        np.array([True, True, True, False]),
+        fixed,
+        np.full(4, np.inf),
+        GRADE_M,
+    )
+    np.testing.assert_array_equal(fitted[fixed], ground[fixed])
+    assert np.all(np.diff(fitted) < 0)
+    assert fitted[1] > ground[1] and fitted[2] < ground[2]
+
+
+def test_simple_coastal_pool_stores_water_before_spilling() -> None:
+    from dreamulator.map.cube_simple import month_account
+
+    pool = {
+        "bed": np.array([-1.0]),
+        "sill": 1.0,
+        "area": np.array([MONTH_SECONDS]),
+        "initial": MONTH_SECONDS,
+        "capacity": 2 * MONTH_SECONDS,
+        "outlet": 1,
+        "demand": np.full((1, 12), 100.0),
+    }
+    result = month_account(pool, np.full(12, 0.6))
+    np.testing.assert_allclose(result["levels_m"][:3], [0.5, 1.0, 1.0])
+    np.testing.assert_allclose(result["out_m3s"][:3], [0.0, 0.0, 0.5], atol=1e-12)
+    np.testing.assert_allclose(result["net_loss_m3s"], 0.1)
 
 
 def test_display_sea_crosses_parent_edges_but_not_dry_saddles_or_lakes() -> None:
@@ -1101,7 +1240,7 @@ def test_cube_pair_refuses_failed_ancestor(
     from dreamulator.map.cube_grid import Tile
     from dreamulator.map.cube_pair import CubePair
     from dreamulator.map.cube_refinement import CubeTerrain
-    from dreamulator.map.models import Terrain720m
+    from dreamulator.map.models import Terrain720m, WaterMode
 
     original = cube_drainage.compare_flows
 
@@ -1112,7 +1251,7 @@ def test_cube_pair_refuses_failed_ancestor(
         return result
 
     monkeypatch.setattr(cube_drainage, "compare_flows", reject)
-    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE)
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.STRICT)
     with pytest.raises(ValueError, match="rejected"):
         CubePair.build(terrain, [Tile(3, 1, 1)])
     assert not list((cube_store.directory / "pairs").iterdir())

@@ -62,8 +62,12 @@ DEFAULT_TERRAIN_720M = Terrain720m.VALLEYS
 
 
 class WaterMode(StrEnum):
+    SIMPLE = "simple"
     STRICT = "strict"
     DISPLAY = "display"
+
+
+DEFAULT_CUBE_WATER = WaterMode.SIMPLE
 
 
 class FineTerrain(StrEnum):
