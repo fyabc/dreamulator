@@ -256,7 +256,7 @@ def test_browser_trial_exports_resolved_grid_and_respects_budget(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mesh = tmp_path / "cvt_mesh.msgpack.gz"
-    config = TerrainPipelineConfig(axial_tilt_deg=63.44, greenhouse_warming_K=30.0)
+    config = TerrainPipelineConfig(axial_tilt_deg=63.44, surface_pressure_hpa=1200.0)
 
     def resolve(world: Path, planet: str, branch: str | None) -> TrialSource:
         assert (world, planet, branch) == (tmp_path, "planet_test", "model")
@@ -269,7 +269,7 @@ def test_browser_trial_exports_resolved_grid_and_respects_budget(
     assert trial["mesh"] == mesh.name
     assert trial["cells"] == 18032
     assert trial["forcing"]["axial_tilt_deg"] == 63.44
-    assert trial["config"]["greenhouse_warming_K"] == 30.0
+    assert trial["config"]["surface_pressure_hpa"] == 1200.0
     assert trial["climateInput"]["obliquityDeg"] == 63.44
     assert trial["climateInput"]["co2MoleFraction"] is None
     assert trial["worldParameters"] == {"axial_tilt_deg": 63.44, "rotation_period_days": 1.0}
@@ -324,7 +324,7 @@ def test_browser_build_trial_manifest_matches_static_export(
     mesh.parent.mkdir(parents=True)
     mesh.write_bytes(b"mesh")
     source = TrialSource(
-        TerrainPipelineConfig(axial_tilt_deg=31.0, greenhouse_warming_K=12.0),
+        TerrainPipelineConfig(axial_tilt_deg=31.0, surface_pressure_hpa=950.0),
         mesh,
         co2_mole_fraction=0.0004,
     )

@@ -83,6 +83,15 @@ def adopt_fast_climate(
         getattr(source.config, key) != value for key, value in spin.items()
     ):
         raise FastClimateAdoptionError("trial_parameters_changed")
+    # Atmospheric edits must already be present in the target world. A spin
+    # override can be stored in a climate branch, but cannot replace its gases.
+    if inputs.climate_input is not None:
+        atmosphere = source.physical_input()
+        if (
+            atmosphere.sea_level_pressure_pa != inputs.climate_input.sea_level_pressure_pa
+            or atmosphere.co2_mole_fraction != inputs.climate_input.co2_mole_fraction
+        ):
+            raise FastClimateAdoptionError("trial_source_changed")
     request.forcing.apply(source.config)
     config_hash = hashlib.sha256(
         trial_config_json(source.config, co2_mole_fraction=source.co2_mole_fraction).encode("utf-8")

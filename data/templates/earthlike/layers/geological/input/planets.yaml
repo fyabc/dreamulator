@@ -17,7 +17,6 @@ planets:
         O2: 0.2095
         Ar: 0.0093
         CO2: 0.000362
-      greenhouse_factor: 33.0
     hydrosphere:
       water_coverage: 0.708
       salinity_ppt: 35.0

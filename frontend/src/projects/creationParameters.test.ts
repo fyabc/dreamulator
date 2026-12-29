@@ -1,3 +1,4 @@
+import { parse } from 'yaml'
 import { expect, it } from 'vitest'
 import { readCreationSnapshot } from './creationSnapshot'
 import { creationChanges, creationFields, heightmapDefaults, rotation, tilt, water } from './creationParameters'
@@ -74,4 +75,35 @@ it('edits only the chosen scalars of the first planet and preserves template com
   await expect(save({ [pressure]: -1 })).rejects.toThrow()
   await expect(save({ 'planet.mass': 9 })).rejects.toThrow()
   await expect(save({ [rotation]: 1.5 })).rejects.toThrow()
+})
+
+it('displays ppm, reserves other gases and balances nitrogen in a new world', async () => {
+  const key = 'planet.co2_mole_fraction'
+  const input = { ...defaults, [key]: 0.0004 }
+  const available = creationFields(input, false, 0.79)
+  expect(creationChanges(available, input, { [key]: '800000' })).toBeNull()
+  const parameters = creationChanges(available, input, { [key]: '800' })!
+  expect(parameters).toEqual({ [key]: 0.0008 })
+  const { template, source, path } = planetTemplate()
+  template.info.parameter_defaults = input
+  const inputs = { [path]: source.replace('O2: 0.21', 'O2: 0.21, CO2: 0.0004, N2: 0.7896') }
+  const snapshot = await readCreationSnapshot(await exportStarterWorld(
+    { id: 'gas', template: 'example', title: 'Gas', seed: 0, parameters }, { ...template, inputs }, new Date().toISOString()))
+  expect(await snapshot.files.get(path)?.text()).toContain('O2: 0.21, CO2: 0.0008, N2: 0.7892')
+})
+
+it('preserves absent CO2 until explicitly adding it to a template with nitrogen', async () => {
+  const key = 'planet.co2_mole_fraction'
+  const input = { ...defaults, 'planet.o2_mole_fraction': 0.21 }
+  const available = creationFields(input, false, 0.79)
+  expect(creationChanges(available, input, {})).toEqual({})
+  expect(creationChanges(available, input, { [key]: '0' })).toEqual({ [key]: 0 })
+  const parameters = creationChanges(available, input, { [key]: '400', 'planet.o2_mole_fraction': '0.23' })!
+  const { template, source, path } = planetTemplate()
+  const info = { ...template.info, parameter_defaults: input, co2_budget: 0.79 }
+  const inputs = { [path]: source.replace('O2: 0.21', 'O2: 0.21, N2: 0.79') }
+  const snapshot = await readCreationSnapshot(await exportStarterWorld(
+    { id: 'gas', template: 'example', title: 'Gas', seed: 0, parameters }, { ...template, info, inputs }, new Date().toISOString()))
+  const planet = parse(await snapshot.files.get(path)!.text())
+  expect(planet.planets[0].atmosphere.composition).toEqual({ O2: 0.23, N2: 0.7696, CO2: 0.0004 })
 })

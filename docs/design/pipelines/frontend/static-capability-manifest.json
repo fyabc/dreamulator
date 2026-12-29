@@ -108,8 +108,8 @@
     {
       "id": "world-parameters",
       "name": "修改基础参数与检查设定",
-      "static": "自建世界可调整网格及适用的自转、反照率等参数，并检查创建文件。发布世界只读。",
-      "api": "可按权限修改和校验。",
+      "static": "自建世界可用表单或 YAML 片段调整网格及适用的天文和气候参数，并检查创建文件。发布世界只读。",
+      "api": "可按权限用表单或 YAML 片段修改和校验参数。",
       "cli": "可修改输入文件并运行 validate。",
       "notes": "保存参数后要重新构建才能更新结果。检查创建文件不覆盖本机的完整世界校验。",
       "ui": ["world", "data"],
@@ -210,11 +210,12 @@
       "static": "有可用试算输入的发布世界和自建世界可试算，浏览器网格上限为 20 万格。未构建的高度图可从原始高程生成试算网格。",
       "api": "可在本机网页试算。",
       "cli": "可构建气候层，或用 climate adopt-eps 采纳年度档案。没有网页实验台的交互流程。",
-      "notes": "快速气候使用共享的 TypeScript 核心。地球和其他参照世界的基础分支禁止直接试算。两端网页默认提供实验性 EPS，按需加载，运行需要硬件 WebGPU。EPS++ 和地质层只有界面占位。实验台与地图可用宽度达到 640 像素时可并排。",
+      "notes": "快速气候使用共享的 TypeScript 核心。两种试算都跟随世界草稿的轴倾角、自转周期、地表气压和 CO₂ 浓度。大气组成可按固定总压或固定其他分压编辑，EPS 读取混合气体物性。用户可逐项恢复跟随，或将可写的试算覆盖应用到草稿。地球和其他参照世界的基础分支禁止直接试算。两端网页默认提供实验性 EPS，按需加载，运行需要硬件 WebGPU。EPS++ 和地质层只有界面占位。实验台与地图可用宽度达到 640 像素时可并排。",
       "ui": ["map2d", "map3d", "lab", "data"],
       "files": [
         "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/playground/trialParameterSync.ts",
         "frontend/src/pages/MapWorkbenchRoute.tsx",
         "frontend/src/playground/useOurEpsDemo.ts",
         "frontend/src/components/map/OurEpsDemo.tsx",
@@ -227,6 +228,7 @@
       "static_evidence": [
         "frontend/src/components/Layout.tsx",
         "frontend/src/playground/EbmClimateLab.tsx",
+        "frontend/src/playground/trialParameterSync.ts",
         "frontend/src/pages/MapWorkbenchRoute.tsx",
         "frontend/src/playground/useOurEpsDemo.ts",
         "frontend/src/components/map/OurEpsDemo.tsx",
@@ -236,6 +238,7 @@
         "src/dreamulator/browser_build.py"
       ],
       "tests": [
+        "frontend/src/playground/trialParameterSync.test.ts",
         "frontend/src/playground/temperatureDraft.test.ts",
         "frontend/src/playground/temperaturePreview.test.ts",
         "frontend/src/playground/browserEbm.test.ts",
@@ -760,24 +763,27 @@
     {
       "id": "parameter-lab",
       "name": "参数实验台",
-      "static": "不可",
+      "static": "自建世界可按组编辑主行星已登记的字段，包括轴倾角、自转周期、邦德反照率、地表气压和 CO₂ 浓度。可以选择配平气体或按比例分摊，也可单独调整分压。",
       "api": "本机网页的修改参数面板按权限提供参数实验台。",
       "cli": "可编辑输入文件，没有对应的交互实验台。",
-      "notes": "静态站没有参数实验台接口。自建世界可单独修改部分基础参数。",
-      "ui": ["lab", "api"],
+      "notes": "两端都能在参数来源里核对差异并应用到表单。静态站不提供正式分支操作。",
+      "ui": ["lab", "world"],
       "files": [
         "frontend/src/components/map/ParameterLab.tsx",
+        "frontend/src/components/world/ParameterSourceDialog.tsx",
         "src/dreamulator/parameter_registry.json",
         "src/dreamulator/api_routes/worlds.py",
         "frontend/src/api/client.ts"
       ],
-      "static_evidence": [],
+      "static_evidence": ["frontend/src/api/staticClient.ts", "frontend/src/projects/worldParameters.ts"],
       "tests": [
+        "frontend/src/components/world/parameterYaml.test.ts",
+        "frontend/src/projects/heightmapWorld.test.ts",
         "tests/test_api/test_parameter_lab.py",
         "tests/test_parameter_registry.py",
         "frontend/src/api/parameterRegistry.test.ts"
       ],
-      "static_client": []
+      "static_client": ["getParameterLab", "saveParameterLab"]
     },
     {
       "id": "plate-inference",

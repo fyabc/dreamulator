@@ -17,8 +17,6 @@ const climateInput = {
   periapsisSolarLongitudeDeg: 0,
   epochMeanAnomalyDeg: null,
   legacySubPlanetWarmingK: 0,
-  legacyAlbedoOverride: null,
-  legacyGreenhouseOverrideK: null,
 }
 
 const manifest: BrowserTrialManifest = {
@@ -27,7 +25,7 @@ const manifest: BrowserTrialManifest = {
   worldParameters: { axial_tilt_deg: 24, rotation_period_days: 1.2 },
   cells: 321,
   mesh: 'mesh/cvt_mesh.msgpack.gz',
-  forcing: { axial_tilt_deg: 24, rotation_period_days: 1.2, albedo: 0.3, greenhouse_warming_k: 33 },
+  forcing: { axial_tilt_deg: 24, rotation_period_days: 1.2 },
   config: { seed: 7, orbital_period_days: 410, axial_tilt_deg: 24, rotation_period_days: 1.2 },
   co2MoleFraction: 0.0004,
 }
@@ -79,6 +77,6 @@ describe('browser built trial sources', () => {
   it('resolves published mesh paths to URLs through the shared manifest contract', () => {
     const source = browserTrialSource(manifest, path => `https://example.test/planet/${path}`)
     expect(source.mesh).toBe('https://example.test/planet/mesh/cvt_mesh.msgpack.gz')
-    expect(source.forcing.albedo).toBe(0.3)
+    expect(source.forcing).toEqual(manifest.forcing)
   })
 })

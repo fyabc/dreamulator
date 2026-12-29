@@ -21,7 +21,7 @@ export function restoreBrowserEbm(id: string, value: unknown, assets: SavedBrows
       !Number.isFinite(metadata.elapsed_seconds) || metadata.elapsed_seconds < 0 ||
       !metadata.inputs || !fingerprint.test(metadata.inputs.mesh_sha256) || !fingerprint.test(metadata.inputs.config_sha256) ||
       !Number.isFinite(metadata.inputs.radius_km) || metadata.inputs.radius_km <= 0 ||
-      !metadata.inputs.forcing || !['axial_tilt_deg', 'rotation_period_days', 'albedo', 'greenhouse_warming_k']
+      !metadata.inputs.forcing || !['axial_tilt_deg', 'rotation_period_days']
         .every(key => Number.isFinite(metadata.inputs.forcing[key as keyof typeof metadata.inputs.forcing])) ||
       metadata.surface?.planet_id !== metadata.planet || metadata.surface.projection !== 'equirectangular' ||
       ![metadata.surface.width, metadata.surface.height].every(value => Number.isSafeInteger(value) && value > 0 && value <= 8192) ||

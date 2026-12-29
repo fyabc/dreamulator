@@ -2,7 +2,7 @@
 
 Both the geological engine (terrain pipeline) and the climate engine need
 the same physical parameters: stellar luminosity, orbital distance, planet
-radius / axial tilt / rotation, and greenhouse warming.  Historically each
+radius / axial tilt / rotation, and atmospheric pressure.  Historically each
 engine resolved these independently, so the two climate passes could diverge
 (the geological engine silently ran with Earth defaults while the climate
 engine read ``planets.yaml``).  This module is the single resolution path
@@ -102,8 +102,6 @@ PHYSICAL_CONFIG_FIELDS = (
     "radius_km",
     "gravity_m_s2",
     "surface_pressure_hpa",
-    "albedo",
-    "greenhouse_warming_K",
     "eccentricity",
 )
 
@@ -797,9 +795,7 @@ def apply_physical_parameters(
         config.rotation_period_days = planet.rotation_period_days
     config.radius_km = float(planet.radius) * 6371.0
     config.gravity_m_s2 = _G_EARTH_M_S2 * float(planet.mass) / float(planet.radius) ** 2
-    config.albedo = planet.albedo
     if planet.atmosphere is not None:
-        config.greenhouse_warming_K = planet.atmosphere.greenhouse_factor
         config.surface_pressure_hpa = planet.atmosphere.surface_pressure_atm * _ONE_ATM_HPA
 
 
@@ -813,7 +809,7 @@ def resolve_and_apply_physical_parameters(
 
     Loads ``planets.yaml`` / ``stellar.yaml`` / ``stellar_derived.yaml``
     through the engine's layer search path and applies luminosity, orbital
-    distance, axial tilt, rotation, radius, and greenhouse warming onto
+    distance, axial tilt, rotation, radius, and atmospheric pressure onto
     *config*.  Satellite bodies resolve against their host star (module
     docstring).
 

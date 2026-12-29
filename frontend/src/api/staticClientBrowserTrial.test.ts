@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LocalProject } from '../projects/elevationProject'
+import { jsonBlob, writeCreationSnapshot } from '../projects/creationSnapshot'
 import { staticApi } from './staticClient'
 
 const climateInput = {
@@ -17,8 +18,6 @@ const climateInput = {
   periapsisSolarLongitudeDeg: 0,
   epochMeanAnomalyDeg: null,
   legacySubPlanetWarmingK: 0,
-  legacyAlbedoOverride: null,
-  legacyGreenhouseOverrideK: null,
 }
 
 const manifest = {
@@ -27,7 +26,7 @@ const manifest = {
   worldParameters: { axial_tilt_deg: 24, rotation_period_days: 1.2 },
   cells: 321,
   mesh: 'mesh/cvt_mesh.msgpack.gz',
-  forcing: { axial_tilt_deg: 24, rotation_period_days: 1.2, albedo: 0.3, greenhouse_warming_k: 33 },
+  forcing: { axial_tilt_deg: 24, rotation_period_days: 1.2 },
   config: { seed: 7, orbital_period_days: 410 },
   co2MoleFraction: 0.0004,
 }
@@ -46,6 +45,16 @@ function templateProject(built: boolean): LocalProject {
       },
     }),
   }
+}
+
+function snapshot(tilt: number, rotation: number, pressure: number, CO2?: number) {
+  return writeCreationSnapshot('template-world', new Map([
+    ['world.yaml', jsonBlob({})],
+    ['layers/geological/input/planets.yaml', jsonBlob({ planets: [{
+      id: 'planet_gaia', name: 'Gaia', axial_tilt_deg: tilt, rotation_period_days: rotation,
+      atmosphere: { surface_pressure_atm: pressure, composition: { CO2, N2: 0.78 } },
+    }] })],
+  ]))
 }
 
 function stubIndexedDb(project: LocalProject) {
@@ -77,6 +86,7 @@ function stubIndexedDb(project: LocalProject) {
 
 describe('static browser world trial inputs', () => {
   beforeEach(() => {
+    vi.stubGlobal('fetch', async () => Response.json({ planet: { rotation_period_days: 1, albedo: 0.3 }, num_cells: 100 }))
     vi.stubGlobal('Worker', function Worker() {})
   })
   afterEach(() => {
@@ -85,13 +95,13 @@ describe('static browser world trial inputs', () => {
   })
 
   it('uses the built manifest and mesh for a template world like the API resolver', async () => {
-    stubIndexedDb(templateProject(true))
+    const project = templateProject(true)
+    project.creationSnapshot = await snapshot(24, 1.2, 1)
+    stubIndexedDb(project)
     const options = await staticApi.getClimateTrialInputs('template-world', 'planet_gaia', null)
     expect(options).toMatchObject({
       axial_tilt_deg: 24,
       rotation_period_days: 1.2,
-      albedo: 0.3,
-      greenhouse_warming_k: 33,
       orbital_period_days: 410,
       co2_mole_fraction: 0.0004,
       climate_input: climateInput,
@@ -102,6 +112,20 @@ describe('static browser world trial inputs', () => {
       formalInput: climateInput,
       worldParameters: manifest.worldParameters,
     })
+  })
+
+  it('takes saved conditions from the creation snapshot without changing the built grid', async () => {
+    const project = templateProject(true)
+    project.creationSnapshot = await snapshot(29, 1.5, 1.2, 0.0008)
+    stubIndexedDb(project)
+    const options = await staticApi.getClimateTrialInputs(project.id, 'planet_gaia', null)
+    const updated = { axial_tilt_deg: 29, rotation_period_days: 1.5 }
+    const physical = { ...climateInput, obliquityDeg: 29, rotationPeriodS: 129600, seaLevelPressurePa: 121590, co2MoleFraction: 0.0008 }
+    expect(options).toMatchObject({ ...updated, co2_mole_fraction: 0.0008, world_parameters: updated, climate_input: physical })
+    expect(await staticApi.getMapClimateInputs(project.id, 'planet_gaia', null)).toEqual({
+      formalInput: physical, worldParameters: updated,
+    })
+    expect(JSON.parse(await project.build!.files.get('maps/planet_gaia/climate_trial.json')!.text())).toEqual(manifest)
   })
 
   it('asks for a build when an unbuilt template world has no trial mesh', async () => {

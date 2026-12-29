@@ -1,4 +1,54 @@
 {
+  "atmosphere": {
+    "open": "编辑大气组成",
+    "view": "查看大气组成",
+    "title": "大气组成",
+    "world": "世界参数",
+    "trial": "试算覆盖",
+    "creation": "新建世界",
+    "close": "关闭",
+    "partial": "固定其他分压",
+    "fixed": "固定总压",
+    "balance": "配平方式",
+    "proportional": "按比例分摊",
+    "fixedHint": "修改占比时由指定气体补差。修改配平气体本身时，其余未锁定气体按原比例分摊。点单位可切换 % 和 ppm。",
+    "partialHint": "单独改变某种气体的分压。其他气体的分压保持不变，总压和各自的占比随之变化。",
+    "pressure": "总气压",
+    "mass": "平均摩尔质量",
+    "constant": "气体比常数",
+    "heat": "定压比热",
+    "species": "干气成分",
+    "fraction": "摩尔占比",
+    "partialLabel": "分压",
+    "lock": "锁定",
+    "unit": "切换百分比与 ppm",
+    "add": "＋ 添加气体",
+    "unknown": "配方含未识别气体，保留其原有占比。无法推算整套热力学参数，EPS 使用标准干空气参数。",
+    "limits": "EPS 按配方估算干空气热力学参数（参考温度 25 °C）。快核主要使用总压和 CO₂。其他气体不单独计算温室吸收，水汽由模型推演。非类地大气仅供探索。",
+    "invalid": "配方无法配平，请调整数值或解除锁定。",
+    "reset": "恢复初始配方",
+    "cancel": "取消",
+    "useTrial": "应用到试算",
+    "apply": "应用到草稿",
+    "mixed": "大气配方已覆盖",
+    "follow": "恢复跟随",
+    "transfer": "带回世界草稿",
+    "mismatch": "大气组成与正式设定不同。请先保存世界参数，再采用试算结果。",
+    "incomplete": "请先修正气压或组成，使配方合计为 100%。",
+    "names": {
+      "N2": "氮气",
+      "O2": "氧气",
+      "Ar": "氩气",
+      "CO2": "二氧化碳",
+      "CH4": "甲烷",
+      "H2": "氢气",
+      "He": "氦气",
+      "Ne": "氖气",
+      "Kr": "氪气",
+      "SO2": "二氧化硫",
+      "NH3": "氨气"
+    }
+  },
   "joint": {
     "adjust": "保持中心调整至 {{width}} × {{height}} km",
     "noJob": "当前版本已有同范围成果，无需计算。",
@@ -379,6 +429,11 @@
     "noInput": "无输入"
   },
   "parameterLab": {
+    "partialPressure": "CO₂ 分压 {{value}} Pa",
+    "balance": "氮气占比 {{value}}%",
+    "unspecifiedCO2": "未指定 CO₂。快核按 362 ppm 的参考值计算增温修正，EPS 按 0 ppm 试算。两者都不会写回世界。",
+    "noNitrogen": "此大气未指定氮气，无法自动平衡组成。仍可在实验台调整 CO₂。",
+    "carbonRange": "请填写 0 至 {{max}} ppm，避免挤占其他气体的份额。",
     "worldTab": "世界参数",
     "climateTab": "气候试算",
     "title": "参数实验台",
@@ -421,9 +476,18 @@
           "label": "邦德反照率",
           "help": "天体反射回太空的入射辐射比例。用于计算天文平衡温度。"
         },
-        "greenhouse_warming_k": {
-          "label": "等效温室增温",
-          "help": "以 K 为单位的等效温室增温。快速气候根据大气 CO₂ 计算长波强迫。"
+        "o2_mole_fraction": {"label": "氧气 (O2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ar_mole_fraction": {"label": "氩气 (Ar)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ch4_mole_fraction": {"label": "甲烷 (CH4)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "h2_mole_fraction": {"label": "氢气 (H2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "he_mole_fraction": {"label": "氦气 (He)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "ne_mole_fraction": {"label": "氖气 (Ne)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "kr_mole_fraction": {"label": "氪气 (Kr)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "so2_mole_fraction": {"label": "二氧化硫 (SO2)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "nh3_mole_fraction": {"label": "氨气 (NH3)", "help": "干燥大气中的摩尔分数，修改配方时自动配平。"},
+        "co2_mole_fraction": {
+          "label": "CO₂ 浓度",
+          "help": "表单使用 ppm，YAML 使用摩尔分数。保存时自动调整氮气余量，保留其他气体的比例。"
         },
         "water_coverage": {
           "label": "水面覆盖率",
@@ -431,7 +495,7 @@
         },
         "surface_pressure_atm": {
           "label": "地表气压",
-          "help": "以标准大气压为单位。气候推演使用这一气压和大气成分。"
+          "help": "填写大于 0 的数值，单位为标准大气压（atm）。重新构建后，气候推演会使用这项设定。"
         }
       }
     },
@@ -929,7 +993,6 @@
     "polarCircle": "极圈纬度",
     "sectionAtmo": "大气与水文",
     "surfacePressure": "表面气压",
-    "greenhouse": "温室增温",
     "atmoComposition": "大气成分",
     "salinity": "海水盐度",
     "oceanDepth": "平均海深",

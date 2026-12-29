@@ -7,8 +7,8 @@ import type { SavedBrowserEbm, SavedClimateTrial } from '../api/climateTrials'
 import { resolveEpsMapForcing } from '../eps/mapForcing'
 import { EARTH_PARAMS, GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster'
-import { readBrowserParameters, writeBrowserParameters } from './worldParameters'
-import { jsonBlob, sha256 } from './creationSnapshot'
+import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
+import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { copyWorldBackup } from './worldImport'
 import { addChecksums } from './worldDataIntegrity'
 import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
@@ -138,12 +138,8 @@ describe('heightmap world snapshots', () => {
     expect(heightmapEbmSource(world, { composition: { CO2: 0 } })).toMatchObject({
       co2MoleFraction: 0,
     })
-    expect(heightmapEbmSource(world, { greenhouse_factor: 40 })).toMatchObject({
-      forcing: { greenhouse_warming_k: 40 },
-      climateInput: { legacyGreenhouseOverrideK: 40, legacyAlbedoOverride: null },
-    })
     const overridden = heightmapEbmSource({ ...world, params: { ...world.params, albedo: 0.2 } })
-    expect(overridden.climateInput?.legacyAlbedoOverride).toBe(0.2)
+    expect(overridden.climateInput).toEqual(heightmapEbmSource(world).climateInput)
   })
 
   it('reads authored astronomy and geology settings separately from derived data', async () => {
@@ -154,6 +150,29 @@ describe('heightmap world snapshots', () => {
     expect(overview.planets[0]).toMatchObject({ id: heightmapPlanet, mass: 1, radius: 1,
       atmosphere: { surface_pressure_atm: 1, composition: { CO2: 0.000362 } },
     })
+  })
+
+  it('edits nested registered fields, keeps the original experiment and rejects inconsistent manifests', async () => {
+    const archive = await exportHeightmapWorld(await fixture())
+    const defaults = { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } }
+    const before = browserParameterLab(await readBrowserParameters(archive, defaults, '1'), null)
+    const edit = (changes: Record<string, number>) => ({ revision: '1', planetId: heightmapPlanet, changes })
+    expect(before.parameters.find(p => p.id === 'planet.surface_pressure_atm')?.value).toBe(1)
+    const edited = await writeBrowserParameters(archive, edit({ 'planet.surface_pressure_atm': 1.25, 'planet.axial_tilt_deg': 26 }), defaults)
+    const catalog = await readBrowserHeightmapCatalog(edited)
+    expect(catalog.bodies?.[0]).toMatchObject({ physical: { axial_tilt_deg: 26 }, atmosphere: { surface_pressure_atm: 1.25 } })
+    expect((await importHeightmapWorld(edited)).params.tiltDeg).toBe(24)
+    for (const id of ['planet.surface_pressure_atm', 'planet.unregistered', 'planet.axial_tilt_deg']) {
+      await expect(writeBrowserParameters(archive, edit({ [id]: -1 }), defaults)).rejects.toThrow()
+    }
+    const snapshot = await readCreationSnapshot(archive)
+    const path = 'browser-creation.json'
+    const original = await snapshot.parse(path)
+    for (const field of ['meshCells', 'seed']) {
+      snapshot.files.set(path, jsonBlob({ ...original, [field]: original[field] + 1 }))
+      const bad = await writeCreationSnapshot(snapshot.id, snapshot.files)
+      await expect(writeBrowserParameters(bad, edit({ 'planet.albedo': 0.5 }), defaults)).rejects.toThrow(/Inconsistent/)
+    }
   })
 
   it('provides EPS forcing from an unbuilt heightmap world and uses saved parameter edits', async () => {
@@ -178,7 +197,7 @@ describe('heightmap world snapshots', () => {
       metadata: { id, format: 2, solver: 'ebm', planet: heightmapPlanet, branch: null,
         saved_at: `2026-11-${day}T00:00:00Z`, cells: 320, elapsed_seconds: 1,
         inputs: { solver_version: '1', mesh_sha256: '', config_sha256: '', radius_km: 6371,
-          forcing: { axial_tilt_deg: 23.44, albedo: 0.3, rotation_period_days: 1, greenhouse_warming_k: 33 } },
+          forcing: { axial_tilt_deg: 23.44, rotation_period_days: 1 } },
         surface: heightmapMapMetadata(world), ...options },
       assets: { mesh: blob, monthly: blob, yearly: blob, elevation: blob },
     })

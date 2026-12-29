@@ -91,6 +91,7 @@ from dreamulator.map.td_world_source import (  # noqa: E402
     terrain_packet,
 )
 from dreamulator.models.planet import Planet  # noqa: E402
+from dreamulator.parameter_lab import read_lab  # noqa: E402
 from dreamulator.planet_catalog import geological_planets  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
@@ -234,7 +235,14 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         settings = _static_world_parameters(settings)
     except (FileNotFoundError, ValueError, yaml.YAMLError):
         settings = WorldParameters(reuses_mesh=False, read_only="published")
-    result["world-parameters"] = settings.model_dump()
+    public_settings = settings.model_dump()
+    if settings.planet is not None:
+        lab = read_lab(world_dir, branch, settings.planet.id, read_only=True)
+        public_settings["planet"]["composition"] = lab["composition"]
+        public_settings["planet"]["registered"] = {
+            item["id"]: item["value"] for item in lab["parameters"] if item["value"] is not None
+        }
+    result["world-parameters"] = public_settings
 
     # Build plan snapshot: the static site renders the same read-only layer
     # strip as the local app from this file; build actions stay local-only.

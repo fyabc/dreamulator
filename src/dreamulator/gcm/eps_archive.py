@@ -57,6 +57,7 @@ class _Forcing(_ArchiveModel):
     sea_level_pressure_pa: float = Field(gt=0)
     co2_mole_fraction: float = Field(ge=0, le=1)
     co2_assumed_zero: Literal[True] | None = None
+    dry_composition: dict[str, float] | None = None
     periapsis_solar_longitude_deg: float = Field(ge=0, lt=360)
     epoch_mean_anomaly_deg: float = Field(ge=0, lt=360)
 
@@ -148,10 +149,17 @@ def _validate_source(
     physical = source.physical_input()
     if legacy_radiation_blocker(
         physical.legacy_sub_planet_warming_k,
-        physical.legacy_albedo_override,
-        physical.legacy_greenhouse_override_k,
     ):
         raise ValueError("The source world requires radiation options unsupported by EPS")
+    if forcing.dry_composition is not None:
+        actual = forcing.dry_composition
+        atmosphere = source.planet.atmosphere if source.planet else None
+        formal = atmosphere.composition if atmosphere else {}
+        if not formal or any(
+            not math.isclose(actual.get(gas, 0), formal.get(gas, 0), abs_tol=1e-12)
+            for gas in actual.keys() | formal.keys()
+        ):
+            raise ValueError("The archive's atmospheric mixture differs from the source world")
     expected = (
         (archive.source.radius_m, physical.radius_m),
         (archive.source.gravity_m_per_s2, physical.gravity_m_per_s2),

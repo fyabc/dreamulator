@@ -18,7 +18,10 @@ from dreamulator.engine.physical_inputs import load_planets
 from dreamulator.map.export import find_mesh_file
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_registry import (
+    CO2_PARAMETER,
     ParameterSpec,
+    balanced_mixture,
+    carbon_budget,
     load_registry,
     storage_values,
     validate_parameter_value,
@@ -55,6 +58,7 @@ class WorldGrid(BaseModel):
     """The saved cell count and the count actually present in the last map."""
 
     num_cells: int | None = Field(default=None, gt=0, strict=True)
+    grid_path: list[str | int] | None = None
     built_cells: int | None = Field(default=None, gt=0, strict=True)
     reuses_mesh: bool
     source: str | None = None
@@ -167,15 +171,17 @@ def _starter_specs() -> dict[str, ParameterSpec]:
     }
 
 
-def starter_defaults(engine: GeologicalEngine, *, land_override: bool) -> dict[str, float]:
+def starter_defaults(
+    engine: GeologicalEngine, *, land_override: bool
+) -> tuple[dict[str, float], float | None]:
     """Only offer authored scalars of the first planet, as used by the terrain engine."""
     source = engine.find_input("planets.yaml")
     if source is None:
-        return {}
+        return {}, None
     data = yaml.safe_load(source.read_text(encoding="utf-8"))
     planets = data.get("planets") if isinstance(data, dict) else None
     if not isinstance(planets, list) or not planets:
-        return {}
+        return {}, None
     result: dict[str, float] = {}
     for key, spec in _starter_specs().items():
         if key == "planet.water_coverage" and land_override:
@@ -184,13 +190,21 @@ def starter_defaults(engine: GeologicalEngine, *, land_override: bool) -> dict[s
         if matches and type(matches[0]) in (int, float):
             validate_parameter_value(spec, matches[0])
             result[key] = matches[0]
-    return result
+    budget = carbon_budget((planets[0].get("atmosphere") or {}).get("composition"))
+    if budget is not None:
+        for spec in _starter_specs().values():
+            if spec.storage.path[-2] == "composition" and spec.id != CO2_PARAMETER:
+                result.setdefault(spec.id, 0.0)
+    if budget is None:
+        result.pop(CO2_PARAMETER, None)
+    return result, budget
 
 
 def validate_starter_values(defaults: dict[str, float], values: dict[str, float]) -> None:
     specs = _starter_specs()
     for key, value in values.items():
-        if key not in defaults or key not in specs:
+        optional_carbon = key == CO2_PARAMETER and "planet.o2_mole_fraction" in defaults
+        if key not in specs or (key not in defaults and not optional_carbon):
             raise ValueError(f"Parameter unavailable for this template: {key}")
         validate_parameter_value(specs[key], value)
 
@@ -199,18 +213,22 @@ def write_starter_values(
     resolver: LayerResolver, defaults: dict[str, float], values: dict[str, float]
 ) -> None:
     validate_starter_values(defaults, values)
-    changes = {key: value for key, value in values.items() if value != defaults[key]}
+    changes = {key: value for key, value in values.items() if value != defaults.get(key)}
     if not changes:
         return
     specs = _starter_specs()
     source, path, editor = _input_editor(resolver, specs[next(iter(changes))].storage.file)
     data = editor.load(source.read_text(encoding="utf-8"))
+    gases = (data["planets"][0].get("atmosphere") or {}).get("composition")
+    mixture = balanced_mixture(gases, changes)
+    if gases is not None and "N2" in mixture:
+        gases["N2"] = mixture["N2"]
     for key, value in changes.items():
         node = data["planets"][0]
         *parents, leaf = specs[key].storage.path[2:]
         for parent in parents:
             node = node[parent]
-        if node[leaf] != defaults[key]:
+        if node.get(leaf, None if key == CO2_PARAMETER else 0.0) != defaults.get(key):
             raise ValueError(f"Template input changed for {key}")
         node[leaf] = value
     _save_input(source, path, editor, data)
@@ -258,6 +276,20 @@ def check_requested_build(
     validate_build_grid(resolver, seed, allow_truth=allow_truth)
 
 
+def _grid_path(source: Path, data: object) -> list[str | int]:
+    if source.name == "planets.yaml":
+        return ["planets", 0, "terrain", "num_nodes"]
+    if isinstance(data, dict):
+        for key in ("voronoi_num_cells", "num_cells", "num_nodes"):
+            if key in data:
+                return [key]
+            for name in reversed(_FLAT_SECTIONS):
+                section = data.get(name)
+                if isinstance(section, dict) and key in section:
+                    return [name, key]
+    return ["num_nodes"]
+
+
 def _read_world_grid(
     engine: GeologicalEngine, *, inherited: bool, reference: bool, published: bool
 ) -> WorldGrid:
@@ -286,6 +318,9 @@ def _read_world_grid(
         built_cells=built,
         reuses_mesh=reuses_mesh,
         source=source,
+        grid_path=_grid_path(path, yaml.safe_load(path.read_text(encoding="utf-8")))
+        if path
+        else None,
         read_only=reason,
         revision=revision,
         precision=None if reuses_mesh or reference else grid_precision(engine),
@@ -378,17 +413,9 @@ def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -
     if source.name == "terrain_config.yaml":
         if data is None:
             data = {}
-        sections = [data, *(data.get(name) for name in reversed(_FLAT_SECTIONS))]
-        location = next(
-            (
-                (section, key)
-                for key in ("voronoi_num_cells", "num_cells", "num_nodes")
-                for section in sections
-                if isinstance(section, dict) and key in section
-            ),
-            (data, "num_nodes"),
-        )
-        location[0][location[1]] = cells
+        keys = _grid_path(source, data)
+        target = data if len(keys) == 1 else data[keys[0]]
+        target[keys[-1]] = cells
     else:
         planet = data["planets"][0]
         if not isinstance(planet.get("terrain"), dict):

@@ -18,6 +18,7 @@ export function parameterStatus(parameter: LabParameter): ParameterStatus {
   if (parameter.status) return parameter.status
   if (parameter.reason === 'fork') return 'fork'
   if (parameter.reason === 'read_only') return 'read_only'
+  if (parameter.editable && parameter.value === null) return 'editable'
   if (parameter.reason === 'missing' || parameter.value === null) return 'missing'
   if (!parameter.editable) return parameter.reason ?? 'missing'
   return parameter.inherited ? 'inherited' : 'editable'
@@ -94,6 +95,7 @@ export function isStaleDraft(
 /** Separate a revision conflict from a read-only rejection (both use HTTP 409). */
 export function classifyParameterLabError(error: unknown): ParameterLabErrorKind {
   if (!error) return null
+  if (error instanceof DOMException && error.name === 'InvalidStateError') return 'conflict'
   const status = typeof error === 'object' && error !== null && 'status' in error
     ? (error as { status?: unknown }).status
     : undefined

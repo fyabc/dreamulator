@@ -1,4 +1,5 @@
-import { creationParameters, inParameterRange } from '../api/parameterRegistry'
+import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
+import { carbonId, creationParameters, inParameterRange } from '../api/parameterRegistry'
 import { jsonBlob, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 import { creationMetadata, creationRules, namingPath, isCreationSeed, isCreationTitle, precisionError, resolveStarter, type StarterSettings } from './worldCreation'
 import type { TerrainPrecision } from '../api/worldParameters'
@@ -11,6 +12,7 @@ export type TemplateInfo = {
   material_section?: string | null
   precision: TerrainPrecision
   parameter_defaults: Record<string, number>
+  co2_budget?: number | null
   presets: Record<string, { title: TemplateText; values: Record<string, number> }>
 }
 export type StarterFiles = {
@@ -22,28 +24,48 @@ const { starterTag } = creationRules
 const inputPath = /^layers\/[a-z]+\/input\/[a-z0-9_-]+\.yaml$/
 
 async function applyPlanetValues(files: Map<string, Blob>, info: TemplateInfo | undefined, values: Record<string, number>) {
-  const { isScalar, parseDocument } = await import('yaml')
+  const { isMap, isScalar, parseDocument } = await import('yaml')
   const path = 'layers/geological/input/planets.yaml'
   const original = await files.get(path)?.text()
   if (!info || !original) throw new Error('Missing template inputs')
   const document = parseDocument(original)
   if (document.errors.length) throw document.errors[0]
-  const changes = Object.entries(values).map(([key, value]) => {
+  let inserted = false
+  const changes = Object.entries(values).flatMap(([key, value]) => {
     const spec = creationParameters.find(item => item.id === key)
-    if (!spec || spec.storage.file !== path || !Object.prototype.hasOwnProperty.call(info.parameter_defaults, key) ||
+    const optionalCarbon = key === carbonId && info.co2_budget != null && !(key in info.parameter_defaults)
+    if (!spec || spec.storage.file !== path || (!optionalCarbon && !Object.prototype.hasOwnProperty.call(info.parameter_defaults, key)) ||
         !inParameterRange(value, spec.range)) throw new Error('Invalid template parameter: ' + key)
-    const node = document.getIn(spec.storage.path.map(part => part === '*' ? 0 : part), true)
+    const location = spec.storage.path.map(part => part === '*' ? 0 : part)
+    const node = document.getIn(location, true)
+    if (!node && gasIds.has(key) && (optionalCarbon || info.parameter_defaults[key] === 0)) {
+      inserted = true
+      document.setIn(location, value)
+      return []
+    }
     if (!isScalar(node) || !node.range || node.value !== info.parameter_defaults[key]) {
       throw new Error('Template inputs do not match the catalog')
     }
-    return { start: node.range[0], end: node.range[1], value }
+    document.setIn(location, value)
+    return [{ start: node.range[0], end: node.range[1], value }]
   })
+  if (Object.keys(values).some(id => gasIds.has(id))) {
+    const gases = document.getIn(['planets', 0, 'atmosphere', 'composition'], true)
+    if (!isMap(gases)) throw new Error('Missing atmosphere')
+    const next = applyGasChanges(gases.toJSON(), values)
+    if (!closed(next)) throw new Error('Invalid atmospheric composition')
+    const nitrogen = gases.get('N2', true)
+    if (isScalar(nitrogen) && nitrogen.range) {
+      changes.push({ start: nitrogen.range[0], end: nitrogen.range[1], value: next.N2 })
+      gases.set('N2', next.N2)
+    }
+  }
   // Replace only numeric tokens so comments and unexposed inputs survive unchanged.
   let text = original
   for (const change of changes.sort((a, b) => b.start - a.start)) {
     text = text.slice(0, change.start) + change.value + text.slice(change.end)
   }
-  files.set(path, new Blob([text], { type: 'application/yaml' }))
+  files.set(path, new Blob([inserted ? document.toString() : text], { type: 'application/yaml' }))
 }
 
 export async function exportStarterWorld(settings: StarterSettings, template: StarterFiles, created: string) {

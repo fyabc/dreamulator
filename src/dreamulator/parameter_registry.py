@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -30,6 +31,41 @@ from dreamulator.models.layers import Layer  # noqa: TC001
 
 REGISTRY_FILENAME = "parameter_registry.json"
 REGISTRY_PATH = Path(__file__).with_name(REGISTRY_FILENAME)
+
+
+CO2_PARAMETER = "planet.co2_mole_fraction"
+
+
+def carbon_budget(gases: Any) -> float | None:
+    """Mole fraction available to CO2 and balancing N2 in a specified mixture."""
+    if not isinstance(gases, Mapping) or "N2" not in gases:
+        return None
+    other = sum(float(v) for k, v in gases.items() if k not in ("CO2", "N2"))
+    return round(1.0 - other, 15) if 0 <= other <= 1 else None
+
+
+def gas_updates(values: dict[str, float]) -> dict[str, float]:
+    """Read composition changes as a batch so the result is independent of field order."""
+    return {
+        str(spec.storage.path[-1]): values[spec.id]
+        for spec in load_registry().parameters
+        if spec.id in values and spec.storage.path[-2] == "composition"
+    }
+
+
+def balanced_mixture(gases: Any, values: dict[str, float]) -> dict[str, float]:
+    updates = gas_updates(values)
+    if not updates:
+        return {}
+    if not isinstance(gases, Mapping) or not gases:
+        raise ValueError("Missing atmospheric composition")
+    combined = {**gases, **updates}
+    remaining = round(1 - sum(v for k, v in combined.items() if k != "N2"), 15)
+    if remaining < -1e-12 or ("N2" not in combined and abs(remaining) > 1e-12):
+        raise ValueError("Atmospheric composition exceeds the available balance")
+    if "N2" in combined:
+        updates["N2"] = max(0.0, remaining)
+    return updates
 
 
 class StorageSpec(BaseModel):
@@ -88,6 +124,7 @@ class ParameterSpec(BaseModel):
     unit: str | None = None
     range: RangeSpec | None = None
     consumers: list[Layer] = Field(min_length=1)
+    projection_since: int = Field(default=1, ge=1)
     note: str | None = None
 
     @field_validator("consumers")
@@ -131,6 +168,8 @@ class ParameterRegistry(BaseModel):
     @model_validator(mode="after")
     def _check_unique_ids(self) -> ParameterRegistry:
         ids = [parameter.id for parameter in self.parameters + self.creation_only]
+        if any(spec.projection_since > self.schema_version for spec in self.parameters):
+            raise ValueError("A parameter cannot belong to a future projection schema")
         if len(ids) != len(set(ids)):
             raise ValueError("parameter ids must be unique")
         return self

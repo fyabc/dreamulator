@@ -67,24 +67,6 @@ def equilibrium_temperature(
     return float((absorbed / SIGMA_SB) ** 0.25)
 
 
-def surface_temperature(
-    teq_kelvin: float,
-    greenhouse_warming_K: float = 33.0,
-) -> float:
-    """Surface temperature with greenhouse effect.
-
-    T_surface = T_eq + greenhouse_warming
-
-    Args:
-        teq_kelvin: Equilibrium (blackbody) temperature in K.
-        greenhouse_warming_K: Additional greenhouse warming in K.  Earth ≈ 33 K.
-
-    Returns:
-        Mean surface temperature in Kelvin.
-    """
-    return teq_kelvin + greenhouse_warming_K
-
-
 def latitude_temperature(
     t_surface_mean_c: np.ndarray | float,
     lat_rad: np.ndarray,
@@ -2140,45 +2122,3 @@ def koppen_classify(
         classes.append(f"D{s}{t3}")
 
     return classes
-
-
-# ---------------------------------------------------------------------------
-# 6. Composite functions — convenience wrappers for common pipelines
-# ---------------------------------------------------------------------------
-
-
-def compute_mean_annual_temperature(
-    elevation_m: np.ndarray,
-    lat_rad: np.ndarray,
-    *,
-    stellar_luminosity_sol: float = 1.0,
-    orbital_distance_au: float = 1.0,
-    albedo: float = 0.306,
-    greenhouse_warming_K: float = 33.0,
-    lat_gradient_c: float = 40.0,
-    lapse_rate_c_km: float = 6.5,
-) -> np.ndarray:
-    """End-to-end mean annual temperature computation.
-
-    Combines EBM equilibrium temperature → latitude gradient →
-    altitude correction into a single call.
-
-    Args:
-        elevation_m: Elevation in metres, shape (N,).
-        lat_rad: Latitude in radians, shape (N,).
-        stellar_luminosity_sol: Star luminosity (solar units).
-        orbital_distance_au: Orbital distance in AU.
-        albedo: Bond albedo (0–1).
-        greenhouse_warming_K: Additional greenhouse warming (K).
-        lat_gradient_c: Equator-to-pole temperature difference (°C).
-        lapse_rate_c_km: Altitude lapse rate (°C/km).
-
-    Returns:
-        Mean annual temperature in °C, shape (N,).
-    """
-    teq = equilibrium_temperature(stellar_luminosity_sol, orbital_distance_au, albedo)
-    t_surf_k = surface_temperature(teq, greenhouse_warming_K)
-    t_surf_c = t_surf_k - 273.15  # K → °C
-    t_lat = latitude_temperature(t_surf_c, lat_rad, lat_gradient_c)
-    t_with_elev = altitude_lapse_rate(t_lat, elevation_m, lapse_rate_c_km)
-    return t_with_elev

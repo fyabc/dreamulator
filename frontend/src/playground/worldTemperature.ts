@@ -45,7 +45,6 @@ export function worldTemperatureParams(catalog: SystemCatalog | null, planet: st
     distanceAu: star && stellarOrbiter?.orbit?.semi_major_axis_au,
     yearDays: star && stellarOrbiter?.orbit?.period_days,
     albedo: target?.physical?.albedo,
-    greenhouseK: target?.atmosphere?.greenhouse_factor,
     tiltDeg: tilt !== undefined && tilt >= 0 && tilt <= 180 ? Math.min(tilt, 180 - tilt) : undefined,
     rotationDays: rotation === undefined ? undefined : Math.abs(rotation),
   }

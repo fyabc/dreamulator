@@ -261,8 +261,6 @@ def test_resolve_and_apply_full_chain(tmp_path: Path) -> None:
     assert config.rotation_period_days == 3.25
     assert config.radius_km == pytest.approx(1.07 * 6371.0)  # 6816.97 km
     assert config.gravity_m_s2 == pytest.approx(9.81 * 1.2 / 1.07**2)  # ≈ 10.29
-    assert config.albedo == 0.3  # Planet model default
-    assert config.greenhouse_warming_K == 33.0
     assert config.surface_pressure_hpa == pytest.approx(1013.25)  # 1 atm default
     assert config.eccentricity == pytest.approx(0.005)  # heliocentric, not satellite 0.002
 
@@ -405,7 +403,7 @@ def test_build_system_catalog_demo(tmp_path: Path) -> None:
     assert demo["in_planets_yaml"] is True
     assert demo["orbit"]["period_days"] == pytest.approx(3.245, rel=1e-2)
     assert demo["physical"]["gravity_m_s2"] == pytest.approx(10.28, rel=1e-3)
-    assert demo["atmosphere"]["greenhouse_factor"] == pytest.approx(62.0)
+    assert "greenhouse_factor" not in demo["atmosphere"]
     assert demo["derived"]["tidally_locked"] is True
     assert demo["derived"]["solar_day_days"] == pytest.approx(3.42, rel=1e-2)
     assert demo["derived"]["in_conservative_habitable_zone"] is True

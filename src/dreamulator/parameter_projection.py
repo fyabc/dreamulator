@@ -105,7 +105,9 @@ def _remove_path(node: Any, segments: list[str | int]) -> None:
             node.pop(head, None)
 
 
-def _project_registered_file(path: Path, specs: list[ParameterSpec], layer: Layer) -> str:
+def _project_registered_file(
+    path: Path, specs: list[ParameterSpec], layer: Layer, retired: dict[str, Any]
+) -> str:
     """Project a file that carries registered parameters.
 
     The stripped document keeps every unregistered field, so an edit to one of
@@ -116,6 +118,8 @@ def _project_registered_file(path: Path, specs: list[ParameterSpec], layer: Laye
     if document is None:
         return _hash_file(path)
     stripped = copy.deepcopy(document)
+    if path.name == "planets.yaml":
+        _remove_path(stripped, ["planets", "*", "atmosphere", "greenhouse_factor"])
     for spec in specs:
         _remove_path(stripped, spec.storage.path)
     consumed = {
@@ -123,6 +127,7 @@ def _project_registered_file(path: Path, specs: list[ParameterSpec], layer: Laye
         for spec in specs
         if layer in spec.consumers
     }
+    consumed.update(retired)
     return _sha256_text(_canonical({"consumed": consumed, "unregistered": stripped}))
 
 
@@ -166,12 +171,49 @@ def _logical_input_path(relative: str) -> str:
     return relative
 
 
-def compute_input_projection(engine: BaseEngine) -> InputProjection:
+def compute_input_projection(
+    engine: BaseEngine, *, registry_schema: int | None = None, record: InputProjection | None = None
+) -> InputProjection:
     """Compute the current projection for one engine layer."""
     registry = load_registry()
+    # Compare an older build using its original split between file and field hashes.
+    # A newly registered value was part of the complete file hash in those builds.
+    schema = registry.schema_version
+    if registry_schema is not None and 1 <= registry_schema < schema:
+        schema = registry_schema
     specs_by_file: dict[str, list[ParameterSpec]] = {}
     for spec in registry.parameters:
-        specs_by_file.setdefault(spec.storage.file, []).append(spec)
+        if spec.projection_since > schema:
+            continue
+        entries = specs_by_file.setdefault(spec.storage.file, [])
+        if schema < 3 and spec.id == "planet.albedo":
+            # Reproduce the field split recorded by v1/v2 without exposing retired inputs.
+            entries.append(spec.model_copy(update={"consumers": [Layer.ASTRONOMY, Layer.CLIMATE]}))
+            entries.append(
+                ParameterSpec(
+                    id="planet.greenhouse_warming_k",
+                    group=Layer.CLIMATE,
+                    consumers=[Layer.CLIMATE],
+                    storage=spec.storage.model_copy(
+                        update={"path": ["planets", "*", "atmosphere", "greenhouse_factor"]}
+                    ),
+                )
+            )
+        elif spec.id == "planet.co2_mole_fraction":
+            # N2 balances CO2. Keep their combined inventory in the climate projection.
+            entries.append(spec)
+            entries.append(
+                spec.model_copy(
+                    update={
+                        "id": "planet.n2_mole_fraction",
+                        "storage": spec.storage.model_copy(
+                            update={"path": [*spec.storage.path[:-1], "N2"]}
+                        ),
+                    }
+                )
+            )
+        else:
+            entries.append(spec)
 
     files: dict[str, str] = {}
     parameters: dict[str, str] = {}
@@ -179,20 +221,32 @@ def compute_input_projection(engine: BaseEngine) -> InputProjection:
         logical = _logical_input_path(relative)
         specs = specs_by_file.get(logical)
         if specs:
-            files[relative] = _project_registered_file(path, specs, engine.layer)
+            # Old climate file hashes embed the two retired controls. Reuse only those
+            # recorded values while comparing all remaining inputs to current YAML.
+            retired: dict[str, Any] = {}
+            if (
+                record
+                and schema < 3
+                and engine.layer == Layer.CLIMATE
+                and path.name == "planets.yaml"
+            ):
+                for key in ("planet.greenhouse_warming_k", "planet.albedo"):
+                    if key in record.parameters:
+                        retired[key] = json.loads(record.parameters[key])
+            files[relative] = _project_registered_file(path, specs, engine.layer, retired)
             document = _load_yaml(path)
             for spec in specs:
                 if engine.layer not in spec.consumers:
                     continue
                 values = storage_values(document, spec.storage.path) if document is not None else []
-                parameters[spec.id] = _canonical(values)
+                parameters[spec.id] = _canonical(retired.get(spec.id, values))
         else:
             files[relative] = _hash_authored_file(path)
 
     return InputProjection(
         schema_version=PROJECTION_SCHEMA,
         layer=engine.layer,
-        registry_schema=registry.schema_version,
+        registry_schema=schema,
         files=files,
         parameters=parameters,
     )
@@ -263,9 +317,13 @@ def current_input_projection(
     layer: Layer | str,
     branch: str | None,
     seed: int,
+    *,
+    record: InputProjection | None = None,
 ) -> InputProjection | None:
     """Current projection for a layer; None when it has no engine."""
     engine = build_layer_engine(world_dir, layer, branch, seed)
     if engine is None:
         return None
-    return compute_input_projection(engine)
+    return compute_input_projection(
+        engine, registry_schema=record.registry_schema if record else None, record=record
+    )

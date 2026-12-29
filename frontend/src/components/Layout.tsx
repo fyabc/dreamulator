@@ -12,7 +12,7 @@ import { useWorldScope } from './world/useWorldScope'
 import { WorldParameterEditor } from './world/WorldParameterEditor'
 import { WorldWorkspacePane } from './world/WorldWorkspacePane'
 import { WorldParameterContext, climateLabButtonId, climateLabPanelId, worldParametersButtonId,
-  type WorkspaceDraft, type WorldParameterSection } from './world/worldParameterWorkspace'
+  type PlanetEditorLink, type WorkspaceDraft, type WorldParameterSection } from './world/worldParameterWorkspace'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../utils/workspaceDraftStorage'
 import { isStaticMode } from '../api/mode'
 import { tutorialMilestone } from '../tutorial/tutorialProgress'
@@ -78,6 +78,7 @@ export default function Layout() {
       [key, Object.fromEntries(Object.entries(group).filter(([id]) =>
         !id.startsWith('climate:') && !id.startsWith('formal-climate:')))]),
   ))
+  const [planetEditor, registerEditor] = useState<PlanetEditorLink | null>(null)
   const [parameterDrafts, setParameterDrafts] = useState<{
     scope: string; sections: Partial<Record<WorldParameterSection, WorkspaceDraft>>
   } | null>(null)
@@ -249,7 +250,7 @@ export default function Layout() {
           )} />
         </div>}
 
-        <WorldParameterContext.Provider value={{ scope, planet, open: editorOpen, section,
+        <WorldParameterContext.Provider value={{ scope, planet, planetEditor, registerEditor, open: editorOpen, section,
           climateLab: { host: climateLabHost, tabsHost: climateLabTabsHost, open: climateLabOpen,
             show: openClimateLab, close: closeClimateLab, reportTrials },
           openEditor, closeEditor, reportDraft, drafts, reportParameterDraft }}>

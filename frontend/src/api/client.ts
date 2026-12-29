@@ -1453,12 +1453,12 @@ export const api = {
 
   getParameterLab: (...args: Parameters<typeof liveOnlyApi.getParameterLab>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.getParameterLab(...args)
       : liveOnlyApi.getParameterLab(...args),
 
   saveParameterLab: (...args: Parameters<typeof liveOnlyApi.saveParameterLab>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.saveParameterLab(...args)
       : liveOnlyApi.saveParameterLab(...args),
 
   saveParameterLabBranch: (...args: Parameters<typeof liveOnlyApi.saveParameterLabBranch>) =>

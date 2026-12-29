@@ -2,7 +2,7 @@ import type { SystemCatalog } from '../api/catalogAdapter'
 import type { ClimateTrialParameters } from '../api/climateTrials'
 import { legacyRadiationBlocker, secondsPerClimateDay, type ClimateInput, type LegacyRadiationBlocker } from '../climate-core/climateInput.ts'
 
-const atmospherePa = 101_325
+export const atmospherePa = 101_325
 const earthYearDays = 365.25
 const earthSolarFluxWPerM2 = 1361
 
@@ -14,6 +14,7 @@ export interface EpsMapForcing {
   obliquityDeg: number
   seaLevelPressurePa: number
   co2MoleFraction: number
+  dryComposition?: Record<string, number>
   co2AssumedZero?: true
   legacyRadiationBlocker?: LegacyRadiationBlocker
   periapsisSolarLongitudeDeg: number

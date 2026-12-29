@@ -36,8 +36,6 @@ class ClimateInput(BaseModel):
         default=None, exclude_if=lambda value: value is None
     )
     legacy_sub_planet_warming_k: float = 0.0
-    legacy_albedo_override: float | None = Field(default=None, ge=0, le=1)
-    legacy_greenhouse_override_k: float | None = Field(default=None, ge=0)
 
     @classmethod
     def from_config(
@@ -46,8 +44,6 @@ class ClimateInput(BaseModel):
         co2: float | None,
         epoch_mean_anomaly_deg: float | None = None,
         *,
-        legacy_albedo_override: float | None = None,
-        legacy_greenhouse_override_k: float | None = None,
         substellar_longitude_at_epoch_deg: float | None = None,
         background_atmosphere: Literal["other"] | None = None,
     ) -> ClimateInput:
@@ -78,8 +74,6 @@ class ClimateInput(BaseModel):
                 epoch_mean_anomaly_deg % 360 if epoch_mean_anomaly_deg is not None else None
             ),
             legacy_sub_planet_warming_k=config.sub_planet_warming_c,
-            legacy_albedo_override=legacy_albedo_override,
-            legacy_greenhouse_override_k=legacy_greenhouse_override_k,
             substellar_longitude_at_epoch_deg=substellar_longitude_at_epoch_deg,
             background_atmosphere=background_atmosphere,
         )

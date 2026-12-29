@@ -24,7 +24,7 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--title` 指定显示名，可使用中文。省略时采用 ID。去掉首尾空白后须有 1 到 120 个 Unicode 码点。
 - `--seed` 接受 0 到 2147483647 的整数，省略时随机生成。指定 0 会保留该值。复现世界还需要使用相同的模板输入和引擎版本。
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
-- `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）和 `planet.greenhouse_warming_k`（K）。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
+- `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
 - `--quality draft` 选择 5 万格，`--quality standard` 选择 20 万格。也可以单独用 `--cells` 指定 100 到 200000 之间的整数。两项互斥。省略时使用模板的默认网格，类地行星为 20 万格，最简世界为 10 万格。
 - 类地模板默认使用快速板块算法 `cortial2019`。选择 `--plate-algorithm material` 可联合生成板块和陆壳，计算时间更长。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。

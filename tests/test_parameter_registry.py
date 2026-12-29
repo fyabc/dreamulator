@@ -29,11 +29,21 @@ def test_registry_loads_the_first_slice() -> None:
         "planet.rotation_period_days",
         "planet.substellar_longitude_at_epoch_deg",
         "planet.albedo",
-        "planet.greenhouse_warming_k",
+        "planet.surface_pressure_atm",
+        "planet.co2_mole_fraction",
+        "planet.o2_mole_fraction",
+        "planet.ar_mole_fraction",
+        "planet.ch4_mole_fraction",
+        "planet.h2_mole_fraction",
+        "planet.he_mole_fraction",
+        "planet.ne_mole_fraction",
+        "planet.kr_mole_fraction",
+        "planet.so2_mole_fraction",
+        "planet.nh3_mole_fraction",
     }
     assert by_id["planet.axial_tilt_deg"].group is Layer.ASTRONOMY
-    assert by_id["planet.albedo"].group is Layer.CLIMATE
-    assert consumers_of("planet.albedo", registry) == frozenset({Layer.ASTRONOMY, Layer.CLIMATE})
+    assert by_id["planet.albedo"].group is Layer.ASTRONOMY
+    assert consumers_of("planet.albedo", registry) == frozenset({Layer.ASTRONOMY})
 
 
 def test_parameters_for_group_keeps_registry_order() -> None:
@@ -43,10 +53,20 @@ def test_parameters_for_group_keeps_registry_order() -> None:
         "planet.axial_tilt_deg",
         "planet.substellar_longitude_at_epoch_deg",
         "planet.rotation_period_days",
+        "planet.albedo",
     ]
     assert [parameter.id for parameter in climate] == [
-        "planet.albedo",
-        "planet.greenhouse_warming_k",
+        "planet.surface_pressure_atm",
+        "planet.co2_mole_fraction",
+        "planet.o2_mole_fraction",
+        "planet.ar_mole_fraction",
+        "planet.ch4_mole_fraction",
+        "planet.h2_mole_fraction",
+        "planet.he_mole_fraction",
+        "planet.ne_mole_fraction",
+        "planet.kr_mole_fraction",
+        "planet.so2_mole_fraction",
+        "planet.nh3_mole_fraction",
     ]
 
 
@@ -69,6 +89,11 @@ def test_storage_paths_resolve_in_templates() -> None:
         for parameter in registry.parameters + registry.creation_only:
             data = yaml.safe_load((world / parameter.storage.file).read_text(encoding="utf-8"))
             values = storage_values(data, parameter.storage.path)
+            if template == "minimal" and parameter.id == "planet.co2_mole_fraction":
+                assert not values  # Missing CO2 has distinct semantics from explicit zero.
+                continue
+            if parameter.projection_since == 4 and not values:
+                continue  # Optional dry gases may be absent from a template.
             assert values, f"{template} is missing {parameter.id}"
             bounds = parameter.range
             for value in values:

@@ -11,7 +11,7 @@ export type EpsTrialValues = ClimateTrialParameters & {
   seaLevelPressureHpa: number
   co2Ppm: number
 } & Omit<EpsMapForcing, 'rotationPeriodDays' | 'obliquityDeg' | 'seaLevelPressurePa' | 'co2MoleFraction'
-  | 'co2AssumedZero' | 'legacyRadiationBlocker'>
+  | 'dryComposition' | 'co2AssumedZero' | 'legacyRadiationBlocker'>
 
 export type TrialOverrides = Partial<Record<keyof EpsTrialValues, number | null>>
 

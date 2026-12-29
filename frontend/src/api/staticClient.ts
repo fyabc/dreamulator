@@ -18,12 +18,12 @@ import { validCells } from '../projects/worldCreation'
 import type { StarterFiles, StarterSettings, TemplateInfo } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
-import type { ParameterDefaults } from '../projects/worldParameters'
+import type { BrowserLabUpdate, ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing, ClimateTrialOptions, MapClimateInputs } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
-import { browserBuildClimateSource, browserTrialSource, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
+import { browserBuildClimateSource, browserTrialSource, withSavedPlanet, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
 import { settlementDocument, type SettlementDocument } from './settlements'
@@ -119,11 +119,33 @@ async function browserHeightmapClimateSource(world: string, planet: string, bran
   } }
 }
 
+// The parameter panel, fast model and EPS can request one archive concurrently.
+const pendingInputs = new Map<string, Promise<WorldParameters>>()
+
+function projectInputs(id: string, archive: Blob, updatedAt: number) {
+  const key = JSON.stringify([id, updatedAt])
+  const pending = pendingInputs.get(key)
+  if (pending) return pending
+  const load = Promise.all([import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')])
+    .then(([{ readBrowserParameters }, defaults]) => readBrowserParameters(archive, defaults, String(updatedAt)))
+    .finally(() => pendingInputs.delete(key))
+  pendingInputs.set(key, load)
+  return load
+}
+
+async function builtTrialSource(project: NonNullable<Awaited<ReturnType<typeof browserProject>>>, planet: string) {
+  if (!project.build) return null
+  const source = await browserBuildClimateSource(project.build, planet)
+  if (!source || !project.creationSnapshot) return source
+  const settings = await projectInputs(project.id, project.creationSnapshot, project.updatedAt)
+  return settings.planet?.id === planet ? withSavedPlanet(source, settings.planet) : source
+}
+
 async function browserProjectClimateSource(project: Awaited<ReturnType<typeof browserProject>>, world: string,
   planet: string, branch: string | null): Promise<BrowserTrialSource> {
   if (!project || branch) throw new Error('browser_unavailable')
   if (project.build) {
-    const built = await browserBuildClimateSource(project.build, planet)
+    const built = await builtTrialSource(project, planet)
     if (built) return built
   }
   const { heightmapPlanet } = await import('../projects/heightmapWorld')
@@ -397,13 +419,12 @@ export const staticApi = {
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
     const project = await browserProject(id)
     if (project && id !== 'earth') {
-      const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       if (project.creationSnapshot && !branch) {
-        const { readBrowserParameters } = await import('../projects/worldParameters')
-        const parameters = await readBrowserParameters(project.creationSnapshot, defaults, String(project.updatedAt))
+        const parameters = await projectInputs(id, project.creationSnapshot, project.updatedAt)
         const map = parameters.planet && project.build?.maps[parameters.planet.id]
         return { ...parameters, built_cells: map ? map.voronoi_num_cells : null }
       }
+      const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       return { ...defaults, num_cells: null, built_cells: null, source: null, revision: null,
         reuses_mesh: false, read_only: 'unavailable', planet: null }
     }
@@ -411,7 +432,20 @@ export const staticApi = {
     const scope = branch ? `${root}/branches/${encodeURIComponent(branch)}` : root
     return fetchStaticJson<WorldParameters>(`${scope}/world-parameters.json`)
   },
-  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate) {
+  async getParameterLab(id: string, planet: string | null, branch: string | null, scope = 'world') {
+    if (scope !== 'world') throw new Error('Unsupported parameter scope')
+    const { browserParameterLab } = await import('../projects/worldParameters')
+    const state = browserParameterLab(await staticApi.getWorldParameters(id, branch), branch)
+    if (planet && planet !== state.planet) throw new Error('Unknown planet')
+    return state
+  },
+  async saveParameterLab(id: string, planet: string | null, branch: string | null, revision: string,
+    changes: Record<string, number>, scope = 'world') {
+    if (scope !== 'world' || !planet) throw new Error('Unsupported parameter scope')
+    const { browserParameterLab } = await import('../projects/worldParameters')
+    return browserParameterLab(await staticApi.saveWorldParameters(id, branch, { planetId: planet, changes, revision }), branch)
+  },
+  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | BrowserLabUpdate) {
     const { getProject, updateProject } = await import('../projects/projectStore')
     const project = await getProject(id)
     if (id === 'earth' || !project?.creationSnapshot || project.published || branch) throw new Error('Read-only world')
@@ -419,8 +453,15 @@ export const staticApi = {
     const [{ writeBrowserParameters }, defaults] = await Promise.all([
       import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
     ])
+    const { busy, useBrowserBuild } = await import('../projects/browserBuildTask')
+    const checkLock = () => {
+      const task = useBrowserBuild.getState().task
+      if (task?.job.world === id && busy(task)) throw new DOMException('Build already active', 'InvalidStateError')
+    }
+    checkLock()
     const archive = await writeBrowserParameters(project.creationSnapshot, settings, defaults)
     await updateProject(id, current => {
+      checkLock()
       if (current.updatedAt !== project.updatedAt || current.published || !current.creationSnapshot) {
         throw new DOMException('World changed', 'InvalidStateError')
       }
@@ -479,7 +520,7 @@ export const staticApi = {
     if (project) {
       if (branch || !project.build) return { formalInput: null }
       try {
-        const source = await browserBuildClimateSource(project.build, planet)
+        const source = await builtTrialSource(project, planet)
         return { formalInput: source?.climateInput ?? null, worldParameters: source?.worldParameters }
       } catch (error) {
         // Like the API client, EPS can fall back to the catalog and raster
@@ -501,13 +542,16 @@ export const staticApi = {
   startClimateTrial: async (world: string, planet: string, branch: string | null,
     forcing: Partial<ClimateTrialForcing>, signal: AbortSignal, _purpose: 'trial' | 'build' = 'trial') => {
     const source = await browserEbmSource(world, planet, branch, signal)
-    if (forcing.albedo !== undefined || forcing.greenhouse_warming_k !== undefined) {
-      throw new Error('fast_legacy_override')
+    const co2 = forcing.co2_mole_fraction ?? source.co2MoleFraction
+    const climateInput = source.climateInput && {
+      ...source.climateInput,
+      ...(forcing.surface_pressure_hpa != null && { seaLevelPressurePa: forcing.surface_pressure_hpa * 100 }),
+      ...(co2 != null && { co2MoleFraction: co2 }),
     }
     const rotation = forcing.rotation_period_days ?? source.forcing.rotation_period_days
     const year = source.climateInput
       ? source.climateInput.orbitalPeriodS / secondsPerClimateDay : Number(source.config.orbital_period_days)
-    const blocker = fastClimateBlocker(rotation, year, source.co2MoleFraction, source.climateInput,
+    const blocker = fastClimateBlocker(rotation, year, co2, climateInput,
       forcing.axial_tilt_deg)
     if (blocker) throw new Error(blocker)
     const { startBrowserEbm } = await import('../playground/browserEbm')
@@ -516,8 +560,8 @@ export const staticApi = {
       rotation_period_days: source.forcing.rotation_period_days,
       ...forcing,
     },
-      co2MoleFraction: source.co2MoleFraction,
-      climateInput: source.climateInput,
+      co2MoleFraction: co2,
+      climateInput,
       runtime: new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
       solver: new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href }, signal, { world, planet, branch })
   },

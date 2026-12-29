@@ -130,8 +130,12 @@ export default function MapTopStatusBar({
   const forcing = currentForcing.data
   const changed = savedClimate && (
     gridCells != null && gridCells !== savedClimate.cells ||
-    forcing && (['axial_tilt_deg', 'rotation_period_days', 'albedo', 'greenhouse_warming_k'] as const)
-      .some(key => Math.abs(forcing[key] - savedClimate.inputs.forcing[key]) > 1e-7)
+    forcing && (['axial_tilt_deg', 'rotation_period_days'] as const)
+      .some(key => Math.abs(forcing[key] - savedClimate.inputs.forcing[key]) > 1e-7) ||
+    (forcing?.climate_input && savedClimate.inputs.climate_input && (
+      forcing.climate_input.co2MoleFraction !== savedClimate.inputs.climate_input.co2MoleFraction ||
+      forcing.climate_input.seaLevelPressurePa !== savedClimate.inputs.climate_input.seaLevelPressurePa
+    ))
   )
   const label = (name: string) => t(`worlds:layer.${name}`)
 

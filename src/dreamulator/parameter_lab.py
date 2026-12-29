@@ -27,7 +27,14 @@ from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateFor
 from dreamulator.gcm.fields import local_gcm_pin
 from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
-from dreamulator.parameter_registry import ParameterSpec, load_registry, validate_parameter_value
+from dreamulator.parameter_registry import (
+    CO2_PARAMETER,
+    ParameterSpec,
+    balanced_mixture,
+    carbon_budget,
+    load_registry,
+    validate_parameter_value,
+)
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_parameters import WorldGridUpdate, read_world_parameters, write_world_grid
 
@@ -206,6 +213,7 @@ def read_lab(
 
     documents: dict[Path, Any] = {}
     effective_paths: list[Path] = []
+    composition: dict[str, float] = {}
     parameters: list[dict[str, Any]] = []
     for spec in specs:
         path = _effective_path(resolver, spec)
@@ -217,8 +225,16 @@ def read_lab(
             document = documents.setdefault(path, _load_yaml(path))
             entry = _planet_entry(document, selected)
         value = _read_value(entry, tail) if entry is not None and tail is not None else None
+        gas = spec.storage.path[-2] == "composition"
+        if gas and not composition and entry is not None:
+            composition = dict(_read_value(entry, ["atmosphere", "composition"]) or {})
+        carbon = spec.id == CO2_PARAMETER
+        budget = carbon_budget(composition) if carbon else None
         editable, reason = _param_editable(
-            spec, read_only=read_only, value=value, fork_layer=fork_layer
+            spec,
+            read_only=read_only,
+            value=(1 if composition else None) if gas else value,
+            fork_layer=fork_layer,
         )
         inherited = value is not None and _is_inherited_path(world_dir, branch, path)
         parameters.append(
@@ -227,7 +243,9 @@ def read_lab(
                 "group": spec.group.value,
                 "value": float(value) if isinstance(value, int | float) else None,
                 "unit": spec.unit,
-                "range": spec.range.model_dump(by_alias=True, exclude_none=True)
+                "range": {"minimum": 0, "maximum": budget}
+                if budget is not None
+                else spec.range.model_dump(by_alias=True, exclude_none=True)
                 if spec.range is not None
                 else None,
                 "consumers": [layer.value for layer in spec.consumers],
@@ -239,6 +257,7 @@ def read_lab(
             }
         )
     return {
+        "composition": composition,
         "planet": selected,
         "branch": branch,
         "fork_layer": fork_layer.value if fork_layer is not None else None,
@@ -316,6 +335,7 @@ def save_lab(
             raise ParameterLabReadOnlyError(reason)
         by_file.setdefault(spec.storage.file, {})[parameter_id] = float(value)
 
+    gas_values = balanced_mixture(state["composition"], values)
     resolver = LayerResolver(world_dir, branch)
     for file_values in by_file.values():
         spec = next(specs[parameter_id] for parameter_id in file_values)
@@ -332,6 +352,8 @@ def save_lab(
             entry = _planet_entry(document, str(state["planet"]))
             if entry is None:
                 raise ParameterLabUnavailableError(str(state["planet"]))
+            if "N2" in gas_values:
+                _write_value(entry, ["atmosphere", "composition", "N2"], gas_values["N2"])
             for parameter_id, value in file_values.items():
                 tail = _planet_path_tail(specs[parameter_id])
                 if tail is None:
@@ -560,6 +582,8 @@ def _write_climate_forcing(
         shutil.copyfile(inherited_recipe, path.parent / inherited_recipe.name)
 
     def mutate(document: Any) -> None:
+        for retired in ("albedo", "greenhouse_warming_k"):
+            document.pop(retired, None)
         for key, value in changes.items():
             if value is None:
                 document.pop(key, None)

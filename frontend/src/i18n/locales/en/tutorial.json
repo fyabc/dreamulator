@@ -92,7 +92,7 @@
       "summary": "Understand what branches do, edit inputs in the parameter panel, and keep a comparison direction with Save as branch.",
       "steps": {
         "context": "The branch selector in the world bar switches between the current parent world and its branches. A branch forks at one layer; later layers follow the branch and earlier layers are inherited from upstream.",
-        "parameters": "Open Edit parameters from the sidebar and inspect the Astronomy, Terrain and Climate groups. The panel marks editable, inherited, read-only reference, earlier-layer fork and not-set states; save changes with Save parameters at the top of the panel.",
+        "parameters": "Open Edit parameters from the sidebar and inspect the Astronomy, Terrain and Climate groups. Expand Parameter source to review the input path or edit this group’s YAML values and apply them to the form. Use Save parameters at the top to save the current group.",
         "saveAsBranch": "To keep a comparison set of inputs, choose Save as branch in the top bar. The dialog lists current drafts and starts the new branch at the earliest affected layer; in the local app the parameter drafts are written into the new branch.",
         "saveAsBranchBrowser": "Published worlds on the static site are read-only, so Save as branch is not available here. Create a browser world under New world, then edit and save its inputs under Edit parameters.",
         "existingBranch": "Switch to the Earth climate-dev branch and open Edit parameters to see inherited upstream values and fork-layer restrictions. Returning to the base world keeps its values; branch changes affect only that branch and its downstream layers.",

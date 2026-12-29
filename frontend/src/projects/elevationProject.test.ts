@@ -80,7 +80,7 @@ describe('world data archives', () => {
       metadata: { id: crypto.randomUUID(), format: 2, solver, planet: 'planet_earth',
         branch: 'tilt-test', saved_at: '2026-01-01T00:00:00Z', cells: 320, elapsed_seconds: 5,
         inputs: { solver_version: '1.2.0', mesh_sha256: 'a'.repeat(64), config_sha256: 'b'.repeat(64), radius_km: 6371,
-          forcing: { axial_tilt_deg: 63.44, albedo: 0.3, rotation_period_days: 1, greenhouse_warming_k: 33 } },
+          forcing: { axial_tilt_deg: 63.44, rotation_period_days: 1 } },
         surface: { planet_id: 'planet_earth', projection: 'equirectangular', width: 4096, height: 2048,
           elevation_min_m: -10000, elevation_max_m: 8000, sea_level_m: 0, voronoi_num_cells: 320, voronoi_seed: 5 } },
       assets: { elevation: new Blob(['surface']), mesh: new Blob(['mesh']),

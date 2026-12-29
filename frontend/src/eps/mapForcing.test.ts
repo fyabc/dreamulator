@@ -66,9 +66,6 @@ describe('EPS map forcing', () => {
     const unset = { ...input, co2MoleFraction: null }
     expect(fastGridForcing({ columns: 360, climateInput: unset }).pco2Bar).toBeUndefined()
     expect(epsForcingFromClimateInput(unset).co2AssumedZero).toBe(true)
-    const legacy = { ...input, legacyAlbedoOverride: 0 }
-    expect(fastClimateBlocker(4, 130, 0.001, legacy)).toBe('climate_legacy_radiation')
-    expect(epsForcingFromClimateInput(legacy).legacyRadiationBlocker).toBe('climate_legacy_radiation')
     const withParent = { ...input, legacySubPlanetWarmingK: 1.8 }
     expect(fastClimateBlocker(4, 130, 0.001, withParent)).toBe('climate_legacy_sub_planet')
     expect(epsForcingFromClimateInput(withParent).legacyRadiationBlocker).toBe('climate_legacy_sub_planet')

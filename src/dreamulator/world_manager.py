@@ -60,6 +60,7 @@ class TemplateInfo(TemplateSpec):
     num_nodes: int
     precision: TerrainPrecision
     parameter_defaults: dict[str, float]
+    co2_budget: float | None = None
 
 
 def _data_dir() -> Path:
@@ -123,7 +124,7 @@ class WorldManager:
                 continue
             engine = grid_engine(LayerResolver(folder), 0)
             config, land_override = engine._load_terrain_config()
-            defaults = starter_defaults(engine, land_override=land_override)
+            defaults, co2_budget = starter_defaults(engine, land_override=land_override)
             for preset in spec.presets.values():
                 validate_starter_values(defaults, preset.values)
             templates.append(
@@ -137,6 +138,7 @@ class WorldManager:
                     num_nodes=config.num_nodes,
                     precision=terrain_precision(config),
                     parameter_defaults=defaults,
+                    co2_budget=co2_budget,
                 )
             )
         return sorted(templates, key=lambda item: (item.order, item.id))

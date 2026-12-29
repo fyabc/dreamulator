@@ -1190,6 +1190,7 @@ class ParameterLabState(BaseModel):
     read_only_reason: str | None = None
     revision: str
     parameters: list[LabParameter]
+    composition: dict[str, float] = Field(default_factory=dict)
     affected: list[str] = Field(default_factory=list)
     start_layer: str | None = None
 

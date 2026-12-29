@@ -245,6 +245,7 @@ def test_starter_overrides_survive_grid_write_and_preserve_unexposed_inputs(
         "planet.rotation_period_days": 1.25,
         "planet.axial_tilt_deg": 35,
         "planet.surface_pressure_atm": 1.1,
+        "planet.co2_mole_fraction": 0.0008,
         "planet.substellar_longitude_at_epoch_deg": -85,
     }
     response = client.post(
@@ -283,6 +284,7 @@ def test_starter_overrides_survive_grid_write_and_preserve_unexposed_inputs(
         rotation_period_days=1.25, axial_tilt_deg=35, substellar_longitude_at_epoch_deg=-85
     )
     planet["atmosphere"]["surface_pressure_atm"] = 1.1
+    planet["atmosphere"]["composition"].update(CO2=0.0008, N2=0.7804)
     planet["hydrosphere"]["water_coverage"] = 0.85
     for origin in ("api", "cli"):
         result = (root / origin / "custom" / path).read_text(encoding="utf-8")
@@ -348,3 +350,21 @@ def test_explicit_value_wins_over_preset(creation: tuple[TestClient, Path]) -> N
         (root / "api/dry/layers/geological/input/planets.yaml").read_text(encoding="utf-8")
     )
     assert doc["planets"][0]["hydrosphere"]["water_coverage"] == 0.45
+
+
+def test_minimal_gases_are_optional_and_written_together(creation: tuple[TestClient, Path]) -> None:
+    client, root = creation
+    response = client.post(
+        "/api/worlds",
+        json={
+            "name": "mixture",
+            "template": "minimal",
+            "parameters": {"planet.co2_mole_fraction": 0.0004, "planet.he_mole_fraction": 0.02},
+        },
+    )
+    assert response.status_code == 201, response.text
+    path = root / "api/mixture/layers/geological/input/planets.yaml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert doc["planets"][0]["atmosphere"]["composition"] == pytest.approx(
+        {"CO2": 0.0004, "N2": 0.7596, "O2": 0.21, "He": 0.02, "Ar": 0.01}
+    )

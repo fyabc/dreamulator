@@ -274,7 +274,6 @@ export default function InfoPanel({
               )}
               <div className="space-y-0.5">
                 <InfoRow label={t('info.surfacePressure')} value={cat?.atmosphere?.surface_pressure_atm != null ? `${sig(cat.atmosphere.surface_pressure_atm)} atm` : undefined} />
-                <InfoRow label={t('info.greenhouse')} value={cat?.atmosphere?.greenhouse_factor != null ? `+${sig(cat.atmosphere.greenhouse_factor)} K` : undefined} />
                 <InfoRow label={t('info.atmoComposition')} value={composition} />
                 <InfoRow label={t('info.hydrosphere')} value={cat?.hydrosphere?.water_coverage != null ? `${Math.round(cat.hydrosphere.water_coverage * 100)}%` : undefined} />
                 <InfoRow label={t('info.salinity')} value={cat?.hydrosphere?.salinity_ppt != null ? `${sig(cat.hydrosphere.salinity_ppt)} ppt` : undefined} />

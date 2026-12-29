@@ -487,29 +487,35 @@
     "noGridValue": "No grid cell count was recorded for the full build.",
     "rebuild": "The existing world still uses the previous settings. Rebuild the world to apply the new settings.",
     "browser": "These settings stay in this browser. They apply the next time you build the world, build its grid, or run a trial. Saved results stay unchanged.",
-    "browserClimate": "Browser worlds use their saved Astronomy and Terrain settings to build climate. Use the map Lab to adjust an individual trial.",
-    "unsaved_one": "1 unsaved change",
-    "unsaved_other": "{{count}} unsaved changes",
+    "yaml": {
+      "edit": "Edit YAML",
+      "view": "View YAML",
+      "input": "Parameter YAML for this group",
+      "hint": "This excerpt reflects the current form. Change numbers only, then apply and save at the top of the panel. Other settings and file comments are preserved.",
+      "readonlyHint": "This excerpt shows the saved inputs for this group. It is read-only.",
+      "close": "Close",
+      "reset": "Undo edits",
+      "apply": "Apply to form",
+      "line": "Line {{line}}. ",
+      "syntax": "Check the YAML syntax and remove duplicate keys.",
+      "structure": "Keep all original fields and nesting. New keys, tags and anchors are unsupported.",
+      "readonly": "{{field}} is read-only on this branch.",
+      "range": "Check the value and allowed range for {{field}}.",
+      "locked": "A calculation or save is in progress. Try again later.",
+      "manifest": "The seed or grid does not match the heightmap creation record. Nothing was saved. Check the project or restore a backup.",
+      "gridImpact": "Rebuild the terrain grid and downstream layers after saving. Existing results remain until the rebuild.",
+      "planetImpact": "The form shows affected layers after you apply. Save and rebuild to update the map."
+    },
     "save": "Save parameters",
     "saving": "Saving…",
     "reload": "Discard changes and reload",
     "saved": "Parameters saved. No build was started.",
+    "unsaved_one": "1 unsaved change",
+    "unsaved_other": "{{count}} unsaved changes",
     "conflict": "These settings changed elsewhere. Reload them before editing again.",
     "busy": "Local computation is in progress. Wait for it to finish before saving.",
     "error": "Could not save parameters. Try again.",
     "loadError": "Could not load world parameters. Refresh the page and try again.",
-    "planet": {
-      "title": "Primary world body: {{name}}",
-      "rotation_period_days": {
-        "unit": "Earth days",
-        "constraint": "Earth days, greater than 0"
-      },
-      "albedo": {
-        "constraint": "0 to 1 (unitless)"
-      },
-      "inherited": "This branch uses its upstream body settings and cannot change them independently.",
-      "unavailable": "This body's settings cannot be edited here."
-    },
     "readOnly": {
       "reference": "The Earth reference is read-only and is not built.",
       "published": "Published worlds are read-only. You can change worlds you create yourself.",
@@ -588,7 +594,6 @@
     },
     "climateReason": {
       "climate_legacy_sub_planet": "Fast climate cannot apply the saved parent-planet warming. Remove this setting before running.",
-      "climate_legacy_radiation": "Fast climate cannot apply the saved Bond albedo or equivalent greenhouse warming overrides. Remove these overrides and set atmospheric CO₂ to specify greenhouse forcing.",
       "fast_zero_co2": "The fast core requires a positive CO₂ concentration.",
       "fast_runtime": "The fast core requires Node.js 22.18 or newer.",
       "climate_fast_orbit_range": "Fast climate does not cover this spin and orbit. Try EPS where available.",
@@ -740,7 +745,6 @@
     "tidallyLocked": "Tidally locked",
     "inHabitableZone": "In habitable zone",
     "orbiting": " (around {{parent}})",
-    "greenhouse": " (greenhouse +{{k}} K)",
     "noStarSystem": "No stellar system data",
     "noGeologyData": "No geology data defined",
     "noGeologyLayer": "No geology layer data",

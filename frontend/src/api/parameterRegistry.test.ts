@@ -27,7 +27,17 @@ describe('parameterRegistry', () => {
       'planet.substellar_longitude_at_epoch_deg',
       'planet.rotation_period_days',
       'planet.albedo',
-      'planet.greenhouse_warming_k',
+      'planet.surface_pressure_atm',
+      'planet.co2_mole_fraction',
+      'planet.o2_mole_fraction',
+      'planet.ar_mole_fraction',
+      'planet.ch4_mole_fraction',
+      'planet.h2_mole_fraction',
+      'planet.he_mole_fraction',
+      'planet.ne_mole_fraction',
+      'planet.kr_mole_fraction',
+      'planet.so2_mole_fraction',
+      'planet.nh3_mole_fraction',
     ])
   })
 
@@ -36,15 +46,25 @@ describe('parameterRegistry', () => {
       'planet.axial_tilt_deg',
       'planet.substellar_longitude_at_epoch_deg',
       'planet.rotation_period_days',
+      'planet.albedo',
     ])
     expect(parametersForGroup('climate').map(parameter => parameter.id)).toEqual([
-      'planet.albedo',
-      'planet.greenhouse_warming_k',
+      'planet.surface_pressure_atm',
+      'planet.co2_mole_fraction',
+      'planet.o2_mole_fraction',
+      'planet.ar_mole_fraction',
+      'planet.ch4_mole_fraction',
+      'planet.h2_mole_fraction',
+      'planet.he_mole_fraction',
+      'planet.ne_mole_fraction',
+      'planet.kr_mole_fraction',
+      'planet.so2_mole_fraction',
+      'planet.nh3_mole_fraction',
     ])
   })
 
   it('reports consumers and falls back for unknown ids', () => {
-    expect(consumersOf('planet.albedo')).toEqual(['astronomy', 'climate'])
+    expect(consumersOf('planet.albedo')).toEqual(['astronomy'])
     expect(consumersOf('planet.not_a_parameter')).toEqual([])
   })
 

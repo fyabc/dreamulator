@@ -576,9 +576,6 @@ export default function WorldDetail() {
                                     <p>
                                       <span className="text-gray-500">{t('field.atmosphere')}</span>
                                       {body.atmosphere.surface_pressure_atm ?? 1} atm
-                                      {body.atmosphere.greenhouse_factor
-                                        ? t('detail.greenhouse', { k: body.atmosphere.greenhouse_factor })
-                                        : ''}
                                     </p>
                                   )}
                                   {body.hydrosphere?.water_coverage != null && (
@@ -760,7 +757,6 @@ export default function WorldDetail() {
                       [t('browserOverview.climate.solver'), `${latestClimate.solver === 'orogen' ? t('playground:ebm.model.fast.name') : 'EBM'} ${latestClimate.inputs.solver_version}`],
                       [t('parameters.grid'), format.format(latestClimate.cells)],
                       [t('field.axialTilt'), `${format.format(latestClimate.inputs.forcing.axial_tilt_deg)}°`],
-                      ...(latestClimate.solver === 'ebm' ? [[t('field.albedo'), format.format(latestClimate.inputs.forcing.albedo)]] : []),
                     ].map(([label, value]) => <div key={label}>
                       <dt className="text-gray-400">{label}</dt>
                       <dd className="mt-0.5 tabular-nums">{value}</dd>

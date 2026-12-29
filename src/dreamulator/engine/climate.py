@@ -25,7 +25,6 @@ import numpy as np
 import yaml
 from rich.console import Console
 
-from dreamulator.browser_creation import CREATION
 from dreamulator.climate_input import ClimateInput
 from dreamulator.climate_support import (
     ClimateBuildChoice,
@@ -55,9 +54,6 @@ _console = Console()
 
 _SOLVER_NOTICES = {
     "climate_legacy_sub_planet": "the fast core cannot apply the saved parent-planet warming",
-    "climate_legacy_radiation": (
-        "the fast core cannot apply the saved Bond albedo or equivalent greenhouse override"
-    ),
     "climate_invalid_period": "climate requires positive, finite rotation and orbital periods",
     "climate_stellar_synchronous": "the fast core cannot model stellar synchronous rotation",
     "climate_fast_orbit_range": "this spin and orbit are outside fast climate coverage",
@@ -92,8 +88,17 @@ class ClimateEngine(BaseEngine):
             "planet.axial_tilt_deg",
             "planet.rotation_period_days",
             "planet.substellar_longitude_at_epoch_deg",
-            "planet.albedo",
-            "planet.greenhouse_warming_k",
+            "planet.co2_mole_fraction",
+            "planet.o2_mole_fraction",
+            "planet.ar_mole_fraction",
+            "planet.ch4_mole_fraction",
+            "planet.h2_mole_fraction",
+            "planet.he_mole_fraction",
+            "planet.ne_mole_fraction",
+            "planet.kr_mole_fraction",
+            "planet.so2_mole_fraction",
+            "planet.nh3_mole_fraction",
+            "planet.surface_pressure_atm",
         }
     )
     _output_steps = ("save_climate", "export_climate", "summarize_climate")
@@ -500,47 +505,6 @@ class ClimateEngine(BaseEngine):
         except (OSError, ValueError, yaml.YAMLError) as error:
             raise ValueError(f"Invalid climate forcing in {path.name}") from error
 
-    def _legacy_radiation_overrides(
-        self, planet: Planet | None
-    ) -> tuple[float | None, float | None]:
-        """Identify explicit climate overrides and settings from earlier legacy builds."""
-        albedo = self.branch_forcing.albedo
-        greenhouse = self.branch_forcing.greenhouse_warming_k
-        if planet is None:
-            return albedo, greenhouse
-        restored_heightmap = (self.world_dir / CREATION).is_file()
-        prior_legacy = self.branch_forcing.solver is None and self._has_legacy_summary()
-        if restored_heightmap or prior_legacy:
-            defaults = (
-                (TerrainPipelineConfig.albedo,)
-                if restored_heightmap
-                else (TerrainPipelineConfig.albedo, Planet.model_fields["albedo"].default)
-            )
-            if albedo is None and planet.albedo not in defaults:
-                albedo = planet.albedo
-            atmosphere = planet.atmosphere
-            if (
-                greenhouse is None
-                and atmosphere is not None
-                and atmosphere.greenhouse_factor != TerrainPipelineConfig.greenhouse_warming_K
-            ):
-                greenhouse = atmosphere.greenhouse_factor
-        return albedo, greenhouse
-
-    def _has_legacy_summary(self) -> bool:
-        """Check result provenance without requiring a model rebuild."""
-        path = self.output_path("climate_summary.yaml")
-        try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, yaml.YAMLError):
-            return False
-        return (
-            isinstance(data, dict)
-            and ("climate_solver" in data or "temperature_C" in data)
-            and data.get("climate_source", ClimateSource.ENGINE) == ClimateSource.ENGINE
-            and data.get("climate_solver", "ebm") == "ebm"
-        )
-
     def physical_input(self, config: TerrainPipelineConfig, planet: Planet) -> ClimateInput:
         """Capture the resolved physical conditions and any required compatibility settings."""
         co2 = planet.atmosphere.composition.get("CO2") if planet.atmosphere else None
@@ -550,13 +514,10 @@ class ClimateEngine(BaseEngine):
             and gas.get("O2", 0) > 0
             and gas.get("N2", 0) + gas.get("O2", 0) >= 0.95
         )
-        albedo, greenhouse = self._legacy_radiation_overrides(planet)
         return ClimateInput.from_config(
             config,
             co2,
             stellar_epoch_mean_anomaly_deg(self, planet.id),
-            legacy_albedo_override=albedo,
-            legacy_greenhouse_override_k=greenhouse,
             substellar_longitude_at_epoch_deg=planet.substellar_longitude_at_epoch_deg,
             background_atmosphere=None if earthlike else "other",
         )
@@ -1025,6 +986,5 @@ def climate_summary(
             "axial_tilt_deg": float(getattr(config, "axial_tilt_deg", 23.44)),
             "stellar_luminosity_sol": float(getattr(config, "stellar_luminosity_sol", 1.0)),
             "orbital_distance_au": float(getattr(config, "orbital_distance_au", 1.0)),
-            "greenhouse_warming_K": float(getattr(config, "greenhouse_warming_K", 33.0)),
         },
     }

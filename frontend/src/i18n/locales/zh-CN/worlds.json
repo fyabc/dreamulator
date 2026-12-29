@@ -487,7 +487,25 @@
     "noGridValue": "没有记录正式构建的网格单元数。",
     "rebuild": "现有世界仍使用旧设定。请重新构建世界以应用新设定。",
     "browser": "参数保存在此浏览器。下次构建世界、构建网格或运行试算时会应用新设定，已保存的结果不会改动。",
-    "browserClimate": "浏览器世界的正式气候使用已保存的天文和地形参数。可在地图实验台单独调整本次试算。",
+    "yaml": {
+      "edit": "编辑 YAML",
+      "view": "查看 YAML",
+      "input": "本组参数 YAML",
+      "hint": "这里显示本组参数的当前草稿。只改数值，保留字段和层级。应用后请在面板顶部保存，其他配置和文件注释会保留。",
+      "readonlyHint": "这里显示正式输入中的本组参数，当前只能查看。",
+      "close": "关闭",
+      "reset": "撤销编辑",
+      "apply": "应用到表单",
+      "line": "第 {{line}} 行，",
+      "syntax": "请检查 YAML 语法，键名不能重复。",
+      "structure": "请保留原有字段和层级。此处不支持增删字段、标签或锚点。",
+      "readonly": "「{{field}}」在当前分支只读。",
+      "range": "请检查「{{field}}」的数值和允许范围。",
+      "locked": "当前正在计算或保存，请稍后再试。",
+      "manifest": "高度图创建记录与世界种子或网格不一致。未保存，请检查工程或恢复备份。",
+      "gridImpact": "保存后需要重建地形网格和后续各层。已有成果会保留到重新构建时。",
+      "planetImpact": "应用后可在表单中查看受影响的层。保存并重新构建后，地图会使用新设定。"
+    },
     "save": "保存参数",
     "saving": "正在保存…",
     "reload": "放弃修改并重新读取",
@@ -498,18 +516,6 @@
     "busy": "本机正在计算。请等任务结束后再保存参数。",
     "error": "未能保存参数。请重试。",
     "loadError": "未能读取世界参数。请刷新页面后重试。",
-    "planet": {
-      "title": "主要天体：{{name}}",
-      "rotation_period_days": {
-        "unit": "地球日",
-        "constraint": "地球日，须大于 0"
-      },
-      "albedo": {
-        "constraint": "0 至 1（无单位）"
-      },
-      "inherited": "这个分支沿用上游的天体设定，不能单独修改。",
-      "unavailable": "这个天体的设定不能在此处修改。"
-    },
     "readOnly": {
       "reference": "真实地球参照只读，不参与正式构建。",
       "published": "已发布的世界只读。你可以修改自己创建的世界。",
@@ -588,7 +594,6 @@
     },
     "climateReason": {
       "climate_legacy_sub_planet": "快速气候目前无法计算已保存的母行星增温。请移除该设置后再运行。",
-      "climate_legacy_radiation": "快速气候目前无法使用已保存的邦德反照率或等效温室增温覆盖值。请移除这些覆盖值，温室效应改用大气 CO₂ 含量设定。",
       "fast_zero_co2": "快速核心需要大于零的 CO₂ 浓度。",
       "fast_runtime": "快速核心需要 Node.js 22.18 或更新版本。",
       "climate_fast_orbit_range": "当前快速气候暂不支持这组自转和轨道参数。可尝试使用 EPS。",
@@ -740,7 +745,6 @@
     "tidallyLocked": "潮汐锁定",
     "inHabitableZone": "宜居带内",
     "orbiting": "（绕 {{parent}}）",
-    "greenhouse": "（温室 +{{k}} K）",
     "noStarSystem": "无恒星系数据",
     "noGeologyData": "未定义地质数据",
     "noGeologyLayer": "无地质层数据",

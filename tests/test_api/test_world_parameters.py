@@ -81,6 +81,7 @@ def test_branch_overrides_only_owned_geology_and_preserves_yaml(workspace: tuple
     url = f"{ROOT}?branch=local-grid"
     settings = client.get(url).json()
     assert settings["num_cells"] == 420
+    assert settings["grid_path"] == ["terrain", "voronoi_num_cells"]
     assert settings["source"].startswith("layers/")
     saved = client.put(url, json={"num_cells": 500, "revision": settings["revision"]})
     assert saved.status_code == 200, saved.text
@@ -146,7 +147,7 @@ def test_save_planet_updates_formal_forcing_without_rewriting_results(workspace)
     config = TerrainPipelineConfig()
     resolve_and_apply_physical_parameters(grid_engine(LayerResolver(world), 42), config)
     assert config.rotation_period_days == 1.75
-    assert config.albedo == 0.0
+    assert not hasattr(config, "albedo")
     new_mtime = planet_path.stat().st_mtime_ns + 1_000_000
     os.utime(summary, ns=(new_mtime, new_mtime))
     assert not client.get(ROOT).json()["planet"]["needs_rebuild"]

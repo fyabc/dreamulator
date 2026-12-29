@@ -50,10 +50,10 @@ export default function SavedClimateLab({ search, onResult, onShow, onError }: {
           [t('ebm.model.label'), `${t(metadata.solver === 'orogen' ? 'ebm.model.fast.name' : 'ebm.model.ebm.name')} ${metadata.inputs.solver_version}`],
           [t('params.tilt'), format.format(metadata.inputs.forcing.axial_tilt_deg)],
           [t('params.rotation'), format.format(metadata.inputs.forcing.rotation_period_days)],
-          ...(metadata.solver === 'ebm' ? [
-            [t('params.albedo'), format.format(metadata.inputs.forcing.albedo)],
-            [t('params.greenhouse'), format.format(metadata.inputs.forcing.greenhouse_warming_k)],
-          ] : []),
+          ...(metadata.inputs.forcing.surface_pressure_hpa != null
+            ? [[t('workspace.trialFields.seaLevelPressureHpa'), format.format(metadata.inputs.forcing.surface_pressure_hpa)]] : []),
+          ...(metadata.inputs.forcing.co2_mole_fraction != null
+            ? [[t('workspace.trialFields.co2Ppm'), format.format(metadata.inputs.forcing.co2_mole_fraction * 1e6)]] : []),
         ].map(([label, value]) => <div key={label} className="flex justify-between gap-2"><dt>{label}</dt><dd className="text-gray-100">{value}</dd></div>)}
       </dl>
       <p>{t('ebm.ready', { cells: format.format(metadata.cells), seconds: format.format(metadata.elapsed_seconds) })}</p>

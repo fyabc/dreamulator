@@ -1,14 +1,21 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useEffect, useId, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
-import type { LabParameter, ParameterLabState } from '../../api/parameterLab'
-import { resolveParameterText } from '../../api/parameterRegistry'
+import type { ParameterLabState } from '../../api/parameterLab'
+import { ParameterSource } from '../world/ParameterSource'
+import { AtmosphereEditor } from '../../atmosphere/AtmosphereEditor'
+import { applyGasChanges, closed, gasChanges, gasIds, pressureId, significant } from '../../atmosphere/mixture'
+import { carbonBudget } from '../../api/parameterRegistry'
+import { atmospherePa } from '../../eps/mapForcing'
+import { carbonId, toPpm, parameterRegistry, resolveParameterText } from '../../api/parameterRegistry'
+import { isStaticMode } from '../../api/mode'
+import { projectKey } from '../../projects/projectStore'
 import { worldParametersKey } from '../../api/worldParameters'
 import { readWorkspaceDraft, writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import { useCelestialName } from '../../i18n/celestialNames'
-import { planetParameterDraftKey, useReportParameterDraft } from '../world/worldParameterWorkspace'
+import { planetParameterDraftKey, useReportParameterDraft, useWorldParameterWorkspace } from '../world/worldParameterWorkspace'
 import { ParameterNote, ParameterRow } from '../world/ParameterFields'
 import { WorkspaceSaveButton } from '../world/WorldWorkspacePane'
 import {
@@ -27,7 +34,7 @@ import {
   type ParameterDraft,
 } from './parameterLabState'
 
-const labKey = (world: string, branch: string | null, planet: string) =>
+const labKey = (world: string, branch: string | null, planet: string | null) =>
   ['parameterLab', world, branch, planet, 'world'] as const
 
 const LAYER_ORDER = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
@@ -35,7 +42,7 @@ const LAYER_ORDER = ['astronomy', 'geological', 'climate', 'ecology', 'civilizat
 export default function ParameterLab({ world, branch, planet, onDraftCount, workspaceKey, locked, section, saveHost }: {
   world: string
   branch: string | null
-  planet: string
+  planet: string | null
   onDraftCount: (id: string, count: number) => void
   workspaceKey: string
   locked: boolean
@@ -46,12 +53,15 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const formId = useId()
   const celestialName = useCelestialName(world)
   const queryClient = useQueryClient()
-  const storageKey = planetParameterDraftKey(workspaceKey, planet)
+  const browser = isStaticMode()
+  const storageKey = browser ? `dreamulator-world-browser-planet-draft-v1:${workspaceKey}` : planetParameterDraftKey(workspaceKey, planet!)
   const parameterText = (id: string, field: 'label' | 'help') =>
     resolveParameterText(id, field, key => i18n.exists(key, { ns: 'map' }), key => t(key))
-  const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | null>; revision: string | null }>(storageKey))
+  const [initialDraft] = useState(() => readWorkspaceDraft<{ values: Record<string, number | string | null>; revision: string | null }>(storageKey))
   const [draft, setDraft] = useState<ParameterDraft>(() =>
-    Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [key, typeof value === 'number' ? value : null])))
+    Object.fromEntries(Object.entries(initialDraft?.values ?? {}).map(([key, value]) => [
+      browser && !key.startsWith('planet.') ? 'planet.' + key : key, typeof value === 'string' ? parseParameterInput(value) : value ?? null,
+    ])))
   const [message, setMessage] = useState<string | null>(null)
   const [savedState, setSavedState] = useState<ParameterLabState | null>(null)
   const [baseRevision, setBaseRevision] = useState<string | null>(initialDraft?.revision ?? null)
@@ -62,30 +72,49 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     enabled: Boolean(world),
     retry: false,
   })
-  const state: ParameterLabState | undefined = query.data
+  const gases = useMemo(() => query.data?.composition && Object.keys(query.data.composition).length
+    ? applyGasChanges(query.data.composition, draft) : null, [query.data, draft])
+  const budget = gases && carbonBudget(gases)
+  const state: ParameterLabState | undefined = useMemo(() => {
+    if (!query.data || budget == null) return query.data
+    return { ...query.data, parameters: query.data.parameters.map(field =>
+      field.id === carbonId ? { ...field, range: { minimum: 0, maximum: budget } } : field) }
+  }, [query.data, budget])
   const changedParameters = useMemo(() => changedParametersOf(state, draft), [state, draft])
   const persistedDraft = useMemo(() => prunedDraft(state, draft), [state, draft])
   const fields = state?.parameters.filter(parameter => parameter.group === section) ?? []
+  const pressure = fields.find(field => field.id === 'planet.surface_pressure_atm')
+  const atm = pressure && parameterDraftValue(pressure, draft)
+  const source = fields.find(field => field.source)?.source
+  const sourceFields = fields.flatMap(parameter => {
+    const spec = parameterRegistry.find(entry => entry.id === parameter.id)
+    if (!spec || parameter.value === null || parameter.source !== source) return []
+    return [{ id: parameter.id, label: parameterText(parameter.id, 'label'),
+      path: spec.storage.path.map(part => part === '*' ? 0 : part),
+      value: parameterDraftValue(parameter, draft), editable: !state?.read_only && parameter.editable,
+      valid: (value: number) => !parameterDraftError(parameter, value) }]
+  })
   const changedHere = changedParameters.filter(parameter => parameter.group === section)
   const changed = changedParameters.length > 0
   const forkFields = fields.filter(parameter => parameterStatus(parameter) === 'fork')
   useEffect(() => {
     const id = state?.planet ?? planet
-    if (id) onDraftCount(id, state ? changedParameters.length : Object.keys(draft).length)
-  }, [changedParameters, draft, onDraftCount, planet, state])
+    if (id || browser) onDraftCount(browser ? 'browser-planet' : id!, state ? changedParameters.length : Object.keys(draft).length)
+  }, [browser, changedParameters, draft, onDraftCount, planet, state])
   useEffect(() => {
     writeWorkspaceDraft(storageKey, Object.keys(persistedDraft).length ? { values: persistedDraft, revision: baseRevision } : null)
   }, [baseRevision, persistedDraft, storageKey])
   const errorsHere = changedHere.map(parameter => parameterDraftError(parameter, parameterDraftValue(parameter, draft)))
   const emptyHere = errorsHere.includes('empty')
   const rangeHere = errorsHere.includes('range')
-  const validHere = !isDraftInvalid(changedHere, draft)
+  const invalidGas = !!gases && !closed(gases) && changedParameters.some(p => gasIds.has(p.id))
+  const validHere = !isDraftInvalid(changedHere, draft) && !(section === 'climate' && invalidGas)
   const requiresFork = changedHere.some(parameter => parameterStatus(parameter) === 'fork')
   const staleDraft = isStaleDraft(state, draft, baseRevision)
   const canWrite = changedHere.length > 0 && validHere && !requiresFork && !state?.read_only && !staleDraft
   useReportParameterDraft('astronomy', state && changed ? {
-    kind: 'world', planet, storageKey, revision: baseRevision ?? state.revision,
-    valid: !isDraftInvalid(changedParameters, draft) && !state.read_only && !staleDraft &&
+    kind: browser ? 'browser-planet' : 'world', planet: state.planet ?? undefined, storageKey, revision: baseRevision ?? state.revision,
+    valid: !invalidGas && !isDraftInvalid(changedParameters, draft) && !state.read_only && !staleDraft &&
       (baseRevision === null || baseRevision === state.revision),
     changes: changedParameters.map(parameter => {
       const value = parameterDraftValue(parameter, draft)
@@ -100,11 +129,12 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
     setDraft(remaining)
     setBaseRevision(Object.keys(remaining).length > 0 ? next.revision : null)
     setSavedState(next)
-    setMessage(t('parameterLab.saved'))
-    queryClient.setQueryData(labKey(world, next.branch, next.planet ?? planet), next)
-    void queryClient.invalidateQueries({ queryKey: ['parameterLab', world, next.branch] })
+    setMessage(t(browser ? 'worlds:parameters.saved' : 'parameterLab.saved'))
+    queryClient.setQueryData(labKey(world, next.branch, planet), next)
+    if (browser) void queryClient.invalidateQueries({ queryKey: projectKey(world) })
+    if (!browser) void queryClient.invalidateQueries({ queryKey: ['parameterLab', world, next.branch] })
     void queryClient.invalidateQueries({ queryKey: ['buildPlan', world, next.branch] })
-    void queryClient.invalidateQueries({ queryKey: ['buildPlan', world, branch] })
+    if (next.branch !== branch) void queryClient.invalidateQueries({ queryKey: ['buildPlan', world, branch] })
     void queryClient.invalidateQueries({ queryKey: ['world', world] })
     void queryClient.invalidateQueries({ queryKey: ['branches', world] })
     void queryClient.invalidateQueries({ queryKey: worldParametersKey(world, next.branch) })
@@ -115,12 +145,14 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
 
   const save = useMutation({
     mutationFn: (values: Record<string, number>) =>
-      api.saveParameterLab(world, planet, branch, baseRevision ?? state!.revision, values),
+      api.saveParameterLab(world, state!.planet, branch, baseRevision ?? state!.revision, values),
     onSuccess: invalidateAfterSave,
   })
   const errorKind = classifyParameterLabError(save.error)
   const conflict = staleDraft || errorKind === 'conflict'
-  const errorMessage = errorKind === 'readonly'
+  const errorMessage = save.error instanceof Error && save.error.message === 'Inconsistent heightmap creation settings'
+    ? t('worlds:parameters.yaml.manifest')
+    : errorKind === 'readonly'
     ? t('parameterLab.readOnlySave')
     : errorKind === 'error'
       ? t('parameterLab.error', { message: save.error instanceof Error ? save.error.message : String(save.error) })
@@ -129,13 +161,22 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
   const affected = [...new Set(changedHere.flatMap(parameter => parameter.consumers))]
     .sort((a, b) => LAYER_ORDER.indexOf(a) - LAYER_ORDER.indexOf(b))
 
-  const change = (parameter: LabParameter, raw: string) => {
-    save.reset()
+  const registerEditor = useWorldParameterWorkspace()?.registerEditor
+  const resetSave = save.reset
+  const changeValues = useCallback((values: ParameterDraft) => {
+    resetSave()
     setMessage(null)
     setSavedState(null)
     if (!changed) setBaseRevision(state?.revision ?? null)
-    setDraft(previous => ({ ...previous, [parameter.id]: parseParameterInput(raw) }))
-  }
+    setDraft(previous => ({ ...previous, ...values }))
+  }, [changed, resetSave, state])
+
+  useLayoutEffect(() => {
+    if (!state || !registerEditor) return
+    registerEditor({ world, state, draft: persistedDraft,
+      apply: busy || conflict || state.read_only || !state.revision ? null : changeValues })
+    return () => registerEditor(null)
+  }, [world, state, registerEditor, persistedDraft, busy, conflict, changeValues])
 
   const reload = () => {
     void query.refetch().then(next => {
@@ -164,7 +205,8 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
         {t('parameterLab.unavailable')}
       </p>}
       {state?.read_only && <ParameterNote icon="lock">
-        {t(state.read_only_reason === 'reference' ? 'parameterLab.readOnlyReference' : 'parameterLab.readOnly')}
+        {t(state.read_only_reason === 'reference' ? 'parameterLab.readOnlyReference'
+          : browser && state.read_only_reason === 'published' ? 'worlds:parameters.readOnly.published' : 'parameterLab.readOnly')}
       </ParameterNote>}
       {state?.fork_layer && forkFields.length > 0 && !state.read_only && <p className="text-amber-200">
         {t('parameterLab.forkNotice', {
@@ -181,12 +223,12 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
           <legend className="mb-2 w-full">
             <span className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="text-sm font-semibold">{t(`worlds:layer.${section}`)}</span>
-              {state.planet && <span className="min-w-0 break-words text-neon-cyan">{celestialName(state.planet)}</span>}
+              {state.planet && <span className="min-w-0 break-words text-neon-cyan">{(state.planet_name || celestialName(state.planet))}</span>}
             </span>
           </legend>
           {!fields.length && <p className="text-space-muted">{t('parameterLab.unavailable')}</p>}
           <div className="atlas-parameter-group empty:hidden">
-            {fields.map(parameter => {
+            {fields.filter(field => !gasIds.has(field.id) || field.id === carbonId).map(parameter => {
               const status = parameterStatus(parameter)
               const value = parameterDraftValue(parameter, draft)
               const modified = isParameterModified(parameter, draft)
@@ -202,7 +244,9 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
               const restriction = status === 'inherited' ? t('parameterLab.inheritedHelp')
                 : status === 'missing' ? t('parameterLab.missingHelp') : undefined
               const id = `${formId}-${parameter.id}`
-              const unit = parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit') : parameter.unit
+              const carbon = parameter.id === carbonId
+              const display = carbon && value !== null ? toPpm(value) : value
+              const unit = carbon ? 'ppm' : parameter.unit === 'deg' ? '°' : parameter.unit === 'day' ? t('parameterLab.dayUnit') : parameter.unit
               return <div key={parameter.id} data-parameter-id={parameter.id} data-parameter-status={status}>
                 <ParameterRow id={id} label={label} help={help} restriction={restriction} modified={modified}
                   badge={badge && <span className={`block text-xs ${badgeClass}`}>{badge}</span>}
@@ -212,14 +256,42 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
                     aria-invalid={(modified && error !== null) || undefined}
                     data-parameter-modified={modified || undefined}
                     placeholder={status === 'missing' ? '—' : undefined}
-                    value={value === null || !Number.isFinite(value) ? '' : value}
-                    onChange={event => change(parameter, event.target.value)}
+                    value={display === null || !Number.isFinite(display) ? '' : display}
+                    onChange={event => {
+                      const entered = parseParameterInput(event.target.value)
+                      changeValues({ [parameter.id]: carbon && entered !== null ? entered / 1e6 : entered })
+                    }}
                     className="atlas-field w-24 max-w-full text-right font-mono" />
                 </ParameterRow>
+                {carbon && value !== null && !error && <p className="pb-2 text-xs leading-relaxed text-neon-cyan">
+                  {atm != null && Number.isFinite(atm) && atm > 0 && <span className="me-3">
+                    {t('parameterLab.partialPressure', { value: Number((atm * atmospherePa * value).toPrecision(5)) })}
+                  </span>}
+                  {!blocked && budget != null && parameter.range?.maximum != null && t('parameterLab.balance', {
+                    value: Number(((parameter.range.maximum - value) * 100).toFixed(6)),
+                  })}
+                </p>}
+                {carbon && value === null && !modified && !blocked &&
+                  <p className="pb-2 text-xs text-amber-200">{t('parameterLab.unspecifiedCO2')}</p>}
+                {carbon && parameter.reason === 'no_nitrogen' && <p className="pb-2 text-xs text-amber-200">{t('parameterLab.noNitrogen')}</p>}
+                {carbon && error === 'range' && <p className="pb-2 text-xs text-red-300">{t('parameterLab.carbonRange', {
+                  max: Number(((parameter.range?.maximum ?? 1) * 1e6).toFixed(4)),
+                })}</p>}
               </div>
             })}
           </div>
+          {gases && pressure && atm != null && <AtmosphereEditor target="world"
+            value={{ gases, pressurePa: atm * atmospherePa }} disabled={busy || conflict}
+            onApply={!isParameterDraftable(pressure) ? undefined : next => changeValues({
+              ...gasChanges(gases, next.gases),
+              ...(next.pressurePa !== atm * atmospherePa && { [pressureId]: significant(next.pressurePa / atmospherePa) }),
+            })} />}
+          {section === 'climate' && invalidGas && !rangeHere && <p role="alert" className="text-xs text-orange-300">{t('atmosphere.incomplete')}</p>}
         </fieldset>
+        {source && <ParameterSource source={source} fields={sourceFields} revision={state.revision}
+          group={t(`worlds:layer.${section}`) + (state.planet ? ' · ' + (state.planet_name || celestialName(state.planet)) : '')}
+          locked={busy || conflict} impact={t('worlds:parameters.yaml.planetImpact')}
+          apply={changeValues} />}
         {emptyHere && <p role="alert" className="text-amber-200">{t('parameterLab.emptyValue')}</p>}
         {rangeHere && <p role="alert" className="text-amber-200">{t('parameterLab.invalid')}</p>}
         {affected.length > 0 && <p className="text-gray-400">
@@ -240,7 +312,7 @@ export default function ParameterLab({ world, branch, planet, onDraftCount, work
         </div>}
         {requiresFork && <p className="text-amber-200">{t('parameterLab.createBranchInToolbar')}</p>}
       </form>}
-      {state && !state.read_only && <ParameterNote icon="layers">{t('parameterLab.description')}</ParameterNote>}
+      {state && !state.read_only && <ParameterNote icon="layers">{t(browser ? 'worlds:parameters.browser' : 'parameterLab.description')}</ParameterNote>}
     </div>
   )
 }

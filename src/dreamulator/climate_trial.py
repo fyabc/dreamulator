@@ -6,12 +6,12 @@ import hashlib
 import json
 import shutil
 import sys
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from dreamulator import __version__
 from dreamulator.climate_input import ClimateInput
@@ -40,35 +40,47 @@ class TrialUnavailableError(ValueError):
     """The selected map cannot be used as a local trial source."""
 
 
-class TrialForcing(BaseModel):
+class SpinForcing(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     axial_tilt_deg: float | None = Field(default=None, ge=0, le=180)
     rotation_period_days: float | None = Field(default=None, gt=0)
-    albedo: float | None = Field(default=None, ge=0, le=1)
-    greenhouse_warming_k: float | None = Field(default=None, ge=0)
-
-    @staticmethod
-    def config_field(name: str) -> str:
-        return "greenhouse_warming_K" if name == "greenhouse_warming_k" else name
-
-    @classmethod
-    def from_config(cls, config: TerrainPipelineConfig) -> TrialForcing:
-        return cls.model_validate(
-            {name: getattr(config, cls.config_field(name)) for name in TrialForcing.model_fields}
-        )
 
     def apply(self, config: TerrainPipelineConfig) -> None:
-        for name, value in self.model_dump(
-            include=set(TrialForcing.model_fields), exclude_none=True
-        ).items():
-            setattr(config, self.config_field(name), value)
+        for name in SpinForcing.model_fields:
+            if (value := getattr(self, name)) is not None:
+                setattr(config, name, value)
 
 
-class BranchClimateForcing(TrialForcing):
+class TrialForcing(SpinForcing):
+    surface_pressure_hpa: float | None = Field(default=None, gt=0)
+    co2_mole_fraction: float | None = Field(default=None, ge=0, le=1)
+
+    @classmethod
+    def from_config(cls, config: TerrainPipelineConfig, co2: float | None = None) -> TrialForcing:
+        return cls(
+            axial_tilt_deg=config.axial_tilt_deg,
+            rotation_period_days=config.rotation_period_days,
+            surface_pressure_hpa=config.surface_pressure_hpa,
+            co2_mole_fraction=co2,
+        )
+
+
+class BranchClimateForcing(SpinForcing):
     """Persist the solver of a trial adopted as a branch."""
 
     solver: Literal["orogen"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_old_branch(cls, data: object) -> object:
+        if isinstance(data, dict):
+            return {
+                key: val
+                for key, val in data.items()
+                if key not in ("albedo", "greenhouse_warming_k")
+            }
+        return data
 
 
 class TrialWorldParameters(BaseModel):
@@ -88,7 +100,6 @@ class TrialOptions(TrialForcing):
     """Effective defaults and the inputs needed to check model availability."""
 
     orbital_period_days: float
-    co2_mole_fraction: float | None = None
     climate_input: ClimateInput
     world_parameters: TrialWorldParameters
     memory_shortfall: TrialMemoryShortfall | None = None
@@ -99,13 +110,6 @@ class TrialRequest(BaseModel):
 
     branch: str | None = Field(default=None, pattern=r"^[\w-][\w.-]*$")
     forcing: TrialForcing = Field(default_factory=TrialForcing)
-
-    @field_validator("forcing")
-    @classmethod
-    def _validate_fast_overrides(cls, forcing: TrialForcing) -> TrialForcing:
-        if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
-            raise ValueError("Fast trials accept tilt and rotation overrides")
-        return forcing
 
 
 class TrialProgress(BaseModel):
@@ -148,6 +152,21 @@ class TrialSource:
             else self.config.rotation_period_days,
         )
 
+    def with_forcing(self, forcing: TrialForcing) -> TrialSource:
+        """Apply only this run's overrides. Never mutate the source or the saved atmosphere."""
+        config = replace(self.config)
+        forcing.apply(config)
+        co2 = self.co2_mole_fraction
+        updates: dict[str, float] = {}
+        if forcing.surface_pressure_hpa is not None:
+            config.surface_pressure_hpa = forcing.surface_pressure_hpa
+            updates["sea_level_pressure_pa"] = forcing.surface_pressure_hpa * 100
+        if forcing.co2_mole_fraction is not None:
+            co2 = forcing.co2_mole_fraction
+            updates["co2_mole_fraction"] = co2
+        physical = self.climate_input.model_copy(update=updates) if self.climate_input else None
+        return replace(self, config=config, co2_mole_fraction=co2, climate_input=physical)
+
     def physical_input(self) -> ClimateInput:
         """Use the resolved conditions with the rotation and tilt of this trial."""
         if self.climate_input is not None:
@@ -165,7 +184,9 @@ class TrialSource:
 def browser_trial_manifest(source: TrialSource, *, cells: int, mesh: str) -> dict[str, object]:
     """The browser trial inputs shared by static export and browser world builds."""
     config = asdict(source.config)
-    forcing = TrialForcing.from_config(source.config).model_dump(mode="json")
+    forcing = TrialForcing.from_config(source.config, source.co2_mole_fraction).model_dump(
+        mode="json", exclude_none=True
+    )
     co2 = source.co2_mole_fraction
     return {
         "version": 1,
@@ -290,9 +311,7 @@ def compute_trial(
         progress.months_done = progress.months_total = progress.moisture_pass = None
         publish()
 
-    if forcing.albedo is not None or forcing.greenhouse_warming_k is not None:
-        raise TrialUnavailableError("fast_legacy_override")
-    forcing.apply(source.config)
+    source = source.with_forcing(forcing)
     physical = source.physical_input()
     rotation = physical.rotation_period_s / 86400
     year = physical.orbital_period_s / 86400
@@ -314,7 +333,7 @@ def compute_trial(
         solver_version=__version__,
         mesh_sha256=mesh_sha256,
         config_sha256=hashlib.sha256(config_json.encode("utf-8")).hexdigest(),
-        forcing=TrialForcing.from_config(source.config),
+        forcing=TrialForcing.from_config(source.config, co2),
         radius_km=source.config.radius_km,
         climate_input=physical,
     )

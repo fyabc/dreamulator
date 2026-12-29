@@ -1,4 +1,54 @@
 {
+  "atmosphere": {
+    "open": "Edit atmosphere",
+    "view": "View atmosphere",
+    "title": "Dry atmosphere",
+    "world": "World settings",
+    "trial": "Trial override",
+    "creation": "New world",
+    "close": "Close",
+    "partial": "Keep other partial pressures",
+    "fixed": "Keep total pressure",
+    "balance": "Balance with",
+    "proportional": "Proportional",
+    "fixedHint": "A balancing gas absorbs changes. Editing that gas redistributes the balance among unlocked gases. Click units to switch between % and ppm.",
+    "partialHint": "Change one partial pressure. The others stay fixed while total pressure and fractions change.",
+    "pressure": "Total pressure",
+    "mass": "Mean molar mass",
+    "constant": "Gas constant",
+    "heat": "Heat capacity",
+    "species": "Gas",
+    "fraction": "Mole fraction",
+    "partialLabel": "Partial pressure",
+    "lock": "Lock",
+    "unit": "Switch between percent and ppm",
+    "add": "＋ Add gas",
+    "unknown": "Unrecognized gases keep their fractions. EPS uses standard dry-air constants because mixture properties are unavailable.",
+    "limits": "EPS estimates dry gas properties at 25 °C. The fast model mainly uses total pressure and CO₂. Other dry gases have no separate greenhouse absorption. Water vapor is simulated. Non-Earth mixtures are experimental.",
+    "invalid": "Cannot balance. Adjust the value or unlock a gas.",
+    "reset": "Reset mixture",
+    "cancel": "Cancel",
+    "useTrial": "Apply to trial",
+    "apply": "Apply to draft",
+    "mixed": "Mixture overridden",
+    "follow": "Follow world",
+    "transfer": "Apply to world draft",
+    "mismatch": "The mixture differs from the world. Save the composition before adopting the result.",
+    "incomplete": "Check the pressure and ensure the mixture sums to 100%.",
+    "names": {
+      "N2": "Nitrogen",
+      "O2": "Oxygen",
+      "Ar": "Argon",
+      "CO2": "Carbon dioxide",
+      "CH4": "Methane",
+      "H2": "Hydrogen",
+      "He": "Helium",
+      "Ne": "Neon",
+      "Kr": "Krypton",
+      "SO2": "Sulfur dioxide",
+      "NH3": "Ammonia"
+    }
+  },
   "joint": {
     "adjust": "Keep center · {{width}} × {{height}} km",
     "noJob": "This window is already saved. No job needed.",
@@ -380,6 +430,11 @@
     "noInput": "No input"
   },
   "parameterLab": {
+    "partialPressure": "CO₂ partial pressure {{value}} Pa",
+    "balance": "N₂ {{value}}%",
+    "unspecifiedCO2": "CO₂ is unspecified. The fast solver uses its 362 ppm reference for the warming correction. EPS uses 0 ppm. Neither writes this default to the world.",
+    "noNitrogen": "Nitrogen is unspecified. CO₂ can only be adjusted in trials.",
+    "carbonRange": "Enter 0 to {{max}} ppm to leave room for the other gases.",
     "worldTab": "World inputs",
     "climateTab": "Climate trial",
     "title": "Parameter lab",
@@ -422,9 +477,18 @@
           "label": "Bond albedo",
           "help": "Fraction of incident radiation reflected back to space. Used for the astronomy equilibrium temperature."
         },
-        "greenhouse_warming_k": {
-          "label": "Equivalent greenhouse warming",
-          "help": "Equivalent greenhouse warming in kelvin. Fast climate calculates longwave forcing from atmospheric CO₂."
+        "o2_mole_fraction": {"label": "Oxygen (O2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ar_mole_fraction": {"label": "Argon (Ar)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ch4_mole_fraction": {"label": "Methane (CH4)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "h2_mole_fraction": {"label": "Hydrogen (H2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "he_mole_fraction": {"label": "Helium (He)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "ne_mole_fraction": {"label": "Neon (Ne)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "kr_mole_fraction": {"label": "Krypton (Kr)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "so2_mole_fraction": {"label": "Sulfur dioxide (SO2)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "nh3_mole_fraction": {"label": "Ammonia (NH3)", "help": "Mole fraction in the dry atmosphere. Balanced when editing the mixture."},
+        "co2_mole_fraction": {
+          "label": "CO₂",
+          "help": "Enter ppm here or a mole fraction in YAML. Saving adjusts nitrogen to balance the mixture and keeps other gases fixed."
         },
         "water_coverage": {
           "label": "Water coverage",
@@ -432,7 +496,7 @@
         },
         "surface_pressure_atm": {
           "label": "Surface pressure",
-          "help": "Climate calculations use this pressure in standard atmospheres together with the gas composition."
+          "help": "Enter a positive number in standard atmospheres (atm). Rebuild to apply it to the climate calculation."
         }
       }
     },
@@ -930,7 +994,6 @@
     "polarCircle": "Polar-circle latitude",
     "sectionAtmo": "Atmosphere & hydrosphere",
     "surfacePressure": "Surface pressure",
-    "greenhouse": "Greenhouse warming",
     "atmoComposition": "Composition",
     "salinity": "Ocean salinity",
     "oceanDepth": "Mean ocean depth",

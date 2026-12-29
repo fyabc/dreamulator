@@ -14,10 +14,12 @@ import { useBuildJob } from '../world/useBuildJob'
 import { ParameterDifferences } from '../world/ParameterDifferences'
 import type { ParameterDifference } from '../world/worldParameterWorkspace'
 
+type AdoptionInputs = Partial<Omit<EpsTrialValues, 'co2Ppm'>> & { co2Ppm?: number | null }
+
 /** Compare the completed run with the target branch's formal climate inputs. */
 function trialParameterDifferences(
-  run: Partial<EpsTrialValues> | null | undefined,
-  defaults: Partial<EpsTrialValues> | null | undefined,
+  run: AdoptionInputs | null | undefined,
+  defaults: AdoptionInputs | null | undefined,
   t: TFunction<'playground'>,
 ): ParameterDifference[] {
   if (!run || !defaults) return []
@@ -25,6 +27,9 @@ function trialParameterDifferences(
     const before = defaults[key]
     const after = run[key]
     if (before === undefined || after === undefined || before === after) return []
+    // Round-tripping pressure through atm and hPa can introduce floating-point noise.
+    if (key === 'seaLevelPressureHpa' && before !== null && after !== null &&
+      Math.abs(before - after) <= Number.EPSILON * 32 * Math.abs(before)) return []
     const label = t(key === 'axial_tilt_deg' ? 'params.tilt'
       : key === 'rotation_period_days' ? 'params.rotation' : `workspace.trialFields.${key}`)
     return [{ key, before, after, label }]
@@ -32,13 +37,15 @@ function trialParameterDifferences(
 }
 
 export function ClimateAdoption({ world, branch, available, year, parameters, baseline, save, onAdopted, onShow, showLabel, onSavingChange, onBranchSaved,
-  beforeActions, afterActions }: {
+  beforeActions, afterActions, mixture, worldMixture }: {
+  mixture?: Record<string, number>
+  worldMixture?: Record<string, number>
   world: string
   branch: string | null
   available: boolean
   year?: number | null
-  parameters?: Partial<EpsTrialValues> | null
-  baseline?: Partial<EpsTrialValues> | null
+  parameters?: AdoptionInputs | null
+  baseline?: AdoptionInputs | null
   save: (newBranch: string | undefined, saveParameters: boolean) => Promise<BuildJob>
   onAdopted: () => void
   onShow?: () => void
@@ -68,8 +75,19 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
   const name = branchName.trim()
   const validName = isWorldBranchName(name)
   const changes = trialParameterDifferences(parameters, baseline, t)
-  const supported = changes.every(({ key, after }) => key === 'rotation_period_days' ||
-    (key === 'axial_tilt_deg' && after !== null && after <= 180))
+  if (mixture && worldMixture) {
+    for (const gas of new Set([...Object.keys(mixture), ...Object.keys(worldMixture)])) {
+      if (gas === 'CO2') continue
+      const before = worldMixture[gas] ?? 0
+      const after = mixture[gas] ?? 0
+      if (Math.abs(before - after) > 1e-12) {
+        changes.push({ key: 'gas-' + gas, before: before * 100, after: after * 100, label: gas + ' (%)' })
+      }
+    }
+  }
+  const upstream = changes.filter(({ key, after }) => key !== 'rotation_period_days' &&
+    !(key === 'axial_tilt_deg' && after !== null && after <= 180))
+  const supported = upstream.length === 0
   const includeTrialParameters = changes.length > 0 && supported && saveParameters
   const maySubmitChanges = !changes.length || includeTrialParameters
   const tracker = useBuildJob(world, branch, { startLayer: 'climate' }, {
@@ -165,12 +183,16 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
         </fieldset>
         {changes.length > 0 && <section className="space-y-1.5">
           <h3 className="font-medium text-slate-200">{t('climateAdoption.parameterChanges')}</h3>
-          <div className="max-h-[28vh] overflow-auto"><ParameterDifferences changes={changes} /></div>
+          <div className="max-h-[28vh] overflow-auto">
+            <ParameterDifferences changes={changes} blockingKeys={upstream.map(item => item.key)} />
+          </div>
           {supported ? <label className="flex items-center gap-2">
             <input type="checkbox" checked={saveParameters} disabled={adopt.isPending}
               onChange={event => setSaveParameters(event.target.checked)} />
             {t('climateAdoption.saveParameters')}
-          </label> : <p className="text-amber-200">{t('climateAdoption.unsupportedParameters')}</p>}
+          </label> : <p className="text-orange-400">{t('climateAdoption.unsupportedParameters', {
+            fields: upstream.map(item => item.label).join(t('map:buildPlan.listSeparator')),
+          })}</p>}
         </section>}
         {message && open && <p role="alert" className="break-words text-red-200">{message}</p>}
         <div className="flex justify-end gap-1.5">

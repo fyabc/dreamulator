@@ -1,4 +1,7 @@
 import type { ClimateTrialForcing, ClimateTrialParameters } from '../api/climateTrials'
+import type { WorldPlanet } from '../api/worldParameters'
+import { atmospherePa } from '../eps/mapForcing'
+import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { ClimateInput } from '../climate-core/climateInput'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import type { BrowserEbmMesh } from '../playground/ebm.worker'
@@ -17,6 +20,33 @@ export type BrowserTrialManifest = {
 }
 
 export type BrowserTrialSource = BrowserEbmSource & { worldParameters?: ClimateTrialParameters }
+
+/** Keep the built surface, but take editable climate defaults from saved inputs. */
+export function withSavedPlanet(source: BrowserTrialSource, planet: WorldPlanet): BrowserTrialSource {
+  const pressure = planet.registered?.['planet.surface_pressure_atm']
+  const co2 = planet.registered?.['planet.co2_mole_fraction']
+  const spin = {
+    rotation_period_days: planet.rotation_period_days,
+    axial_tilt_deg: planet.registered?.['planet.axial_tilt_deg'] ??
+      source.worldParameters?.axial_tilt_deg ?? source.forcing.axial_tilt_deg,
+  }
+  return {
+    ...source,
+    worldParameters: spin,
+    ...(co2 !== undefined && { co2MoleFraction: co2 }),
+    forcing: { ...source.forcing, ...spin,
+      ...(co2 !== undefined && { co2_mole_fraction: co2 }),
+      ...(pressure !== undefined && { surface_pressure_hpa: pressure * (atmospherePa / 100) }) },
+    config: { ...source.config, ...spin,
+      ...(pressure !== undefined && { surface_pressure_hpa: pressure * (atmospherePa / 100) }) },
+    climateInput: source.climateInput && {
+      ...source.climateInput, obliquityDeg: spin.axial_tilt_deg,
+      rotationPeriodS: spin.rotation_period_days * secondsPerClimateDay,
+      ...(co2 !== undefined && { co2MoleFraction: co2 }),
+      ...(pressure !== undefined && { seaLevelPressurePa: pressure * atmospherePa }),
+    },
+  }
+}
 
 const relativeMeshPath = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/
 

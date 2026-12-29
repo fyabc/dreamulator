@@ -4,7 +4,7 @@ export const MODEL_JANUARY_INDEX = 10
 export const maxTemperatureDrafts = 24
 
 export const EARTH_PARAMS = {
-  luminosity: 1, distanceAu: 1, albedo: 0.306, greenhouseK: 33, tiltDeg: 23.44,
+  luminosity: 1, distanceAu: 1, albedo: 0.306, tiltDeg: 23.44,
   yearDays: 365.25, rotationDays: 1, seaLevelM: 0, elevMinM: -11000, elevMaxM: 9000,
   variableLapse: true,
 }
@@ -33,7 +33,7 @@ export function isTemperatureParams(value: unknown): value is PlanetParams {
   return Object.keys(EARTH_PARAMS).every(key => key === 'variableLapse'
     ? typeof params.variableLapse === 'boolean' : Number.isFinite(params[key as keyof PlanetParams]))
     && params.luminosity >= 0 && params.distanceAu >= 0.001
-    && params.albedo >= 0 && params.albedo <= 1 && params.greenhouseK >= 0
+    && params.albedo >= 0 && params.albedo <= 1
     && params.tiltDeg >= temperatureBounds.tiltDeg.minimum && params.tiltDeg <= temperatureBounds.tiltDeg.maximum && params.yearDays >= 0.1
     && params.rotationDays >= temperatureBounds.rotationDays.minimum && params.elevMinM < params.elevMaxM
 }

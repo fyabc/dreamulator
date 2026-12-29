@@ -2,6 +2,7 @@ import { createEpsLiveClimate, epsFrameTemperatureK, validEpsPrecipitation, vali
   type EpsMonthlySurfaceClimate } from '../playground/epsLiveClimate'
 import { epsTrialBlocker } from './mapTrialParameters'
 import { HELD_SUAREZ_CONFIG } from './heldSuarez'
+import { dryProperties } from '../atmosphere/mixture'
 import { epsCo2MassFraction } from './mapForcing'
 import { SIGMA_LAYER_COUNT } from './sigmaColumn'
 import { createT21SpectralTransform } from './spectralTransform'
@@ -41,7 +42,9 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
   const rotationPeriodS = forcing.rotationPeriodDays * secondsPerDay
   const stepsPerSolarDay = Math.round(rotationPeriodS / secondsPerStep)
   const stepsPerOrbit = Math.round(forcing.orbitalPeriodDays * secondsPerDay / secondsPerStep)
+  const dry = forcing.dryComposition && dryProperties(forcing.dryComposition)
   const geometry = { ...HELD_SUAREZ_CONFIG, radiusM, gravityMPerS2,
+    ...(dry && { gasConstantJPerKgK: dry.gasConstantJPerKgK, specificHeatJPerKgK: dry.specificHeatJPerKgK }),
     rotationRadPerS: 2 * Math.PI / rotationPeriodS, referencePressurePa: forcing.seaLevelPressurePa }
   const transform = createT21SpectralTransform(radiusM)
   const { mask, elevationM } = regridEpsSurface(source, transform.grid)
@@ -73,7 +76,7 @@ async function prepareMapClimate(input: EpsMapInput, secondsPerStep: number, str
   const manifest = { format: 'dreamulator-eps-seasonal-comparison-v6', boundarySha256,
     ...forcing,
     epochPrimeMeridianRightAscensionDeg: 0, radiusM: parameters.radiusM, referencePressurePa: parameters.referencePressurePa,
-    carbonDioxideMassFraction: epsCo2MassFraction(forcing.co2MoleFraction, parameters.gasConstantJPerKgK),
+    carbonDioxideMassFraction: dry?.carbonDioxideMassFraction ?? epsCo2MassFraction(forcing.co2MoleFraction, parameters.gasConstantJPerKgK),
     waterContinuumPerGPerCm2: 0.024, convectiveCloudRainfallDayS: secondsPerDay,
     criticalRelativeHumidityByLayer: Array.from({ length: SIGMA_LAYER_COUNT }, (_, layer) =>
       layer === 0 || layer === SIGMA_LAYER_COUNT - 1 ? 0.95 : 0.85),

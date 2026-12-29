@@ -36,7 +36,6 @@ from dreamulator.engine.climate_physics import (
     soil_bucket_monthly,
     sst_convection_gate,
     subsidence_aridity_gate,
-    surface_temperature,
     terrain_wind_blocking,
 )
 
@@ -75,20 +74,6 @@ class TestEquilibriumTemperature:
         t_high_albedo = equilibrium_temperature(albedo=0.8)
         t_low_albedo = equilibrium_temperature(albedo=0.1)
         assert t_low_albedo > t_high_albedo
-
-
-class TestSurfaceTemperature:
-    """Surface temperature with greenhouse effect."""
-
-    def test_earth_greenhouse(self) -> None:
-        """255 K + 33 K greenhouse → 288 K (15 °C)."""
-        ts = surface_temperature(255.0, greenhouse_warming_K=33.0)
-        assert 285.0 < ts < 292.0, f"Expected ~288 K, got {ts}"
-
-    def test_no_greenhouse(self) -> None:
-        """No greenhouse → surface = equilibrium."""
-        ts = surface_temperature(270.0, greenhouse_warming_K=0.0)
-        assert ts == pytest.approx(270.0)
 
 
 class TestLatitudeTemperature:
@@ -747,21 +732,9 @@ class TestKoppenClassify:
 class TestTemperaturePipeline:
     """Test the end-to-end temperature computation chain."""
 
-    def test_earth_surface_temperature_plausible(self) -> None:
-        """Full EBM pipeline should give Earth-like temperatures."""
-        teq = equilibrium_temperature(1.0, 1.0, 0.306)
-        t_surf_k = surface_temperature(teq, 33.0)
-        t_surf_c = t_surf_k - 273.15
-
-        # Global mean surface temp should be ~15 °C
-        assert 12.0 < t_surf_c < 18.0, f"Expected ~15 °C, got {t_surf_c:.1f}"
-
     def test_equator_to_pole_range(self) -> None:
         """Earth-like: equator ~27 °C, pole ~-18 °C."""
-        teq = equilibrium_temperature(1.0, 1.0, 0.306)
-        t_surf_k = surface_temperature(teq, 33.0)
-        t_surf_c = t_surf_k - 273.15
-
+        t_surf_c = 15.0
         lat_rad = np.array([0.0, np.pi / 2])
         temps = latitude_temperature(t_surf_c, lat_rad, lat_gradient_c=45.0)
 

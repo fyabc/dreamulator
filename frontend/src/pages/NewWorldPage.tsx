@@ -73,7 +73,7 @@ function WorldForm() {
   const precision = starter ? templates.selected?.precision : undefined
   const [planetEdits, setPlanetEdits] = useState<Record<string, ParameterDraft>>({})
   const defaults = starter ? templates.selected?.parameter_defaults ?? {} : heightmapDefaults
-  const fields = creationFields(defaults, !starter)
+  const fields = creationFields(defaults, !starter, templates.selected?.co2_budget)
   const draft = planetEdits[gridKey] ?? {}
   const changes = creationChanges(fields, defaults, draft)
   const planetFields = <CreationPlanetFields fields={fields} draft={draft} defaults={defaults}
