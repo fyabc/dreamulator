@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
-import { decode, RAD, arc, traverse, workspace, route, sample, waterIndexAt } from './grid.mjs'
+import {
+  decode, RAD, arc, traverse, workspace, route, sample, travelCost, waterIndexAt, refinePasses, edgeCost,
+} from './grid.mjs'
 
 test('crosses the seam, respects lakes and ridges, and turns freely on dry terrain', () => {
   const g = {
@@ -86,6 +88,63 @@ test('siting checks the native pixel even when the terrain pixel is dry', () => 
   assert.equal(waterIndexAt(native, Math.PI, -Math.PI / 2), 4)
   g.pixels.fill(0)
   assert.ok(sample(g, -135 * RAD, 0.5) < 2)
+})
+
+test('a long plateau costs more than a short pass with the same ascent across a cube seam', () => {
+  const n = 64
+  const cube = { frames: geometry.frames, width: n, height: n }
+  const data = new Uint8Array(6 * n * n).fill(2)
+  const grid = gravity => decode({ cube, width: 4*n, height: 2*n, parents: 0, vertices: 0,
+    sides: 0, evidence: [data.length], top: 6500, radius: 6400, gravity }, new ArrayBuffer(4), data.buffer)
+  const g = grid(9.81)
+  const x = 35 * RAD, y = 0.35 * RAD, u = 55 * RAD
+  const cost = (world = g) => travelCost(world, x, y, u, y)
+  const at = lon => waterIndexAt(cube, lon * RAD, y)
+  const flat = cost()
+  assert.equal(flat, g.r * arc(x, y, u, y))
+  data[at(43)] = 190
+  const pass = cost()
+  const rise = traverse(g, x, y, u, y, true)
+  for (let lon = 40; lon <= 50; lon++) data[at(lon)] = 190
+  assert.equal(traverse(g, x, y, u, y, true), rise)
+  assert.ok(cost() > pass && pass > flat)
+  assert.ok(Math.abs(cost() - travelCost(g, u, y, x, y)) < 1e-6)
+  data[at(43)] = 255
+  assert.equal(cost(), Infinity)
+  assert.ok(Number.isFinite(cost(grid(5))))
+  assert.ok(Number.isFinite(travelCost(g, x, y, u, y, false)))
+  data[at(43)] = 1
+  assert.equal(travelCost(g, x, y, u, y, false), Infinity)
+})
+
+test('adjacent triangles share a dry pass instead of crossing the summit', () => {
+  const n = 64
+  const cube = { frames: geometry.frames, width: n, height: n }
+  const data = new Uint8Array(6 * n * n).fill(2)
+  const g = decode({ cube, width: 4*n, height: 2*n, parents: 0, vertices: 0, sides: 0,
+    evidence: [data.length], top: 6500, radius: 6400 }, new ArrayBuffer(4), data.buffer)
+  // The shared side runs north/south along the prime meridian.
+  Object.assign(g, {
+    off: [0, 3, 6], parent: [0, 0, 0, 1, 1, 1],
+    centers: [1, 0, -0.3, 1, 0, 0.3],
+    vertices: [1, 0.2, 0, 1, -0.2, 0, 1, 0, -0.4, 1, 0, 0.4],
+    ring: [0, 1, 2, 1, 0, 3],
+  })
+  const t = {
+    g, l: 1, xy: [-0.1, 0.01, 0, 0, 0, 0, 0.1, 0.01],
+    adj: new Int32Array(18).fill(-1), length: new Uint32Array(18), bends: new Map(),
+  }
+  t.adj[0] = 3
+  t.adj[9] = 0
+  t.length[0] = t.length[9] = 1280000
+  data[waterIndexAt(cube, 0.01, 0.01)] = 255
+  data[waterIndexAt(cube, 0.01, -0.01)] = 1
+  assert.equal(edgeCost(t, 0), Infinity)
+  refinePasses(t)
+  assert.ok(Number.isFinite(edgeCost(t, 0)))
+  assert.equal(edgeCost(t, 0), edgeCost(t, 9))
+  assert.equal(t.bends.get(0), t.bends.get(9))
+  assert.ok(t.bends.get(0).n > 0.01)
 })
 
 test('native routes follow the same faces as site samples, including rotated seams and poles', () => {

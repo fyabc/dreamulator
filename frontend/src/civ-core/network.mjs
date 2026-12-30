@@ -1,9 +1,12 @@
 import { shipping } from './shipping.mjs'
 import { demandRanks, traffic } from './traffic.mjs'
-import { RAD, arc, parentOf, triangles, traverse, workspace } from './grid.mjs'
+import { RAD, arc, edgeCost, parentOf, refinePasses, triangles, travelCost, workspace } from './grid.mjs'
+
+// Round only serialized vertices, including pass coordinates derived using
+// runtime trigonometry. 1e-8 degree is about a millimetre on Earth.
+const degrees = (angle) => Math.round((angle / RAD) * 1e8) / 1e8
 
 function connections(t, w) {
-  const { xy } = t
   const pairs = new Map()
   const count = t.g.meta.records.length
   // Candidate sites are neighbors of the terrain-weighted Voronoi diagram.
@@ -15,15 +18,8 @@ function connections(t, w) {
       k = w.owner[b]
     if (i === k || i < 0 || k < 0) continue
     const key = Math.min(i, k) * count + Math.max(i, k)
-    const via = t.bends.get(j)
-    const x = xy[2 * a],
-      y = xy[2 * a + 1],
-      u = xy[2 * b],
-      v = xy[2 * b + 1]
-    const climb = via
-      ? traverse(t.g, x, y, via.m, via.n, true) + traverse(t.g, via.m, via.n, u, v, true)
-      : traverse(t.g, x, y, u, v, true)
-    const cost = w.d[a] + w.d[b] + (t.length[j] & 0x3fffffff) + 5 * climb
+    const cost = w.d[a] + w.d[b] + edgeCost(t, j)
+    if (!Number.isFinite(cost)) continue
     if (cost < (pairs.get(key)?.cost ?? Infinity)) pairs.set(key, { i, k, a, b, cost })
   }
   return [...pairs.values()].sort((a, b) => a.cost - b.cost || a.i - b.i || a.k - b.k)
@@ -82,10 +78,11 @@ function routesFor(t, w, trail, sites, links) {
     const key = p.join(',')
     if (index.has(key)) return index.get(key)
     index.set(key, nodes.length)
-    nodes.push(p.map((x) => x / RAD))
+    nodes.push(p.map(degrees))
     return nodes.length - 1
   }
-  for (const { a, b, i, k } of links) {
+  for (const link of links) {
+    const { a, b, i, k } = link
     const cells = branch(a, trail).reverse().concat(branch(b, trail))
     for (let j = 1; j < cells.length; j++) {
       const f = edge(t, cells[j - 1], cells[j]),
@@ -107,10 +104,7 @@ function routesFor(t, w, trail, sites, links) {
     // Keep the adjacent corridor as evidence. Final linework can bypass a
     // bend only when its whole arc is dry and costs no more than the detour.
     const line = []
-    const weight = (p, q) => {
-      const rise = traverse(t.g, ...p, ...q, true)
-      return rise < 0 ? Infinity : t.g.r * arc(...p, ...q) + 5 * rise
-    }
+    const weight = (p, q) => travelCost(t.g, ...p, ...q)
     for (const p of points) {
       while (line.length > 1) {
         const x = line.at(-2),
@@ -122,10 +116,12 @@ function routesFor(t, w, trail, sites, links) {
     }
     const ids = []
     let length = 0
+    link.cost = 0
     for (let j = 1; j < line.length; j++) {
       const p = line[j - 1],
         q = line[j]
-      if (!Number.isFinite(weight(p, q))) throw Error('Road crossed a water pixel')
+      link.cost += weight(p, q)
+      if (!Number.isFinite(link.cost)) throw Error('Road crossed an impassable pixel')
       length += arc(...p, ...q) * t.g.meta.radius
       const u = node(p),
         v = node(q),
@@ -186,9 +182,6 @@ function boundary(t, a, b) {
   const other = face(b)
   const ends = face(a).filter((p) => other.some((q) => p.every((v, i) => q[i] === v)))
   if (ends.length !== 2) throw Error('District edge does not have two vertices')
-  // Round only serialized vertices. 1e-8 degree is about a millimetre
-  // on Earth, well below the precision of the input vertex buffer.
-  const degrees = (angle) => Math.round((angle / RAD) * 1e8) / 1e8
   return ends.map((p) => [degrees(Math.atan2(p[2], p[0])), degrees(Math.asin(p[1]))])
 }
 
@@ -373,6 +366,7 @@ function gradeRoads(t, sites, links, hubs, routes, segments, roads, voyages) {
 }
 
 export function network(t, sites) {
+  refinePasses(t)
   const work = workspace(t.n, true)
   const trail = new Int32Array(t.n)
   t.g.meta.records = sites.map(({ node }) => [
