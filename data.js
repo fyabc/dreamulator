@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798662986881,
+  "lastUpdate": 1798665930849,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2736,6 +2736,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00021712936874321593",
             "extra": "mean: 14.446573600000079 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "5f7f607105ac4a686aadfa00c302070f748a3226",
+          "message": "merge: 合并 B45-D 地形一致性修复与 42f 道路政区优化",
+          "timestamp": "2026-12-31T05:24:20+08:00",
+          "tree_id": "37e0c6f8a08398222451e153549a5a25156c973a",
+          "url": "https://github.com/fyabc/dreamulator/commit/5f7f607105ac4a686aadfa00c302070f748a3226"
+        },
+        "date": 1798665929955,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 2.2325633016365938,
+            "unit": "iter/sec",
+            "range": "stddev: 0.45833417755692224",
+            "extra": "mean: 447.91563100000076 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.2624226693279708,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6777227905634052",
+            "extra": "mean: 442.00405766666034 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 350.7787779972066,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00009903526894283351",
+            "extra": "mean: 2.85079959999166 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 67.01145669420762,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00003399119153610487",
+            "extra": "mean: 14.922821399977693 msec\nrounds: 5"
           }
         ]
       }
