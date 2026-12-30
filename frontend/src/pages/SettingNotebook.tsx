@@ -152,7 +152,6 @@ function Notebook({ id, world, readonly, hint, branch }: {
     const timer = window.setTimeout(() => void save(draft), 850)
     return () => clearTimeout(timer)
     // Only the pending revision should restart the debounce.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, starting, busy, composing, issue, unsaved])
 
   function followReference(filename: string) {
