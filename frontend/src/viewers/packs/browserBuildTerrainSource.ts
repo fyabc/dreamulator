@@ -13,14 +13,14 @@ interface BuildMeshCell {
   elevation?: number
 }
 
-function meshCells(raw: unknown): BuildMeshCell[] {
+function meshSurface(raw: unknown) {
   if (isColumnarMesh(raw)) {
     const mesh = composeColumnarMesh(raw)
     if (!mesh) throw new Error('Invalid browser build mesh')
-    return mesh.cells as unknown as BuildMeshCell[]
+    return { cells: mesh.cells as unknown as BuildMeshCell[], grid: mesh.grid }
   }
   if (raw && typeof raw === 'object' && Array.isArray((raw as { cells?: unknown }).cells)) {
-    return (raw as { cells: BuildMeshCell[] }).cells
+    return { cells: (raw as { cells: BuildMeshCell[] }).cells, grid: undefined }
   }
   throw new Error('Invalid browser build mesh')
 }
@@ -57,13 +57,13 @@ export async function terrainSourceFromBuildFiles(files: ReadonlyMap<string, Blo
   const meshFile = files.get(`maps/${planet}/mesh/cvt_mesh.msgpack.gz`)
   const climateFile = files.get(`maps/${planet}/climate/climate_monthly.msgpack`)
   if (!meshFile || !climateFile) return null
-  const cells = meshCells(await meshPayload(meshFile))
+  const { cells, grid } = meshSurface(await meshPayload(meshFile))
   const climate = decodeMonthlyClimate(await climateFile.arrayBuffer())
-  if (!cells.length || climate.numCells !== cells.length || climate.months !== 12) {
+  if (climate.gridId !== grid?.id || !cells.length || climate.numCells !== cells.length || climate.months !== 12) {
     throw new Error('Invalid browser build TD source')
   }
   const count = cells.length
-  const positions = new Float64Array(count * 3)
+  const positions = grid ? null : new Float64Array(count * 3)
   const elevation = new Float64Array(count)
   const temperatureMean = new Float64Array(count)
   const temperatureStd = new Float64Array(count)
@@ -71,8 +71,7 @@ export async function terrainSourceFromBuildFiles(files: ReadonlyMap<string, Blo
   const precipitationCv = new Float64Array(count)
   const eps = recipe.precipitationCvEpsilonMm
   for (let cell = 0; cell < count; cell += 1) {
-    const position = unitPosition(cells[cell])
-    positions.set(position, cell * 3)
+    positions?.set(unitPosition(cells[cell]), cell * 3)
     const height = Number(cells[cell].elevation)
     if (!Number.isFinite(height)) throw new Error('Invalid browser build elevation')
     elevation[cell] = height
@@ -103,9 +102,8 @@ export async function terrainSourceFromBuildFiles(files: ReadonlyMap<string, Blo
   }
   const bytes = (values: Float64Array) => new Uint8Array(values.buffer, values.byteOffset, values.byteLength)
   const packet = encode({
-    version: 1,
+    ...(positions ? { version: 1, positions: bytes(positions) } : { version: 2, grid }),
     cells: count,
-    positions: bytes(positions),
     fields: {
       elevation_m: bytes(elevation),
       temperature_mean_c: bytes(temperatureMean),

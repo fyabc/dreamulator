@@ -84,3 +84,17 @@ export function compatibleCityPlan(
     plan.hydrology.strict_verified === (row?.water_mode === undefined) &&
     matchesCityWindow(city.tile, parent, row)
 }
+
+// Retain overlapping windows for the part only they cover. The worker uses the
+// same rank as the source link, independently of fetch and catalogue order.
+export function rankedFlights(directory: TerrainWaterIndex, request: string | null,
+  cities?: CityCatalogEntry[], entryKey?: string) {
+  const priority = cityWindows(cities, directory, entryKey)
+  const tiers = ['truth', '720m', '90m', '30m']
+  const area = ({ view }: TerrainWaterRecord) => view.span_km * view.span_km_y
+  return Object.entries(directory.windows)
+    .filter(([digest, row]) => request ? request !== 'off' && digest === request : !row.fallback)
+    .map(([digest, row]) => ({ ...row, digest, bytes: 0, tiles: [] as string[] }))
+    .sort((a, b) => (priority.get(b.digest) ?? 0) - (priority.get(a.digest) ?? 0) ||
+      tiers.indexOf(b.tier) - tiers.indexOf(a.tier) || area(a) - area(b) || a.digest.localeCompare(b.digest))
+}

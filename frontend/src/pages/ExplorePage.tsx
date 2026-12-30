@@ -57,6 +57,8 @@ export default function ExplorePage() {
   const debug = search.get('debug') === '1' || (devMode && search.get('debug') !== '0')
   // Continuous camera state; legacy ?window= deep links are converted on entry.
   const legacy = readRegionWindow(search.get(REGION_WINDOW_PARAM), radiusKm)
+  const regionEntry = !!readRegionWindow(search.get('region'), radiusKm) &&
+    /^[a-f0-9]{64}$/.test(search.get('water') ?? '')
   const anchor = compatibleEntry ? cityEntry?.anchor : undefined
   const coordinate = (key: 'lat' | 'lon') => {
     const raw = search.get(key)
@@ -90,7 +92,7 @@ export default function ExplorePage() {
     world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
     fitCity={compatibleEntry && !legacy && entryLat == null && entryLon == null && !search.has('height')}
-    autoDaylight={!!compatibleEntry && !!cityKey && !cleanMode && !search.has('at')}
+    autoDaylight={(compatibleEntry || regionEntry) && !cleanMode && !search.has('at')}
     walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
     cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities} />
 }

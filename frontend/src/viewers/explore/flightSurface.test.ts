@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { kmToLonLat } from '../packs/packCoords'
-import { flightField, flightWeight } from './flightSurface'
+import { flightField, flightWeight, waterAt } from './flightSurface'
 
 const frame = {
   centerLat: 30,
@@ -92,4 +92,32 @@ it('keeps the first coastal collar unblended without expanding the registered ri
     expect(weight(lat, lon)).toBeCloseTo(expected)
     expect(field.water(lon, lat)).toBeUndefined()
   }
+})
+
+it('continues the same reach across the cut and blends into a broader window only at the outer rim', () => {
+  const mask = new Uint8Array(36)
+  mask[0] = 1
+  mask[5] = 2
+  const river = { segs: [[[0, -10], [0, 10]]], flows: [800], regimes: [0], flowMax: 800 }
+  const field = flightField({
+    frame, spacing: 90, sea: 0,
+    raster: { width: 2, height: 2, values: new Float32Array(4).fill(10) },
+    surround: new Float32Array(36).fill(9),
+    mask: new Uint8Array(4), widths: [],
+    rivers: { segs: [], flows: [], regimes: [], flowMax: 0 },
+    surroundWater: { rivers: river, widths: [240], mask, lakeLevels: Float32Array.of(17) },
+  })
+  const fine = { flight: field, nativeWeight: flightWeight(field.frame, 3) }
+  function sample(x: number, y: number, coarse = false) {
+    const { lon, lat } = kmToLonLat(x, y, frame)
+    return waterAt(coarse ? [fine, { flight: field }] : [fine], lon, lat, 0.01)
+  }
+  for (const x of [2.99, 3.01, 5.99]) {
+    expect(sample(x, 0)).toMatchObject({ kind: 'river', flow: 800, width: 240, opacity: 1 })
+  }
+  expect(sample(-7.4, 7.4)?.kind).toBe('sea')
+  expect(sample(7.4, 7.4)).toMatchObject({ kind: 'lake', level: 17 })
+  expect(sample(7.5, 0)?.opacity).toBeCloseTo(0.5)
+  expect(sample(7.5, 0, true)?.opacity).toBeCloseTo(1)
+  expect(sample(9.01, 0)).toBeUndefined()
 })

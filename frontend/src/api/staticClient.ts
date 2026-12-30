@@ -1187,8 +1187,8 @@ export const staticApi = {
 
   getTerrainSource: async (world: string, planet: string, branch: string | null, signal: AbortSignal) => {
     if (await browserProject(world)) return null
-    // Branch directories omit a TD packet identical to root (same terrain and
-    // monthly climate), so resolve it like the other branch map files.
+    // Inherited packets must share the same geometry and climate fields. The
+    // shared decoder handles both point coordinates and six-face addressing.
     const path = `/maps/${encodeURIComponent(planet)}/td-source.msgpack`
     const result = await fetchBranchAwareBlob(world, branch, path, path)
     if (result === null) throw new Error(`No static TD source for ${planet}`)

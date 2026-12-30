@@ -1,3 +1,4 @@
+import geometry from '../../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
 import { encode } from '@msgpack/msgpack'
 import { describe, expect, it } from 'vitest'
 import { decodeWorldTerrainSource, prepareWorldTerrainSource } from './worldTerrainSource'
@@ -30,6 +31,17 @@ describe('scientific TD assets', () => {
     expect(meshOnly.climate?.temperature_mean_c[0]).toBe(10.5)
     expect(native.climate?.temperature_mean_c[0]).toBe(11.75)
     expect(native.climate?.precipitation_total_mm[0]).toBe(1000)
+  })
+
+  it('samples cube rows across both equatorial axes without a point table', () => {
+    const grid = { id: geometry.simulation + ':2', face_size: 2, radius_km: 6371, frames: geometry.frames }
+    const values = field(...Array.from({ length: 24 }, (_, i) => i + 1))
+    const cube = { version: 2, cells: 24, grid, native: null,
+      fields: Object.fromEntries(Object.keys(packet.fields).map(key => [key, values])) }
+    const input = decodeWorldTerrainSource(bytes(cube))!
+    expect(prepareWorldTerrainSource(input, window, null).elevation.values).toEqual(Float32Array.of(1, 2, 3, 4))
+    expect(() => decodeWorldTerrainSource(bytes({ ...cube, grid: { ...grid, face_size: 3 } }))).toThrow('grid')
+    expect(() => decodeWorldTerrainSource(bytes({ ...cube, grid: undefined }))).toThrow('grid')
   })
 
   it('prepares a rectangular conditioning grid', () => {

@@ -1013,6 +1013,8 @@ def _export_map_data(
         ):
             shared_files.append(f"{planet_id}/climate_monthly.msgpack")
 
+        # terrain_packet carries grid geometry for EAC and point positions for CVT.
+        # Keep the packet opaque here, including when sharing a branch's root copy.
         td_out = planet_out / "td-source.msgpack"
         td_root_out = root_planet_out / "td-source.msgpack" if root_planet_out is not None else None
         # "shared" when an earlier export dropped the packet as identical to

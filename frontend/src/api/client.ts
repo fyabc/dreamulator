@@ -798,6 +798,7 @@ const readApi = {
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/koppen-observed${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal,
     ),
 
+  // Both transports pass the TD packet to decodeWorldTerrainSource for grid validation.
   getTerrainSource: (world: string, planet: string, branch: string | null, signal: AbortSignal) =>
     isStaticMode() ? staticApi.getTerrainSource(world, planet, branch, signal) : fetchBlob(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/td-source${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal),

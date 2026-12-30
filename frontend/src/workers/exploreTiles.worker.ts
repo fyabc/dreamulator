@@ -22,7 +22,7 @@ import { interpolate, readElevationCodes, readElevationPng, readNpyFloat32, type
 import { landTint, softenLand } from '../viewers/celestial/land'
 import type { PaletteTables } from '../viewers/map/surfaceComposer'
 import RBush from 'rbush'
-import { flightWeight, type FlightField } from '../viewers/explore/flightSurface'
+import { flightWeight, waterAt, type FlightField } from '../viewers/explore/flightSurface'
 import { exploreCoverage, explorePixelAtOffset, exploreWindow, intersects, type CoverageBox } from '../viewers/explore/exploreRefinement'
 import { gridToKm, lonLatToKm, type PackWindow } from '../viewers/packs/packCoords'
 import { recipe } from '../td-core/tdRecipe'
@@ -722,7 +722,7 @@ async function repoTileWindow(box: CoverageBox): Promise<RefinedWindow | null> {
   repoTileInflight.set(box.id, task)
   const result = await task
   repoTileInflight.delete(box.id)
-  if(box.flight) self.postMessage({type:'flight',digest:box.id.slice(7),loaded:!!result})
+  if (box.flight) self.postMessage({ type: 'flight', digest: box.id.slice(7), loaded: !!result, scale: result?.flight?.scale })
   repoTileCache.set(box.id, result)
   if (repoTileCache.size > REPO_TILE_CACHE_LIMIT) {
     const oldest = repoTileCache.keys().next().value
@@ -932,13 +932,6 @@ function terrainSampleAt(
   sample.north = cN * (1 - rb) + rN * rb
 }
 
-function waterAt(windows:RefinedWindow[], lon:number, lat:number, footprint=0){
-  for (const window of windows) {
-    const water=window.flight?.water(lon,lat,footprint)
-    if(water) return water
-  }
-}
-
 function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprintKm = 0, cubic = false): number {
   let total = 0
   let remaining = 1
@@ -946,10 +939,10 @@ function refinedAt(windows: RefinedWindow[], lon: number, lat: number, footprint
     const h = windowAt(window, lonLatToKm({ lon, lat }, window), footprintKm, cubic)
     if (!Number.isFinite(h)) continue
     const level = window.flight?.water(lon,lat,-1)?.level
-    if(level!==undefined) return level===seaLevelM ? Math.min(h,level) : level
+    const surface = level === undefined ? h : level === seaLevelM ? Math.min(h, level) : level
     const weight = window.nativeWeight?.(lat, lon) ?? 1
-    if (weight === 1) return total + remaining * h
-    total += remaining * weight * h
+    if (weight === 1) return total + remaining * surface
+    total += remaining * weight * surface
     remaining *= 1 - weight
   }
   return remaining === 1 ? NaN : total + remaining * smoothHeight(lon, lat, footprintKm)

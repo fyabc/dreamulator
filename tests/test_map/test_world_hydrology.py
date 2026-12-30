@@ -1787,6 +1787,16 @@ def test_display_water_crosses_coast_and_keeps_its_quality_label(
     borders = np.r_[mask[0], mask[-1], mask[:, 0], mask[:, -1]]
     scale = 3 if 1 in borders else 2
     assert len(flight["surround"]) == scale**2 * len(packet["elevation"])
+    collar = flight["surround_water"]
+    assert len(collar["mask"]) == scale**2 * len(packet["mask"])
+    assert len(collar["lake_levels"]) == 4 * collar["mask"].count(2)
+    assert set(collar["mask"]) <= {0, 1, 2}
+    assert len(collar["segments"]) == len(collar["flow"]) * 4
+    np.testing.assert_allclose(
+        np.frombuffer(collar["width_m"], "<f4"),
+        hydraulic_width_m(np.frombuffer(collar["flow"], "<f4")),
+        rtol=1e-6,
+    )
     with pytest.raises(ValueError, match="digest"):
         region_sheet(payload + b" ", digest)
     assert view["water_mode"] == mode and not view["strict_verified"]
@@ -3639,3 +3649,14 @@ def test_corrupt_root_never_becomes_a_different_window(planet: Path) -> None:
     (directory / "receiver.npy").write_bytes(b"broken")
     with pytest.raises(ValueError, match="Corrupt hydrology data"):
         TerrainPyramid(planet)
+
+
+def test_flight_shore_follows_sea_level_only_with_ocean_support() -> None:
+    from dreamulator.map.region_sheet import _coastal_heights
+    from dreamulator.map.world_hydrology import OCEAN
+
+    bodies = np.array([0, OCEAN, 0, -1, OCEAN])
+    samples = np.array([[1, 0.4], [3, 0.6], [-3, 0], [1, 0.4], [3, 1]])
+    heights = _coastal_heights(samples, bodies, 2)
+    np.testing.assert_array_equal(heights, samples[:, 0])
+    np.testing.assert_array_equal(bodies, [OCEAN, 0, 0, -1, OCEAN])

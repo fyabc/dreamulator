@@ -205,7 +205,7 @@ export interface CesiumExploreProps {
   /** Whether the place-info panel is open (drives refined point probes). */
   infoOpen?: boolean
   /** Refined surface probe at the current camera ground point. */
-  onFlight?: (digest:string,loaded:boolean)=>void
+  onFlight?: (digest: string, loaded: boolean, scale?: number) => void
   onPlaceProbe?: (probe: ExplorePlaceProbe) => void
   onZoomOutPastMin?: (info?: { planetDiameterPx?: number; atDays?: number }) => void
   onRegimeChange?: (regime: ExploreRegime) => void
@@ -312,7 +312,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
 
   const clientKey = useMemo(() => meta && JSON.stringify([
     world, planet, branch, tier, radiusKm, meta.sea_level_m, meta.elevation_min_m, meta.elevation_max_m,
-    sources.flights?.map(f => ['flight-v3', f.parent, f.entry.digest, f.priority]), meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
+    sources.flights?.map(f => ['flight-v4', f.parent, f.entry.digest, f.priority]), meta.truth?.hash, truthPalette(meta), sources.native?.revision, sources.preferBrowser,
     sources.browserTiles.map(tile => [tile.id, tile.signature]),
   ]), [world, planet, branch, tier, radiusKm, meta, sources])
   const waitingForCity = props.waitingForCity
@@ -371,8 +371,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       tier,
     }))
     client.setTables(usePaletteStore.getState().tables)
-    client.onFlight = (digest,loaded)=>entryRef.current.onFlight?.(digest,loaded)
-    client.flights.forEach((loaded,digest)=>client.onFlight?.(digest,loaded))
+    client.onFlight = (digest, loaded, scale) => entryRef.current.onFlight?.(digest, loaded, scale)
+    client.flights.forEach((loaded, digest) => client.onFlight?.(digest, loaded, client.flightScales.get(digest)))
     client.onError = (message) => { if (!cancelled) { setFailure(message); setStatus('error') } }
     const started = performance.now()
     void client.ready.then(async () => {

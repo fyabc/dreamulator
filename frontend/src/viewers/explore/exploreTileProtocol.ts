@@ -174,7 +174,7 @@ export interface ExploreTileStats {
 }
 
 export type ExploreWorkerReply =
-  | { type: 'flight'; digest:string; loaded:boolean }
+  | { type: 'flight'; digest: string; loaded: boolean; scale?: number }
   | { type: 'ready'; stats: ExploreTileStats }
   | { type: 'truthReady'; stats: ExploreTileStats }
   | { type: 'repoWindow'; stats: ExploreTileStats }

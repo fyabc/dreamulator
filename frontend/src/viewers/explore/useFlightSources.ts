@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { CityCatalogEntry } from '../../api/city'
-import { cityWindows } from './exploreCitySelection'
+import { rankedFlights } from './exploreCitySelection'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import { WindowIndex } from '../../projects/windowIndex'
@@ -34,24 +34,9 @@ export function useFlightSources(
     const data = directory.data
     if (!available || !data) return
     // An explicit version must never silently resolve to a different revision.
-    const priority = cityWindows(cities, data, entryKey)
-    const rank = (digest: string) => priority.get(digest) ?? 0
-    const entries = Object.entries(data.windows)
-      .filter(([key, row]) => (request ? key === request : !row.fallback))
-      .map(([digest, row]) => ({ ...row, digest, bytes: 0, tiles: [] }))
-    const candidates = new WindowIndex(entries, radius)
-    const selected = request ? entries : entries.filter(entry => {
-      const { lon, lat } = entry.view
-      const own = rank(entry.digest)
-      return !candidates.visible(lon, lat, lon, lat).some(other => {
-        const rival = rank(other.digest)
-        if (other === entry || rival < own) return false
-        // Ordinary ambiguous windows still need an explicit selection.
-        // For equal city priorities the worker also breaks ties by digest.
-        if (own && rival === own && other.digest > entry.digest) return false
-        return insideFlight(regionPackWindow(sheetRegion(other), radius), lon, lat)
-      })
-    })
+    const selected = rankedFlights(data, request, cities, entryKey)
+    const priorities = new Map(selected.map((entry, i) => [entry.digest, selected.length - i]))
+    const rank = (digest: string) => priorities.get(digest) ?? 0
     const flights = selected.map((entry) => ({
       entry,
       priority: rank(entry.digest),
@@ -63,16 +48,21 @@ export function useFlightSources(
       parent: data.parent,
       rank,
       index: new WindowIndex(selected, radius),
-      surround: new WindowIndex(selected, radius / 2),
+      surround: new WindowIndex(selected, radius / 3),
       flights,
       byId: new Map(selected.map((e) => [e.digest, e])),
     }
   }, [directory.data, available, world, planet, branch, radius, request, cities, entryKey])
-  const [loaded, setLoaded] = useState<Record<string, boolean>>({})
-  const onFlight = useCallback(
-    (digest: string, ok: boolean) => setLoaded((old) => (old[digest] === ok ? old : { ...old, [digest]: ok })),
-    [],
-  )
+  const [{ loaded, scales }, setStatus] = useState<{
+    loaded: Record<string, boolean>
+    scales: Record<string, number>
+  }>({ loaded: {}, scales: {} })
+  const onFlight = useCallback((digest: string, ok: boolean, scale = 1) => {
+    setStatus(old => old.loaded[digest] === ok && old.scales[digest] === scale ? old : {
+      loaded: { ...old.loaded, [digest]: ok },
+      scales: { ...old.scales, [digest]: scale },
+    })
+  }, [])
   const current = sources?.index
     .visible(lon, lat, lon, lat)
     .sort((a, b) => sources.rank(b.digest) - sources.rank(a.digest) || a.digest.localeCompare(b.digest))
@@ -80,9 +70,10 @@ export function useFlightSources(
   const edge =
     !current &&
     sources?.surround.visible(lon, lat, lon, lat).some((entry) => {
-      if (!loaded[entry.digest] || !entry.pair) return false
+      const scale = scales[entry.digest]
+      if (!loaded[entry.digest] || scale <= 1) return false
       const frame = regionPackWindow(sheetRegion(entry), radius)
-      return insideFlight({ ...frame, extentKmX: frame.extentKmX * 2, extentKmY: frame.extentKmY * 2 }, lon, lat)
+      return insideFlight({ ...frame, extentKmX: frame.extentKmX * scale, extentKmY: frame.extentKmY * scale }, lon, lat)
     })
   const failed = !!(
     (available && directory.isError) ||

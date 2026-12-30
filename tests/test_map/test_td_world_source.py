@@ -94,3 +94,33 @@ def test_packet_elevation_follows_truth_at_cell_lonlat(tmp_path: Path) -> None:
     np.testing.assert_allclose(served, expected, atol=1e-6)
     swapped = offset + _bilinear(raw, lat, lon) * scale
     assert np.max(np.abs(swapped - expected)) > 500.0
+
+
+def test_cube_packet_carries_geometry_without_a_nearest_point_table(tmp_path: Path) -> None:
+    import pytest
+
+    from dreamulator.map.export import export_climate_layers, save_surface_grid
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.material_grid import material_grid
+
+    config = TerrainPipelineConfig(seed=7, radius_km=6371.0)
+    mesh = material_grid(config, 4)
+    n = mesh.num_cells
+    set_cell_column(mesh.cells, "elevation", np.arange(n, dtype=float))
+    object.__setattr__(mesh, "_t_monthly_c", np.full((n, 12), 15.0, np.float32))
+    object.__setattr__(mesh, "_p_monthly_mm", np.full((n, 12), 50.0, np.float32))
+    (tmp_path / "climate").mkdir()
+    export_climate_layers(mesh, tmp_path / "climate", config, diagnostic_pngs=False)
+    path = tmp_path / MESH_FILENAME
+    save_surface_grid(path, mesh)
+    packet = msgpack.unpackb(terrain_packet(tmp_path, path), raw=False)
+    assert packet["version"] == 2 and "positions" not in packet
+    assert packet["grid"]["id"] == mesh.grid_id
+    assert packet["grid"]["face_size"] == mesh.face_size
+    np.testing.assert_array_equal(
+        np.frombuffer(packet["fields"]["elevation_m"], "<f8"), np.arange(n)
+    )
+    set_cell_column(mesh.cells, "elevation", np.full(n, 5.0))
+    save_surface_grid(path, mesh)
+    with pytest.raises(ValueError, match="Monthly climate"):
+        terrain_packet(tmp_path, path)

@@ -1,4 +1,6 @@
 import { decode } from '@msgpack/msgpack'
+import { readSimulationGrid } from '../../api/meshColumns'
+import { cubeCellId } from '../map/cubeProjection'
 import { KDTree3D } from '../../components/map/utils/kdtree'
 import { interpolate, type ElevationRaster } from './elevationRaster'
 import { pxToLonLat, type PackWindow } from './packCoords'
@@ -33,7 +35,7 @@ function doubles(bytes: Uint8Array) {
 export function decodeWorldTerrainSource(bytes: ArrayBuffer) {
   const data = decode(bytes)
   if (data === null) return null
-  if (!record(data) || data.version !== 1 || typeof data.cells !== 'number' || !Number.isSafeInteger(data.cells) || data.cells <= 0 ||
+  if (!record(data) || (data.version !== 1 && data.version !== 2) || typeof data.cells !== 'number' || !Number.isSafeInteger(data.cells) || data.cells <= 0 ||
       !record(data.fields) || (data.native !== null && (typeof data.native !== 'string' || !/^[a-f0-9]{64}$/.test(data.native)))) {
     throw new Error('Invalid world TD source')
   }
@@ -47,8 +49,11 @@ export function decodeWorldTerrainSource(bytes: ArrayBuffer) {
   const cells = data.cells
   const truth = data.truth
   if (truth !== undefined && !isTruthSource(truth)) throw new Error('Invalid TD truth raster metadata')
+  const geometry = data.version === 2
+    ? { grid: readSimulationGrid(data.grid, cells) }
+    : { positions: read(data.positions, cells * 3) }
   return {
-    cells, native: data.native, truth, positions: read(data.positions, cells * 3),
+    cells, native: data.native, truth, ...geometry,
     fields: Object.fromEntries(fields.map(name => [name, read(sources[name], cells, name !== 'elevation_m' && name !== 'temperature_mean_c')])) as
       Record<typeof fields[number], Float64Array>,
   }
@@ -69,17 +74,23 @@ type WorldTerrainSource = NonNullable<ReturnType<typeof decodeWorldTerrainSource
 type NativeTerrain = Awaited<ReturnType<typeof readNativeTerrain>> | ElevationRaster | null
 type Coord = { lat: number; lon: number }
 
-function worldTerrainSampler(source: WorldTerrainSource, native: NativeTerrain) {
-  if (Boolean(source.truth || source.native) !== Boolean(native)) throw new Error('Missing native TD elevation')
+function cellLocator(source: WorldTerrainSource) {
+  const { grid } = source
+  if (grid) return ({ lon, lat }: Coord) => cubeCellId(grid, lon, lat)
   const { positions } = source
   const tree = new KDTree3D(Array.from({ length: source.cells }, (_, index) =>
     [positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2], index]), true)
-  const nearest = ({ lat, lon }: Coord) => {
+  return ({ lat, lon }: Coord) => {
     const latitude = lat * Math.PI / 180
     const longitude = lon * Math.PI / 180
     const cosLat = Math.cos(latitude)
     return tree.nearest(cosLat * Math.cos(longitude), Math.sin(latitude), cosLat * Math.sin(longitude))
   }
+}
+
+function worldTerrainSampler(source: WorldTerrainSource, native: NativeTerrain) {
+  if (Boolean(source.truth || source.native) !== Boolean(native)) throw new Error('Missing native TD elevation')
+  const nearest = cellLocator(source)
   return { nearest, elevation: (point: Coord, cell?: number) => native
     ? interpolate(native, (point.lon + 180) * native.width / 360 - 0.5, (90 - point.lat) * native.height / 180 - 0.5, true)
     : source.fields.elevation_m[cell ?? nearest(point)] }

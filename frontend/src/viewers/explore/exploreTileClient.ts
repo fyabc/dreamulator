@@ -46,7 +46,8 @@ export class ExploreTileClient {
   readonly ready: Promise<void>
   stats: ExploreTileStats = { ...EMPTY_STATS }
   readonly flights = new Map<string,boolean>()
-  onFlight: ((digest:string,loaded:boolean)=>void) | null = null
+  readonly flightScales = new Map<string, number>()
+  onFlight: ((digest: string, loaded: boolean, scale?: number) => void) | null = null
   onStats: ((stats: ExploreTileStats) => void) | null = null
   onError: ((message: string) => void) | null = null
   /** Truth or a new refinement window landed: cached tiles must be recomposed. */
@@ -88,7 +89,9 @@ export class ExploreTileClient {
       }
       if(reply.type==='flight'){
         this.flights.set(reply.digest,reply.loaded)
-        this.onFlight?.(reply.digest,reply.loaded)
+        if (reply.scale) this.flightScales.set(reply.digest, reply.scale)
+        else this.flightScales.delete(reply.digest)
+        this.onFlight?.(reply.digest, reply.loaded, reply.scale)
         return
       }
       this.stats = reply.stats

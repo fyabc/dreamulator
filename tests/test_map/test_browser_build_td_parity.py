@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
+from dreamulator.map.export import MESH_FILENAME, _climate_grid_identity, save_surface_grid
+from dreamulator.map.material_grid import material_grid
 from dreamulator.map.node_runtime import node_ts_runtime
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.td_world_source import terrain_packet
@@ -26,13 +27,15 @@ def _quantize(values: np.ndarray) -> tuple[np.ndarray, float, float]:
     return np.round((values - offset) / scale).astype("<i2"), scale, offset
 
 
-def test_browser_build_packet_matches_python_td_fields(tmp_path: Path) -> None:
+@pytest.mark.parametrize("cube", [False, True])
+def test_browser_build_packet_matches_python_td_fields(tmp_path: Path, cube: bool) -> None:
     root = tmp_path / "maps" / "planet_test"
     (root / "mesh").mkdir(parents=True)
     (root / "climate").mkdir(parents=True)
-    mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=64, lloyd_iterations=1, seed=7))
+    config = TerrainPipelineConfig(num_nodes=64, lloyd_iterations=1, seed=7)
+    mesh = material_grid(config, 4) if cube else generate_cvt_mesh(config)
     mesh_path = root / "mesh" / MESH_FILENAME
-    save_cvt_mesh(mesh_path, mesh)
+    save_surface_grid(mesh_path, mesh)
 
     count = len(mesh.cells)
     months = 12
@@ -44,6 +47,7 @@ def test_browser_build_packet_matches_python_td_fields(tmp_path: Path) -> None:
     (root / "climate" / "climate_monthly.msgpack").write_bytes(
         msgpack.packb(
             {
+                **_climate_grid_identity(mesh),
                 "dtype": "int16",
                 "num_cells": count,
                 "months": months,
@@ -94,9 +98,13 @@ def test_browser_build_packet_matches_python_td_fields(tmp_path: Path) -> None:
     assert {k: browser[k] for k in ("version", "cells", "native")} == {
         k: python[k] for k in ("version", "cells", "native")
     }
-    got_positions = np.frombuffer(browser["positions"], dtype="<f8").reshape(-1, 3)
-    expected_positions = np.frombuffer(python["positions"], dtype="<f8").reshape(-1, 3)
-    np.testing.assert_allclose(got_positions, expected_positions, rtol=1e-6, atol=1e-6)
+    if cube:
+        assert browser["grid"] == python["grid"]
+        assert "positions" not in browser
+    else:
+        got_positions = np.frombuffer(browser["positions"], dtype="<f8").reshape(-1, 3)
+        expected_positions = np.frombuffer(python["positions"], dtype="<f8").reshape(-1, 3)
+        np.testing.assert_allclose(got_positions, expected_positions, rtol=1e-6, atol=1e-6)
     for name in (
         "elevation_m",
         "temperature_mean_c",

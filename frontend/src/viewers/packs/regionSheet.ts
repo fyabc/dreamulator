@@ -23,6 +23,7 @@ export interface Sheet {
   ground?: boolean
   lod?: boolean
   surround?: Float32Array
+  surroundWater?: ReturnType<typeof decodeSurroundWater>
 }
 
 export interface RiverPacket {
@@ -70,7 +71,22 @@ interface Packet extends RiverPacket {
   ground?: boolean
   lod?: boolean
   surround?: Uint8Array
+  surround_water?: RiverPacket & { mask: Uint8Array; lake_levels: Uint8Array }
   radius?: number
+}
+
+function decodeSurroundWater(p: NonNullable<Packet['surround_water']>, count?: number) {
+  const { segs, flows, regimes, widths } = decodeRiverLines(p)
+  if (!widths || !(p.mask instanceof Uint8Array) || p.mask.length !== count ||
+      !p.mask.every(m => m <= 2) || !(p.lake_levels instanceof Uint8Array) ||
+      p.lake_levels.length !== 4 * p.mask.reduce((n, m) => n + Number(m === 2), 0)) {
+    throw new Error('Invalid flight water')
+  }
+  const lakeLevels = new Float32Array(p.lake_levels.slice().buffer)
+  if (!lakeLevels.every(Number.isFinite)) throw new Error('Invalid flight lake levels')
+  // Keep full, unclipped centrelines. A wide bank can intersect the frame on its own.
+  const rivers = { segs, flows, regimes, flowMax: flows.reduce((max, f) => Math.max(max, f), 0) }
+  return { mask: p.mask, lakeLevels, rivers, widths: Array.from(widths) }
 }
 
 export function decodeSheet(
@@ -128,6 +144,7 @@ export function decodeSheet(
     mask,
     lakeLevels,
     surround,
+    surroundWater: flight && p.surround_water ? decodeSurroundWater(p.surround_water, surround?.length) : undefined,
     ground: p.ground === true,
     lod: p.lod === true,
     raster: { width, height, values },

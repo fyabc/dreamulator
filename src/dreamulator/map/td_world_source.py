@@ -12,7 +12,10 @@ import msgpack
 import numpy as np
 
 from .elevation_input import read_elevation_source, world_elevation_source
-from .export import find_mesh_file, load_climate_monthly, load_cvt_mesh_model
+from .export import find_mesh_file, load_climate_monthly, load_surface_grid
+from .grid_columns import cell_column
+from .mesh_columns import cube_grid_spec
+from .models import CubeSurfaceGrid
 from .region_inputs import conditioning_fields
 
 if TYPE_CHECKING:
@@ -93,11 +96,12 @@ def terrain_source(
 
 def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None) -> bytes:
     """Encode co-registered conditioning fields from a single climate result directory."""
+    mesh = load_surface_grid(mesh_path)
+    cube = isinstance(mesh, CubeSurfaceGrid)
     try:
-        temperature, precipitation = load_climate_monthly(map_dir)
+        temperature, precipitation = load_climate_monthly(map_dir, grid=mesh if cube else None)
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid TD monthly climate file") from error
-    mesh = load_cvt_mesh_model(mesh_path)
     if (
         not mesh.cells
         or temperature.shape != (len(mesh.cells), 12)
@@ -107,10 +111,12 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
         or (precipitation < 0).any()
     ):
         raise ValueError("TD climate must match the selected mesh and contain twelve valid months")
-    positions = np.asarray([(cell.x, cell.y, cell.z) for cell in mesh.cells], dtype="<f8")
-    heights = np.fromiter(
-        (cell.elevation for cell in mesh.cells), dtype="<f8", count=len(mesh.cells)
+    geometry = (
+        {"version": 2, "grid": cube_grid_spec(mesh)}
+        if isinstance(mesh, CubeSurfaceGrid)
+        else {"version": 1, "positions": np.asarray(mesh.cell_xyz, dtype="<f8").tobytes()}
     )
+    heights = cell_column(mesh.cells, "elevation")
     from .terrain_truth import read_truth
 
     truth = read_truth(map_dir)
@@ -118,7 +124,7 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
     if truth is not None:
         from .pipeline_types import xyz_to_lonlat
 
-        lon, lat = xyz_to_lonlat(mesh.cell_xyz[:, 0], mesh.cell_xyz[:, 1], mesh.cell_xyz[:, 2])
+        lon, lat = xyz_to_lonlat(*mesh.cell_xyz.T)
         heights = truth.sample(np.asarray(lon), np.asarray(lat))
         if _browser_truth(truth):
             truth_raster = {
@@ -131,9 +137,8 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
     fields = conditioning_fields(heights, temperature, precipitation)
     packet: bytes = msgpack.packb(
         {
-            "version": 1,
+            **geometry,
             "cells": len(mesh.cells),
-            "positions": positions.tobytes(),
             "fields": {
                 name: values.astype("<f8", copy=False).tobytes() for name, values in fields.items()
             },

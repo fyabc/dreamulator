@@ -80,7 +80,9 @@ def region_sheet(payload: bytes, digest: str, *, flight: MapManager | None = Non
             ocean = fields["ocean"]
             coastal = ocean[[0, -1]].any() or ocean[:, [0, -1]].any()
             scale = 3 if coastal else 2
-            packet["surround"] = _flight_ground(flight, data, width, height, scale)
+            packet["surround"], packet["surround_water"] = _flight_ground(
+                flight, data, width, height, scale
+            )
     return bytes(msgpack.packb(packet, use_bin_type=True))
 
 
@@ -112,6 +114,8 @@ def _level_samples(
     *,
     sea: np.ndarray | None = None,
     lakes: np.ndarray | None = None,
+    bodies: np.ndarray | None = None,
+    datum: float | None = None,
 ) -> np.ndarray:
     """Use identical native four-point support for regional and flight views."""
     from .cube_drainage import _indices
@@ -121,33 +125,56 @@ def _level_samples(
     with np.load(pair.directory / level["file"], allow_pickle=False) as archive:
         pixels = archive["pixels"]
         ground = archive["ground_m"]
-        if sea is not None:
+        if sea is not None or bodies is not None:
             from .world_hydrology import OCEAN
 
             # A dry cell routed to a lake is not part of its surface.
             cols, rows = np.moveaxis(np.minimum((coords * size).astype(np.int64), size - 1), -1, 0)
             slots = _indices(pixels, (faces * size + rows) * size + cols)
-            body = archive["receiving_body"][slots]
-            local = (slots >= 0) & (archive["outside_parent"][slots] < 0)
-            sea[:] = local & (body == OCEAN)
+            codes = np.where(archive["outside_parent"] < 0, archive["receiving_body"], 0)
+            body = codes[slots]
+            local = slots >= 0
+            if bodies is not None:
+                bodies[:] = np.where(local, body, 0)
+            if sea is not None:
+                sea[:] = local & (body == OCEAN)
             if lakes is not None:
                 lakes[:] = local & (body < 0) & (body != OCEAN)
 
     def sample(ids: np.ndarray) -> np.ndarray:
         slots = _indices(pixels, ids)
-        return np.where(slots < 0, np.nan, ground[slots])
+        z = np.where(slots < 0, np.nan, ground[slots])
+        if bodies is not None:
+            return np.column_stack((z, codes[slots] == OCEAN))
+        return z
 
-    return interpolate(faces, coords, size, sample)
+    if bodies is None:
+        return interpolate(faces, coords, size, sample)
+    assert datum is not None
+    return _coastal_heights(interpolate(faces, coords, size, sample, channels=2), bodies, datum)
+
+
+def _coastal_heights(samples: np.ndarray, bodies: np.ndarray, datum: float) -> np.ndarray:
+    """Trace sea level only in mixed ocean/land stencils. Never flood inland basins."""
+    from .world_hydrology import OCEAN
+
+    heights, fraction = samples[..., 0], samples[..., 1]
+    mixed = (fraction > 1e-7) & (fraction < 1 - 1e-7)
+    coast = mixed & ((bodies == OCEAN) | (bodies >= 0))
+    bodies[coast] = np.where(heights[coast] < datum, OCEAN, 0)
+    return heights
 
 
 def _flight_ground(
     manager: MapManager, data: dict[str, Any], width: int, height: int, scale: int
-) -> bytes:
-    """A bounded terrain-only skirt. Never extend a registered river or lake into it."""
+) -> tuple[bytes, dict[str, bytes]]:
+    """Use the cut's own pyramid for both the outer terrain and connected water."""
     from .cube_grid import interpolate, inverse
     from .cube_snapshot import TIERS
     from .pyramid_view import _geometry
+    from .region_rivers import river_chart
     from .td_canvas import unit_vectors
+    from .world_hydrology import OCEAN
 
     store, pair = _ground_source(manager, data)
     grid = store.grid
@@ -159,12 +186,42 @@ def _flight_ground(
     lat, lon = _geometry(data).xy_to_latlon(*np.meshgrid(x, y))
     faces, coords = inverse(unit_vectors(lat, lon))
     root = store.elevation_m.ravel()
-    result = interpolate(faces, coords, grid.level(1).size, lambda ids: root[ids])
-    for depth in range(2, TIERS.index(data["tier"]) + 2):
-        fine = _level_samples(pair, depth, grid.level(depth).size, faces, coords)
-        # Missing stencils retain the verified parent, including at face corners.
-        np.copyto(result, fine, where=np.isfinite(fine))
-    return result.astype("<f4").tobytes()
+    size = grid.level(1).size
+    water = store.water
+    codes = water.bodies.ravel()
+    datum = data["sea_level_m"]
+    samples = interpolate(
+        faces,
+        coords,
+        size,
+        lambda ids: np.column_stack((root[ids], codes[ids] == OCEAN)),
+        channels=2,
+    )
+    col, row = np.moveaxis(np.minimum((coords * size).astype(np.int64), size - 1), -1, 0)
+    bodies = water.bodies[faces, row, col]
+    result = _coastal_heights(samples, bodies, datum)
+    child = np.empty_like(bodies)
+    depth = TIERS.index(data["tier"]) + 1
+    for d in range(2, depth + 1):
+        fine = _level_samples(pair, d, grid.level(d).size, faces, coords, bodies=child, datum=datum)
+        # Missing stencils retain the same parent for both fields at face corners.
+        valid = np.isfinite(fine)
+        np.copyto(result, fine, where=valid)
+        np.copyto(bodies, child, where=valid)
+    lakes = (bodies < 0) & (bodies != OCEAN)
+    mask = np.where(lakes, 2, bodies == OCEAN).astype("u1")
+    levels = water.lake_levels_m[-bodies[lakes] - 1]
+
+    # Keep whole reaches, including wide banks whose centreline misses the frame.
+    lines, flow, seasonal, _ = river_chart(store, pair, data, depth)
+    half = np.array([view["span_km"], view["span_km_y"]]) * scale / 2
+    bounds = half + hydraulic_width_m(flow)[:, None] / 2000 + spacing_m(data) / 1000
+    keep = ((lines.min(axis=1) <= bounds) & (lines.max(axis=1) >= -bounds)).all(axis=1)
+    return result.astype("<f4").tobytes(), {
+        "mask": mask.tobytes(),
+        "lake_levels": levels.astype("<f4").tobytes(),
+        **_river_packet(lines[keep], flow[keep], seasonal[keep]),
+    }
 
 
 def _context_level(

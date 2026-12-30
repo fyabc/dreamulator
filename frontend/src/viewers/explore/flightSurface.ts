@@ -34,15 +34,26 @@ export interface LocalWater {
 // Flow and mean-flow widths come from the same directed edges used by Carto.
 // The filter footprint changes colour coverage, never the physical exclusion strip.
 export function flightField(sheet: Sheet) {
-  const { frame, mask, widths, raster, surround, lakeLevels } = sheet
-  const rivers = displayRivers(sheet)
-  const seaAt = shoreline(sheet)
+  const { frame, mask, raster, surround, lakeLevels, surroundWater } = sheet
+  const widths = (surroundWater ?? sheet).widths
+  const rivers = displayRivers(surroundWater ? { ...surroundWater, spacing: sheet.spacing } : sheet)
+  const seaAt = !surroundWater && shoreline(sheet)
   const tree = new RBush<Reach>()
   tree.load(rivers.segs.map((line, index) => reachBox(line, index, widths![index] / 2000)))
   const values = surround ?? raster.values
   const scale = surround ? Math.sqrt(surround.length / raster.values.length) : 1
   const width = raster.width * scale,
     height = raster.height * scale
+  const outerSea = surroundWater && shoreline({ mask: surroundWater.mask, raster: { width, height } })
+  // The sparse lake levels are in scan order. Bake them into the height field
+  // so a large lake needs no per-pixel lookup table in the tile worker.
+  if (surroundWater) {
+    let lake = 0
+    for (let i = 0; i < surroundWater.mask.length; i++) {
+      if (surroundWater.mask[i] === 2) values[i] = surroundWater.lakeLevels[lake++]
+      if (surroundWater.mask[i] === 1) values[i] = Math.min(sheet.sea, values[i])
+    }
+  }
   const levels = new Map<number, number>()
   let next = 0
   for (let i = 0; i < mask.length; i++) {
@@ -52,8 +63,9 @@ export function flightField(sheet: Sheet) {
       row = y + Math.floor((height - raster.height) / 2)
     if (mask[i] === 2) levels.set(i, lakeLevels![next++])
     if ((width - raster.width) % 2 === 0 && (height - raster.height) % 2 === 0) {
-      values[row * width + col] =
-        levels.get(i) ?? (mask[i] === 1 ? Math.min(sheet.sea, raster.values[i]) : raster.values[i])
+      const k = row * width + col
+      const sea = (surroundWater ? surroundWater.mask[k] : mask[i]) === 1
+      values[k] = levels.get(i) ?? (sea ? Math.min(sheet.sea, raster.values[i]) : raster.values[i])
     }
   }
   const land: LocalWater = { kind: 'land' },
@@ -63,10 +75,21 @@ export function flightField(sheet: Sheet) {
     const { x, y } = p
     const u = x / frame.extentKmX + 0.5,
       v = 0.5 - y / frame.extentKmY
-    if (u < 0 || u >= 1 || v < 0 || v >= 1) return
-    const k = Math.floor(v * raster.height) * raster.width + Math.floor(u * raster.width)
-    if (mask[k] === 2) return { kind: 'lake', level: levels.get(k) }
-    if (seaAt?.(u, v)) return ocean
+    const core = u >= 0 && u < 1 && v >= 0 && v < 1
+    if (core) {
+      const k = Math.floor(v * raster.height) * raster.width + Math.floor(u * raster.width)
+      if (mask[k] === 2) return { kind: 'lake', level: levels.get(k) }
+    }
+    if (surroundWater) {
+      const a = (u - 0.5) / scale + 0.5, b = (v - 0.5) / scale + 0.5
+      if (a < 0 || a >= 1 || b < 0 || b >= 1) return
+      const k = Math.floor(b * height) * width + Math.floor(a * width)
+      if (!core && surroundWater.mask[k] === 2) return { kind: 'lake', level: values[k] }
+      if (outerSea?.(a, b)) return ocean
+    } else {
+      if (!core) return
+      if (seaAt && seaAt(u, v)) return ocean
+    }
     if (footprint < 0) return land
     const filter = footprint / 2
     const box = { minX: x - filter, minY: y - filter, maxX: x + filter, maxY: y + filter }
@@ -99,6 +122,8 @@ export function flightField(sheet: Sheet) {
   }
   return {
     water,
+    scale,
+    hasOuterWater: !!surroundWater,
     raster: { width, height, values },
     frame: { ...frame, extentKmX: frame.extentKmX * scale, extentKmY: frame.extentKmY * scale },
   }
@@ -139,4 +164,27 @@ export function flightWeight(frame: PackWindow, scale: number) {
     const t = Math.max(0, Math.min(1, (0.5 - r) * fade))
     return t * t * (3 - 2 * t)
   }
+}
+
+// Only the rendered footprint fades. Walking and vegetation use physical widths.
+export function waterAt(
+  windows: { flight?: FlightField; nativeWeight?: CoverageBox['nativeWeight'] }[],
+  lon: number, lat: number, footprint = 0,
+): LocalWater | undefined {
+  let remaining = 1, opacity = 0
+  let channel: LocalWater | undefined, base: LocalWater | undefined
+  for (const { flight, nativeWeight } of windows) {
+    const water = flight?.water(lon, lat, footprint)
+    if (!water) continue
+    if (footprint <= 0) return water
+    const weight = flight?.hasOuterWater && nativeWeight ? nativeWeight(lat, lon) : 1
+    if (weight === 1 && remaining === 1) return water
+    if (water.kind === 'river') {
+      channel ??= water
+      opacity += remaining * weight * water.opacity!
+    } else if (remaining * weight >= 0.5) base = water
+    remaining *= 1 - weight
+    if (!remaining) break
+  }
+  return channel && opacity > 0 ? { ...channel, opacity } : base
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CityCatalogEntry, CityPlan } from '../../api/city'
-import { cityWindows, compatibleCityPlan, selectExplorerCity } from './exploreCitySelection'
+import { rankedFlights, cityWindows, compatibleCityPlan, selectExplorerCity } from './exploreCitySelection'
 
 const radius = 6816.97
 const degree = 180 / (Math.PI * radius)
@@ -98,4 +98,18 @@ describe('joint city windows', () => {
       expect(compatibleCityPlan(plan, catalog, 'root', { ...row, ...mismatch })).toBe(false)
     }
   })
+})
+
+it('retains broader coverage and honours pinned, disabled and missing versions', () => {
+  const row = (tier: string, span: number) => ({
+    tier, requested_tier: tier, fallback: null, view: { lat: 0, lon: 0, span_km: span, span_km_y: span },
+  })
+  const windows = { coarse: row('720m', 23), b: row('90m', 3), a: row('90m', 3),
+    wide: row('90m', 6), rejected: { ...row('30m', 1), fallback: 'missing' } }
+  const directory = { planet: 'home', parent: 'root', windows }
+  const select = (request: string | null) => rankedFlights(directory, request).map(w => w.digest)
+  expect(select(null)).toEqual(['a', 'b', 'wide', 'coarse'])
+  expect(select('coarse')).toEqual(['coarse'])
+  expect(select('missing')).toEqual([])
+  expect(select('off')).toEqual([])
 })

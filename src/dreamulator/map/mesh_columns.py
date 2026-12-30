@@ -233,8 +233,19 @@ def _fixed_rows(rows: np.ndarray, count: int) -> IndexRows:
     )
 
 
-def _pack_cube(mesh: CubeSurfaceGrid) -> dict[str, Any]:
+def cube_grid_spec(mesh: CubeSurfaceGrid) -> dict[str, Any]:
+    """Geometry shared by mesh archives and geographically sampled fields."""
     from .cube_grid import FRAMES
+
+    return {
+        "id": mesh.grid_id,
+        "face_size": mesh.face_size,
+        "radius_km": mesh.radius_km,
+        "frames": FRAMES.tolist(),
+    }
+
+
+def _pack_cube(mesh: CubeSurfaceGrid) -> dict[str, Any]:
     from .models import VoronoiCell
 
     cells = mesh.cells
@@ -261,12 +272,7 @@ def _pack_cube(mesh: CubeSurfaceGrid) -> dict[str, Any]:
         "format": CUBE_FORMAT,
         "seed": mesh.seed,
         "num_cells": mesh.num_cells,
-        "grid": {
-            "id": mesh.grid_id,
-            "face_size": mesh.face_size,
-            "radius_km": mesh.radius_km,
-            "frames": FRAMES.tolist(),
-        },
+        "grid": cube_grid_spec(mesh),
         "vertices": _pack_floats(mesh.vertices).reshape(-1, 3).tobytes(),
         "neighbors": (
             neighbors.compact()
