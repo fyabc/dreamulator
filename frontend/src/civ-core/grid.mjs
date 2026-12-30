@@ -3,6 +3,12 @@ export const PI = Math.PI,
   RAD = PI / 180,
   INF = 0xffffffff,
   MIB = 1048576
+
+// Serialize angles at 1e-8 degree (about a millimetre on Earth). Snap
+// half-way cases within a few floating-point units of a half-turn so
+// differences in atan2 across runtimes cannot flip exact chart midpoints.
+export const degrees = angle => Math.round((angle / RAD + 8 * Number.EPSILON * 180) * 1e8) / 1e8
+
 export function decode(meta, mesh, raster) {
   let k = 0
   const read = (Type, len) => {

@@ -22,6 +22,47 @@ function graphFor(n, links) {
   return { l: 0, off, adj, length, edge, g: { meta: {} } }
 }
 
+// Parallel land and sea legs can have the same endpoints. Recover the edge
+// that actually set the label. On an exact tie graphFor stores land first.
+function incoming(graph, w, v) {
+  const parent = w.prev[v]
+  for (let j = graph.off[v]; j < graph.off[v + 1]; j++) {
+    if (graph.adj[j] === parent && w.d[parent] + graph.length[j] === w.d[v]) return graph.edge[j]
+  }
+  throw Error('Missing shortest-path leg')
+}
+
+// Retain local access within a central place's service radius. Outside it,
+// skip construction only for a strictly cheaper route using an actual voyage.
+// Every replacement consists of strictly cheaper positive legs, so concurrent
+// removals cannot invalidate each other's connections.
+export function competingRoads(n, roads, voyages, radiusM) {
+  if (!voyages.length) return roads
+  const graph = graphFor(n, roads.concat(voyages))
+  const w = workspace(n, true)
+  const limit = new Float64Array(n)
+  for (const { i, cost } of roads) {
+    if (cost > radiusM) limit[i] = Math.max(limit[i], Math.round(cost))
+  }
+  const skip = new Uint8Array(roads.length)
+  for (let i = 0; i < n; i++) {
+    if (!limit[i]) continue
+    w.solve(graph, [[[i, 0]]], { single: true, limit: limit[i] })
+    for (let j = graph.off[i]; j < graph.off[i + 1]; j++) {
+      const index = graph.edge[j]
+      if (index >= roads.length || roads[index].i !== i || roads[index].cost <= radiusM) continue
+      const k = graph.adj[j]
+      if (w.d[k] >= graph.length[j]) continue
+      for (let v = k; v !== i; v = w.prev[v]) {
+        if (incoming(graph, w, v) < roads.length) continue
+        skip[index] = 1
+        break
+      }
+    }
+  }
+  return roads.filter((_, i) => !skip[i])
+}
+
 // Population is a relative trip budget, not measured daily traffic. Allocate it
 // among accessible destinations by population / generalised distance squared.
 // The horizon is the diameter of a central place's service area. Reverse the
@@ -42,12 +83,13 @@ export function traffic(sites, links, radiusM) {
     for (const v of w.touched) {
       trips[v] = v === i ? 0 : sites[v].population / (w.d[v] * w.d[v])
       total += trips[v]
-      // Allow one final ocean leg beyond the local catchment. Count a
-      // destination once, through its cheapest reachable departure port.
+      // Allow one long final leg outside the local catchment. Count a
+      // destination once, through its cheapest reachable departure site.
       for (let j = off[v]; j < off[v + 1]; j++) {
         const k = adj[j],
           id = edge[j]
-        if (links[id].rank !== 2 || w.d[k] <= 2 * radiusM) continue
+        if (w.d[k] <= 2 * radiusM) continue
+        if (links[id].rank !== 2 && graph.length[j] <= 2 * radiusM) continue
         const cost = w.d[v] + links[id].cost
         if (cost < (distant.get(k)?.cost ?? Infinity)) distant.set(k, { v, cost, id })
       }
@@ -65,11 +107,7 @@ export function traffic(sites, links, radiusM) {
       if (v === i) continue
       const parent = w.prev[v]
       trips[parent] += trips[v]
-      for (let j = off[v]; j < off[v + 1]; j++) {
-        if (adj[j] !== parent) continue
-        load[edge[j]] += trips[v] * budget
-        break
-      }
+      load[incoming(graph, w, v)] += trips[v] * budget
     }
   }
   return load

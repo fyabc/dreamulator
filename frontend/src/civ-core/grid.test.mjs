@@ -3,8 +3,16 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
 import {
-  decode, RAD, arc, traverse, workspace, route, sample, travelCost, waterIndexAt, refinePasses, edgeCost,
+  decode, degrees, RAD, arc, traverse, workspace, route, sample, travelCost, waterIndexAt, refinePasses, edgeCost,
 } from './grid.mjs'
+
+test('serializes chart midpoints consistently across trig implementations', () => {
+  for (const shift of [-Number.EPSILON * 4, 0, Number.EPSILON * 4]) {
+    assert.equal(degrees(153.826171875 * RAD + shift), 153.82617188)
+    assert.equal(degrees(-153.826171875 * RAD + shift), -153.82617187)
+  }
+  assert.equal(degrees(153.826171874 * RAD), 153.82617187)
+})
 
 test('crosses the seam, respects lakes and ridges, and turns freely on dry terrain', () => {
   const g = {

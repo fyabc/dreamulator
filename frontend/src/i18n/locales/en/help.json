@@ -176,7 +176,7 @@
     "roads": {
         "label": "Intercity roads",
         "desc": "Orange lines show trunk routes. Zoom in for gold regional roads and pale local roads.",
-        "detail": "Potential demand depends on population and travel cost. Trunk routes connect metropolises and administrative centres. Select a settlement to see the road class, destination and distance. Curves affect display only."
+        "detail": "Long trips weigh mountain crossings and detours against travel via ports. Cheaper shipping can replace a long road while local access is retained. Demand and hub connections determine road class. Enable sea routes and settlements, then select a site to see direct connections, classes and distances."
       },
       "shipping": {
         "label": "Sea routes",

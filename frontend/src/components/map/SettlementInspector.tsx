@@ -133,7 +133,7 @@ export default function SettlementInspector({
           return <button key={to} className={['text-amber-50', 'text-amber-200', 'text-orange-300'][rank] + ' hover:underline'} onClick={() => locate(to)}>
             {centerName(to)} · {r.rank != null && t(`settlement.roadRank.${rank}`)} {r.length_km.toFixed(1)} km
           </button>
-        }) : t('settlement.noRoad')}
+        }) : voyages?.length ? t('settlement.seaOnly') : t('settlement.noRoad')}
       </div>}
       {(region || record.name_basis) && <div data-testid="name-origin" className="space-y-1 rounded bg-space-bg/60 px-2 py-1.5 text-[11px] leading-relaxed text-space-muted">
         {region && <>

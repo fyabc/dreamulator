@@ -1,4 +1,4 @@
-import { RAD, PI, arc, pixel, traverse, workspace } from './grid.mjs'
+import { RAD, PI, arc, degrees, pixel, traverse, workspace } from './grid.mjs'
 
 // The lattice only proposes routes. Test every arc, including shortened
 // segments and port approaches, on the original spherical evidence raster.
@@ -213,9 +213,12 @@ function chart(g, line) {
     return true
   }
   for (let j = 1; j < line.length; j++) if (!append(line[j - 1], line[j])) return null
-  // Match the precision of district vertices across JavaScript runtimes.
+  // Keep the raster anchors on their original side of pixel edges. Only
+  // trigonometric midpoints need the cross-runtime half-step guard.
+  const anchors = new Set(line)
+  const rasterDegrees = (v) => Math.round((v / RAD) * 1e8) / 1e8
+  const points = path.map((p) => p.map(anchors.has(p) ? rasterDegrees : degrees))
   // Reject an ambiguous segment if rounding moves it onto the shore.
-  const points = path.map((p) => p.map((v) => Math.round((v / RAD) * 1e8) / 1e8))
   let previous = null
   for (const p of points) {
     const q = p.map((v) => v * RAD)
