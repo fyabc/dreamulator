@@ -265,17 +265,20 @@ def test_restore_browser_template(tmp_path: Path, version: int) -> None:
         creation="starter",
     )
     backup = tmp_path / "starter.tar"
+    key = "layers/civilization/input/延林城志.md"
+    notes = {key: "# 城志\r\n".encode()} if version == 2 else {}
     _browser_tar(
         backup,
         {
             "world-data.json": json.dumps(header).encode(),
             "world.yaml": config.read_bytes(),
             "creation.tar.gz": inner.read_bytes(),
+            **notes,
         },
         version=version,
     )
     restored = restore_browser_backup(backup, tmp_path / "loaded")
-    assert _contents(restored) == _contents(world)
+    assert _contents(restored) == {**_contents(world), **notes}
 
 
 @pytest.mark.parametrize(

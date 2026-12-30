@@ -1,3 +1,4 @@
+import { changeNote, type NoteChange } from './settingFiles'
 import { worldOverviewPath } from './worldRoutes'
 import { heightmapPlanet } from './heightmapWorld'
 import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
@@ -69,7 +70,7 @@ export function listProjects() {
   }).then((projects) => projects.map((project) => {
     const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
     const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
-    return { id: project.id, name: project.name, updatedAt: project.updatedAt, published: project.published,
+    return { id: project.id, name: project.name, updatedAt: Math.max(project.updatedAt, project.documentsUpdatedAt ?? 0), published: project.published,
       layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet }
   })
     .sort((left, right) => right.updatedAt - left.updatedAt))
@@ -108,6 +109,24 @@ export function updateProject(id: string, update: (project: LocalProject) => Loc
         if (!current) throw new Error('World is missing')
         if (initial && current.published !== initial.published) throw new Error('World identity conflict')
         const next = { ...update(current), updatedAt: Date.now() }
+        assertProjectCapacity(next)
+        store.put(next)
+      } catch (error) { fail(error) }
+    }
+  })
+}
+
+// Keep the creation/build revision stable. Read the latest project inside this transaction
+// so a concurrent build or another tab's edits to different notes are retained.
+export function saveProjectNote(id: string, change: NoteChange) {
+  return transact<void>('readwrite', (store, _done, fail) => {
+    const request = store.get(id)
+    request.onsuccess = () => {
+      try {
+        const current: LocalProject | undefined = request.result
+        if (!current || current.published) throw new Error('Read-only world')
+        const documents = changeNote(current.documents ?? {}, change)
+        const next = { ...current, documents, documentsUpdatedAt: Date.now() }
         assertProjectCapacity(next)
         store.put(next)
       } catch (error) { fail(error) }

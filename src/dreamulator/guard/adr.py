@@ -30,6 +30,7 @@ from dreamulator.guard.stale import (
 )
 from dreamulator.guard.storage import (
     atomic_write_text,
+    design_documents,
     design_notes_dir,
     read_document,
     writable_design_notes_dir,
@@ -66,7 +67,7 @@ def _find_adr(world_dir: Path, adr_id: str, branch: str | None = None) -> Path:
     adr_id = adr_id.removesuffix(".md")
     candidates = [
         d
-        for d in sorted(design_dir.glob("*.md"))
+        for d in design_documents(design_dir)
         if d.stem == adr_id or d.stem.startswith(adr_id + "-")
     ]
     if len(candidates) == 1:
@@ -143,7 +144,7 @@ def count_accepted(world_dir: Path, branch: str | None = None) -> int:
         return 0
     return sum(
         1
-        for d in sorted(design_dir.glob("*.md"))
+        for d in design_documents(design_dir)
         if _status_of(d) == "accepted" and not _is_archived(d)
     )
 
@@ -166,7 +167,7 @@ def archive(
     design_dir = writable_design_notes_dir(world_dir, branch)
     accepted = [
         d
-        for d in sorted(design_dir.glob("*.md"))
+        for d in design_documents(design_dir)
         if _status_of(d) == "accepted" and not _is_archived(d)
     ]
     overflow = max(0, len(accepted) - limit)

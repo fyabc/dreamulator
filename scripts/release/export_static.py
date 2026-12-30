@@ -156,7 +156,10 @@ def _export_dir_documents(directory: Path, render_context: dict | None) -> list[
     """
     if not directory.exists():
         return None
-    md_files = sorted(directory.glob("*.md"))
+    # Personal Markdown is shared through project backups only, never published as templates.
+    from dreamulator.setting_files import is_personal
+
+    md_files = sorted(fp for fp in directory.glob("*.md") if not is_personal(fp))
     if not md_files:
         return None
 
@@ -165,7 +168,10 @@ def _export_dir_documents(directory: Path, render_context: dict | None) -> list[
         with fp.open("r", encoding="utf-8") as f:
             content = f.read()
         fm, body = doc_render.parse_frontmatter(content)
-        body, rendered = doc_render.render_body(body, render_context)
+        if fm.get("template") is False:
+            rendered = False
+        else:
+            body, rendered = doc_render.render_body(body, render_context)
         documents.append(
             {
                 "filename": fp.name,

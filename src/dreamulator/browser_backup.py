@@ -1,4 +1,4 @@
-"""Validate the browser backup envelope and restore its creation snapshot only."""
+"""Validate the browser backup envelope and restore its creation snapshot and private Markdown."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO, Any
 
+from dreamulator import setting_files
 from dreamulator.browser_creation import MAX_CREATION_BYTES, validate_browser_creation
 from dreamulator.io.loader import load_world
 from dreamulator.world_creation import STARTER_TAG, validate_creation_id
@@ -56,9 +57,10 @@ def _digest_member(stream: IO[bytes], destination: Path | None) -> str:
     return hasher.hexdigest()
 
 
-def _read_envelope(source: Path, inner: Path) -> tuple[str, str, str]:
+def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[str, str, str]:
     headers: dict[str, dict[str, Any]] = {}
     actual: _Digest = {}
+    remaining = setting_files.MAX_TOTAL
     # Keep the browser's exact two-block terminator. Do not accept appended archives.
     size = source.stat().st_size
     if size > 512 * 1024**2:  # 256 MiB of project data plus headers and metadata.
@@ -71,7 +73,7 @@ def _read_envelope(source: Path, inner: Path) -> tuple[str, str, str]:
                 or entry.type != tarfile.REGTYPE
                 or entry.size < 0
                 or path in actual
-                or not re.fullmatch(r"[a-zA-Z0-9_./-]{1,256}", path)
+                or (not path.endswith(".md") and not re.fullmatch(r"[a-zA-Z0-9_./-]{1,256}", path))
                 or any(part in ("", ".", "..") for part in path.split("/"))
             ):
                 raise ValueError("Invalid or duplicate browser backup entry")
@@ -80,7 +82,18 @@ def _read_envelope(source: Path, inner: Path) -> tuple[str, str, str]:
             if stream is None:
                 raise ValueError("Unreadable browser backup entry")
             with stream:
-                if path in _LIMITS:
+                if path.endswith(".md"):
+                    setting_files.note_key(path)
+                    if (
+                        entry.size > min(setting_files.MAX_NOTE_BYTES, remaining)
+                        or len(notes) >= setting_files.MAX_NOTES
+                    ):
+                        raise ValueError("Oversized browser documents")
+                    data = stream.read()
+                    remaining -= len(data)
+                    digest = hashlib.sha256(data).hexdigest()
+                    notes[path] = data.decode("utf-8")
+                elif path in _LIMITS:
                     if entry.size > _LIMITS[path]:
                         raise ValueError(f"Oversized browser backup metadata: {path}")
                     data = stream.read()
@@ -98,6 +111,9 @@ def _read_envelope(source: Path, inner: Path) -> tuple[str, str, str]:
         if size != archive.offset + 1024 or archive.fileobj.read(1024) != bytes(1024):
             raise ValueError("Invalid end of browser backup")
 
+    if notes and _INDEX not in actual:
+        raise ValueError("Missing document checksums")
+    setting_files.validate_notes(notes)
     return _validate_envelope(headers, actual)
 
 
@@ -139,11 +155,12 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
     with TemporaryDirectory(prefix="dreamulator-restore-") as tmp:
         inner = Path(tmp) / _CREATION
         try:
-            expected, kind, config_hash = _read_envelope(source, inner)
+            notes: dict[str, str] = {}
+            expected, kind, config_hash = _read_envelope(source, inner, notes)
         except (tarfile.TarError, EOFError, OverflowError, RecursionError) as error:
             raise ValueError("Invalid or truncated browser backup") from error
 
-        def validate(staged: Path, world_id: str) -> None:
+        def validate_creation(staged: Path, world_id: str) -> None:
             with (staged / "world.yaml").open("rb") as config:
                 if (
                     world_id != expected
@@ -167,6 +184,14 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
                 )
             ):
                 raise ValueError("Invalid browser template snapshot")
+
+        def validate(staged: Path, world_id: str) -> None:
+            validate_creation(staged, world_id)
+            for key, source_text in notes.items():
+                destination = staged / key
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with destination.open("xb") as document:
+                    document.write(source_text.encode("utf-8"))
 
         return restore_snapshot(
             inner, worlds, max_bytes=MAX_CREATION_BYTES, max_files=20, validate=validate

@@ -15,6 +15,7 @@ const EpsPreviewPage = import.meta.env.DEV && import.meta.env.VITE_EPS_LIVE_PREV
 // Keep viewer and documentation dependencies behind their routes.
 const HomePage = lazy(() => import('./pages/HomePage'))
 const WorldList = lazy(() => import('./pages/WorldList'))
+const SettingNotebook = lazy(() => import('./pages/SettingNotebook'))
 const WorldDetail = lazy(() => import('./pages/WorldDetail'))
 const loadMap = () => import('./pages/MapViewerPage')
 const MapViewerPage = lazy(loadMap)
@@ -108,6 +109,7 @@ function App() {
             </>}
             <Route element={<MapWorkbenchRoute />}>
               <Route path="worlds/:worldName" element={<WorldDetail />} />
+              <Route path="worlds/:worldName/notes" element={<SettingNotebook />} />
               <Route path="worlds/:worldName/map" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/map/:planetId" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/globe/:planetId?" element={<WebGLView view="map"><GlobeViewerPage /></WebGLView>} />

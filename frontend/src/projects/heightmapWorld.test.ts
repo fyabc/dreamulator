@@ -359,7 +359,9 @@ describe('heightmap world snapshots', () => {
       }, { min_cells: 100, max_cells: 200_000, num_cells: 18_432, planet: { rotation_period_days: 1, albedo: 0.306 } })
       const file = join(root, 'world-data.tar')
       const dataDir = join(root, 'worlds')
-      const backup = await exportWorldData({ id: world.id, name: world.title, updatedAt: 0, layers: [],
+      const note = 'layers/civilization/input/延林城志.md'
+      const raw = '---\r\ntitle: 延林城志\r\n---\r\n港口 {{ 未求值 }}'
+      const backup = await exportWorldData({ id: world.id, name: world.title, updatedAt: 0, layers: [], documents: { [note]: raw },
         creationSnapshot: snapshot })
       await writeFile(file, new Uint8Array(await backup.arrayBuffer()))
       const cli = (...args: string[]) => spawnSync('uv', ['run', 'dreamulator', ...args, '--data-dir', dataDir],
@@ -383,6 +385,7 @@ describe('heightmap world snapshots', () => {
       const mesh = await readFile(join(worldDir, 'maps/planet_terra/mesh/cvt_mesh.msgpack.gz'))
       expect(mesh.length).toBeGreaterThan(0)
       expect(await readFile(resultPath, 'utf8')).toBe(result)
+      expect(await readFile(join(worldDir, note), 'utf8')).toBe(raw)
     } finally { await rm(root, { recursive: true, force: true }) }
   }, 120_000)
 })

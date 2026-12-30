@@ -550,6 +550,16 @@ const liveOnlyApi = {
 
 /** Read operations available in both modes. */
 const readApi = {
+  settingFiles: (name: string) => isStaticMode()
+    ? staticApi.settingFiles(name)
+    : fetchJson<import('../projects/settingFiles').SettingsFiles>(
+      '/worlds/' + encodeURIComponent(name) + '/setting-files', { cache: 'no-store' }),
+
+  saveSettingFile: (name: string, change: import('../projects/settingFiles').NoteChange) => isStaticMode()
+    ? staticApi.saveSettingFile(name, change)
+    : fetchJson<void>('/worlds/' + encodeURIComponent(name) + '/setting-files',
+      { method: 'PUT', body: JSON.stringify(change) }),
+
   listWorlds: () =>
     isStaticMode() ? staticApi.listWorlds() : fetchJson<string[]>('/worlds'),
 

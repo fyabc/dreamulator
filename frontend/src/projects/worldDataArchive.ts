@@ -1,3 +1,4 @@
+import { identifyNote, maxNoteBytes, maxNotes, type SettingsFiles } from './settingFiles'
 import { assertProjectCapacity, importProject, maxProjectBytes, readElevationLayers, record,
   type BrowserWorldBuild, type ElevationSource, type LocalProject, type ProjectLayer } from './elevationProject'
 import { maxTemperatureDrafts, restoreTemperatureDraft } from '../playground/temperatureDraft'
@@ -8,18 +9,18 @@ import { addChecksums, BackupIntegrityError, checkBuild, maxIndexBytes, readBack
 
 const currentVersion = 2
 const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
 const blockSize = 512
 const maxMetadata = 16 * 1024
 const worldId = /^[a-zA-Z0-9_-]{1,100}$/
 const layerId = /^[a-f0-9-]{36}$/
 const archivePath = /^[a-zA-Z0-9_./-]{1,100}$/
-const maxFiles = 128 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
+const maxFiles = maxNotes + 128 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
 const maxArchive = maxProjectBytes + maxIndexBytes + maxFiles * (maxMetadata + 2 * blockSize) + 2 * blockSize
 
 function tarHeader(path: string, bytes: number) {
   const header = new Uint8Array(blockSize)
-  const split = path.length > 100 ? path.lastIndexOf('/') : -1
+  const split = encoder.encode(path).length > 100 ? path.lastIndexOf('/') : -1
   const name = encoder.encode(path.slice(split + 1))
   const prefix = encoder.encode(split < 0 ? '' : path.slice(0, split))
   if (name.length > 100 || prefix.length > 155) throw new Error('World archive path is too long')
@@ -60,9 +61,10 @@ export async function readTar(file: Blob, allowPrefix = false) {
     const path = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
     const size = field(124, 12)
     const checksum = field(148, 8)
-    if (files.size >= maxFiles || !(allowPrefix ? /^[a-zA-Z0-9_./-]{1,256}$/ : archivePath).test(path) ||
+    const document = identifyNote(path)
+    if (files.size >= maxFiles || (!document && !(allowPrefix ? /^[a-zA-Z0-9_./-]{1,256}$/ : archivePath).test(path)) ||
       path.split('/').some((part) => !part || part === '.' || part === '..') ||
-      files.has(path) || header[156] !== 48 || field(257, 6) !== 'ustar' || (!allowPrefix && header.subarray(345, 500).some(Boolean)) ||
+      files.has(path) || header[156] !== 48 || field(257, 6) !== 'ustar' || (!allowPrefix && !document && header.subarray(345, 500).some(Boolean)) ||
       !/^[0-7]{1,11}$/.test(size) || !/^[0-7]{1,7}$/.test(checksum) ||
       parseInt(checksum, 8) !== header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0)) {
       throw new Error('Invalid world archive entry')
@@ -132,6 +134,10 @@ export async function worldDataFiles(world: LocalProject) {
     if (snapshot.id !== world.id) throw new BackupIntegrityError('mismatch', 'creation.tar.gz')
     files.set('world.yaml', snapshot.files.get('world.yaml')!)
     files.set('creation.tar.gz', world.creationSnapshot)
+  }
+  for (const [path, source] of Object.entries(world.documents ?? {})) {
+    if (world.published) throw new Error('Published world cannot contain personal notes')
+    files.set(path, new Blob([source]))
   }
   json('world-data.json', { type: 'dreamulator-world-data', version: currentVersion, dreamulatorVersion: __APP_VERSION__, id: world.id, name: world.name,
     published: world.published === true, layers: world.layers.map((layer) => layer.id),
@@ -314,8 +320,17 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
     }
     await checkBuild(manifest.id, build)
   }
+  const documents: SettingsFiles = {}
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  for (const path of files.keys()) {
+    if (!identifyNote(path)) continue
+    const file = take(path)
+    if (!hashes || manifest.published || file.size > maxNoteBytes) throw new BackupIntegrityError('invalid', path)
+    documents[path] = utf8.decode(await file.arrayBuffer())
+  }
   if (files.size) throw new BackupIntegrityError('extra', files.keys().next().value!)
   const world: LocalProject = { id: manifest.id, name: manifest.name, updatedAt: Date.now(), layers,
+    ...(Object.keys(documents).length && { documents }),
     ...(creationSnapshot && { creationSnapshot, ...(manifest.creation === 'starter' && { creationKind: 'starter' as const }) }),
     ...(manifest.published && { published: true }), ...(temperatureDrafts.length && { temperatureDrafts }),
     ...(climateTrials.length && { climateTrials }), ...(build && { build }) }

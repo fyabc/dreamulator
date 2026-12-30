@@ -2,16 +2,18 @@ import { useState, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
-import 'katex/dist/katex.min.css'
+import { DocumentReader, DecisionStatus } from './DocumentReader'
+import { Link } from 'react-router-dom'
+import type { Note } from '../projects/noteText'
+import { protectedDecision, type Subject } from '../projects/settingFiles'
 import { api } from '../api/client'
 
 interface LayerDocumentsProps {
   worldName: string
-  layer: string
+  layer: Subject
+  notes: Note[]
+  local: boolean
+  writable: boolean
   branch: string | null
 }
 
@@ -64,7 +66,7 @@ function getCategory(type: string): string {
 export default function LayerDocuments({
   worldName,
   layer,
-  branch,
+  branch, notes, local, writable,
 }: LayerDocumentsProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [navOpen, setNavOpen] = useState(false)
@@ -77,16 +79,19 @@ export default function LayerDocuments({
 
   // Fetch document list (design-notes has its own endpoint)
   const isDesignNotes = layer === 'design-notes'
-  const { data: documents } = useQuery({
+  const { data: published, isLoading, isError } = useQuery({
     queryKey: ['layer-documents', worldName, layer, branch],
     queryFn: () =>
       isDesignNotes
         ? api.listDesignDocuments(worldName, branch)
         : api.listLayerDocuments(worldName, layer, branch),
-    enabled: !!worldName && !!layer,
+    enabled: !local && !!worldName && !!layer,
     retry: false,
   })
 
+  const documents = useMemo(() => [...(published ?? []), ...notes.map(note => ({
+    filename: note.name, title: note.title, status: note.status, type: note.kind, note,
+  }))], [published, notes])
   // Resolve the effective document: the URL param if it names a doc in this
   // layer, else _overview.md, else the first doc.  A stale `doc` (e.g. a shared
   // link whose `tab` points at another layer) silently falls back.
@@ -116,14 +121,16 @@ export default function LayerDocuments({
     [setSearchParams],
   )
 
+  const selected = documents.find(doc => doc.filename === effectiveDoc)
+  const inline: Note | undefined = selected?.note
   // Fetch selected document content (design-notes has its own endpoint)
-  const { data: activeDoc } = useQuery({
+  const { data: remote, isError: readError } = useQuery({
     queryKey: ['layer-document', worldName, layer, effectiveDoc, branch],
     queryFn: () =>
       isDesignNotes
         ? api.getDesignDocument(worldName, effectiveDoc!, branch)
         : api.getLayerDocument(worldName, layer, effectiveDoc!, branch),
-    enabled: !!worldName && !!layer && !!effectiveDoc,
+    enabled: !local && !inline && !!worldName && !!layer && !!effectiveDoc,
     retry: false,
   })
 
@@ -132,7 +139,7 @@ export default function LayerDocuments({
     if (!documents?.length) return []
     const groups: Record<string, any[]> = {}
     for (const doc of documents) {
-      const cat = getCategory(doc.type)
+      const cat = getCategory(doc.type ?? '')
       if (!groups[cat]) groups[cat] = []
       groups[cat].push(doc)
     }
@@ -157,57 +164,35 @@ export default function LayerDocuments({
     }
   }, [isDesignNotes, documents])
 
-  const statusBadge = useCallback(
-    (status?: string) => {
-      if (!status) return null
-      const s = status.toLowerCase()
-      let cls = ''
-      let label = ''
-      if (s.startsWith('certified-current') || s === 'current') {
-        cls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-        label = t('doc.statusCurrent')
-      } else if (s.startsWith('accepted')) {
-        cls = 'bg-teal-500/15 text-teal-300 border-teal-500/30'
-        label = t('doc.statusAccepted')
-      } else if (s.startsWith('proposed')) {
-        cls = 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-        label = t('doc.statusProposed')
-      } else if (s.startsWith('superseded')) {
-        cls = 'bg-gray-500/15 text-gray-400 border-gray-500/30'
-        label = t('doc.statusSuperseded')
-      } else if (s.startsWith('deprecated')) {
-        cls = 'bg-gray-500/15 text-gray-400 border-gray-500/30'
-        label = t('doc.statusDeprecated')
-      } else {
-        return null
-      }
-      return (
-        <span
-          title={status}
-          className={`ml-1.5 inline-block px-1.5 rounded border text-[10px] leading-4 align-middle whitespace-nowrap ${cls}`}
-        >
-          {label}
-        </span>
-      )
-    },
-    [t],
-  )
+  const activeDoc = inline ? { content: inline.body } : remote
+  const locked = protectedDecision(layer, selected?.type ?? '', selected?.status ?? '')
+  const params = new URLSearchParams({ subject: layer })
+  if (effectiveDoc) params.set('doc', effectiveDoc)
+  const action = writable && !branch && <Link
+    className="shrink-0 text-sm text-neon-cyan hover:underline"
+    to={'/worlds/' + encodeURIComponent(worldName) + '/notes?' + params}>
+    {t(!effectiveDoc ? 'notes.add' : locked ? 'notes.open' : 'notes.editHere')}
+  </Link>
+  if (!documents.length) return isLoading ? null : isError ? <p>{t('notes.readFailed')}</p> : action
+  const reader = activeDoc ? <>
+    {activeDoc.rendered === false && <p className="mb-3 text-xs text-amber-300">{t('status.documentNotRendered')}</p>}
+    <DocumentReader key={effectiveDoc} content={activeDoc.content} filenames={documents.map(d => d.filename)}
+      onSelect={selectDoc} personal={!!inline} />
+  </> : readError ? <p>{t('notes.readFailed')}</p> : null
 
-  // Handle cross-reference clicks (links like `filename.md`)
-  const handleLinkClick = useCallback(
-    (e: React.MouseEvent<HTMLAnchorElement>) => {
-      const href = e.currentTarget.getAttribute('href') || ''
-      // Match cross-references to other .md files
-      const mdMatch = href.match(/^([a-zA-Z0-9_-]+\.md)$/)
-      if (mdMatch && documents?.some((d: any) => d.filename === mdMatch[1])) {
-        e.preventDefault()
-        selectDoc(mdMatch[1])
-      }
-    },
-    [documents, selectDoc],
-  )
-
-  if (!documents?.length) return null
+  if (!isDesignNotes) return <section className="glass-panel overflow-hidden min-w-0">
+    <div className="flex items-center justify-between flex-wrap gap-3 border-b border-space-border px-4 py-3">
+      {documents.length > 1 ? <select aria-label={t('doc.toc')} value={effectiveDoc ?? ''}
+        onChange={e => selectDoc(e.target.value)}
+        className="min-w-0 max-w-full truncate rounded-lg border border-space-border bg-space-surface px-3 py-2 text-sm text-gray-100">
+        {grouped.map(group => <optgroup key={group.key} label={group.label}>
+          {group.docs.map(doc => <option key={doc.filename} value={doc.filename}>{doc.title || doc.filename}</option>)}
+        </optgroup>)}
+      </select> : <span className="text-sm text-gray-300 break-words">{selected.title || effectiveDoc}</span>}
+      {action}
+    </div>
+    <div className="overflow-auto p-4 sm:p-6">{reader}</div>
+  </section>
 
   return (
     <div>
@@ -254,7 +239,7 @@ export default function LayerDocuments({
             </button>
           </div>
 
-          {isDesignNotes && designGroups ? (
+          {designGroups && (
             <>
               {designGroups.readme.map((doc: any) => (
                 <ul key={doc.filename} className="space-y-0.5">
@@ -288,7 +273,7 @@ export default function LayerDocuments({
                         }`}
                       >
                         {doc.title || doc.filename}
-                        {statusBadge(doc.status)}
+                        <DecisionStatus status={doc.status} />
                       </button>
                     </li>
                   ))}
@@ -316,7 +301,7 @@ export default function LayerDocuments({
                             }`}
                           >
                             {doc.title || doc.filename}
-                            {statusBadge(doc.status)}
+                            <DecisionStatus status={doc.status} />
                           </button>
                         </li>
                       ))}
@@ -325,106 +310,17 @@ export default function LayerDocuments({
                 </div>
               )}
             </>
-          ) : (
-            grouped.map((group) => (
-              <div key={group.key}>
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 px-1">
-                  {group.label}
-                </h4>
-                <ul className="space-y-0.5">
-                  {group.docs.map((doc: any) => (
-                    <li key={doc.filename}>
-                      <button
-                        onClick={() => { selectDoc(doc.filename); setNavOpen(false) }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded text-sm transition-colors ${
-                          effectiveDoc === doc.filename
-                            ? 'bg-neon-cyan/10 text-neon-cyan border-l-2 border-neon-cyan'
-                            : 'text-gray-400 hover:text-gray-200 hover:bg-space-surface/60'
-                        }`}
-                      >
-                        {doc.title || doc.filename}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
           )}
         </nav>
 
         {/* Content */}
         <div className="flex-1 min-w-0 glass-panel p-4 sm:p-6 overflow-auto">
-        {activeDoc ? (
-          <>
-          {activeDoc.rendered === false && (
-            <div className="mb-3 px-3 py-2 rounded-lg text-xs border border-amber-500/40
-              bg-amber-500/10 text-amber-300"
-            >
-              {t('status.documentNotRendered')}
-            </div>
-          )}
-          <article className="prose prose-invert prose-sm max-w-none
-            prose-headings:text-neon-cyan prose-headings:font-semibold
-            prose-h1:text-xl prose-h1:neon-glow-subtle prose-h1:mb-4 prose-h1:pb-2 prose-h1:border-b prose-h1:border-space-border
-            prose-h2:text-lg prose-h2:text-neon-cyan/90 prose-h2:mt-6 prose-h2:mb-3
-            prose-h3:text-base prose-h3:text-amber-300 prose-h3:mt-4 prose-h3:mb-2
-            prose-h4:text-sm prose-h4:text-amber-400/80 prose-h4:mt-3 prose-h4:mb-1.5
-            prose-p:text-gray-300 prose-p:leading-relaxed prose-p:my-2
-            prose-li:text-gray-300 prose-li:leading-relaxed
-            prose-strong:text-gray-100
-            prose-em:text-gray-400
-            prose-a:text-neon-cyan prose-a:no-underline hover:prose-a:underline
-            prose-code:text-amber-300 prose-code:bg-space-surface/60 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs
-            prose-pre:bg-space-surface/80 prose-pre:border prose-pre:border-space-border prose-pre:rounded-lg
-            prose-blockquote:border-l-neon-cyan/40 prose-blockquote:text-gray-400 prose-blockquote:italic
-            prose-hr:border-space-border
-            [&_table]:w-full [&_table]:text-sm [&_table]:border-collapse [&_table]:my-3
-            [&_th]:text-left [&_th]:text-amber-300 [&_th]:font-semibold [&_th]:px-3 [&_th]:py-2 [&_th]:border-b [&_th]:border-space-border [&_th]:bg-space-surface/40
-            [&_td]:px-3 [&_td]:py-2 [&_td]:border-b [&_td]:border-space-border/40 [&_td]:text-gray-300
-            [&_tr:hover_td]:bg-space-surface/20
-          ">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm, remarkMath]}
-              rehypePlugins={[rehypeKatex]}
-              components={{
-                a: ({ href, children, ...props }) => (
-                  <a href={href} onClick={handleLinkClick} {...props}>
-                    {children}
-                  </a>
-                ),
-                // Auto-link inline code like `territory.md` to document navigation
-                code: ({ className, children, ...props }) => {
-                  const text = String(children).replace(/\n$/, '')
-                  const isDocRef = /^[a-zA-Z0-9_-]+\.md$/.test(text)
-                  const docExists = isDocRef && documents?.some((d: any) => d.filename === text)
-                  if (docExists) {
-                    return (
-                      <button
-                        onClick={() => selectDoc(text)}
-                        className="text-neon-cyan hover:underline cursor-pointer bg-space-surface/60 px-1 py-0.5 rounded text-xs font-mono"
-                      >
-                        {text}
-                      </button>
-                    )
-                  }
-                  return (
-                    <code className={className} {...props}>
-                      {children}
-                    </code>
-                  )
-                },
-              }}
-            >
-              {activeDoc.content}
-            </ReactMarkdown>
-          </article>
-          </>
-        ) : (
-          <div className="flex items-center justify-center h-64 text-gray-500">
-            {t('doc.selectLeftDoc')}
+          <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
+            <span className="text-xs text-gray-400 break-all">{effectiveDoc} <DecisionStatus status={selected?.status} /></span>
+            {action}
           </div>
-        )}
-      </div>
+          {reader}
+        </div>
       </div>
     </div>
   )

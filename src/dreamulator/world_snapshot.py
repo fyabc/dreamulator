@@ -31,6 +31,7 @@ WORLD_DIRS = {
     "packs",
     "canvases",
     "design-notes",
+    "documents",
     "civmap",
     "experiments",
 }

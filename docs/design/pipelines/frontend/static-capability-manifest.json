@@ -145,12 +145,24 @@
       "static_client": ["checkUpgrade", "createUpgradeCopy"]
     },
     {
+      "id": "world-setting-documents",
+      "name": "管理世界设定文档",
+      "static": "自建世界可分类编写、搜索和预览 Markdown，导入纯文本、下载原文、恢复回收站文档，随工程备份和另存。已发布世界只读。",
+      "api": "本机版统一管理已有 Markdown 和新文档，可筛选正文、概述与设计决策。预览支持已有模板，保存和下载使用原文。遇到冲突可以另存副本。",
+      "cli": "本机快照包含个人文档。snapshot restore 也可恢复浏览器格式 2 备份中的文档。",
+      "notes": "概览和编辑器共用阅读器。学科页可切换文章，设计笔记保留历史分组。正式决策只读，可以另建私人提议。编辑器读写基础世界。分支专属内容在概览阅读。新建和导入的文档默认私密，随备份保存，不参与模拟和模板发布。每个工程含回收站最多 256 篇、共 16 MiB，每篇最多 1 MiB。",
+      "ui": ["world", "data"],
+      "files": ["frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/noteText.ts", "frontend/src/projects/projectStore.ts", "frontend/src/projects/projectDirectory.ts", "frontend/src/projects/worldDataArchive.ts", "frontend/src/api/client.ts", "frontend/src/api/staticClient.ts", "src/dreamulator/setting_files.py", "src/dreamulator/api_routes/worlds.py", "src/dreamulator/browser_backup.py", "scripts/release/export_static.py"],
+      "static_evidence": ["frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/projectStore.ts", "frontend/src/api/staticClient.ts"],
+      "tests": ["frontend/src/projects/settingFiles.test.ts", "frontend/src/projects/projectDirectory.test.ts", "tests/test_setting_files.py", "tests/test_world_snapshot.py", "tests/test_export_static.py"]
+    },
+    {
       "id": "world-backup",
       "name": "备份、恢复与清理世界",
       "static": "自建世界可导出、恢复和删除。支持目录授权时可另存到空目录，从网页工程恢复独立副本，也可读取兼容命令行模板的基础设定。ID 冲突时可预览并另存独立副本。已发布世界可备份、确认合并或清理浏览器附加资料。",
       "api": "可下载本机世界快照。世界数据页可预览并确认合并同一世界的浏览器附加资料。",
       "cli": "snapshot export 和 snapshot restore 可在独立目录往返。恢复命令也可直接读取浏览器自建世界的 .tar 备份。region index 可重建窗口索引。",
-      "notes": "从其他站点或浏览器打开当前环境找不到的世界时，页面提供备份导入和世界管理入口。两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。网页按世界 ID 显示恢复和构建命令。本机恢复创建设定和原始素材，需重新构建。仅含附加资料的备份应在网页中导入。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
+      "notes": "从其他站点或浏览器打开当前环境找不到的世界时，页面提供备份导入和世界管理入口。两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、个人文档、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。网页按世界 ID 显示恢复和构建命令。本机恢复创建设定、原始素材和格式 2 中的个人文档，需重新构建。仅含附加资料的备份应在网页中导入。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
       "ui": ["world", "data"],
       "files": ["frontend/src/components/world/useWorldLinkNotice.tsx",
         "frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowCatalog.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py", "src/dreamulator/browser_backup.py"],

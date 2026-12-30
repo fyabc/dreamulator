@@ -1,3 +1,4 @@
+import { noteBytes, type SettingsFiles } from './settingFiles'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { ElevationRaster } from '../viewers/packs/elevationRaster'
 import type { BrowserTerrainResult } from '../viewers/packs/TerrainCompute'
@@ -44,7 +45,7 @@ export type BrowserWorldBuild = {
   files: Map<string, Blob>
 }
 
-export type LocalProject = { id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
+export type LocalProject = { documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
 
 export function hasProjectHeightmap(project: LocalProject) {
   return !!project.creationSnapshot && project.creationKind !== 'starter'
@@ -56,7 +57,7 @@ export function elevationSource(layers: ProjectLayer[], layer: ProjectLayer): El
 }
 
 export function projectBytes(project: LocalProject) {
-  return project.layers.reduce((size, layer) => size + layer.data.size + (layer.kind === 'elevation-source' ? layer.original?.data.size ?? 0 : 0), 0)
+  return (project.documents ? noteBytes(project.documents) : 0) + project.layers.reduce((size, layer) => size + layer.data.size + (layer.kind === 'elevation-source' ? layer.original?.data.size ?? 0 : 0), 0)
     + (project.temperatureDrafts?.reduce((size, draft) => size + draft.grid.size, 0) ?? 0) + (project.creationSnapshot?.size ?? 0)
     + (project.climateTrials?.reduce((size, trial) => size + (trial.assets.terrain?.size ?? 0) +
       browserClimateAssets.reduce((total, key) => total + trial.assets[key].size, 0), 0) ?? 0)

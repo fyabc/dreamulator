@@ -152,6 +152,7 @@ export default function Sidebar({
     path: `${worldPath}${branchQuery}`, label: t('nav.overview'), icon: 'overview', tab: scope.browserWorld ? 'overview' : undefined,
   } : null
   const worldNavItems: NavigationItem[] = scope ? [
+    { path: worldPath + '/notes' + branchQuery, label: t('worlds:notes.heading'), icon: 'notebook' },
     ...(!scope.browserWorld || browserHasAstronomy ? [{
       path: `${worldPath}/viewer3d${branchQuery}`, label: t('nav.viewer3d'), icon: 'system' as const,
     }] : []),

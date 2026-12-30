@@ -68,6 +68,18 @@ def test_elevation_preview_inherits_only_identical_images(
     assert not (branch / name).exists()
 
 
+def test_private_notes_are_never_rendered(export_static: Any, tmp_path: Path) -> None:
+    note = tmp_path / "note-00000000-0000-0000-0000-000000000001.md"
+    note.write_text("Private {{ 42 }}", encoding="utf-8")
+    private = tmp_path / "港口.md"
+    private.write_text("---\nvisibility: private\n---\nprivate", encoding="utf-8")
+    assert export_static._export_dir_documents(tmp_path, {}) is None
+    public = tmp_path / "article.md"
+    public.write_text("---\ntemplate: false\n---\n{{ x }}", encoding="utf-8")
+    result = export_static._export_dir_documents(tmp_path, {"x": "secret"})
+    assert len(result) == 1 and result[0]["content"] == "{{ x }}"
+
+
 def test_sky_solver_is_standalone(export_static: Any, tmp_path: Path) -> None:
     """The browser runs original query sources with Pydantic but no pipeline dependencies."""
     from pathlib import Path

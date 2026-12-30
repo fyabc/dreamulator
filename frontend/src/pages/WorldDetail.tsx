@@ -8,6 +8,8 @@ import { useTranslation } from 'react-i18next'
 import { formatRadius, formatMass } from '../viewers/utils/scale'
 import NarratorPanel from '../components/NarratorPanel'
 import LayerDocuments from '../components/LayerDocuments'
+import { identifyNote } from '../projects/settingFiles'
+import { readNote } from '../projects/noteText'
 import CivMapEntry from '../components/civmap/CivMapEntry'
 import AtlasIcon, { type AtlasIconName } from '../components/AtlasIcon'
 import { WorldLoadingLabel, WorldPlaceholder } from '../components/world/WorldLoading'
@@ -112,6 +114,9 @@ export default function WorldDetail() {
     enabled: staticMode && !!worldName, retry: false })
   const localWorld = staticMode && browserWorld.data && !browserWorld.data.published ? browserWorld.data : null
 
+  const canWriteNotes = staticMode ? !!localWorld : !['demo', 'earth'].includes(worldName?.toLowerCase() ?? '')
+  const noteFiles = useQuery({ queryKey: ['setting-files', worldName], queryFn: () => api.settingFiles(worldName!),
+    enabled: canWriteNotes && !staticMode, retry: false })
   const availableTabs: readonly TabType[] = staticMode ? WORLD_TABS : NATIVE_TABS
 
   const [searchParams, setSearchParams] = useSearchParams()
@@ -243,9 +248,19 @@ export default function WorldDetail() {
     if (localOverview.isError) return 'unavailable'
     return snapshot?.inputs.includes(layer) ? 'inputs' : 'notBuilt'
   }
-  const layerDocuments = (layer: WorldLayer | 'design-notes') => localWorld ? (
-    <p className="text-sm text-gray-300">{t(`browserOverview.status.${layerStatus(layer)}`)}</p>
-  ) : <LayerDocuments worldName={worldName!} layer={layer} branch={selectedBranch} />
+  const layerDocuments = (layer: WorldLayer | 'design-notes') => {
+    const notes = Object.entries(localWorld?.documents ?? noteFiles.data ?? {}).flatMap(([path, source]) => {
+      const info = identifyNote(path)
+      if (!info || info.subject !== layer || info.trash) return []
+      const note = readNote(path, source)
+      return localWorld || (!selectedBranch && note.private) ? [note] : []
+    })
+    return <>
+      {localWorld && layer !== 'design-notes' && <p className="text-sm text-gray-300 mb-3">{t(`browserOverview.status.${layerStatus(layer)}`)}</p>}
+      <LayerDocuments key={layer} worldName={worldName!} layer={layer} branch={selectedBranch}
+        notes={notes} writable={canWriteNotes} local={!!localWorld} />
+    </>
+  }
 
   const selectedTab = offlineData ? 'data' : activeTab
   const tabs = useRef<HTMLDivElement>(null)

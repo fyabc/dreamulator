@@ -411,6 +411,17 @@ export async function prepareStarterArchive(settings: StarterSettings) {
 }
 
 export const staticApi = {
+  settingFiles: async (name: string): Promise<import('../projects/settingFiles').SettingsFiles> => {
+    const { getProject } = await import('../projects/projectStore')
+    const project = await getProject(name)
+    return project && !project.published ? project.documents ?? {} : {}
+  },
+
+  saveSettingFile: async (name: string, change: import('../projects/settingFiles').NoteChange) => {
+    const { saveProjectNote } = await import('../projects/projectStore')
+    return saveProjectNote(name, change)
+  },
+
   async listTemplates() {
     return Object.values(await starterCatalog()).map(entry => entry.info)
   },

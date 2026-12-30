@@ -59,6 +59,21 @@ function directory(entries = new Map<string, Blob>(), fail?: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('world project folders', () => {
+  it('keeps private Markdown in native locations and detects changes outside the editor', async () => {
+    vi.stubGlobal('navigator', {})
+    const original = await project()
+    const key = 'layers/ecology/input/海岸与群落.md'
+    original.documents = { [key]: '# 海岸\r\n' }
+    const plan = await prepareDirectory(original)
+    const files = new Map<string, Blob>()
+    const dir = directory(files)
+    await saveDirectory(dir, plan)
+    expect(await files.get(key)?.text()).toBe(original.documents[key])
+    expect((await restoreDirectory(dir)).project.documents).toEqual(original.documents)
+    files.set(key, new Blob(['external']))
+    await expect(restoreDirectory(dir)).rejects.toMatchObject({ code: 'changed' })
+  })
+
   it('publishes the root last, restores an independent copy and refuses a second save', async () => {
     vi.stubGlobal('navigator', {})
     const plan = await prepareDirectory(await project())

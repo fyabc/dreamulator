@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from dreamulator.branch_manager import BranchManager
+from dreamulator.setting_files import is_personal
 
 
 def scope_dirs(world_dir: Path, branch: str | None = None) -> list[Path]:
@@ -50,6 +51,11 @@ def writable_design_notes_dir(world_dir: Path, branch: str | None = None) -> Pat
     return result
 
 
+def design_documents(directory: Path) -> list[Path]:
+    """Only authored templates can carry decisions or dynamic references."""
+    return sorted(path for path in directory.glob("*.md") if not is_personal(path, for_guard=True))
+
+
 def input_files(world_dir: Path, branch: str | None, layer: str) -> dict[str, list[Path]]:
     """Collect authored files by relative name, from the current scope to root."""
     # Validate layer names even when the directory does not exist.
@@ -62,7 +68,7 @@ def input_files(world_dir: Path, branch: str | None, layer: str) -> dict[str, li
         if not directory.exists():
             continue
         for path in sorted(directory.rglob("*")):
-            if path.is_file():
+            if path.is_file() and not is_personal(path, for_guard=True):
                 files.setdefault(path.relative_to(directory).as_posix(), []).append(path)
     return files
 

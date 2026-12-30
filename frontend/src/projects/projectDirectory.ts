@@ -1,3 +1,4 @@
+import { identifyNote, maxNoteBytes, maxNotes, noteBytes, locations, type SettingsFiles } from './settingFiles'
 import { parse } from 'yaml'
 import { jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { maxProjectBytes, record, type LocalProject } from './elevationProject'
@@ -27,6 +28,7 @@ function check(ok: unknown, reason: DirectoryError['code'] = 'invalid'): asserts
 
 function parts(path: string) {
   const names = path.split('/')
+  if (identifyNote(path)) return names
   check(path.length <= 256 && names.length <= 32 && names.every(name =>
     /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name) && !name.endsWith('.') &&
     !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)))
@@ -37,6 +39,7 @@ function parts(path: string) {
 // An outdated build remains recoverable but must never shadow current inputs.
 function location(key: string, stale: boolean) {
   parts(key)
+  if (identifyNote(key)) return key
   if (key === config || /^(packs\/browser-|experiments\/(temperature|climate)\/)/.test(key)) return key
   if (['world-data.json', 'build.json', 'creation.tar.gz'].includes(key)) return recovery + key
   check(/^build\/(build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(key))
@@ -166,7 +169,7 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
       if (name) throw new DirectoryError('unsupported')
     }
     for await (const name of files.names(dir, 'file')) {
-      if (name.startsWith('.')) continue
+      if (name.startsWith('.') || identifyNote(dir + '/' + name)) continue
       check(/^[a-z0-9_-]+\.yaml$/.test(name) && inputs.size < 20, 'unsupported')
       const path = dir + '/' + name
       const file = await copyFile(files, path, available)
@@ -176,7 +179,21 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
   }
   const { title } = await readStarterSnapshot({ id, files: inputs, parse: async () => data })
     .catch(() => { throw new DirectoryError('unsupported') })
+  const documents: SettingsFiles = {}
+  let remaining = 16 * maxNoteBytes
+  for (const { folder } of locations) {
+    for await (const name of files.names(folder, 'file')) {
+      const path = folder + '/' + name
+      if (!identifyNote(path)) continue
+      check(Object.keys(documents).length < maxNotes, 'invalid')
+      const file = await copyFile(files, path, Math.min(maxNoteBytes, remaining))
+      documents[path] = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
+      remaining -= file.size
+    }
+  }
+  noteBytes(documents)
   return { id, name: title, updatedAt: Date.now(), layers: [], creationKind: 'starter',
+    ...(Object.keys(documents).length && { documents }),
     creationSnapshot: await writeCreationSnapshot(id, inputs) }
 }
 

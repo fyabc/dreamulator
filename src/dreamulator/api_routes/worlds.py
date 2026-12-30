@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from ruamel.yaml.error import YAMLError as RoundTripYAMLError
 from starlette.background import BackgroundTask
 
-from dreamulator import doc_render
+from dreamulator import doc_render, setting_files
 from dreamulator.browser_creation import (
     MAX_CREATION_BYTES,
     browser_creation_files,
@@ -79,6 +79,48 @@ _manager = WorldManager()
 @templates_router.get("/templates")
 def list_templates() -> list[TemplateInfo]:
     return _manager.list_templates(starters_only=True)
+
+
+class NoteRevision(BaseModel):
+    path: str = Field(max_length=128)
+    source: str = Field(max_length=setting_files.MAX_NOTE_BYTES)
+
+
+class NoteEdit(NoteRevision):
+    previous: NoteRevision | None
+
+
+def _note_world(name: str) -> Path:
+    try:
+        root = _manager.world_dir(snapshot_world_id(name))
+        if not (root / "world.yaml").is_file():
+            raise FileNotFoundError
+        return root
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(404, "World not found") from exc
+
+
+@router.get("/{world_name}/setting-files")
+def setting_documents(world_name: str) -> dict[str, str]:
+    try:
+        return setting_files.read_notes(_note_world(world_name))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, "Cannot read documents") from exc
+
+
+@router.put("/{world_name}/setting-files", status_code=204)
+def write_setting_document(world_name: str, edit: NoteEdit) -> None:
+    if world_name.casefold() in {"demo", "earth"}:
+        raise HTTPException(403, "Read-only example")
+    previous = (edit.previous.path, edit.previous.source) if edit.previous else None
+    try:
+        setting_files.save_note(_note_world(world_name), edit.path, edit.source, previous)
+    except setting_files.ProtectedDecisionError as exc:
+        raise HTTPException(403, "Read-only decision") from exc
+    except setting_files.NoteConflictError as exc:
+        raise HTTPException(409, "Document changed") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, "Cannot save document") from exc
 
 
 @router.get("/{world_name}/upgrade")
@@ -968,6 +1010,8 @@ def _list_md_documents(directory: Path | None) -> list[dict[str, Any]]:
 
     documents = []
     for fp in sorted(directory.glob("*.md")):
+        if setting_files.is_personal(fp):
+            continue
         with fp.open("r", encoding="utf-8") as f:
             content = f.read()
         fm, _body = doc_render.parse_frontmatter(content)
@@ -1000,7 +1044,7 @@ def _get_md_document(
 
     target = None
     for fp in directory.glob("*.md"):
-        if fp.name == filename:
+        if fp.name == filename and not setting_files.is_personal(fp):
             target = fp
             break
 
@@ -1012,7 +1056,10 @@ def _get_md_document(
 
     fm, body = doc_render.parse_frontmatter(content)
     context = doc_render.load_render_context(world_dir, branch)
-    body, rendered = doc_render.render_body(body, context)
+    if fm.get("template") is False:
+        rendered = False
+    else:
+        body, rendered = doc_render.render_body(body, context)
     return {
         "filename": target.name,
         "title": fm.get("title", target.stem),

@@ -19,7 +19,7 @@ from jinja2.exceptions import TemplateError, UndefinedError
 
 from dreamulator.doc_render import build_environment
 from dreamulator.guard.facts import build_fact_context
-from dreamulator.guard.storage import design_notes_dir, input_files, read_document
+from dreamulator.guard.storage import design_documents, design_notes_dir, input_files, read_document
 from dreamulator.models.layers import LAYER_ORDER, Layer
 
 if TYPE_CHECKING:
@@ -201,7 +201,7 @@ def check_broken_refs(world_dir: Path, branch: str | None = None) -> list[Findin
 
     design_dir = design_notes_dir(world_dir, branch)
     if design_dir.exists():
-        for doc in sorted(design_dir.glob("*.md")):
+        for doc in design_documents(design_dir):
             _scan_document(world_dir, doc, None, context, findings)
 
     return findings
@@ -237,7 +237,7 @@ def check_decision_records(world_dir: Path, branch: str | None = None) -> list[F
         baseline = {}
         findings.append(Finding("not_run", "design-notes/.guard-baseline.json", None, str(exc)))
 
-    for doc in sorted(design_dir.glob("*.md")):
+    for doc in design_documents(design_dir):
         rel = doc.relative_to(world_dir).as_posix()
         try:
             fm, body = read_document(doc)
