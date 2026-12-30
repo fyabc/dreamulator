@@ -6,6 +6,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from . import cube_grid, cube_hydrology, material_landscape
+from ._material_blocks import relief_blocks
 from ._material_relief import Packets, blur, expand, padded, smoothstep
 from .mountain_relief import LIMIT_M, SPACING_KM, BeltFields, Exchange, reduce_cube
 from .noise_kernels import fbm_on_points
@@ -86,6 +87,7 @@ def _pattern(
     radius: float,
     wave: float,
     *,
+    workers: int,
     strike: np.ndarray | None = None,
     surface: np.ndarray | None = None,
 ) -> np.ndarray:
@@ -107,13 +109,15 @@ def _pattern(
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
     packets = Packets.build(points, normal, frequency)
     output = np.empty(len(ids), np.float32)
-    for start in range(0, len(ids), 150000):
-        block = slice(start, start + 150000)
+
+    def evaluate(block: slice) -> None:
         field = packets.evaluate(cube_grid.pixel_directions(ids[block], size))
         angle = np.abs(np.angle(field)) / np.pi
         rounded = np.sqrt((1 + 2 * np.sqrt(0.1)) * angle**2 + 0.1) - np.sqrt(0.1)
         radial = np.arctan(24 * np.abs(field)) * (2 / np.pi)
         output[block] = 0.5 + radial * (rounded - 0.5)
+
+    relief_blocks(len(ids), workers, evaluate)
     return output
 
 
@@ -126,6 +130,7 @@ def _requests(
     distance: np.ndarray,
     trend: np.ndarray,
     rms: np.ndarray,
+    workers: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     size = height.shape[1]
     average, capacity, focus = _context(height, area, fields)
@@ -138,18 +143,20 @@ def _requests(
     relief = height.ravel()[ids] - expand(expand(average)).ravel()[ids]
     residual = height.ravel()[ids] - trend.ravel()[ids]
     slope *= 3 * (1 - smoothstep(rms.ravel()[ids] / LIMIT_M))
-    phase = _pattern(ids, size, seed, radius, SPACING_KM / 2, strike=fields.strike)
+    phase = _pattern(ids, size, seed, radius, SPACING_KM / 2, strike=fields.strike, workers=workers)
     belts = slope * LIMIT_M * (2 * (phase - 0.4) + shoulders - 0.5)
     gain = slope * (0.5 + shoulders)
     contrast = gain * LIMIT_M * np.tanh((relief + 2 * residual) / LIMIT_M)
-    finer = _pattern(ids, size, seed, radius, SPACING_KM / 4, surface=trend)
+    finer = _pattern(ids, size, seed, radius, SPACING_KM / 4, surface=trend, workers=workers)
     return ids, belts + contrast, gain * LIMIT_M * (finer - 0.4) * 3, gain
 
 
-def _spur_relief(ids: np.ndarray, trend: np.ndarray, radius: float, seed: int) -> np.ndarray:
+def _spur_relief(
+    ids: np.ndarray, trend: np.ndarray, radius: float, seed: int, workers: int
+) -> np.ndarray:
     """Break up repeated downslope spurs with two octaves of spherical rock roughness."""
     size = trend.shape[1]
-    phase = _pattern(ids, size, seed, radius, SPACING_KM / 3, surface=trend)
+    phase = _pattern(ids, size, seed, radius, SPACING_KM / 3, surface=trend, workers=workers)
     frequency = min(radius / (SPACING_KM / 4), size / 2)
     for start in range(0, len(ids), 150000):
         block = slice(start, start + 150000)
@@ -168,6 +175,8 @@ def delineate(
     step: float,
     seed: int,
     strength: float,
+    *,
+    workers: int = 1,
 ) -> float:
     """Balance the belt-scale deficit separately from relief on dissected slopes."""
     height = (codes * step + offset).astype(np.float32)
@@ -178,7 +187,9 @@ def delineate(
     ground = np.maximum(height, 0)
     trend = blur(ground, sigma)
     rms = np.sqrt(blur((ground - trend) ** 2, sigma))
-    ids, broad, fine, gain = _requests(height, area, fields, seed, radius, distance, trend, rms)
+    ids, broad, fine, gain = _requests(
+        height, area, fields, seed, radius, distance, trend, rms, workers
+    )
     cells = max(1, round(radius * np.pi / (4 * SPACING_KM)))
     budget = Exchange.build(ids, area, cells)
     floor = -height.ravel()[ids] * 0.8
@@ -211,7 +222,7 @@ def delineate(
         return moved
     weights = support.ravel()[sites]
     del support
-    request = weights * LIMIT_M * _spur_relief(sites, trend, radius, seed)
+    request = weights * LIMIT_M * _spur_relief(sites, trend, radius, seed, workers)
     spurs = Exchange.build(sites, area, cells)
     present = codes.ravel()[sites].astype(float)
     lower = -0.8 * (present * step + offset)

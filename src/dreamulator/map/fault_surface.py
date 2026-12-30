@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import ndtr
 
+from ._material_blocks import relief_blocks
 from .plate_transport import _unit
 from .rift_sections import stretch_columns
 from .tectonic_contacts import ContactKind
@@ -70,14 +71,15 @@ def fault_bands(
     is a quick-mode prior, not a measured crustal age. A Gaussian of four standard
     deviations bounds the numerical support; no block or nearest-segment ownership cut.
     """
-    from .ridge_surface import _positions, _window
+    from .ridge_surface import _positions, _strip_pixels, _window
 
     if (sites is None) == (shape is None):
         raise ValueError("Expected either unit sample points or a global raster shape")
     tree = cKDTree(sites) if sites is not None else None
     count = len(sites) if sites is not None else int(np.prod(shape or ()))
     dtype = np.float64 if sites is not None else np.float32
-    thinning, shoulder, basin, shear, support = np.zeros((5, count), dtype=dtype)
+    thinning, shoulder, basin, shear = np.zeros((4, count), dtype=dtype)
+    support = np.zeros_like(thinning)
     radius = config.radius_km
     for section in _sections(contacts):
         first, last = section[0], section[-1]
@@ -124,6 +126,8 @@ def fault_bands(
         else:
             assert shape is not None
             index = _window(middle, cap, shape)
+            if len(shape) == 3:
+                index = _strip_pixels(index, shape[1], normal, -reach / radius, reach / radius)
             points = _positions(index, shape)
         along = radius * np.arctan2(points @ tangent, points @ middle)
         across = radius * np.arcsin(np.clip(points @ normal, -1, 1))
@@ -140,8 +144,7 @@ def fault_bands(
         else:
             basin[index] += depth * profile
             shear[index] += gain * profile
-    np.maximum(1, support, out=support)
-    thinning /= support
+    np.divide(thinning, support, out=thinning, where=support > 1)
     np.minimum(shoulder, 1, out=shoulder)
     shoulder *= 0.7 * config.divergent_depth_m
     np.maximum(basin, -config.transform_leaky_basin_depth_m, out=basin)
@@ -163,7 +166,7 @@ class FaultInputs:
         return cls(fields["rift_scale_m"], noise, native)
 
     def apply(
-        self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields
+        self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields, *, workers: int = 1
     ) -> dict[str, int]:
         """Replace only the native fault response, retaining platform and slope constraints."""
         from .display_raster import _encode_dem
@@ -174,9 +177,9 @@ class FaultInputs:
         linear = fields.c1.linear
         offset = fields.elevation_min_m
         step = (fields.elevation_max_m - offset) / 65535
-        changed = 0
-        for start in range(0, len(active), 65536):
-            pixel = active[start : start + 65536]
+
+        def evaluate(block: slice) -> int:
+            pixel = active[block]
             faces, bary = linear.locate(_positions(pixel, codes.shape))
             nodes = linear.faces[faces]
             land = surface.state.owner[nodes] > 0
@@ -189,7 +192,9 @@ class FaultInputs:
             original = codes.flat[pixel]
             result = _encode_dem(original * step + offset + change, fields)
             codes.flat[pixel] = result
-            changed += int(np.count_nonzero(result != original))
+            return int(np.count_nonzero(result != original))
+
+        changed = sum(relief_blocks(len(active), workers, evaluate, size=65536))
         return {
             "pixels": changed,
             "rift_pixels": int(np.count_nonzero(bands.thinning)),

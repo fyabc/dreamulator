@@ -209,6 +209,21 @@ def test_source_order_and_radial_subdivision_do_not_change_the_solved_budget():
         np.testing.assert_array_equal(result.continental, original.max(axis=1) >= level)
 
 
+def test_sparse_envelope_keeps_face_order_and_preserves_read_only_scores():
+    mesh = octants().refine(0.7)
+    scores = np.column_stack((np.zeros(len(mesh.vertices)), mesh.vertices - 0.75))
+    scores.flags.writeable = False
+    envelope = mesh.envelope(scores)
+    assert len(envelope.mesh.vertices) > len(mesh.vertices)
+    assert np.all(np.diff(envelope.parent_face) >= 0)
+    unchanged = np.flatnonzero(np.bincount(envelope.parent_face) == 1)
+    assert len(unchanged)
+    np.testing.assert_array_equal(
+        envelope.mesh.triangles[np.isin(envelope.parent_face, unchanged)], mesh.triangles[unchanged]
+    )
+    np.testing.assert_array_equal(envelope.scores[: len(scores)], scores.max(axis=1))
+
+
 def test_envelope_validates_sources_and_keeps_first_of_identical_fields():
     mesh = octants()
     single = mesh.vertices[:, 0]

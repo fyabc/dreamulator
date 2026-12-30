@@ -9,6 +9,7 @@ from scipy.spatial import cKDTree
 
 from . import cube_grid, cube_hydrology, prog_erosion
 from ._kernel_runtime import njit
+from ._material_blocks import relief_blocks
 from ._material_routing import disperse_outflow, incision_graph, spread_deposit, transport
 from ._surface_process_kernels import _spl
 from .display_raster import _encode_dem
@@ -25,14 +26,14 @@ if TYPE_CHECKING:
 
 
 def _regional_mean(
-    points: np.ndarray, areas: np.ndarray, features: np.ndarray, radius_km: float
+    points: np.ndarray, areas: np.ndarray, features: np.ndarray, radius_km: float, workers: int = 1
 ) -> np.ndarray:
     """Area-weighted Gaussian over two solver spacings, including adjacent cube faces."""
     sigma = 2 * np.sqrt(areas.mean()) / radius_km
     tree = cKDTree(points)
     output = np.empty_like(features, dtype=float)
-    for start in range(0, len(points), 8192):
-        batch = slice(start, start + 8192)
+
+    def evaluate(batch: slice) -> None:
         weights = (
             cKDTree(points[batch])
             .sparse_distance_matrix(tree, 3 * sigma, output_type="coo_matrix")
@@ -40,6 +41,8 @@ def _regional_mean(
         )
         weights.data = np.exp(-0.5 * (weights.data / sigma) ** 2) * areas[weights.indices]
         output[batch] = (weights @ features) / weights.sum(axis=1).A
+
+    relief_blocks(len(points), workers, evaluate, size=8192)
     return output
 
 
@@ -62,6 +65,7 @@ def provinces(
     points: np.ndarray,
     areas: np.ndarray,
     radius_km: float,
+    workers: int = 1,
 ) -> tuple[np.ndarray, float, float] | None:
     """Approximate exposure of old belts from reworked fractions, not absolute crust ages."""
     positive = height[(height > 0) & (owner > 0)]
@@ -75,7 +79,9 @@ def provinces(
     fields = np.column_stack(
         [inheritance, reworked, core, height > 0, np.clip(height / typical, 0, 1)]
     )
-    support, overprint, stable, exposed, level = _regional_mean(points, areas, fields, radius_km).T
+    support, overprint, stable, exposed, level = _regional_mean(
+        points, areas, fields, radius_km, workers
+    ).T
     strength = support * (1 - 0.5 * stable) + overprint
     weight = exposed * level
     capacity = residual_crest_m(DECAY_MYR, crest)
@@ -197,14 +203,19 @@ def dissection(
 
 
 def regional_return(
-    cut: np.ndarray, areas: np.ndarray, points: np.ndarray, radius_km: float, land: np.ndarray
+    cut: np.ndarray,
+    areas: np.ndarray,
+    points: np.ndarray,
+    radius_km: float,
+    land: np.ndarray,
+    workers: int = 1,
 ) -> np.ndarray:
     cells = len(areas)
     size = cells // 5
     totals = (cut.reshape(6, cells, cells) * areas).reshape(6, size, 5, size, 5).sum(axis=(2, 4))
     broad_area, centres = cube_hydrology.geometry(size, radius_km)
     mean = (totals / broad_area).reshape(-1, 1)
-    smooth = _regional_mean(centres, np.tile(broad_area.ravel(), 6), mean, radius_km)
+    smooth = _regional_mean(centres, np.tile(broad_area.ravel(), 6), mean, radius_km, workers)
     return sample_fields(smooth, points[land], size).ravel()
 
 
@@ -231,6 +242,7 @@ def _land_delta(
     height: np.ndarray,
     fabric: np.ndarray,
     sediment: dict[str, float],
+    workers: int = 1,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the settled displacement and the channel surface used for rock exposure."""
     config = surface.config
@@ -249,6 +261,7 @@ def _land_delta(
         cube_grid.from_engine_xyz(mesh.cell_xyz),
         mesh.cells.column("area_km2"),
         radius,
+        workers,
     )
     if regional_fields is None or not land.any() or land.all():
         empty = np.zeros_like(base)
@@ -295,7 +308,7 @@ def _land_delta(
     )
 
     def displacement(layer: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        regional = regional_return(cut - layer, area, points, radius, land)
+        regional = regional_return(cut - layer, area, points, radius, land, workers)
         delta = np.asarray(seeds - cut + layer - base)
         rebound = regional * exposure * (_RHO_CRUST / _RHO_MANTLE)
         delta[land] += rebound
@@ -320,7 +333,12 @@ def _apply_delta(height: np.ndarray, delta: np.ndarray) -> None:
 
 
 def apply_landscape(
-    mesh: CubeWorkGrid, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields
+    mesh: CubeWorkGrid,
+    surface: RidgeSurface,
+    codes: np.ndarray,
+    fields: DisplayFields,
+    *,
+    workers: int = 1,
 ) -> dict[str, int | float]:
     """Derive the final shoreline from the encoded surface after sediment transfer."""
     from .material_coast import coastal_relief
@@ -341,18 +359,20 @@ def apply_landscape(
         "export_km3": 0.0,
         "compensation_km3": 0.0,
     }
-    delta, channel = _land_delta(mesh, surface, height, fabric, ledger)
+    delta, channel = _land_delta(mesh, surface, height, fabric, ledger, workers)
     exposure = height.copy()
     _apply_delta(exposure, channel)
     del channel
     for face, ground in enumerate(exposure):
         encoded = _encode_dem(ground + sea, fields)
         exposure[face] = np.minimum(height[face], encoded * step + (fields.elevation_min_m - sea))
-    relief = coastal_relief(height, exposure, fabric[:, 2:], mesh.face_size, surface.config)
+    relief = coastal_relief(
+        height, exposure, fabric[:, 2:], mesh.face_size, surface.config, workers=workers
+    )
     del exposure, ground
     _apply_delta(height, delta)
     del delta
-    ocean, count = seabed_delta(surface, mesh, height)
+    ocean, count = seabed_delta(surface, mesh, height, workers)
     height += ocean.reshape(height.shape)
     seabed_pixels = int(np.count_nonzero(ocean))
     del ocean

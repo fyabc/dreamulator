@@ -44,7 +44,7 @@ def smoothstep(values: np.ndarray) -> np.ndarray:
     return np.asarray(ramp**2 * (3 - 2 * ramp))
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _evaluate(
     query: np.ndarray,
     points: np.ndarray,

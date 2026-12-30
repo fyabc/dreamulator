@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from dreamulator.map import plate_generator
+from dreamulator.map import noise_kernels, plate_generator
 from dreamulator.map.cvt_mesh import (
     fibonacci_sphere,
     generate_cvt_mesh,
@@ -58,6 +58,22 @@ def test_seeded_perlin_noise_keeps_the_lattice_and_gradients():
         *xyz.T, 271, octaves=3, lacunarity=2.1, persistence=0.55, base_freq=1.125
     )
     np.testing.assert_array_equal(actual, expected)
+
+
+def test_compiled_perlin_matches_batched_numpy_on_strided_points(monkeypatch):
+    points = np.random.default_rng(38).normal(size=(32769, 3))
+    points[:2] = [[-(2**32) - 0.25, 256, 3], [0, -1, 2**33 + 0.125]]
+    args = (*points[::-1].T, 2**32 + 17, 4, 2.1, 0.55, 1.125)
+    compiled = fbm_on_points(*args)
+    for name in ("_fbm", "_perlin3", "_grad", "_fade", "_lerp"):
+        monkeypatch.setattr(noise_kernels, name, getattr(noise_kernels, name).py_func)
+    monkeypatch.setattr(noise_kernels, "_BATCH_SIZE", 32768)
+    np.testing.assert_array_equal(fbm_on_points(*args), compiled)
+
+
+def test_perlin_requires_matching_coordinates():
+    with pytest.raises(ValueError, match="matching vectors"):
+        fbm_on_points(np.zeros(2), np.zeros(1), np.zeros(2), 12, 3)
 
 
 # ---------------------------------------------------------------------------

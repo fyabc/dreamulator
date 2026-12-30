@@ -390,16 +390,21 @@ def materialize_truth(
     mountain_stats = None
     if fold_fields is None:
         fold_fields = {}
+    relief_workers = min(attempt, 4)
     if ridge_surface is not None:
         _stage("contacts")
         if cube_size:
             fields.c1.linear.index_triangles()
         if ridge_surface.config.ocean_age_depth_enabled:
-            contact_stats = ridge_surface.apply(mesh, full, fields)
+            contact_stats = ridge_surface.apply(mesh, full, fields, workers=relief_workers)
         if ridge_surface.seafloor.faults is not None:
-            fault_stats = ridge_surface.seafloor.faults.apply(ridge_surface, full, fields)
+            fault_stats = ridge_surface.seafloor.faults.apply(
+                ridge_surface, full, fields, workers=relief_workers
+            )
         if ridge_surface.seafloor.subduction is not None:
-            subduction_stats = ridge_surface.seafloor.subduction.apply(ridge_surface, full, fields)
+            subduction_stats = ridge_surface.seafloor.subduction.apply(
+                ridge_surface, full, fields, workers=relief_workers
+            )
         if ridge_surface.seafloor.mountains is not None:
             from .mountain_raster import apply_mountains
 
@@ -420,16 +425,20 @@ def materialize_truth(
         step = (fields.elevation_max_m - fields.elevation_min_m) / 65535
         if folds is not None and len(folds) and cube_size % 4 == 0 and strength > 0:
             _stage("ranges")
-            belts = mountain_relief.structure(mesh, ridge_surface, folds, cube_size // 4)
-            moved = mountain_relief.organize(full, belts, radius_km, offset, step, strength)
+            belts = mountain_relief.structure(
+                mesh, ridge_surface, folds, cube_size // 4, workers=relief_workers
+            )
+            moved = mountain_relief.organize(
+                full, belts, radius_km, offset, step, strength, workers=relief_workers
+            )
         _stage("landscape")
-        landscape = apply_landscape(mesh, ridge_surface, full, fields)
+        landscape = apply_landscape(mesh, ridge_surface, full, fields, workers=relief_workers)
         if belts is not None:
             _stage("range_detail")
             before = full.copy()
             landscape["range_exchange_km3"] = moved
             landscape["ridge_exchange_km3"] = mountain_detail.delineate(
-                full, belts, radius_km, offset, step, seed, strength
+                full, belts, radius_km, offset, step, seed, strength, workers=relief_workers
             )
             landscape["tributary_exchange_km3"] = material_drainage.reconnect(
                 full, before, radius_km, offset, step

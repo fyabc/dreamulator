@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from . import cube_grid, cube_hydrology, material_landscape, mountain_raster
+from ._material_blocks import relief_blocks
 from ._material_relief import blur, expand, smoothstep
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
 
@@ -35,8 +36,26 @@ class Exchange:
 
     @classmethod
     def build(cls, ids: np.ndarray, area: np.ndarray, cells: int) -> Exchange:
+        slots = np.empty((4, len(ids)), np.int32)
+        parts = np.empty((4, len(ids)), np.float32)
+        weights = np.empty(len(ids), dtype=area.dtype)
+        for start in range(0, len(ids), 250000):
+            block = slice(start, start + 250000)
+            cls._fill(ids[block], area, cells, slots[:, block], parts[:, block], weights[block])
+        return cls(slots, parts, weights, 6 * cells**2)
+
+    @staticmethod
+    def _fill(
+        ids: np.ndarray,
+        area: np.ndarray,
+        cells: int,
+        slots: np.ndarray,
+        parts: np.ndarray,
+        weights: np.ndarray,
+    ) -> None:
         size = len(area)
         faces, local = np.divmod(ids, size**2)
+        weights[:] = area.ravel()[local]
         rows, cols = np.divmod(local, size)
         horizontal = (cols + 0.5) * (cells / size) - 0.5
         vertical = (rows + 0.5) * (cells / size) - 0.5
@@ -44,8 +63,6 @@ class Exchange:
         top = np.floor(vertical).astype(np.int32)
         horizontal -= left
         vertical -= top
-        slots = np.empty((4, len(ids)), np.int32)
-        parts = np.empty((4, len(ids)), np.float32)
         for index, (across, down) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
             rows = top + down
             cols = left + across
@@ -53,12 +70,13 @@ class Exchange:
             border = np.flatnonzero((rows < 0) | (rows >= cells) | (cols < 0) | (cols >= cells))
             for face in range(6):
                 subset = border[faces[border] == face]
+                if not len(subset):
+                    continue
                 side, col, row = cube_grid.unfolded_pixels(face, cells, cols[subset], rows[subset])
                 slots[index, subset] = (side * cells + row) * cells + col
             parts[index] = (horizontal if across else 1 - horizontal) * (
                 vertical if down else 1 - vertical
             )
-        return cls(slots, parts, area.ravel()[local], 6 * cells**2)
 
     def balance(self, request: np.ndarray) -> np.ndarray:
         volume = self.area * request
@@ -138,7 +156,7 @@ class BeltFields:
 
 
 def structure(
-    mesh: CubeWorkGrid, surface: RidgeSurface, folds_xyz: np.ndarray, size: int
+    mesh: CubeWorkGrid, surface: RidgeSurface, folds_xyz: np.ndarray, size: int, *, workers: int = 1
 ) -> BeltFields:
     """Combine undirected fold segments and inherited axes in the local tangent plane."""
     radius = surface.config.radius_km
@@ -172,10 +190,12 @@ def structure(
     sigma = SPACING_KM / 2 / np.sqrt(area.mean())
     _smooth_tensor(prior, size, sigma)
     strike = np.empty((len(centres), 3), np.float32)
-    for start in range(0, len(centres), 100000):
-        block = slice(start, start + 100000)
+
+    def orient(block: slice) -> None:
         axes, confidence = _axis(centres[block].astype(np.float32), prior[block], relative=False)
         strike[block] = axes * confidence[:, None]
+
+    relief_blocks(len(centres), workers, orient)
     return BeltFields(
         blur(pressure.reshape(shape), sigma),
         blur(density.reshape(shape), sigma),
@@ -186,7 +206,7 @@ def structure(
 
 
 def _proposal(
-    height: np.ndarray, area: np.ndarray, fields: BeltFields, radius: float
+    height: np.ndarray, area: np.ndarray, fields: BeltFields, radius: float, workers: int
 ) -> np.ndarray:
     size = fields.density.shape[1]
     coarse, points = cube_hydrology.geometry(size, radius)
@@ -201,8 +221,9 @@ def _proposal(
     regional = blur(density, 2 * sigma)
     spread = np.sqrt(np.maximum(0, blur(density**2, 2 * sigma) - regional**2))
     sites = np.flatnonzero(blur(mass, sigma) > 0)
-    for start in range(0, len(sites), 100000):
-        ids = sites[start : start + 100000]
+
+    def propose(block: slice) -> None:
+        ids = sites[block]
         positions = points[ids]
         strike, coherence = _axis(positions, prior[ids], relative=True)
         along = _aligned(guide, positions, strike, radius, 2 * SPACING_KM)
@@ -214,6 +235,8 @@ def _proposal(
             2 * along - guide.ravel()[ids] - across + np.sqrt(LIMIT_M * support) * concentration
         )
         signal.ravel()[ids] = np.sqrt(coherence) * request
+
+    relief_blocks(len(sites), workers, propose)
     return signal
 
 
@@ -224,16 +247,20 @@ def organize(
     offset: float,
     step: float,
     strength: float,
+    *,
+    workers: int = 1,
 ) -> float:
     """Exchange positive relief before incision. Neither water nor the sea datum can move."""
     height = codes * step + offset
     area = cube_hydrology.face_areas_km2(codes.shape[1], radius)
     if not (height > 0).any():
         return 0.0
-    request = _proposal(height, area, fields, radius)
+    request = _proposal(height, area, fields, radius, workers)
     ids = np.flatnonzero(height > 0)
     original = height.ravel()[ids]
+    del height
     signal = expand(expand(request)).ravel()[ids] * smoothstep(original / LIMIT_M)
     permitted = np.clip(signal * strength, -original / 2, (65535 - codes.ravel()[ids]) * step)
+    del request, signal, original
     budget = Exchange.build(ids, area, max(1, round(radius * np.pi / (8 * SPACING_KM))))
     return budget.apply(codes, ids, budget.balance(permitted), step)

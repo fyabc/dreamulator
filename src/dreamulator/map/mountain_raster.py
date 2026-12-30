@@ -16,7 +16,7 @@ from .fold_fronts import fold_exchange, rank_exchange, shortening_fronts
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
 from .orogen_surface import MountainSources, section_load
 from .plate_transport import _unit
-from .ridge_surface import _positions, _window
+from .ridge_surface import _positions, _strip_pixels, _window
 
 if TYPE_CHECKING:
     from .display_raster import DisplayFields
@@ -47,6 +47,10 @@ def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -
             centre = sources.centre[row] * np.cos(phase) + sources.normal[row] * np.sin(phase)
             cap = min(np.pi, np.hypot(reach, (right - left) / 2) / radius)
             candidates = _window(centre, cap, shape)
+            if len(shape) == 3:
+                candidates = _strip_pixels(
+                    candidates, shape[1], sources.normal[row], left / radius, right / radius
+                )
             slots, height, across = section_load(
                 sources, row, _positions(candidates, shape), radius, strip=(left, right)
             )
@@ -56,10 +60,27 @@ def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -
             directions.append(np.where(across < 0, -1, 1).astype(np.int8))
     if not pixels:
         return Receipts(np.empty(0, int), np.empty(0, int), np.empty(0), np.empty(0))
-    return Receipts(*(np.concatenate(parts) for parts in (pixels, owners, loads, directions)))
+    columns = []
+    for parts in (pixels, owners, loads, directions):
+        columns.append(np.concatenate(parts))
+        parts.clear()
+    return Receipts(*columns)
 
 
-def _material_limit(surface: RidgeSurface, points: np.ndarray, pitch: float) -> np.ndarray:
+def _pixel_index(ids: np.ndarray, count: int) -> tuple[np.ndarray, np.ndarray]:
+    """Match sorted unique IDs and their inverse without sorting dense overlap lists."""
+    if count > 2 * len(ids):
+        return np.unique(ids, return_inverse=True)
+    lookup = np.zeros(count, dtype=np.int32 if count <= np.iinfo(np.int32).max else np.intp)
+    lookup[ids] = 1
+    pixels = np.flatnonzero(lookup)
+    lookup[pixels] = np.arange(len(pixels), dtype=lookup.dtype)
+    return pixels, lookup[ids]
+
+
+def _material_limit(
+    surface: RidgeSurface, points: np.ndarray, pitch: float, workers: int = 1
+) -> np.ndarray:
     """Limit recoverable load by the flank slope times distance to the continuous crust edge."""
     atlas = surface.state.atlas
     radius = surface.config.radius_km
@@ -71,7 +92,9 @@ def _material_limit(surface: RidgeSurface, points: np.ndarray, pitch: float) -> 
     slope = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG))
     reach = float(sources.cap_m.max()) / slope
     land = atlas.sources_at(points) > 0
-    distance = cKDTree(coast).query(points[land], distance_upper_bound=reach / radius)[0]
+    distance = cKDTree(coast).query(
+        points[land], distance_upper_bound=reach / radius, workers=max(1, workers)
+    )[0]
     limit = np.zeros(len(points))
     limit[land] = distance * radius * slope
     return limit
@@ -264,22 +287,27 @@ def apply_mountains(
     receipts = _receipts(sources, radius, codes.shape)
     if not len(receipts.pixel):
         return {"pixels": 0, "sections": len(sources.first), "fold_fronts": 0}
-    pixel, index = np.unique(receipts.pixel, return_inverse=True)
+    pixel, index = _pixel_index(receipts.pixel, codes.size)
+    rows, load, side = receipts.section, receipts.height_m, receipts.side
+    del receipts
     points = _positions(pixel, codes.shape)
     if codes.ndim == 3:
         size = codes.shape[1]
         area = face_areas_km2(size, radius).ravel()[pixel % (size * size)]
     else:
         area = pitch**2 * np.sqrt(np.maximum(0, 1 - points[:, 1] ** 2))
-    limit = _material_limit(surface, points, pitch)
-    rows = receipts.section
+    limit = _material_limit(surface, points, pitch, workers)
     ocean = ~sources.collision[rows]
     valid = limit[index] > 0
     if ocean.any():
-        slots, inverse = np.unique(index[ocean], return_inverse=True)
+        slots, inverse = _pixel_index(index[ocean], len(pixel))
         owner = surface.state.atlas.plates_at(points[slots])
         valid[ocean] &= owner[inverse] == sources.upper[rows[ocean]]
-    load = np.where(valid, receipts.height_m, 0)
+        del slots, inverse, owner
+    load[~valid] = 0
+    collision_receivers = np.count_nonzero(np.bincount(index[valid & ~ocean]))
+    upper_receivers = np.count_nonzero(np.bincount(index[valid & ocean]))
+    del valid, ocean
     gross = np.bincount(index, weights=load, minlength=len(pixel))
     cap = np.bincount(index, weights=load * sources.cap_m[rows], minlength=len(pixel))
     cap = np.divide(cap, gross, out=np.ones_like(cap), where=gross > 0)
@@ -287,6 +315,7 @@ def apply_mountains(
     scale = np.divide(target, gross, out=np.zeros_like(target), where=gross > 0)
     load *= scale[index]
     room = np.clip(1 - target / cap, 0, 1)
+    del scale, cap
     keys = np.column_stack((sources.lower, sources.upper, sources.collision))
     pairs, group = np.unique(keys, axis=0, return_inverse=True)
     segments = []
@@ -302,7 +331,7 @@ def apply_mountains(
                 continue
             code = labels[indices[0]]
             selected = eligible[indices]
-            slots, local = np.unique(index[selected], return_inverse=True)
+            slots, local = _pixel_index(index[selected], len(pixel))
             change, lines = _folds(
                 surface,
                 sources,
@@ -311,7 +340,7 @@ def apply_mountains(
                 points[slots],
                 area[slots],
                 load[selected],
-                receipts.side[selected],
+                side[selected],
                 pitch,
                 room[slots],
                 workers,
@@ -349,7 +378,7 @@ def apply_mountains(
         "pixels": changed,
         "sections": len(sources.first),
         "fold_fronts": fronts,
-        "collision_receivers": int(len(np.unique(index[valid & ~ocean]))),
-        "upper_receivers": int(len(np.unique(index[valid & ocean]))),
+        "collision_receivers": int(collision_receivers),
+        "upper_receivers": int(upper_receivers),
         "fold_residual_km3": residual,
     }

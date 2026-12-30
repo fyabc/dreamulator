@@ -12,6 +12,7 @@ from scipy.ndimage import map_coordinates
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
+from ._material_blocks import relief_blocks
 from .circle_contact import sample_circle
 from .cube_grid import (
     cap_candidates,
@@ -144,6 +145,29 @@ def _positions(pixel: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     first, east, scale, north = _grid_axes(shape[0], shape[1])
     parallel = scale[row]
     return np.column_stack((parallel * first[column], north[row], parallel * east[column]))
+
+
+def _strip_pixels(
+    pixels: np.ndarray, size: int, normal: np.ndarray, lower: float, upper: float
+) -> np.ndarray:
+    """Cull runs of a cube window outside a signed angular strip, retaining pixel order.
+
+    On a fixed equiangular row the spherical distance per column is at most pi/(2*size).
+    The dot product with the normal changes by at most that distance times its norm.
+    Runs that straddle rows or faces are kept for the exact profile test.
+    """
+    width = 16
+    stop = len(pixels) // width * width
+    if not stop:
+        return pixels
+    runs = pixels[:stop].reshape(-1, width)
+    middle = runs[:, width // 2]
+    projected = pixel_directions(middle, size) @ from_engine_xyz(normal)
+    margin = width // 2 * (np.pi / (2 * size)) * np.linalg.norm(normal)
+    low, high = np.sin(np.clip([lower, upper], -np.pi / 2, np.pi / 2))
+    keep = (projected >= low - margin) & (projected <= high + margin)
+    keep |= runs[:, 0] // size != runs[:, -1] // size
+    return np.concatenate((runs[keep].ravel(), pixels[stop:]))
 
 
 def _exchange(
@@ -448,7 +472,9 @@ class RidgeSurface:
                 )
         return clock, chain, pairs
 
-    def apply(self, mesh: SurfaceGrid, codes: np.ndarray, fields: DisplayFields) -> dict[str, int]:
+    def apply(
+        self, mesh: SurfaceGrid, codes: np.ndarray, fields: DisplayFields, *, workers: int = 1
+    ) -> dict[str, int]:
         config = self.config
         shape = (fields.config.height, fields.config.width) if codes.ndim == 3 else codes.shape
         age, chain, pairs = self._arrival(shape)
@@ -492,14 +518,17 @@ class RidgeSurface:
         if codes.ndim == 3:
             projected = np.empty(codes.shape, dtype=float)
             groups = np.empty(codes.shape, dtype=chain.dtype)
-            for start in range(0, codes.size, 65536):
-                pixel = np.arange(start, min(start + 65536, codes.size))
+
+            def project(block: slice) -> None:
+                pixel = np.arange(block.start, block.stop)
                 points = _positions(pixel, codes.shape)
                 lon, lat = xyz_to_lonlat(*points.T)
-                projected.flat[pixel] = _bilinear(change, np.asarray(lon), np.asarray(lat))
+                projected.ravel()[block] = _bilinear(change, np.asarray(lon), np.asarray(lat))
                 rows = ((90 - np.asarray(lat)) * shape[0] / 180).astype(int).clip(0, shape[0] - 1)
                 cols = ((np.asarray(lon) + 180) * shape[1] / 360).astype(int) % shape[1]
-                groups.flat[pixel] = chain[rows, cols]
+                groups.ravel()[block] = chain[rows, cols]
+
+            relief_blocks(codes.size, workers, project, size=65536)
             change, chain = projected, groups
         offset = fields.elevation_min_m
         step = (fields.elevation_max_m - offset) / 65535
@@ -507,10 +536,10 @@ class RidgeSurface:
         change += trough
         del trough
         sea = config.sea_level_offset_m
-        changed = 0
         affected = np.flatnonzero(abs(change) >= step / 2)
-        for start in range(0, len(affected), 65536):
-            pixel = affected[start : start + 65536]
+
+        def evaluate(block: slice) -> int:
+            pixel = affected[block]
             local, bary = locator.locate(_positions(pixel, codes.shape))
             nodes = faces[local]
             delta = change.flat[pixel]
@@ -523,7 +552,9 @@ class RidgeSurface:
             take = valid[local] & safe & (before <= sea) & (proposal * step + offset <= sea)
             take &= proposal != original
             codes.flat[pixel[take]] = proposal[take]
-            changed += int(take.sum())
+            return int(take.sum())
+
+        changed = sum(relief_blocks(len(affected), workers, evaluate, size=65536))
         return {
             "pixels": changed,
             "arrival_pixels": int((chain >= 0).sum()),

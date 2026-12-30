@@ -8,6 +8,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import cube_grid, island_catalog
+from ._material_blocks import relief_blocks
 from ._material_relief import Packets, blur, expand, smoothstep
 from .material_landscape import sample_fields
 from .noise_kernels import noise_on_points
@@ -46,7 +47,7 @@ def abyssal_cones(
 
 
 def seabed_delta(
-    surface: RidgeSurface, mesh: CubeWorkGrid, height: np.ndarray
+    surface: RidgeSurface, mesh: CubeWorkGrid, height: np.ndarray, workers: int = 1
 ) -> tuple[np.ndarray, int]:
     """Fit residual hill relief to available depth, with correlation across plate motion."""
     config = surface.config
@@ -57,7 +58,7 @@ def seabed_delta(
     if not config.ocean_age_depth_enabled or pole_scale <= 0:
         return np.zeros(height.size, dtype=np.float32), 0
     change, count = abyssal_cones(height, surface.contacts.centres, radius, seed)
-    add_spreading_relief(change, height, poles, mesh.face_size, radius, seed)
+    add_spreading_relief(change, height, poles, mesh.face_size, radius, seed, workers=workers)
     return change, count
 
 
@@ -101,6 +102,8 @@ def add_spreading_relief(
     face_size: int,
     radius: float,
     seed: int,
+    *,
+    workers: int = 1,
 ) -> None:
     """A single paired displacement per fault avoids periodic ridges in quiet basins."""
     minimum = island_catalog._SEAMOUNT_MIN_FLOOR_DEPTH_M
@@ -111,8 +114,9 @@ def add_spreading_relief(
     packets = _faults(poles, face_size, frequency, seed)
     cover = _exposure(height, frequency, relief)
     change *= np.sqrt(cover)
-    for start in range(0, len(deep), 150000):
-        pixel = deep[start : start + 150000]
+
+    def evaluate(block: slice) -> None:
+        pixel = deep[block]
         points = cube_grid.pixel_directions(pixel, height.shape[1])
         first, east, north = (points * (radius / (2 * scale))).T
         warp = noise_on_points(first, east, north, seed + 17)
@@ -120,7 +124,8 @@ def add_spreading_relief(
         roughness = noise_on_points(2 * first, 2 * east, 2 * north, seed + 41)
         field = displacement / np.sqrt(2) + (warp + roughness) * (abs(displacement) + 0.25)
         change[pixel] += relief * (field.astype(np.float32) * cover[pixel])
-    del cover, deep, packets
+
+    relief_blocks(len(deep), workers, evaluate)
     for ground, layer in zip(height, change.reshape(height.shape), strict=True):
         layer *= smoothstep(-ground / minimum - 1).astype(np.float32)
         np.clip(layer, -minimum, np.maximum(0, -ground - minimum), out=layer)

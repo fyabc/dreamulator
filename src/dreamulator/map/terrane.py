@@ -66,6 +66,14 @@ def _edges(triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return edges, inverse.reshape(-1, 3)
 
 
+def _sides(delta: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return face signs and a mask of faces requiring a contour cut."""
+    first, second, third = delta[triangles].T
+    below = (first < 0) | (second < 0) | (third < 0)
+    above = (first > 0) | (second > 0) | (third > 0)
+    return above.astype(np.int8) - below, above & below
+
+
 @dataclass(frozen=True)
 class MaterialMesh:
     """A triangular cover with one kinematic owner per face, not one crust type per plate."""
@@ -141,13 +149,21 @@ class MaterialMesh:
         weights = np.ones(len(self.vertices))
         best = scores[:, 0]
         for index in range(1, scores.shape[1]):
-            delta = scores[:, index] - best
+            delta = scores[: len(best), index] - best
             mesh, faces, signed, edges, coefficients = mesh._divide(delta)
-            owner = np.where(signed.max(axis=1) > 0, index, owner[faces])
+            owner = np.where(signed > 0, index, owner[faces])
             parent = parent[faces]
+            if not len(edges):
+                best = np.maximum(best, scores[: len(best), index])
+                continue
             added = np.einsum("ij,ijk->ik", coefficients, scores[edges])
             weights = np.r_[weights, np.sum(coefficients * weights[edges], axis=1)]
-            scores = np.vstack((scores, added))
+            if len(weights) > len(scores):
+                capacity = max(len(weights), 2 * len(scores))
+                expanded = np.empty((capacity, scores.shape[1]))
+                expanded[: len(best)] = scores[: len(best)]
+                scores = expanded
+            scores[len(best) : len(weights)] = added
             best = np.r_[np.maximum(best, scores[: len(best), index]), added[:, index]]
         return MaterialEnvelope(mesh, best / weights, weights, parent, owner)
 
@@ -194,9 +210,12 @@ class MaterialMesh:
         self, delta: np.ndarray
     ) -> tuple[MaterialMesh, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         delta[abs(delta) <= 16 * np.finfo(float).eps * abs(delta).max()] = 0
-        corners = delta[self.triangles]
-        mixed = (corners.min(axis=1) < 0) & (corners.max(axis=1) > 0)
-        edges, inverse = _edges(self.triangles[mixed])
+        signed, mixed = _sides(delta, self.triangles)
+        if not mixed.any():
+            empty = np.empty((0, 2), dtype=np.intp)
+            return self, np.arange(len(signed)), signed, empty, empty.astype(float)
+        crossing_faces = self.triangles[mixed]
+        edges, inverse = _edges(crossing_faces)
         lower, upper = delta[edges].T
         split = ((lower < 0) & (upper > 0)) | ((lower > 0) & (upper < 0))
         first, last = self.vertices[edges[split]].transpose(1, 0, 2)
@@ -206,12 +225,18 @@ class MaterialMesh:
         cuts = np.full(len(edges), -1, dtype=np.int64)
         cuts[split] = len(self.vertices) + np.arange(len(crossing))
         vertices = np.vstack((self.vertices, crossing))
-        by_face = np.full(self.triangles.shape, -1, dtype=np.intp)
-        by_face[mixed] = cuts[inverse]
-        triangles, parent = _split(vertices, self.triangles, by_face)
-        signed = np.r_[delta, np.zeros(len(crossing))][triangles]
-        if np.any((signed.min(axis=1) < 0) & (signed.max(axis=1) > 0)):
+        children, local_parent = _split(vertices, crossing_faces, cuts[inverse])
+        child_signs, unresolved = _sides(np.r_[delta, np.zeros(len(crossing))], children)
+        if unresolved.any():
             raise ArithmeticError("A material triangle straddles an unresolved contour")
+        counts = np.ones(len(signed), dtype=np.intp)
+        counts[mixed] = np.bincount(local_parent)
+        parent = np.repeat(np.arange(len(signed)), counts)
+        changed = mixed[parent]
+        triangles = self.triangles[parent]
+        triangles[changed] = children
+        signed = signed[parent]
+        signed[changed] = child_signs
         material = MaterialMesh(vertices, triangles, self.plate[parent])
         return material, parent, signed, edges[split], coefficients
 
@@ -220,7 +245,7 @@ class MaterialMesh:
         if not np.isfinite(level):
             raise ValueError("Expected a finite contour level")
         material, parent, signed, _, _ = self._divide(self._scores(values) - level)
-        land = signed.min(axis=1) >= 0
+        land = signed >= 0
         partition = material.partition()
         neighbours = partition.neighbours
         same = land[neighbours[:, 0]] == land[neighbours[:, 1]]

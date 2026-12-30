@@ -27,7 +27,27 @@ from dreamulator.map.cube_grid import (
 from dreamulator.map.cube_refinement import adoption_tiles
 from dreamulator.map.native_adoption import corner_field
 from dreamulator.map.pipeline_types import lonlat_to_xyz
-from dreamulator.map.ridge_surface import _positions
+from dreamulator.map.ridge_surface import _positions, _strip_pixels, _window
+
+
+@pytest.mark.parametrize("size", [7, 127, 256])
+def test_cube_strip_keeps_the_exact_profile_in_window_order(size: int) -> None:
+    shape = (6, size, size)
+    generator = np.random.default_rng(42)
+    for center in ([1, 1, 1], [-1, 0, 0], [0, 1, 0], [0, -1, 1]):
+        axis = np.asarray(center) / np.linalg.norm(center)
+        normal = np.cross(axis, generator.normal(size=3))
+        normal /= np.linalg.norm(normal)
+        pixels = _window(axis, 0.56, shape)
+        for lower, upper in ((-0.15, 0.03), (0.2, 0.24), (-2.0, -0.4)):
+            retained = _strip_pixels(pixels, size, normal, lower, upper)
+            across = np.arcsin(np.clip(_positions(pixels, shape) @ normal, -1, 1))
+            inside = (across >= lower) & (across < upper)
+            np.testing.assert_array_equal(
+                retained[np.isin(retained, pixels[inside])], pixels[inside]
+            )
+            if size >= 127:
+                assert len(retained) < len(pixels)
 
 
 def test_rectangular_axes_match_direct_spherical_positions():

@@ -16,7 +16,12 @@ from dreamulator.map.fault_surface import fault_bands, shear_response
 from dreamulator.map.fold_fronts import fold_exchange, joined_ends, shortening_fronts
 from dreamulator.map.geography import GeographyFeature, GeographySpec
 from dreamulator.map.layout import PlanetLayout
-from dreamulator.map.mountain_raster import _front_endpoints, _receipts, _separated_points
+from dreamulator.map.mountain_raster import (
+    _front_endpoints,
+    _pixel_index,
+    _receipts,
+    _separated_points,
+)
 from dreamulator.map.orogen_surface import mountain_sources
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import uses_material_plates
@@ -408,6 +413,15 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
     config.num_nodes = config.truth_min_nodes - 1
     monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
     assert engine.outputs_exist()
+
+
+@pytest.mark.parametrize("count", [12, 4096])
+def test_mountain_overlap_index_keeps_sorted_pixels_and_repeated_owners(count: int) -> None:
+    ids = np.array([11, 3, 7, 4, 1, 11, 4, 0, 7, 11], dtype=np.int64)
+    pixels, inverse = _pixel_index(ids, count)
+    expected, owners = np.unique(ids, return_inverse=True)
+    np.testing.assert_array_equal(pixels, expected)
+    np.testing.assert_array_equal(inverse, owners)
 
 
 def test_mountain_sections_stop_at_kind_changes_and_wrap_longitude():

@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import ndtr
 
+from ._material_blocks import relief_blocks
 from .grid_columns import cell_column
 from .island_catalog import (
     _ARC_EXTRUSIVE_SHARE,
@@ -243,7 +244,7 @@ class SubductionInputs:
     hotspot_m: np.ndarray | None = None
 
     def apply(
-        self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields
+        self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields, *, workers: int = 1
     ) -> dict[str, int]:
         from .display_raster import _encode_dem
         from .ridge_surface import _positions, _window
@@ -271,9 +272,9 @@ class SubductionInputs:
         linear = fields.c1.linear
         offset = fields.elevation_min_m
         step = (fields.elevation_max_m - offset) / 65535
-        changed = 0
-        for start in range(0, len(active), 65536):
-            pixel = active[start : start + 65536]
+
+        def evaluate(block: slice) -> int:
+            pixel = active[block]
             faces, bary = linear.locate(_positions(pixel, codes.shape))
             nodes = linear.faces[faces]
             change = surface.seafloor.response(
@@ -282,7 +283,9 @@ class SubductionInputs:
             original = codes.flat[pixel]
             result = _encode_dem(original * step + offset + change + height[pixel], fields)
             codes.flat[pixel] = result
-            changed += int(np.count_nonzero(result != original))
+            return int(np.count_nonzero(result != original))
+
+        changed = sum(relief_blocks(len(active), workers, evaluate, size=65536))
         if self.hotspot_m is not None and surface.catalog is not None:
             from .volcanic_complexes import apply_complexes
 

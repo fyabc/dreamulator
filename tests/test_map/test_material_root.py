@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from dreamulator.map import (
+    _material_blocks,
     _material_relief,
     cube_grid,
     cube_hydrology,
@@ -82,6 +83,30 @@ def test_overlapping_mountain_budgets_conserve_mass_across_faces():
         assert np.max(np.abs(approved) - np.abs(signal)) < 1e-5
         assert abs(approved @ budget.area) < 1e-10 * (np.abs(approved) @ budget.area)
     assert not budget.balance(np.abs(request)).any()
+
+
+def test_regional_mean_matches_serial_across_sparse_batches():
+    area, points = cube_hydrology.geometry(40, 6371)
+    areas = np.tile(area.ravel(), 6)
+    features = np.column_stack((points, points[:, 0] ** 2))
+    serial = material_landscape._regional_mean(points, areas, features, 6371)
+    parallel = material_landscape._regional_mean(points, areas, features, 6371, workers=3)
+    np.testing.assert_array_equal(parallel, serial)
+
+
+def test_relief_blocks_keep_index_order_and_propagate_failures():
+    def bounds(block):
+        return block.start, block.stop
+
+    for workers in (1, 4):
+        assert _material_blocks.relief_blocks(0, workers, bounds) == []
+        assert _material_blocks.relief_blocks(7, workers, bounds, size=3) == [
+            (0, 3),
+            (3, 6),
+            (6, 7),
+        ]
+        with pytest.raises(ZeroDivisionError):
+            _material_blocks.relief_blocks(7, workers, lambda block: 1 / (3 - block.start), size=3)
 
 
 def test_encoded_spill_matches_continuous_flood_across_faces():
@@ -177,7 +202,8 @@ def test_exposed_spurs_respect_drains_flat_ground_and_sea(monkeypatch):
     np.testing.assert_array_equal(codes[4, 24:40, 24:40], original[4, 24:40, 24:40])
     np.testing.assert_array_equal(codes > 1000, original > 1000)
     repeated = original.copy()
-    mountain_detail.delineate(repeated, fields, 320, -1000, 1.0, 13, 1)
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 1024)
+    mountain_detail.delineate(repeated, fields, 320, -1000, 1.0, 13, 1, workers=3)
     np.testing.assert_array_equal(codes, repeated)
 
 
@@ -203,13 +229,17 @@ def test_hotspot_bases_are_directed_toward_their_own_neighbours():
     assert not isolated[2].any() and not isolated[3].any()
 
 
-def test_spreading_relief_does_not_create_islands_or_disturb_the_shelf():
+def test_spreading_relief_does_not_create_islands_or_disturb_the_shelf(monkeypatch):
     height = np.full((6, 24, 24), -4500.0)
     height[:2] = -120
     height[2] = 90
     delta = np.zeros(height.size, np.float32)
     poles = np.tile([0.0, 0.0, 1.0], (6 * 4**2, 1))
     material_seabed.add_spreading_relief(delta, height, poles, 4, 6371, 7)
+    parallel = np.zeros_like(delta)
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 257)
+    material_seabed.add_spreading_relief(parallel, height, poles, 4, 6371, 7, workers=3)
+    np.testing.assert_array_equal(parallel, delta)
     result = height + delta.reshape(height.shape)
     np.testing.assert_array_equal(result[:3], height[:3])
     assert np.std(result[3:]) > 0 and np.max(result[3:]) < 0
@@ -349,7 +379,7 @@ def test_shallow_deposit_crosses_cube_seams_without_leaking_or_exceeding_capacit
     np.testing.assert_array_equal(deposit[origin], 10)
 
 
-def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water():
+def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water(monkeypatch):
     size = 100
     settings = replace(config(), shelf_break_depth_m=60)
     area = cube_hydrology.face_areas_km2(size, settings.radius_km)
@@ -363,8 +393,9 @@ def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water():
     assert np.any(relief.flat[across]) and np.any(relief[0])
     assert not np.any(relief[initial <= -60])
     assert abs((relief * area).sum()) < 1e-10 * (abs(relief) * area).sum()
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 151)
     np.testing.assert_array_equal(
-        relief, material_coast.coastal_relief(initial, initial, axes, 5, settings)
+        relief, material_coast.coastal_relief(initial, initial, axes, 5, settings, workers=3)
     )
     other = replace(settings, seed=settings.seed + 1)
     assert not np.array_equal(

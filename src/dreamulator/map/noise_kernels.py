@@ -7,17 +7,19 @@ Replaces the per-cell scalar ``opensimplex.noise3`` calls (~44 µs each,
 — swapping the backend changes terrain detail on rebuild (documented,
 same treatment as the crc32 determinism fix).
 
-Perlin evaluates bounded batches using NumPy in both CPython and Pyodide.
+Perlin shares the same arithmetic between compiled points and NumPy batches.
 Permutation tables derive from explicit seeds and are cached per seed.
 """
 
 from __future__ import annotations
 
-from typing import cast
+import sys
 
 import numpy as np
 
 from ._kernel_runtime import njit, prange
+
+_BATCH_SIZE = 32768 if sys.platform == "emscripten" else 1
 
 # 12 gradient directions (cube edges) — classic Perlin 3D.
 _GRADS = np.array(
@@ -55,23 +57,29 @@ def _get_perm(seed: int) -> np.ndarray:
     return table
 
 
+@njit(cache=True)
 def _fade(t: np.ndarray) -> np.ndarray:
-    return cast("np.ndarray", t * t * t * (t * (t * 6.0 - 15.0) + 10.0))
+    value: np.ndarray = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    return value
 
 
+@njit(cache=True)
 def _lerp(a: np.ndarray, b: np.ndarray, t: np.ndarray) -> np.ndarray:
-    return cast("np.ndarray", a + t * (b - a))
+    value: np.ndarray = a + t * (b - a)
+    return value
 
 
+@njit(cache=True)
 def _grad(
     gradients: np.ndarray, indices: np.ndarray, x: np.ndarray, y: np.ndarray, z: np.ndarray
 ) -> np.ndarray:
-    return cast(
-        "np.ndarray",
-        gradients[indices, 0] * x + gradients[indices, 1] * y + gradients[indices, 2] * z,
+    value: np.ndarray = (
+        gradients[indices, 0] * x + gradients[indices, 1] * y + gradients[indices, 2] * z
     )
+    return value
 
 
+@njit(cache=True)
 def _perlin3(
     x: np.ndarray, y: np.ndarray, z: np.ndarray, perm: np.ndarray, gradients: np.ndarray
 ) -> np.ndarray:
@@ -80,9 +88,9 @@ def _perlin3(
     fy = np.floor(y)
     fz = np.floor(z)
     # Reduce lattice coordinates before converting to the platform index size.
-    xi = (fx.astype(np.int64) & 255).astype(np.intp, copy=False)
-    yi = (fy.astype(np.int64) & 255).astype(np.intp, copy=False)
-    zi = (fz.astype(np.int64) & 255).astype(np.intp, copy=False)
+    xi = np.intp(np.int64(fx) & 255)
+    yi = np.intp(np.int64(fy) & 255)
+    zi = np.intp(np.int64(fz) & 255)
     xf = x - fx
     yf = y - fy
     zf = z - fz
@@ -126,22 +134,37 @@ def fbm_on_points(
     # Combine the final permutation lookup and the gradient lookup for this seed.
     gradients = _GRADS[perm & 11]
     x, y, z = (np.asarray(values, dtype=np.float64) for values in (x, y, z))
+    if x.ndim != 1 or x.shape != y.shape or x.shape != z.shape:
+        raise ValueError("Expected matching vectors of point coordinates")
+    return _fbm(x, y, z, perm, gradients, octaves, lacunarity, persistence, base_freq)
+
+
+@njit(cache=True, nogil=True, error_model="numpy")
+def _fbm(
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    perm: np.ndarray,
+    gradients: np.ndarray,
+    octaves: int,
+    lacunarity: float,
+    persistence: float,
+    base_freq: float,
+) -> np.ndarray:
+    """Fuse octaves per point under LLVM; bound vector temporaries without a JIT."""
     out = np.empty(len(x), dtype=np.float64)
-    # Bound temporary arrays when evaluating higher resolution terrain.
-    batch = 32768
-    for start in range(0, len(x), batch):
-        rows = slice(start, start + batch)
-        result = out[rows]
-        result.fill(0)
+    for start in range(0, len(x), _BATCH_SIZE):
+        rows = start if _BATCH_SIZE == 1 else slice(start, start + _BATCH_SIZE)
+        out[rows] = 0.0
         amplitude, frequency, norm = 1.0, base_freq, 0.0
         for _ in range(octaves):
-            result += amplitude * _perlin3(
+            out[rows] += amplitude * _perlin3(
                 x[rows] * frequency, y[rows] * frequency, z[rows] * frequency, perm, gradients
             )
             norm += amplitude
             amplitude *= persistence
             frequency *= lacunarity
-        result /= norm
+        out[rows] /= norm
     return out
 
 

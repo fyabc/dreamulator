@@ -7,7 +7,7 @@ from numba import njit
 from scipy.sparse import csr_matrix
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _find(
     points: np.ndarray,
     size: int,

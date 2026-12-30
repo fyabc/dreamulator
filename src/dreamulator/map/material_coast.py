@@ -8,6 +8,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import cube_grid, cube_hydrology
+from ._material_blocks import relief_blocks
 from .material_landscape import _regional_mean, sample_fields
 from .noise_kernels import fbm_on_points
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def _rock_amplitude(
-    initial: np.ndarray, area: np.ndarray, radius_km: float, depth_m: float
+    initial: np.ndarray, area: np.ndarray, radius_km: float, depth_m: float, workers: int = 1
 ) -> np.ndarray:
     """Estimate coastal variability from land-only moments, capped by the orogenic slope."""
     size = len(area) // 10
@@ -41,7 +42,7 @@ def _rock_amplitude(
     moments = np.column_stack([ocean, dry, mean, restrict(rock)])
     del rock
     wet, mass, first, second = _regional_mean(
-        centres, np.tile(coarse_area.ravel(), 6), moments, radius_km
+        centres, np.tile(coarse_area.ravel(), 6), moments, radius_km, workers
     ).T
     mass = np.maximum(mass, 1e-12)
     deviation = np.sqrt(np.maximum(0, second / mass - (first / mass) ** 2))
@@ -94,6 +95,8 @@ def coastal_relief(
     fabric: np.ndarray,
     work_size: int,
     config: TerrainPipelineConfig,
+    *,
+    workers: int = 1,
 ) -> np.ndarray:
     """Balance exposed and nearshore contributions separately, sharing the same phase."""
     radius = config.radius_km
@@ -103,20 +106,21 @@ def coastal_relief(
     if depth <= 0 or not np.any(level > 0) or not np.any(initial <= 0):
         return field
     area = cube_hydrology.face_areas_km2(size, radius)
-    envelope = _rock_amplitude(initial, area, radius, depth)
+    envelope = _rock_amplitude(initial, area, radius, depth, workers)
     if not envelope.any():
         return field
     coast = _shelf_weight(level, radius, depth)
     active = np.flatnonzero(coast > 0)
     amplitude = np.zeros_like(initial)
     addition = np.zeros_like(initial)
-    for start in range(0, len(active), 150000):
-        pixel = active[start : start + 150000]
+
+    def evaluate(block: slice) -> None:
+        pixel = active[block]
         points = cube_grid.pixel_directions(pixel, size)
         strength = sample_fields(envelope[:, None], points, size // 10).ravel()
         used = strength > 0
         if not used.any():
-            continue
+            return
         pixel, points, strength = pixel[used], points[used], strength[used]
         axes = sample_fields(fabric, points, work_size)
         exposed = np.tanh(np.maximum(level.flat[pixel], 0) / depth)
@@ -124,8 +128,9 @@ def coastal_relief(
         rock = strength**2 / (strength**2 + depth**2)
         addition.flat[pixel] = strength * (1 - exposed) * rock * coast.flat[pixel]
         field.flat[pixel] = _signal(points, axes, radius, config.seed)
-    del active, coast
-    weights = amplitude * area
+
+    relief_blocks(len(active), workers, evaluate)
+    weights = np.multiply(amplitude, area, out=coast)
     mass = weights.sum()
     if not mass:
         return np.zeros_like(initial)
@@ -138,7 +143,6 @@ def coastal_relief(
     np.multiply(addition, area, out=weights)
     mass = weights.sum()
     offset = (field * weights).sum() / mass if mass else 0.0
-    del weights
     for face, layer in enumerate(field):
         layer[:] = layer * (amplitude[face] / rms) + (layer - offset) * (addition[face] / rms)
     return field
