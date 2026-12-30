@@ -38,6 +38,7 @@ import { useDeveloperMode } from '../../stores/devModeStore'
 import { useExperimentalStore } from '../../stores/experimentalStore'
 import { climateWindowLabel } from './climateTime'
 import { isSeasonalClimateLayer, seasonalClimateGroup } from '../../viewers/map/seasonalClimate'
+import { mapTopic } from './mapTopics'
 import { activeMainLayerId, withClimateVariable } from './layerStateInit'
 
 type LayerOpacities = Record<ColorMode, number>
@@ -74,7 +75,7 @@ interface MapLayerPanelProps<Id extends string = ColorMode> {
 }
 
 /** A group with its member layers, split by interaction style. */
-export type PanelLayer<Id extends string> = Omit<LayerHelpEntry, 'id' | 'detail'> & { id: Id; toggleOnly?: boolean }
+export type PanelLayer<Id extends string> = Omit<LayerHelpEntry, 'id' | 'detail'> & { id: Id; toggleOnly?: boolean; aliases?: string[] }
 
 /** True when the layer kind participates in a single-slot (radio) UI. */
 function isRadioKind(l: Pick<LayerHelpEntry, 'kind'>): boolean {
@@ -135,7 +136,23 @@ function HelpIcon() {
 
 export default function MapLayerPanel(props: MapLayerPanelProps) {
   const { epsPreview, windSpeedMonthlyOnly, windParticles } = props
-  const catalog = useMemo(() => LAYER_HELP.filter(layer => !isSeasonalClimateLayer(layer.id) && (epsPreview || !layer.epsOnly)).map(layer => {
+  const layer = activeMainLayerId(props.state)
+  const catalog = useMemo(() => LAYER_HELP.filter(entry => {
+    if (epsPreview) return !isSeasonalClimateLayer(entry.id)
+    if (entry.epsOnly) return false
+    if (!props.available?.has(entry.id)) return !isSeasonalClimateLayer(entry.id)
+    const topic = mapTopic(entry.id, props.available, !!props.isEarth)
+    if (!topic) return true
+    // Use the actual selected field as the row, so the radio slot and inspector
+    // remain in sync when another topic or an independent overlay is selected.
+    return entry.id === (topic.options.find(id => id === layer) ?? topic.options[0])
+  }).map(entry => {
+    const topic = !epsPreview && props.available && mapTopic(entry.id, props.available, !!props.isEarth)
+    if (topic) return {
+      ...entry, label: `map:topic.${topic.name}`,
+      aliases: topic.options.flatMap(id => [id, `help:layer.${id}.label`]),
+    }
+    const layer = entry
     if (layer.id === 'koppen' && epsPreview) return {
       ...layer, desc: props.epsKoppenAvailable ? 'playground:epsPreview.world.koppenHelp' : 'playground:epsPreview.world.firstKoppen',
     }
@@ -158,12 +175,11 @@ export default function MapLayerPanel(props: MapLayerPanelProps) {
       monthlyOnly: windSpeedMonthlyOnly,
     }
     return layer
-  }), [epsPreview, windSpeedMonthlyOnly, windParticles, props.epsKoppenAvailable])
+  }), [epsPreview, windSpeedMonthlyOnly, windParticles, props.epsKoppenAvailable, props.available, props.isEarth, layer])
   const unavailable = useMemo(() => epsPreview ? new Set<ColorMode>(
     (['koppen', ...Object.keys(epsLayerFields)] as ColorMode[]).filter(layer => !props.available?.has(layer)),
   ) : undefined, [epsPreview, props.available])
-  const layer = activeMainLayerId(props.state)
-  const group = isSeasonalClimateLayer(layer) ? seasonalClimateGroup(layer) : null
+  const group = epsPreview && isSeasonalClimateLayer(layer) ? seasonalClimateGroup(layer) : null
   if (!group || !isSeasonalClimateLayer(layer)) return <MapLayerTree {...props} catalog={catalog} unavailable={unavailable} />
   const state = withClimateVariable(props.state, group)
   const onChange = (next: LayerState) => props.onChange(next.layers[group] > 0
@@ -208,6 +224,7 @@ export function MapLayerTree<Id extends string>({ state, onChange, available, te
 
   /** Small month badge for monthly-capable layers (dimmed with the row). */
   const monthBadge = (l: PanelLayer<Id>, dimmed: boolean) => {
+    if (dimmed && !temperaturePeriodLabel) return null
     const label = (l.id === 'temperature' || l.id === 'windSpeed' || l.id === 'precipitation' ||
       (l.id === 'slp' && state.layers[l.id] > 0)) && temperaturePeriodLabel
       ? temperaturePeriodLabel : l.monthlyCapable && monthlyValues[l.id as ColorMode]?.length ? monthName : null

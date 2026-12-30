@@ -15,6 +15,8 @@ export interface TerrainPicture {
 
 /** Resolve the selected layer source into what the 2D and 3D renderers draw. */
 export function terrainPicture(vs: PlanetViewState, baseImage: THREE.Texture | null): TerrainPicture {
+  const cube = vs.cubeTerrain?.cube
+  if (cube) return { baseImage: null, readout: null, terrainRange: { minM: cube.minM, maxM: cube.maxM } }
   if (vs.activeMainLayer === 'satellite') {
     const truth = truthRasterMeta(vs.meta)
     const terrainRange = truth ? { minM: truth.minM, maxM: truth.maxM } : null
@@ -67,7 +69,7 @@ export function layerSourcePlan(input: LayerSourceInput): LayerSourcePlan | null
   const { layer } = input
   if (!layer) return null
   if (layer === 'satellite') return { kind: 'satellite', value: 'composer', ids: ['composer'] }
-  if (layer === 'terrain') return { kind: 'terrain', value: input.baseSource, ids: [...input.baseOptions] }
+  if (layer === 'terrain' || (layer === 'landsea' && input.baseOptions.includes('preview'))) return { kind: 'terrain', value: input.baseSource, ids: [...input.baseOptions] }
   if (layer === 'landsea') {
     const bakeSources = input.baseOptions.filter(id => id === 'raster' || id === 'mesh')
     const selectable = input.baseSource === 'raster' || input.baseSource === 'mesh'

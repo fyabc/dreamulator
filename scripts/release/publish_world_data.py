@@ -403,6 +403,7 @@ def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, .
     from featured_windows import DIRECTORY, city_pins, package_assets
 
     from dreamulator.map.manager import MapManager
+    from dreamulator.map.published_terrain import overview_revision
 
     extra: dict[str, set[str]] = {}
     for item in selected:
@@ -419,7 +420,11 @@ def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, .
             if pins and _stale_city_siting(scope):
                 raise ValueError(f"Settlements do not use the pinned city hydrology: {scope}")
             prefix = scope.relative_to(worlds_dir).as_posix() + "/maps/"
-            if not pins and not any(path.startswith(prefix) for path in extra):
+            if (
+                not pins
+                and not any(path.startswith(prefix) for path in extra)
+                and not any(overview_revision(path) for path in (scope / "maps").glob("*"))
+            ):
                 continue
             manager = MapManager(world, branch)
             for planet in manager.list_planets_with_maps():
@@ -427,7 +432,7 @@ def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, .
                 prefix = directory.relative_to(worlds_dir).as_posix()
                 added = extra.pop(prefix, set())
                 required = pins.pop(planet, {})
-                if not (required or added):
+                if not (required or added or overview_revision(directory)):
                     continue
                 size = 0
                 for key, payload in package_assets(manager, directory, required, added):

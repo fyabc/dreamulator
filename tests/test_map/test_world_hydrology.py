@@ -435,6 +435,48 @@ def cube_store(planet: Path) -> TerrainPyramid:
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
 
 
+def test_global_water_without_windows(
+    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    import shutil
+    from pathlib import Path
+
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.published_terrain import overview_revision
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts/release"))
+    featured = importlib.import_module("featured_windows")
+    export = importlib.import_module("export_static")
+    parent = cube_store.revision
+    assert overview_revision(cube_store.planet) == parent
+    local, remote = tmp_path / "local", tmp_path / "remote"
+    key = f"overview/{parent}.msgpack"
+    manager = MapManager(tmp_path)
+    meta: dict[str, object] = {}
+    assert not export._export_region_assets(
+        manager, "test", local, release=False, pins={}, meta=meta
+    )
+    assert meta["water_overview"] == parent
+    restored = tmp_path / "restored"
+    planet = restored / "maps/test"
+    shutil.copytree(cube_store.planet, planet, ignore=shutil.ignore_patterns("refinement"))
+    for name, body in featured.package_assets(manager, cube_store.planet, {}, set()):
+        target = planet / featured.DIRECTORY / name
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_bytes(body)
+    meta.clear()
+    assert not export._export_region_assets(
+        MapManager(restored), "test", remote, release=True, pins={}, meta=meta
+    )
+    assert meta["water_overview"] == parent
+    assert (local / key).read_bytes() == (remote / key).read_bytes()
+    assert not (remote / "windows/index.json").exists()
+    (planet / featured.DIRECTORY / key).write_bytes(b"bad")
+    with pytest.raises(ValueError, match="Corrupt featured product"):
+        featured.read_bundle(planet, {})
+
+
 def test_featured_cube_release(
     cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1362,6 +1404,27 @@ def test_joint_web_rectangle_reuses_seam_and_rejects_stale_root(
     assert over.reason == "size" and over.scale and 0 < over.scale < 1
     reduced = large.model_copy(update={"span_km": 100 * over.scale, "span_km_y": 50 * over.scale})
     assert plan_joint(planet, reduced, 1)[0].reason is None
+
+
+def test_lake_links_stay_in_one_basin_and_only_join_live_outlets() -> None:
+    from dreamulator.map.cube_grid import pixel_stencils
+    from dreamulator.map.region_rivers import _lake_links
+
+    size = 8
+    bodies = np.zeros(6 * size**2, dtype=np.int32)
+    # The nearest shortcut leads through a different lake. Another lake is closed.
+    bodies[[18, 26, 34, 35, 36, 28, 20]] = -1
+    bodies[19] = -2
+    bodies[37] = -3
+    across = int(pixel_stencils(np.array([7]), size)[0, 1, 2])
+    bodies[[7, across]] = -4
+    links, widths = _lake_links(bodies, size, np.array([18, 19, 37, 7]), np.array([20, across]))
+    assert np.all(bodies[links[:, 0]] == bodies[links[:, 1]])
+    routes = dict(links.tolist())
+    assert routes == {18: 26, 26: 35, 35: 28, 28: 20, 7: across}
+    assert widths[links[:, 0] == 7].item() == 1
+    assert widths[links[:, 0] == 18].item() == 3
+    assert not _lake_links(bodies, size, np.array([37]), np.array([20]))[0].size
 
 
 def test_visible_spill_joins_only_an_adjacent_remaining_cell_of_its_own_lake() -> None:

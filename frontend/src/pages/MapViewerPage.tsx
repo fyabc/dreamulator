@@ -30,6 +30,7 @@ import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { useGlobalWater } from '../viewers/map/globalWater'
 import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
@@ -55,7 +56,6 @@ import { bodySwitchQuery } from '../viewers/map/bodySwitch'
 import { terrainPicture } from '../viewers/map/layerSource'
 import { computeRegionWindowForZoom } from '../viewers/map/crossScaleZoom'
 import { useCrossScaleZoomStore } from '../stores/crossScaleZoomSettings'
-import { isMonthlyLayer } from '../components/map/climateTime'
 import { usePlanetViewState } from '../viewers/map/usePlanetViewState'
 import { useMapTemperatureTrial } from '../viewers/map/useTemperatureTrialPreview'
 import { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
@@ -75,7 +75,8 @@ export default function MapViewerPage() {
   const trial = useMapTemperatureTrial()
   const { epsDemo } = trial
   const preference = useInspectorPreference()
-  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trial.ebm, preference.preference === 'pinned')
+  const [displayZoom, setDisplayZoom] = useState(1)
+  const vs = usePlanetViewState(worldName, routePlanetId, 'map', trial.ebm, preference.preference === 'pinned', displayZoom >= 2.5)
   const {
     selectedBranch,
     cleanMode, setCleanMode,
@@ -114,7 +115,10 @@ export default function MapViewerPage() {
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
     Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
-    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet))
+    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet),
+    Boolean(!trial.ebm && meta?.water_overview && meta.radius_km))
+  const waterScene = useGlobalWater(worldName, selectedPlanet, selectedBranch,
+    display.available.has('rivers') ? meta : null, display.state.layers)
   const network = useNetwork(worldName, selectedBranch, settlementDoc?.planet.id === selectedPlanet
     ? settlementDoc?.grid?.network_key : null, display.state.layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
@@ -138,7 +142,8 @@ export default function MapViewerPage() {
     ? Object.keys(settlementDoc.summary.by_function).filter((fn) => settlementFunctions.includes(fn as SettlementFunction))
     : undefined
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
-  const elevationReady = Boolean(elevation && elevationDims.w > 0)
+  const cube = vs.cubeTerrain.cube
+  const elevationReady = Boolean(cube || (elevation && elevationDims.w > 0))
   const desktopLayout = useIsDesktop()
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
@@ -207,8 +212,6 @@ export default function MapViewerPage() {
     trial.openClimateLab()
   }
 
-  // Effective zoom (reported by MapViewer for status bar display)
-  const [displayZoom, setDisplayZoom] = useState(1)
 
   // View state for minimap (reported by MapViewer)
   const [viewState, setViewState] = useState<{
@@ -235,8 +238,7 @@ export default function MapViewerPage() {
     backSearch.set('tab', 'climate')
     if (selectedPlanet) backSearch.set('planet', selectedPlanet)
   }
-  const inspectionLayer = vs.activeColorMode
-  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const showTimeControl = !!vs.timeLayer
   const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
     selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm), preference,
   )
@@ -252,7 +254,7 @@ export default function MapViewerPage() {
       sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
       <MapTimeControl mesh={cvtMesh}
-        layer={inspectionLayer}
+        layer={vs.timeLayer} monthlyOnly={vs.monthlyOnly}
         monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
@@ -336,7 +338,7 @@ export default function MapViewerPage() {
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
         timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
           : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
-            monthlyMode={monthlyMode} onMonthlyModeChange={handleMonthlyModeChange} />}
+            view={vs} earth={worldName === 'earth'} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}
@@ -418,7 +420,7 @@ export default function MapViewerPage() {
                     elevation={elevation}
                     terrainSource={terrainSource}
                     baseImage={baseImage}
-                    readout={readout}
+                    readout={readout} cube={cube}
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
@@ -455,7 +457,7 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     axialTiltDeg={axialTiltDeg} showGraticule={!cleanMode}
-                    network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
+                    waterScene={waterScene} network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}
@@ -546,7 +548,7 @@ export default function MapViewerPage() {
                     elevation={elevation}
                     terrainSource={terrainSource}
                     baseImage={baseImage}
-                    readout={readout}
+                    readout={readout} cube={cube}
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
                     cvtMesh={cvtMesh}
@@ -583,7 +585,7 @@ export default function MapViewerPage() {
                     particleMode={renderParticles}
                     planetRadiusM={planetRadiusM}
                     axialTiltDeg={axialTiltDeg} showGraticule={!cleanMode}
-                    network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
+                    waterScene={waterScene} network={network} settlements={settlementDoc?.planet.id === selectedPlanet ? settlementDoc : null}
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}
@@ -619,7 +621,7 @@ export default function MapViewerPage() {
                   {/* Base-map water/land legend — bottom-left, only while the
                       terrain or landsea base map is the active main layer. */}
                   {!cleanMode && (
-                    <MapLegend visible={(epsDemo ? activeMainLayerId(display.state) : activeMainLayer) === 'landsea'} />
+                    <MapLegend cube={!!cube} water={waterScene.visible} visible={(epsDemo ? activeMainLayerId(display.state) : activeMainLayer) === 'landsea'} />
                   )}
                 </div>
                 {!cleanMode && (

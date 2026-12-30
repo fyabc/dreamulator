@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import type { ColorMode } from '../../viewers/map/types'
-import { isSeasonalClimateLayer, seasonalClimateGroup, seasonalLayerByGroup } from '../../viewers/map/seasonalClimate'
+import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
+import { mapTopic, switchField } from './mapTopics'
 import type { LayerState } from './MapLayerPanel'
-import { activeMainLayerId, withClimateVariable } from './layerStateInit'
+import { activeMainLayerId } from './layerStateInit'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import AtlasIcon from '../AtlasIcon'
 import TimeModeToggle from './TimeModeToggle'
 
 interface FieldOption<Id extends string> {
@@ -40,24 +42,41 @@ function NamingViewSelect() {
   return <MapFieldSelect value={view} options={options} onChange={setView} ariaLabel={t('settlement.view')} />
 }
 
-/** Use the full-orbit variable in place of the monthly display controls while it is active. */
-export function FormalMapViewControls({ state, onLayerChange, available, monthlyMode, onMonthlyModeChange }: {
+/** Formal maps and fast trials use the same field and period as their renderer. */
+export function FormalMapViewControls({ state, onLayerChange, available, view, earth }: {
   state: LayerState; onLayerChange: (state: LayerState) => void; available: ReadonlySet<ColorMode>
-  monthlyMode: boolean; onMonthlyModeChange: (value: boolean) => void
+  view: Pick<PlanetViewState, 'timeLayer' | 'monthlyData' | 'monthlyMode' | 'monthlyOnly' | 'monthlyMonth' |
+    'selectMonth' | 'handleMonthlyModeChange' | 'hillshade' | 'setHillshade'>
+  earth: boolean
 }) {
-  const { t } = useTranslation('help')
+  const { t } = useTranslation('map')
   const layer = activeMainLayerId(state)
-  if (layer === 'namingRegions') return <NamingViewSelect />
-  const group = seasonalClimateGroup(layer)
-  const time = <TimeModeToggle monthlyMode={monthlyMode} onChange={onMonthlyModeChange} />
-  if (!group) return time
-  const seasonal = seasonalLayerByGroup[group]
-  const wholeOrbit = isSeasonalClimateLayer(layer)
-  return <div className="inline-flex min-w-0 shrink-0 flex-wrap items-center gap-1.5">
-    <MapFieldSelect value={wholeOrbit ? layer : group}
-      options={[{ value: group, label: t(`layer.${group}.label`) },
-        { value: seasonal, label: t(`layer.${seasonal}.label`), disabled: !available.has(seasonal) }]}
-      onChange={field => onLayerChange(withClimateVariable(state, field))} />
-    {!wholeOrbit && time}
+  const topic = mapTopic(layer, available, earth)
+  const { timeLayer, monthlyData } = view
+  const options = topic?.options.map(value => ({
+    value, label: t(`topic.fields.${value}`), title: t(`help:layer.${value}.desc`),
+  }))
+  const pick = (field: ColorMode) => {
+    if (layer) onLayerChange(switchField(state, layer, field))
+  }
+  return <div className="map-topic-controls flex items-center gap-1.5 empty:hidden">
+    {layer === 'namingRegions' && <NamingViewSelect />}
+    {topic && options && layer && <>
+      <div className="atlas-segmented map-topic-buttons" role="group" aria-label={t(`topic.${topic.name}`)}>
+        {options.map(({ value, label, title }) => <button key={value} type="button" className="atlas-segment"
+          aria-pressed={value === layer} title={title} onClick={() => pick(value)}>{label}</button>)}
+      </div>
+      <div className="map-topic-select">
+        <MapFieldSelect value={layer} options={options} ariaLabel={t(`topic.${topic.name}`)} onChange={pick} />
+      </div>
+    </>}
+    {layer === 'terrain' && <button type="button" className="atlas-tool-button map-relief text-sm"
+      aria-label={t('topic.shading')} title={t('topic.shadingHint')} aria-pressed={view.hillshade}
+      onClick={() => view.setHillshade(!view.hillshade)}>
+      <AtlasIcon name="terrain" className="hidden size-4" /><span>{t('topic.shading')}</span>
+    </button>}
+    {timeLayer && monthlyData && <TimeModeToggle layer={timeLayer} data={monthlyData}
+      monthlyOnly={view.monthlyOnly} monthlyMode={view.monthlyMode} month={view.monthlyMonth}
+      onChange={view.handleMonthlyModeChange} onSelect={view.selectMonth} />}
   </div>
 }

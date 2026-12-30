@@ -316,6 +316,94 @@ body {
   .atlas-map-heading .map-title-select { --title-size: .875rem; }
 }
 .atlas-map-source { flex-shrink: 0; max-width: 100%; }
+.map-topic-controls .atlas-segment[aria-pressed="true"],
+.map-topic-controls .map-relief[aria-pressed="true"],
+.map-topic-controls .map-period select {
+  @apply bg-space-active font-semibold text-neon-cyan;
+}
+.map-topic-controls select { cursor: pointer; }
+.map-topic-controls select option { @apply bg-space-panel text-space-text; }
+.map-topic-controls button:hover { @apply text-neon-cyan; }
+.map-topic-select { display: none; }
+@container world (width < 1240px) {
+  .map-topic-buttons { display: none; }
+  .map-topic-select { display: block; }
+  .map-topic-controls .atlas-segment { padding-inline: .5rem; }
+  .atlas-map-toolbar:has(.map-topic-controls) .atlas-map-heading { max-width: 10rem; }
+  .atlas-map-toolbar:has(.map-topic-controls) [data-tutorial-anchor="region"] { width: 44px; padding: 0; }
+  .atlas-map-toolbar:has(.map-topic-controls) [data-tutorial-anchor="region"] > span { @apply sr-only; }
+  .atlas-map-toolbar:has(.map-topic-controls) .atlas-region-icon { display: block; }
+}
+@container world (width >= 640px) {
+  .map-period select[data-month-active="false"] { display: none; }
+  .map-period select { field-sizing: content; }
+}
+@container world (width < 1440px) {
+  .atlas-map-toolbar:lang(en):has([data-wind-only]) .map-topic-buttons { display: none; }
+  .atlas-map-toolbar:lang(en):has([data-wind-only]) .map-topic-select { display: block; }
+  .atlas-map-toolbar:lang(en):has([data-wind-only]) [data-tutorial-anchor="region"] { width: 44px; padding: 0; }
+  .atlas-map-toolbar:lang(en):has([data-wind-only]) [data-tutorial-anchor="region"] > span { @apply sr-only; }
+  .atlas-map-toolbar:lang(en):has([data-wind-only]) .atlas-region-icon { display: block; }
+}
+@container world (640px <= width < 1100px) {
+  .map-period[data-wind-only] button { display: none; }
+  .map-period[data-wind-only] select[data-month-active] { display: inline-flex; }
+  .atlas-map-view-controls:has([data-wind-only]) .atlas-dimension { display: none; }
+}
+@media (width >= 1024px) {
+  @container world (950px <= width < 1240px) {
+    .atlas-map-toolbar:has(.map-topic-controls) {
+      grid-template-columns: minmax(8rem, 1fr) auto auto;
+      gap: .375rem;
+      padding-inline: .5rem;
+    }
+    .atlas-map-toolbar:has(.map-topic-controls) .atlas-map-tools { grid-column: 3; }
+    .atlas-map-toolbar:has([data-wind-only]) { grid-template-columns: minmax(6rem,1fr) auto auto; }
+    .atlas-map-view-controls:has(.map-topic-controls) { grid-column: 2; grid-row: 1; gap: .375rem; }
+    .atlas-map-view-controls:has(.map-topic-controls) :is(.atlas-segment, select, [data-layer-source] button) {
+      font-size: .8125rem;
+      padding-inline: .45rem;
+    }
+    .atlas-map-view-controls:has([data-wind-only]) [data-layer-source] button {
+      font-size: .75rem;
+      padding-inline: .25rem;
+    }
+  }
+}
+@container world (width < 640px) {
+  .atlas-map-toolbar[data-mobile-tools]:has(.map-topic-controls:not(:empty)) {
+    grid-template-columns: auto minmax(0,1fr) auto auto;
+    grid-template-areas: "back source views views" "topic topic region lab";
+  }
+  .atlas-map-toolbar[data-mobile-tools]:has(.map-topic-controls:not(:empty)) .atlas-map-heading { grid-area: back; }
+  .atlas-map-toolbar[data-mobile-tools] .atlas-map-view-controls:has(.map-topic-controls:not(:empty)) { display: contents; }
+  .atlas-map-view-controls:has(.map-topic-controls:not(:empty)) nav { grid-area: views; justify-self: end; }
+  .atlas-map-view-controls:has(.map-topic-controls:not(:empty)) .atlas-map-region { grid-area: region; justify-self: end; }
+  .atlas-map-view-controls:has(.map-topic-controls:not(:empty)) > button { grid-area: lab; justify-self: end; }
+  .atlas-map-view-controls:has(.map-topic-controls:not(:empty)) .atlas-map-source { grid-area: source; }
+  .map-topic-controls:not(:empty) { grid-area: topic; gap: .25rem; }
+  .map-topic-controls :is(.atlas-segment, .map-relief, select) { min-height: 44px; padding-inline: .375rem; font-size: .75rem; }
+  .map-period button { display: none; }
+  .map-period { margin-left: auto; }
+  .map-period select { max-width: 7rem; }
+  .map-period[data-wind-only] { position: relative; }
+  .map-period[data-wind-only] > span {
+    position: absolute; top: 4px; left: .5rem; font-size: .625rem; pointer-events: none;
+  }
+  .map-period[data-wind-only] select { padding-top: .875rem; max-width: 5rem; }
+  .map-topic-controls > select, .map-topic-select select { max-width: 38cqw; }
+  .atlas-map-view-controls:has(.map-topic-controls) .atlas-segment { padding-inline: .25rem; }
+}
+@container world (width < 1100px) {
+  .map-topic-controls:has([data-wind-only]) .map-relief { width: 44px; padding: 0; }
+  .map-topic-controls:has([data-wind-only]) .map-relief svg { display: block; }
+  .map-topic-controls:has([data-wind-only]) .map-relief > span { display: none; }
+}
+@container world (width < 380px) {
+  .atlas-map-view-controls:has(.map-topic-controls) [data-layer-source] > * { padding-inline: .25rem; }
+  .map-topic-controls .map-period select { max-width: 26cqw; }
+  .map-topic-controls:has(.map-relief) .map-topic-select select { max-width: 25cqw; }
+}
 /* Pair each conditioning source with its output, keeping the base visible. */
 @media (max-width: 480px) {
   .atlas-map-view-controls:has([data-tutorial-anchor="repoOpen"]) .atlas-map-source {

@@ -10,6 +10,8 @@
  *
  * mapCenter.lon wraps modulo 360° so it never overflows.
  */
+import RiverOverlay from './RiverOverlay'
+import { lakeUniforms, type GlobalWater } from '../../viewers/map/globalWater'
 import NetworkOverlay, { type NetworkScene } from './NetworkOverlay'
 import MigrationOverlay from './MigrationOverlay'
 import { plateUniforms, type PlateOverlay } from '../../viewers/map/plateTrialDisplay'
@@ -101,6 +103,7 @@ interface MapViewerProps {
   baseImage?: THREE.Texture | null
   /** Raster behind the cursor readout: the elevation truth while it is the
    *  terrain source; null reads the exchange raster. */
+  cube?: import('../../viewers/map/cubeTerrain').CubeTerrain | null
   readout?: ElevationRaster | null
   /** Real-time GPU hillshade relief over the active map. */
   hillshade?: boolean
@@ -141,6 +144,7 @@ interface MapViewerProps {
   /** Fired when the user deliberately scrolls out past zoom=1. */
   onZoomOutPastMin?: () => void
   /** Derived settlements for the active world+branch (G4 phase 1A). */
+  waterScene?: GlobalWater
   network?: NetworkScene
   settlements?: SettlementDocument | null
   /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
@@ -201,6 +205,7 @@ export default function MapViewer({
   lowMemory = false,
   baseImage = null,
   readout = null,
+  cube = null,
   hillshade = false,
   viewResetRevision = 0,
   hoveredCell,
@@ -225,7 +230,7 @@ export default function MapViewer({
   axialTiltDeg, showGraticule = true,
   onZoomInPastMax,
   onZoomOutPastMin,
-  network,
+  network, waterScene,
   settlements = null,
   settlementMinTierRank = 1,
   settlementFunctions = null,
@@ -307,8 +312,8 @@ export default function MapViewer({
   const readoutData = readout?.data ?? elevation
   const readW = readout?.width ?? mapW
   const readH = readout?.height ?? mapH
-  const readMin = readout?.minM ?? elevMin
-  const readMax = readout?.maxM ?? elevMax
+  const readMin = cube?.minM ?? readout?.minM ?? elevMin
+  const readMax = cube?.maxM ?? readout?.maxM ?? elevMax
 
 
   // Cell-ID map and layer bakes.  On phones both are capped at 2048 px wide
@@ -399,6 +404,7 @@ export default function MapViewer({
     baseImage: trialTerrain ? null : baseImage,
     hillshade: trialTerrain ? false : hillshade,
     reliefRaster: trialTerrain ? null : readout,
+    cube: trialTerrain ? null : cube,
     ...(trialTerrain && {
       elevation: trialTerrain.elevation, width: GRID_W, height: GRID_H,
       terrainSource: 'raster', meshWidth: GRID_W, meshHeight: GRID_H,
@@ -421,8 +427,8 @@ export default function MapViewer({
 
   const useGPU = gpuMaterial !== null
   useEffect(() => {
-    if (gpuMaterial) Object.assign(gpuMaterial.uniforms, migrationUniforms(migration), plateUniforms(candidatePlates))
-  }, [gpuMaterial, migration, candidatePlates])
+    if (gpuMaterial) Object.assign(gpuMaterial.uniforms, migrationUniforms(migration), plateUniforms(candidatePlates), lakeUniforms(waterScene?.lake))
+  }, [gpuMaterial, migration, candidatePlates, waterScene?.lake])
 
   // --- WebGL init ---
   useEffect(() => {
@@ -551,7 +557,7 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (particleMode || platePoles || migration || network?.visible) {
+  if (particleMode || platePoles || migration || network?.visible || waterScene?.visible) {
     const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
@@ -687,17 +693,17 @@ export default function MapViewer({
         } else {
           setSettlementHover(null)
         }
-        if (!readoutData) return
+        if (!readoutData && !cube) return
 
         // Elevation lookup
         const ep = lonLatToArrayPixel(ll, readW, readH)
-        const elev = ep ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
+        const elev = cube ? cube.at(ll.lon, ll.lat) : ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
 
         // Cell lookup (KD-tree on desktop, cell-ID map on phones)
         const cellId = cellIdMap ? cellAtLonLat(ll.lon, ll.lat) : -1
         if (cellIdMap) onCellHover?.(cellId >= 0 ? cellId : null)
         // The truth picture is read per pixel; the cell mean stands in for the bakes.
-        const meshElev = !readout && terrainSource === 'mesh' && cellId >= 0 ? voronoiCells[cellId]?.elevation : undefined
+        const meshElev = !cube && !readout && terrainSource === 'mesh' && cellId >= 0 ? voronoiCells[cellId]?.elevation : undefined
         onCursorMove?.({
           lon: Math.round(ll.lon * 100) / 100,
           lat: Math.round(ll.lat * 100) / 100,
@@ -708,7 +714,7 @@ export default function MapViewer({
         })
       })
     },
-    [readoutData, readW, readH, readMin, readMax, readout, isDragging, zoom, mapCenter, vp,
+    [readoutData, readW, readH, readMin, readMax, cube, readout, isDragging, zoom, mapCenter, vp,
      onCursorMove, onCellHover, cellIdMap, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers],
   )
 
@@ -917,8 +923,8 @@ export default function MapViewer({
         if (cellId >= 0) onCellClick?.(cellId, ctrl)
         // A tap fires no mousemove, so update cursor/hover explicitly.
         const ep = lonLatToArrayPixel(ll, readW, readH)
-        const elev = ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
-        const meshElev = !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
+        const elev = cube ? cube.at(ll.lon, ll.lat) : ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
+        const meshElev = !cube && !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
         onCursorMove?.({
           lon: Math.round(ll.lon * 100) / 100,
           lat: Math.round(ll.lat * 100) / 100,
@@ -930,7 +936,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
+    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
@@ -1065,6 +1071,8 @@ export default function MapViewer({
           />
         )}
 
+        {waterScene?.visible && <RiverOverlay scene={waterScene} projectRef={mapPointProjectRef}
+          wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}
         {network?.visible && <NetworkOverlay scene={network} projectRef={mapPointProjectRef}
           wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}
         {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}

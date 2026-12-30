@@ -26,6 +26,8 @@
  */
 
 import { useMemo, useReducer, useEffect, useCallback, useRef } from 'react'
+import { cubeGLSL, cubeUniforms, type CubeLayer } from './cubeShader'
+import type { CubeTerrain } from './cubeTerrain'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
 import { LAKE_COLOR, FROZEN_LAKE_COLOR } from './terrainBuffers'
@@ -43,6 +45,7 @@ import type { NamingRegion, SitingWater } from '../../api/settlements'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { namingColors } from './namingRegions'
 import { bakeCellLayer } from './terrainBuffers'
+import { lakeGLSL, lakeUniforms } from './globalWater'
 import { plateGLSL, plateUniforms } from './plateTrialDisplay'
 import { migrationGLSL, migrationUniforms } from './migrationDisplay'
 import { seasonalClimateLayers } from './seasonalClimate'
@@ -63,6 +66,7 @@ void main() {
 const compositeFragmentShader = /* glsl */ `
 precision highp float;
 ${sitingGLSL}
+${cubeGLSL}
 uniform sampler2D u_base;       // pre-rendered terrain picture (display raster or truth)
 uniform float u_hasBase;        // 1 = use u_base as the terrain base
 uniform float u_baseOp;         // terrain opacity when u_base is active
@@ -122,7 +126,8 @@ vec4 sampleThematic(vec2 uv) {
 void main() {
   // Neutral dark background — visible when no thematic is active.
   vec3 color = vec3(0.12, 0.16, 0.22);
-  if (u_hasBase > 0.5) {
+  if (uCubeSize > 0.) color = cubeColor(vUv);
+  else if (u_hasBase > 0.5) {
     // The base picture (display raster or baked elevation truth) already
     // carries terrain colour and its coastline, so it replaces the terrain
     // thematic bake.  Other thematic modes (land/sea, Köppen, biome, monthly
@@ -177,6 +182,8 @@ precision highp float;
 uniform sampler2D u_colorMap;    // FBO-composited texture (overlays active)
 ${migrationGLSL}
 ${plateGLSL}
+${lakeGLSL}
+${cubeGLSL}
 uniform sampler2D u_directBase;  // baked base texture (no overlays)
 uniform float u_useComposite;
 uniform float u_sunLonRad;  // subsolar longitude (radians)
@@ -187,8 +194,10 @@ void main() {
   vec4 color = u_useComposite > 0.5
     ? texture2D(u_colorMap, vUv)
     : texture2D(u_directBase, vUv);
+  if (uCubeSize > 0.) color.rgb = cubeColor(vUv);
   if (uCandidateOpacity > 0.) color.rgb = candidateTint(vUv, color.rgb);
   if (uYear >= 0.) color.rgb = migrationTint(vUv, color.rgb);
+  if (uLakeOpacity > 0.) color.rgb = lakeTint(vUv, color.rgb);
   if (u_dayNight > 0.5) {
     // vUv -> geographic (PlaneGeometry + compositing target flipY=false):
     //   lon = vUv.x*360 - 180, lat = vUv.y*180 - 90
@@ -261,6 +270,7 @@ interface UseGPUTerrainOptions {
   /** Pre-rendered terrain picture: the L1 display colour (backend raster) or
    *  the baked elevation truth.  When present it is the base terrain texture;
    *  overlays still composite at the baked (4K) size. */
+  cube?: CubeTerrain | null
   baseImage?: THREE.Texture | null
   /** Real-time GPU hillshade relief over the active terrain/thematic map. */
   hillshade?: boolean
@@ -279,6 +289,7 @@ interface CompositeState {
 }
 
 export interface GPUTerrainResult {
+  directCube: CubeLayer | null
   /** Display material for the equirectangular path. Null when no elevation
    *  data is available. */
   material: THREE.ShaderMaterial | null
@@ -328,7 +339,7 @@ export default function useGPUTerrain({
   seaLevel,
   elevMinM = -11000,
   elevMaxM = 9000,
-  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0, roads: 0, shipping: 0, districts: 0,
+  layers = { satellite: 0, terrain: 1, landsea: 0, plates: 0, boundaries: 0, coastlines: 1, koppen: 0, ucc: 0, currents: 0, winds: 0, windSpeed: 0, biomes: 0, npp: 0, domesticable: 0, soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0, precipitationError: 0, pressureError: 0, windError: 0, currentError: 0, pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0, roads: 0, shipping: 0, districts: 0, rivers: 0,
     temperatureRange: 0, driestMonthPrecipitation: 0, epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
   waterDepthFactor = DEFAULT_WATER_DEPTH_FACTOR,
   cvtMesh,
@@ -343,6 +354,7 @@ export default function useGPUTerrain({
   sunDecRad = 0,
   dayNight = 0,
   lowMemory = false,
+  cube = null,
   baseImage = null,
   hillshade = false,
   reliefRaster = null,
@@ -355,21 +367,25 @@ export default function useGPUTerrain({
 
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
   const needed = useMemo(() => neededOverlays(layers), [layers])
+  const showWater = useMapDisplaySettings(s => s.showSitingWater)
+  const visibleWater = showWater && layers.settlements > 0 ? sitingWater : undefined
+  const cubeOnly = !!cube && !visibleWater && !layers.plates && !layers.boundaries
+  const cubeLayer = useMemo(() => cube ? { cube, coast: !!layers.coastlines,
+    relief: hillshade, landsea: !!layers.landsea } : null, [cube, layers.coastlines, layers.landsea, hillshade])
   const inputs = useMemo(() => {
+    if (cubeOnly) return null
     if (!elevation || width <= 0 || height <= 0) return null
     return {
       elevation, width, height, seaLevel, elevMinM, elevMaxM,
       waterDepthFactor, flipHorizontal, cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight,
       lowMemory,
     }
-  }, [elevation, width, height, seaLevel, elevMinM, elevMaxM, waterDepthFactor, flipHorizontal,
+  }, [cubeOnly, elevation, width, height, seaLevel, elevMinM, elevMaxM, waterDepthFactor, flipHorizontal,
       cvtMesh, cellIdMap, terrainSource, meshWidth, meshHeight, lowMemory])
   const [revision, refresh] = useReducer(n => n + 1, 0)
   useEffect(() => inputs ? prepareBase(inputs, refresh) : undefined, [inputs])
   const baked = useMemo(() => inputs ? cachedLayers(inputs, needed) : null, [inputs, needed, revision])
 
-  const showWater = useMapDisplaySettings(s => s.showSitingWater)
-  const visibleWater = showWater && layers.settlements > 0 ? sitingWater : undefined
   const water = useMemo(() => visibleWater ? waterTexture(visibleWater) : null, [visibleWater])
   useEffect(() => () => water?.texture.dispose(), [water])
   const namingView = useMapDisplaySettings(s => s.namingView)
@@ -387,7 +403,7 @@ export default function useGPUTerrain({
   // Pack elevation into a 16-bit RGBA8 DataTexture (R=hi, G=lo, B=land) only
   // while real-time GPU hillshade is enabled; disposed immediately when off.
   const elevTexture = useMemo(() => {
-    if (!hillshade) return null
+    if (!hillshade || cube) return null
     const src = reliefRaster?.data ?? elevation
     const w = reliefRaster?.width ?? width
     const h = reliefRaster?.height ?? height
@@ -418,7 +434,7 @@ export default function useGPUTerrain({
     withGlobalAnisotropy(tex)
     tex.needsUpdate = true
     return { tex, w, h }
-  }, [hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
+  }, [cube, hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
 
   useEffect(() => {
     return () => { elevTexture?.tex.dispose() }
@@ -429,6 +445,8 @@ export default function useGPUTerrain({
   const bakedWidth = baked?.terrainThematic.image.width ?? 0
   const bakedHeight = baked?.terrainThematic.image.height ?? 0
   const hasBaked = baked !== null
+  const directCube = !hasBaked ? cubeLayer : null
+  const direct = !!directCube
   const smoothEps = Boolean(scalarThematic?.epsSmooth)
   const targetWidth = smoothEps ? epsSmoothWidth : Math.max(bakedWidth, overrideWidth)
   const targetHeight = smoothEps ? epsSmoothHeight : Math.max(bakedHeight, overrideHeight)
@@ -443,9 +461,9 @@ export default function useGPUTerrain({
   // --- Composite target + materials (one per target size) ---
   const composite = useMemo<CompositeState | null>(() => {
     const b = bakedRef.current
-    if (!hasBaked || !b || !bakedWidth || !bakedHeight) return null
+    if (!direct && (!hasBaked || !b || !bakedWidth || !bakedHeight)) return null
 
-    const target = new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
+    const target = new THREE.WebGLRenderTarget(targetWidth || 1, targetHeight || 1, {
       depthBuffer: false,
       stencilBuffer: false,
     })
@@ -468,19 +486,20 @@ export default function useGPUTerrain({
       fragmentShader: compositeFragmentShader,
       uniforms: {
         ...sitingUniforms(),
-        u_base: { value: baseImage ?? b.terrainThematic },
+        ...cubeUniforms(),
+        u_base: { value: baseImage ?? b?.terrainThematic ?? emptyTexture() },
         u_hasBase: { value: baseImage ? 1 : 0 },
         u_baseOp: { value: layers.terrain ?? 1 },
-        u_thematic: { value: b.terrainThematic },
+        u_thematic: { value: b?.terrainThematic ?? emptyTexture() },
         u_epsRows: { value: null },
         u_epsPalette: { value: null },
         u_epsHeightDelta: { value: null },
         u_epsCorrectHeight: { value: 0 },
         u_epsLogMax: { value: 0 },
         u_epsGrid: { value: new THREE.Vector3() },
-        u_fill: { value: b.plates },
-        u_feature: { value: b.boundaries },
-        u_coastlines: { value: b.coastlines },
+        u_fill: { value: b?.plates ?? emptyTexture() },
+        u_feature: { value: b?.boundaries ?? emptyTexture() },
+        u_coastlines: { value: b?.coastlines ?? emptyTexture() },
         u_thematicOp: { value: baseImage ? 0 : (layers.terrain ?? 1) },
         u_fillOp: { value: layers.plates ?? 0 },
         u_featureOp: { value: layers.boundaries ?? 0 },
@@ -490,7 +509,7 @@ export default function useGPUTerrain({
         u_lakeColor: { value: new THREE.Color().setRGB(...LAKE_COLOR).multiplyScalar(1 / 255).convertSRGBToLinear() },
         u_frozenLakeColor: { value: new THREE.Color().setRGB(...FROZEN_LAKE_COLOR).multiplyScalar(1 / 255).convertSRGBToLinear() },
         u_coastlinesOp: { value: layers.coastlines ?? 1 },
-        u_elevMap: { value: b.terrainThematic },
+        u_elevMap: { value: b?.terrainThematic ?? emptyTexture() },
         u_elevSize: { value: new THREE.Vector2(1, 1) },
         u_hillshade: { value: 0 },
       },
@@ -510,7 +529,9 @@ export default function useGPUTerrain({
         u_colorMap: { value: target.texture },
         ...migrationUniforms(),
         ...plateUniforms(),
-        u_directBase: { value: baseImage ?? b.terrainWithCoastlines },
+        ...lakeUniforms(),
+        ...cubeUniforms(),
+        u_directBase: { value: direct ? emptyTexture() : baseImage ?? b?.terrainWithCoastlines ?? emptyTexture() },
         u_useComposite: { value: 0 },
         u_sunLonRad: { value: sunLonRad },
         u_sunDecRad: { value: sunDecRad },
@@ -521,7 +542,7 @@ export default function useGPUTerrain({
 
     return { target, compMat, displayMat, scene, camera, quad }
     // Sun intentionally excluded from deps: updated via the effect below.
-  }, [hasBaked, bakedWidth, bakedHeight, targetWidth, targetHeight])
+  }, [direct, hasBaked, bakedWidth, bakedHeight, targetWidth, targetHeight])
 
   // --- Layer-derived state (recomputed on every opacity/base change) ---
   // needsFboForGlobe: substantive overlays that require the FBO composite.
@@ -567,8 +588,11 @@ export default function useGPUTerrain({
   // it a layer switch can leave the target holding the previous composite.
   const uniformVersion = useRef(0)
   useEffect(() => {
-    if (!composite || !baked) return
+    if (!composite) return
+    Object.assign(composite.displayMat.uniforms, cubeUniforms(directCube))
+    if (!baked) return
     const u = composite.compMat.uniforms
+    Object.assign(u, cubeUniforms(cubeLayer))
 
     // Determine active thematic texture: terrain (default), landsea, Köppen, biomes, NPP, domesticable
     const thematicLayers: [ColorMode, THREE.DataTexture][] = [
@@ -632,6 +656,7 @@ export default function useGPUTerrain({
     // thematic texture for an actual overlay mode, never the terrain bake.
     u.u_thematicOp.value =
       baseImage && activeThematic === baked.terrainThematic ? 0 : thematicOp
+    if (cubeLayer) u.u_thematicOp.value = 0
     u.u_fill.value = baked.plates
     u.u_feature.value = baked.boundaries
     u.u_coastlines.value = baked.coastlines
@@ -640,7 +665,7 @@ export default function useGPUTerrain({
     u.u_fillOp.value = layers.plates ?? 0
     u.u_featureOp.value = layers.boundaries ?? 0
     const isBasePicture = Boolean(baseImage) && activeThematic === baked.terrainThematic
-    u.u_coastlinesOp.value = isBasePicture ? 0 : coastOpacity
+    u.u_coastlinesOp.value = isBasePicture || cubeLayer ? 0 : coastOpacity
     u.u_elevMap.value = elevTexture?.tex ?? baked.terrainThematic
     u.u_elevSize.value.set(elevTexture?.w ?? 1, elevTexture?.h ?? 1)
     u.u_hillshade.value = hillshadeActive && activeThematic === baked.terrainThematic ? 1 : 0
@@ -655,7 +680,7 @@ export default function useGPUTerrain({
     composite.target.texture.minFilter = THREE.LinearMipmapLinearFilter
     composite.target.texture.magFilter = activeThematic === koppenTexture ? THREE.NearestFilter : THREE.LinearFilter
     uniformVersion.current++
-  }, [composite, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
+  }, [composite, cubeLayer, directCube, baked, layers, overlayActive, coastOpacity, terrainOpacity, scalarThematic,
       water, namingTexture, koppenTexture, uccTexture, baseImage, elevTexture, hillshadeActive])
 
   // --- Sun uniforms on the display material (smooth slider, no re-composite) ---
@@ -680,7 +705,7 @@ export default function useGPUTerrain({
   } | null>(null)
   const renderComposite = useCallback(
     (renderer: THREE.WebGLRenderer) => {
-      if (!composite) return
+      if (!composite || !baked) return
       // Warm-up: render the pass once at mount so its shader compiles (and the
       // target allocates) while the map is still loading, not on the first
       // layer switch.
@@ -721,7 +746,7 @@ export default function useGPUTerrain({
    *  colour-space round-trip issue. */
 
   const texture: THREE.Texture | null = !baked
-    ? null
+    ? directCube?.cube.palette ?? null
     : needsFboForGlobe
       ? (composite?.target.texture ?? null)
       : baseImage
@@ -730,5 +755,5 @@ export default function useGPUTerrain({
           ? baked.terrainWithCoastlines
           : baked.terrainThematic
 
-  return { material: composite?.displayMat ?? null, texture, renderComposite, warmOverlays }
+  return { directCube, material: composite?.displayMat ?? null, texture, renderComposite, warmOverlays }
 }

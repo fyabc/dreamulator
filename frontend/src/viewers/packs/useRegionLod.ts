@@ -5,7 +5,8 @@ import type { WindowEntry } from '../../projects/windowIndex'
 import type { RegionWindow } from '../map/regionWindow'
 import { lonLatToKm, type PackWindow } from './packCoords'
 import { bands, decodeGround, type RegionGround } from './regionGround'
-import { projectOverview, readOverview } from './regionOverview'
+import { projectOverview } from './regionOverview'
+import { useWaterOverview } from './useWaterOverview'
 import type { JointTier } from './types'
 
 type Source = {
@@ -74,12 +75,7 @@ export function useRegionLod(source: Source, frame: PackWindow, view: RegionWind
   const extent = .5 * Math.hypot(view.spanKm, view.spanKmY ?? view.spanKm)
   const needWorld = split && ready && (!depth || !!(local?.capKm && centre &&
     Math.hypot(centre.x, centre.y) + extent >= local.capKm))
-  const overview = useQuery({
-    queryKey: ['region-overview', world, planet, branch, parent],
-    enabled: needWorld, staleTime: Infinity, gcTime: 120_000, retry: false,
-    queryFn: async ({ signal }) => readOverview(
-      await api.getRegionOverview(world, planet, parent!, branch, signal), parent!, radius),
-  })
+  const overview = useWaterOverview(world, planet, branch, parent, radius, needWorld)
   // Hold the last usable parent during a cold handoff. Do not bring the
   // registered sheet back over the terrain while waiting for the overview.
   const global = needWorld || (split && ready && !local) ? overview.data : undefined

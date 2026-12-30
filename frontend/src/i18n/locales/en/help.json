@@ -2,12 +2,18 @@
   "layerGroup": {
     "imagery": "Imagery",
     "terrain": "Terrain",
+    "water": "Hydrology",
     "climate": "Climate",
     "ecology": "Ecology",
     "civilization": "Civilization",
     "dev": "Dev"
   },
   "layer": {
+    "rivers": {
+      "label": "Rivers and lakes",
+      "desc": "Line width shows discharge. Dashed lines mark seasonal reaches.",
+      "detail": "Rivers and lakes share one global hydrology dataset and colour. Where a lake is narrower than the line, it connects across the water to the outlet. Zoom in for lake shapes and tributaries. Hover to see mean annual discharge. Solid lines show perennial reaches and dashed lines show seasonal reaches. The network does not change by month. The basemap may still show water when the overlay is off."
+    },
     "satellite": {
       "label": "Satellite Imagery",
       "desc": "Biomes, ice caps, and lakes composed in the browser (default when available)",
@@ -15,13 +21,13 @@
     },
     "terrain": {
       "label": "Terrain",
-      "desc": "Pure hypsometric elevation tint (switchable between model grid and elevation truth)",
-      "detail": "Adaptive hypsometric tint. Deep-sea blue → shallow cyan → lowland green → highland brown → snow white. Mutually exclusive with other thematic layers. On by default."
+      "desc": "Elevation colours with a choice of surface detail in the toolbar.",
+      "detail": "For cube terrain, the number is the width of each face in pixels. Desktop Auto mode loads native heights as you zoom in. Choose Native for small features. Cursor elevations follow the displayed level."
     },
     "landsea": {
       "label": "Land/Sea",
       "desc": "Binary land/sea shading (blue=ocean, green=land)",
-      "detail": "Binary blue/green shading to quickly distinguish ocean from land. Mutually exclusive with other thematic layers."
+      "detail": "Blue shows ocean and green shows land. With cube terrain, the boundary follows elevation at the displayed level relative to sea level. Enable Rivers and lakes to see inland water."
     },
     "plates": {
       "label": "Plates",
@@ -36,7 +42,7 @@
     "ucc": {
       "label": "UCC Classification",
       "desc": "Colour by thermal band and supply–demand grade",
-      "detail": "Enable Experimental features in the API version to view Unified Climate Classification (UCC). On land, hue indicates the supply–demand grade and shade indicates the thermal band. The ocean uses thermal bands alone. Model grid shows the classes stored in the data file. If the monthly and yearly data match, Smooth reclassifies interpolated temperature and precipitation. Climate descriptors in the inspector still show the original grid class, modifiers and statistics."
+      "detail": "Enable Experimental features in the API version to view Unified Climate Classification (UCC). On land, hue indicates the supply–demand grade and shade indicates the thermal band. The ocean uses thermal bands alone. Model cells shows the classes stored in the data file. If the monthly and yearly data match, Smooth reclassifies interpolated temperature and precipitation. Climate descriptors in the inspector still show the original grid class, modifiers and statistics."
     },
     "koppen": {
       "label": "Köppen Climate",
@@ -412,15 +418,15 @@
       "entries": [
         {
           "title": "Time & monthly",
-          "content": "Use Annual and Monthly in the map toolbar. Select a bar in the metrics panel to change months without rerunning the model. If the download fails, use Reload data to retry the same month. Layers without monthly values show the full period."
+          "content": "Choose a topic in Layers, then compare fields in the toolbar. For monthly fields, select Monthly and choose a month, or select a bar in the metrics panel. On narrow screens choose a month directly from the time menu. Annual summaries and static maps have no time control unless a monthly overlay is visible. A Winds label means only the overlay changes. Use Reload data to retry a failed download."
         },
         {
           "title": "Day/night lighting",
           "content": "Lighting in the left panel changes the subsolar longitude and latitude independently of the selected month. Lighting and month selections persist between flat and globe views."
         },
         {
-          "title": "Model grid and downscaling",
-          "content": "In the map toolbar, Model grid shows the original grid values. Smooth 4K interpolates continuous fields such as temperature and precipitation. Temperature uses an elevation correction when available. These display settings leave model results unchanged."
+          "title": "Model cells and downscaling",
+          "content": "In the map toolbar, Model cells shows the original grid values. Smooth 4K interpolates continuous fields such as temperature and precipitation. Temperature uses an elevation correction when available. These display settings leave model results unchanged."
         }
       ]
     },

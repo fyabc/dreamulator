@@ -22,6 +22,7 @@ function activeTone(id: string, failed: boolean): string {
       return 'bg-space-surface font-semibold text-amber-300 ring-1 ring-inset ring-amber-400/50'
     case '90m':
       return 'bg-space-surface font-semibold text-sky-400 ring-1 ring-inset ring-sky-400/50'
+    case 'native':
     case 'truth':
     case 'raster':
     case 'observedRaster':
@@ -40,6 +41,7 @@ function inactiveTone(id: string): string {
       return 'text-amber-300/75 hover:bg-space-surface hover:text-amber-300'
     case '90m':
       return 'text-sky-400/75 hover:bg-space-surface hover:text-sky-400'
+    case 'native':
     case 'truth':
     case 'raster':
     case 'observedRaster':
@@ -62,7 +64,7 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
     return fallback
   }
 
-  if (model.options.length < 2) {
+  if (model.options.length < 2 && !model.failed) {
     const only = model.options[0]
     const hint = statusHint(only.id, only.hint)
     return (
@@ -87,7 +89,7 @@ export default function LayerSourceSelect({ model }: { model: LayerSourceModel |
             aria-pressed={active}
             aria-disabled={disabled || undefined}
             title={statusHint(option.id, option.hint)}
-            onClick={() => { if (!active && !disabled) model.onChange(option.id) }}
+            onClick={() => { if ((!active || model.failed) && !disabled) model.onChange(option.id) }}
             className={`${ITEM} focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-neon-cyan ${
               disabled
                 ? 'cursor-not-allowed text-gray-500 opacity-50'

@@ -4,7 +4,7 @@ import type { MapMetadata } from './types'
 export type TerrainSource = 'raster' | 'mesh'
 
 /** Where the terrain elevation picture comes from, as offered by the layer source menu. */
-export type BaseSource = 'truth' | 'raster' | 'mesh'
+export type BaseSource = 'truth' | 'raster' | 'mesh' | 'auto' | 'preview' | 'native'
 
 /** A decoded elevation raster: values normalised to [0, 1] between minM and maxM. */
 export interface ElevationRaster {

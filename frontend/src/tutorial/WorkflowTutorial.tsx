@@ -118,7 +118,8 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
       const menu = found?.dataset.tutorialAnchor === 'exportMap' ? found.parentElement : null
       const bounds = (toolbar ?? menu ?? found?.closest('details[open]'))?.getBoundingClientRect() ?? rect
       const position = bounds && visible ? positionGuide(bounds, card.offsetWidth, card.offsetHeight) : { top: undefined, left: undefined }
-      const next = { name: found?.dataset.tutorialAnchor, pressed: found?.getAttribute('aria-pressed') === 'true',
+      const next = { name: found?.dataset.tutorialAnchor, pressed: found?.getAttribute('aria-pressed') === 'true' ||
+        (found?.dataset.tutorialAnchor === 'monthly' && found.dataset.monthActive === 'true'),
         visible, offscreen: !!found && !visible, ...position }
       setLayout(previous => previous.name === next.name && previous.pressed === next.pressed && previous.visible === next.visible &&
         previous.offscreen === next.offscreen && previous.top === next.top && previous.left === next.left ? previous : next)
@@ -126,7 +127,7 @@ function ActiveTutorial({ progress }: { progress: TutorialProgress }) {
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure) }
     const observer = new MutationObserver(schedule)
     observer.observe(shell, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-tutorial-anchor', 'hidden', 'open', 'aria-expanded', 'aria-pressed'] })
+      attributeFilter: ['data-tutorial-anchor', 'hidden', 'open', 'aria-expanded', 'aria-pressed', 'data-month-active'] })
     const resize = new ResizeObserver(schedule)
     resize.observe(card)
     resize.observe(shell)

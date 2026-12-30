@@ -1,4 +1,12 @@
 {
+  "globalWater": {
+    "loading": "正在加载全球河湖…",
+    "error": "无法读取当前版本的全球河湖，请检查水文成果。",
+    "perennial": "常年河流",
+    "seasonal": "季节性河流",
+    "discharge": "年均流量 {{flow}} m³/s",
+    "retry": "重试"
+  },
   "recovery": {
     "retry": "重新加载",
     "retrying": "正在重试…",
@@ -619,11 +627,19 @@
     "missingHelp": "输入文件中没有这个参数，本轮不能在这里设置。"
   },
   "source": {
+    "autoCube": "自动 · {{size}}",
+    "previewCube": "预览 {{size}}",
+    "nativeCube": "原始 {{size}}",
+    "hintAutoCube": "数字为六个面各自的边长，单位为像素。桌面端放大后自动加载原图，窄屏默认保留预览。",
+    "hintPreviewCube": "每面 {{size}} 像素。使用原始高程的分块平均值，适合快速浏览。",
+    "hintNativeCube": "每面 {{size}} 像素。按照六面原始高程绘图和读取海拔。",
+    "cubePreviewFallback": "原图加载失败，当前显示预览。点击重试。",
+    "cubeFailed": "六面高程不可用，当前显示备用底图。点击重试。",
     "label": "图层来源",
     "composer": "合成 {{tier}}",
     "truth": "真值 {{tier}}",
     "raster": "原图 {{tier}}",
-    "mesh": "模型网格",
+    "mesh": "模拟格",
     "smooth": "平滑 {{tier}}",
     "observedGrid": "观测网格",
     "observedRaster": "高分观测",
@@ -1028,13 +1044,35 @@
     "localWindow": "当地时间窗口",
     "undeclared": "文件未声明时段"
   },
+  "topic": {
+    "terrain": "地形与海陆",
+    "temperature": "气温",
+    "precipitation": "降水",
+    "pressure": "气压",
+    "vegetation": "植被与生产力",
+    "shading": "晕渲",
+    "shadingHint": "使用明暗表现地形起伏。此选项与地图显示设置同步。",
+    "fields": {
+      "terrain": "高程",
+      "landsea": "海陆",
+      "temperature": "气温",
+      "temperatureRange": "年温差",
+      "precipitation": "降水量",
+      "driestMonthPrecipitation": "最干月降水",
+      "pressure": "气压异常",
+      "slp": "海平面气压",
+      "biomes": "生物群系",
+      "npp": "净初级生产力"
+    }
+  },
   "time": {
+    "total": "年总量",
     "landMean": "{{layer}} · 陆地平均",
     "cellValue": "{{layer}} · 单元格 {{lat}}°, {{lon}}°",
     "globalMean": "{{layer}} · 全球平均",
     "windSpeed": "风速",
     "chartHint": "点击柱形切换到对应月份。",
-    "chartReturnHint": "再次点击选中的柱形切回年均。",
+    "chartReturnHint": "再次点击选中的柱形切回年度数据。",
     "loading": "正在读取月度数据…",
     "title": "时间",
     "titleHint": "切换年均与月度数据。",

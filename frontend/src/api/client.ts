@@ -711,6 +711,7 @@ const readApi = {
     return res.arrayBuffer()
   },
 
+  // water_overview pins the same validated packet for global and regional views.
   getRegionOverview: async (world: string, planet: string, parent: string, branch?: string | null, signal?: AbortSignal): Promise<ArrayBuffer> => {
     if (isStaticMode()) return staticApi.getRegionOverview(world, planet, parent, branch, signal)
     if (!/^[a-f0-9]{64}$/.test(parent)) throw new Error('terrain_water_invalid_digest')
@@ -774,6 +775,11 @@ const readApi = {
       : fetchBlob(
           `/worlds/${name}/maps/${planetId}/elevation${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
+
+  getCubeTerrain: (name: string, planet: string, branch: string | null, revision: string, size: number, signal?: AbortSignal) =>
+    isStaticMode() ? staticApi.getCubeTerrain(name, planet, branch, revision, size, signal) : fetchBlob(
+      `/worlds/${encodeURIComponent(name)}/maps/${encodeURIComponent(planet)}/cube/${revision}/${size}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal,
+    ),
 
   /** Elevation truth as a 16-bit PNG (the browser rendition of terrain/truth.tif). */
   getTruthPngBlob: (name: string, planetId: string, branch?: string | null, signal?: AbortSignal) =>

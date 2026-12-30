@@ -45,6 +45,11 @@ export interface MapMetadata {
   cloud_atlas?: { low_km: number; cirrus_km: number }
   koppen?: KoppenProduct
   browser_heightmap?: true
+  water_overview?: string
+  cube_terrain?: {
+    projection: 'eac-v1'; revision: string; size: number; preview: number
+    frames: number[][][]; offset_m: number; scale_m: number
+  }
   region_sheets?: boolean
   flight_sheets?: boolean
   native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
@@ -240,7 +245,7 @@ export type ColorMode =
   | 'ucc' | 'currents' | 'winds' | 'windSpeed' | 'biomes' | 'npp' | 'domesticable' | 'soil' | 'provinces'
   | 'temperature' | 'precipitation' | 'temperatureError' | 'precipitationError'
   | 'pressureError' | 'windError' | 'currentError' | 'pressure' | 'slp' | 'habitable'
-  | 'agriculture' | 'namingRegions' | 'settlements' | 'roads' | 'shipping' | 'districts' | EpsOnlyLayer | SeasonalClimateLayer
+  | 'agriculture' | 'namingRegions' | 'settlements' | 'roads' | 'shipping' | 'districts' | 'rivers' | EpsOnlyLayer | SeasonalClimateLayer
 
 // ---------------------------------------------------------------------------
 // Layer visibility state

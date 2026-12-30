@@ -4,7 +4,9 @@ import { inspectionLayerId, withWindSpeedArrows } from '../../components/map/lay
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { ColorMode, CVTMesh, StaticLayerIndex, VoronoiCell } from './types'
 import type { MapTemperatureTrialSession } from './useTemperatureTrialPreview'
-import { monthlyWindVectors, windMagnitude } from './scalarLayers'
+import { monthlyWindVectors } from './scalarLayers'
+import { formalSeasonalSource } from './seasonalClimate'
+import { hasAnnualWind } from '../../components/map/mapTopics'
 
 const annualFields = {
   plates: 'plate_id', boundaries: 'crust_type',
@@ -19,10 +21,6 @@ const annualFields = {
 } satisfies Partial<Record<ColorMode, keyof VoronoiCell>>
 
 const epsStaticLayers: ColorMode[] = ['terrain', 'landsea', 'coastlines', 'plates', 'boundaries']
-
-function hasAnnualWind(mesh: CVTMesh | null) {
-  return Boolean(mesh?.cells.some(cell => Number.isFinite(windMagnitude(cell.wind_east_m_s, cell.wind_north_m_s))))
-}
 
 export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClimateData | null, hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false, hasNetwork = false, hasShipping = false) {
   const available = new Set<ColorMode>(hasDisplay ? ['satellite', 'terrain', 'landsea', 'coastlines'] : ['terrain', 'landsea', 'coastlines'])
@@ -43,8 +41,8 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
   if (hasUcc) available.add('ucc')
   if (monthly?.tMonthly.length || fields?.includes('t_monthly')) available.add('temperature')
   if (monthly?.pMonthly.length || fields?.includes('p_monthly')) available.add('precipitation')
-  if (available.has('temperature')) available.add('temperatureRange')
-  if (available.has('precipitation')) available.add('driestMonthPrecipitation')
+  if (monthly ? formalSeasonalSource('temperatureRange', monthly) : fields?.includes('t_monthly')) available.add('temperatureRange')
+  if (monthly ? formalSeasonalSource('driestMonthPrecipitation', monthly) : fields?.includes('p_monthly')) available.add('driestMonthPrecipitation')
   if (monthly?.pressureMonthly?.length || fields?.includes('pressure_monthly')) available.add('pressure')
   if (monthly?.slpMonthly?.length || fields?.includes('slp_monthly')) available.add('slp')
   const monthlyWind = monthlyWindVectors(monthly)
@@ -59,9 +57,12 @@ export function availableWorldLayers(mesh: CVTMesh | null, monthly: MonthlyClima
 
 export function useMapDisplayLayers(trial: MapTemperatureTrialSession, official: LayerState,
   setOfficial: (state: LayerState) => void, mesh: CVTMesh | null, monthly: MonthlyClimateData | null,
-  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false, hasNetwork = false, hasShipping = false) {
-  const available = useMemo(() => availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping),
-    [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping])
+  hasUcc: boolean, hasDisplay = false, hasSettlements = false, index?: StaticLayerIndex, hasRegions = false, hasNetwork = false, hasShipping = false, water = false) {
+  const available = useMemo(() => {
+    const layers = availableWorldLayers(mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping)
+    if (water) layers.add('rivers')
+    return layers
+  }, [mesh, monthly, hasUcc, hasDisplay, hasSettlements, index, hasRegions, hasNetwork, hasShipping, water])
   const windSpeedMonthlyOnly = useMemo(() => !hasAnnualWind(mesh), [mesh])
   const changeOfficial = useCallback((next: LayerState) => setOfficial(withWindSpeedArrows(official, next)), [official, setOfficial])
   const koppenAvailable = Boolean(trial.epsDemo?.koppenYear)

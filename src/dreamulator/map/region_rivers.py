@@ -199,6 +199,77 @@ def river_chart(
     return positions[corners], flow[heads], seasonal[heads], tiers[corners]
 
 
+def _lake_links(
+    bodies: np.ndarray, size: int, mouths: np.ndarray, spills: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Trace display-only paths from inlets to visible spills within the same lake.
+
+    Walk backwards from outlets on the native cube, preferring shared sides.
+    Only lake cells need a predecessor. Keep the paths separate from measured
+    reaches so no discharge or flow direction is ascribed to the lake itself.
+    """
+    from .world_hydrology import OCEAN
+
+    empty = np.empty((0, 2), dtype=np.int64)
+    incoming = np.unique(mouths[(bodies[mouths] < 0) & (bodies[mouths] != OCEAN)])
+    shared = np.intersect1d(bodies[incoming], bodies[spills])
+    if not shared.size:
+        return empty, np.empty(0, dtype=np.float32)
+    # Bound the temporary selection mask to one cube face.
+    groups = []
+    for face, field in enumerate(bodies.reshape(6, -1)):
+        wet = np.flatnonzero((field < 0) & (field != OCEAN))
+        groups.append(wet[np.isin(field[wet], shared)] + face * size**2)
+    cells = np.concatenate(groups)
+    front = _indices(cells, spills[np.isin(bodies[spills], shared)])
+    tail = _indices(cells, incoming[np.isin(bodies[incoming], shared)])
+    parent = np.full(cells.size, -1, dtype=np.int64)
+    parent[front] = front
+    pending = np.zeros(cells.size, dtype=bool)
+    pending[tail] = True
+    remaining = tail.size
+    while front.size:
+        remaining -= int(pending[front].sum())
+        if not remaining:
+            break
+        ring = pixel_stencils(cells[front], size).reshape(-1, 9)
+        ring = ring[:, [1, 3, 5, 7, 0, 2, 6, 8]]
+        same = (ring >= 0) & (bodies[ring] == bodies[cells[front], None])
+        side, row = np.nonzero(same.T)
+        near = np.searchsorted(cells, ring[row, side])
+        fresh = parent[near] < 0
+        found, first = np.unique(near[fresh], return_index=True)
+        parent[found] = front[row[fresh][first]]
+        front = found
+
+    used = np.zeros(cells.size, dtype=bool)
+    while tail.size:
+        tail = tail[(parent[tail] >= 0) & (parent[tail] != tail) & ~used[tail]]
+        used[tail] = True
+        tail = np.unique(parent[tail])
+    links = np.column_stack((cells[used], cells[parent[used]]))
+    # Cartographic minimum extent in native cells. Compute per face so a
+    # seam never turns a small lake into a face-wide bounding box.
+    basin = np.searchsorted(shared, bodies[cells])
+    faces, offset = np.divmod(cells, size**2)
+    group = basin * 6 + faces
+    extent = np.full(len(shared) * 6, size)
+    for axis in divmod(offset, size):
+        lo = np.full_like(extent, size)
+        hi = np.full_like(extent, -1)
+        np.minimum.at(lo, group, axis)
+        np.maximum.at(hi, group, axis)
+        extent = np.minimum(extent, hi - lo + 1)
+    widths = extent.reshape(-1, 6).max(axis=1)[basin[used]]
+    # Express width in multiples of the link length for screen projection.
+    diagonal = (
+        (faces[used] == faces[parent[used]])
+        & (np.abs(links[:, 0] - links[:, 1]) > 1)
+        & (np.abs(links[:, 0] - links[:, 1]) != size)
+    )
+    return links, widths / np.where(diagonal, math.sqrt(2), 1.0)
+
+
 def overview_rivers(water: WorldWater, size: int) -> dict[str, bytes]:
     """Shared global reaches in degrees. No per-window geometry or client-side routing."""
     source = np.flatnonzero(water.bodies.ravel() > 0)
@@ -206,14 +277,17 @@ def overview_rivers(water: WorldWater, size: int) -> dict[str, bytes]:
     target = np.concatenate([water.receiver.ravel()[source], outlet])
     flow = np.concatenate([water.discharge_m3s.ravel()[source], spill])
     seasonal = water.active_months.ravel()[np.concatenate([source, outlet])] < 12
-    nodes, edges = np.unique(
-        np.stack([np.concatenate([source, lake]), target], axis=1), return_inverse=True
-    )
+    links, widths = _lake_links(water.bodies.ravel(), size, target, lake)
+    reaches = np.column_stack((np.concatenate([source, lake]), target))
+    nodes, inverse = np.unique(np.concatenate((reaches, links)), return_inverse=True)
+    indices = inverse.reshape(-1, 2)
     x, y, z = pixel_directions(nodes, size).T
     positions = np.degrees(np.column_stack([np.arcsin(z), np.arctan2(y, x)]))
     return {
         "positions": positions.astype("<f4").tobytes(),
-        "edges": edges.astype("<u4").tobytes(),
+        "edges": indices[: len(reaches)].astype("<u4").tobytes(),
+        "lake_links": indices[len(reaches) :].astype("<u4").tobytes(),
+        "lake_widths": widths.astype("<f4").tobytes(),
         "flow": flow.astype("<f4").tobytes(),
         "regime": seasonal.astype("u1").tobytes(),
     }

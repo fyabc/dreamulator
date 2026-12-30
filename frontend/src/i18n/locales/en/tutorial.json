@@ -90,7 +90,7 @@
         "panel": "Open Layers to see the groups. Select one thematic map at a time. Use the eye icons to toggle overlays.",
         "switch": "The map shows Köppen climate classes. Open Climate in Layers to see more maps, or switch between Flat and Globe above.",
         "inspector": "Double-click to pin a temperature reading. Press Esc to clear it. On phones, tap the map and expand Cells and statistics below.",
-        "time": "Choose Monthly and select a bar to compare temperatures. On phones, expand Cells and statistics at the bottom first."
+        "time": "Choose Monthly in the toolbar and pick a month to compare temperatures. On narrow screens, choose a month from the time menu."
       }
     },
     "branches": {

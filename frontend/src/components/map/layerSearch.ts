@@ -1,6 +1,7 @@
 interface NamedItem {
   id: string
   label: string
+  aliases?: readonly string[]
 }
 
 export interface LayerGroup<L extends NamedItem> extends NamedItem {
@@ -22,7 +23,7 @@ export function filterLayerGroups<L extends NamedItem>(
   return groups.map(group => {
     const category = labels(group.label).map(normalize)
     const matches = (layer: L) => {
-      const fields = [...category, normalize(layer.id), ...labels(layer.label).map(normalize)]
+      const fields = [...category, normalize(layer.id), ...[layer.label, ...layer.aliases ?? []].flatMap(labels).map(normalize)]
       return terms.every(term => fields.some(field => field.includes(term)))
     }
     return {

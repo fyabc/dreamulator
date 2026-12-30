@@ -11,6 +11,7 @@
  */
 import { usePlateTrial } from '../components/map/usePlateTrial'
 import { useMigration } from '../components/map/useMigration'
+import RiverOverlay from '../components/map/RiverOverlay'
 import NetworkOverlay from '../components/map/NetworkOverlay'
 import MigrationOverlay from '../components/map/MigrationOverlay'
 
@@ -31,6 +32,7 @@ import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import GlobeSettlementOverlay from '../components/map/GlobeSettlementOverlay'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
 import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { useGlobalWater } from '../viewers/map/globalWater'
 import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction, SettlementRecord } from '../api/settlements'
@@ -45,7 +47,6 @@ import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import MapDataLoading from '../components/map/MapDataLoading'
 import { HeightmapOnlyNotice, MapEmptyState, MapRecoveryNotice } from '../components/map/MapEmptyState'
 import WorldContextSlot from '../components/map/WorldContextSlot'
-import { isMonthlyLayer } from '../components/map/climateTime'
 import { MapLayerDrawer, MapWorkbenchToolbar } from '../components/map/MapWorkbenchToolbar'
 import { MapPanelExpandButtons, MapPanelHeader } from '../components/map/MapPanelCollapse'
 import { CleanModeButton, CleanModeExitButton } from '../components/map/CleanModeControls'
@@ -93,7 +94,8 @@ export default function GlobeViewerPage() {
   const trial = useMapTemperatureTrial()
   const { epsDemo } = trial
   const preference = useInspectorPreference()
-  const vs = usePlanetViewState(worldName, planetId, 'globe', trial.ebm, preference.preference === 'pinned')
+  const [globeZoom, setGlobeZoom] = useState(2.8)
+  const vs = usePlanetViewState(worldName, planetId, 'globe', trial.ebm, preference.preference === 'pinned', globeZoom < 1.85)
   const {
     selectedBranch,
     cleanMode, setCleanMode,
@@ -132,7 +134,10 @@ export default function GlobeViewerPage() {
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
     Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
     Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
-    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet))
+    Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet),
+    Boolean(!trial.ebm && meta?.water_overview && meta.radius_km))
+  const waterScene = useGlobalWater(worldName, selectedPlanet, selectedBranch,
+    display.available.has('rivers') ? meta : null, display.state.layers)
   const network = useNetwork(worldName, selectedBranch, settlementDoc?.planet.id === selectedPlanet
     ? settlementDoc?.grid?.network_key : null, display.state.layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
@@ -217,7 +222,6 @@ export default function GlobeViewerPage() {
 
   const globeProjectRef = useRef<((lon: number, lat: number) => { x: number; y: number; edgeFade: number; zoomScale: number; ex: number; ey: number; nx: number; ny: number } | null) | null>(null)
   const globePointProjectRef = useRef<PointProjector | null>(null)
-  const [globeZoom, setGlobeZoom] = useState(1)
   const roadDetail = globeZoom > 2.25 ? 'overview' : globeZoom > 1.65 ? 'regional' : 'local'
   const [viewResetRevision, setViewResetRevision] = useState(0)
 
@@ -236,7 +240,8 @@ export default function GlobeViewerPage() {
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
 
-  const { texture: terrainTexture, renderComposite } = useGPUTerrain({
+  const cube = vs.cubeTerrain.cube
+  const { texture: terrainTexture, renderComposite, directCube } = useGPUTerrain({
     elevation,
     width: elevationDims.w, height: elevationDims.h,
     terrainSource, meshWidth: meshTextureSize.width, meshHeight: meshTextureSize.height,
@@ -253,7 +258,7 @@ export default function GlobeViewerPage() {
     lowMemory: !desktopLayout,
     baseImage,
     hillshade,
-    reliefRaster: readout,
+    reliefRaster: readout, cube,
   })
 
   const renderGlobe = useCallback((renderer: Parameters<typeof renderComposite>[0]) => {
@@ -306,12 +311,12 @@ export default function GlobeViewerPage() {
     // Readouts sample the elevation truth while it is the terrain source.
     const mapW = readout?.width ?? elevationDims.w
     const mapH = readout?.height ?? elevationDims.h
-    const minM = readout?.minM ?? elevMin
-    const maxM = readout?.maxM ?? elevMax
+    const minM = cube?.minM ?? readout?.minM ?? elevMin
+    const maxM = cube?.maxM ?? readout?.maxM ?? elevMax
     const px = Math.floor((((lon + 180) % 360 + 360) % 360) / 360 * mapW)
     const py = Math.min(mapH - 1, Math.floor(((90 - lat) / 180) * mapH))
     const source = readout?.data ?? elevation
-    const elev = source
+    const elev = cube ? cube.at(lon, lat) : source
       ? (source[Math.max(0, Math.min(mapH - 1, py)) * mapW + Math.max(0, Math.min(mapW - 1, px))] ?? 0)
       : 0
 
@@ -319,7 +324,7 @@ export default function GlobeViewerPage() {
     if (cellId >= 0) {
       handleCellHover(cellId)
       // The truth picture is read per pixel; the cell mean stands in for the bakes.
-      const meshElev = !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
+      const meshElev = !cube && !readout && terrainSource === 'mesh' ? voronoiCells[cellId]?.elevation : undefined
       setCursor({
         lon: Math.round(lon * 100) / 100,
         lat: Math.round(lat * 100) / 100,
@@ -339,7 +344,7 @@ export default function GlobeViewerPage() {
         pixelY: py,
       })
     }
-  }, [elevation, elevationDims, elevMin, elevMax, readout, cellIdMap, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
+  }, [elevation, elevationDims, elevMin, elevMax, cube, readout, cellIdMap, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
 
   const handleCellClickLonLat = useCallback((lon: number, lat: number, ctrlKey: boolean) => {
     if (!cellIdMap) {
@@ -381,8 +386,7 @@ export default function GlobeViewerPage() {
   const geology = usePlateTrial(vs, trial.climateLabOpen, !!trial.ebm || !!epsDemo || regionPicking)
   const migration = useMigration(vs, settlementDoc, regionPicking, trial)
   const currentPlanet = selectedPlanet ? bodyByName.get(selectedPlanet) : undefined
-  const inspectionLayer = vs.activeColorMode
-  const showTimeControl = isMonthlyLayer(inspectionLayer) && (Boolean(monthlyData) || monthlyLoading)
+  const showTimeControl = !!vs.timeLayer
   const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
     selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm), preference,
   )
@@ -402,7 +406,7 @@ export default function GlobeViewerPage() {
       sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
       <MapTimeControl mesh={cvtMesh}
-        layer={inspectionLayer}
+        layer={vs.timeLayer} monthlyOnly={vs.monthlyOnly}
         monthlyData={monthlyData} loading={monthlyLoading} monthlyMode={monthlyMode} cell={inspectorCell}
         onMonthlyModeChange={handleMonthlyModeChange} monthIndex={monthlyMonth} onSelectMonth={selectMonth} />
     </div>}
@@ -535,7 +539,7 @@ export default function GlobeViewerPage() {
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
         timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
           : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
-            monthlyMode={monthlyMode} onMonthlyModeChange={handleMonthlyModeChange} />}
+            view={vs} earth={worldName === 'earth'} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (
           <RegionWindowPanel key={selectedPlanet} world={worldName} planet={selectedPlanet}
             climateResult={!epsDemo && meta?.browser_heightmap && trial.mode === 'trial' ? searchParams.get('climateResult') ?? undefined : undefined}
@@ -622,7 +626,7 @@ export default function GlobeViewerPage() {
                 planetRadiusKm={planetRadiusM / 1000}
                 onCellHover={handleCellHoverLonLat}
                 onCellClick={handleCellClickLonLat}
-                candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+                lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
                 viewResetRevision={viewResetRevision}
                 onHoverOut={() => { handleCellHover(null); setCursor(null) }}
                 onDistanceChange={setGlobeZoom}
@@ -647,6 +651,7 @@ export default function GlobeViewerPage() {
                 globeProjectRef={globeProjectRef}
                 globePointProjectRef={globePointProjectRef}
               />}
+            {!desktopLayout && waterScene.visible && displayTexture && <RiverOverlay scene={waterScene} projectRef={globePointProjectRef} detail={roadDetail} />}
             {!desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
             {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
@@ -732,7 +737,7 @@ export default function GlobeViewerPage() {
             planetRadiusKm={planetRadiusM / 1000}
             onCellHover={handleCellHoverLonLat}
             onCellClick={handleCellClickLonLat}
-            candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+            lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
             viewResetRevision={viewResetRevision}
             onHoverOut={() => { handleCellHover(null); setCursor(null) }}
             onDistanceChange={setGlobeZoom}
@@ -757,6 +762,7 @@ export default function GlobeViewerPage() {
             globeProjectRef={globeProjectRef}
             globePointProjectRef={globePointProjectRef}
           />}
+          {desktopLayout && waterScene.visible && displayTexture && <RiverOverlay scene={waterScene} projectRef={globePointProjectRef} detail={roadDetail} />}
           {desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
           {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
           {desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}

@@ -804,6 +804,7 @@ def _export_region_assets(
     release: bool,
     pins: dict[str, tuple[str, str, str]],
     settlements: dict | None = None,
+    meta: dict | None = None,
 ) -> bool:
     """Install complete binary sheets (including optional sparse lake levels) before the index.
 
@@ -812,7 +813,8 @@ def _export_region_assets(
     """
     from featured_windows import DIRECTORY, products, read_bundle
 
-    from dreamulator.map.published_terrain import published_windows
+    from dreamulator.map.published_terrain import overview_revision, published_windows
+    from dreamulator.map.region_sheet import region_overview
 
     scope = manager.world_dir
     if manager.branch:
@@ -842,6 +844,17 @@ def _export_region_assets(
                 manager, planet, digest, payload, json.loads(payload), written
             ):
                 _write_map_bytes(body, directory / name, None)
+        if parent := overview_revision(source):
+            name = f"overview/{parent}.msgpack"
+            if name not in written:
+                _write_map_bytes(region_overview(manager, planet, parent), directory / name, None)
+                written.add(name)
+    if meta is not None:
+        revisions = [Path(key).stem for key in written if key.startswith("overview/")]
+        if len(revisions) > 1:
+            raise ValueError("Inconsistent global hydrology versions")
+        if revisions:
+            meta["water_overview"] = revisions[0]
     _export_water_windows(directory / "windows", windows)
     for folder in ("ground", "overview", "sheets", "flights"):
         for path in (directory / folder).glob("*.msgpack"):
@@ -1096,6 +1109,21 @@ def _export_map_data(
             if meta:
                 meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
                 meta["koppen"] = koppen
+                from dreamulator.map.cube_display import display_source, encode_cube
+                from dreamulator.map.terrain_truth import read_cube_codes
+
+                if display := display_source(sources, meta):
+                    spec = display.source
+                    codes = read_cube_codes(display.directory, display.meta)
+                    for size in sorted({spec["preview"], spec["size"]}):
+                        filename = f"cube-{spec['revision']}-{size}.bin"
+                        inherited = root_planet_out / filename if root_planet_out else None
+                        if _write_map_bytes(
+                            encode_cube(codes, size), planet_out / filename, inherited
+                        ):
+                            shared_files.append(f"{planet_id}/{filename}")
+                    meta["cube_terrain"] = spec
+                    del codes
                 if _export_elevation_preview(elevation_src, planet_out, root_planet_out):
                     meta["elevation_preview"] = True
                     if not (planet_out / "elevation-preview.png").exists():
@@ -1152,6 +1180,7 @@ def _export_map_data(
                     release=release,
                     pins=pins.pop(planet_id, {}),
                     settlements=settlements,
+                    meta=meta,
                 ):
                     meta["region_sheets"] = True
                     meta["flight_sheets"] = True

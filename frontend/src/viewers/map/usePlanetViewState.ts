@@ -39,6 +39,7 @@ import {
   climateTextureDimensions, meshTextureDimensions, terrainBaseFor, terrainSourceFor, terrainSourceOptions, truthRasterMeta,
   type BaseSource, type ElevationRaster, type TerrainSource,
 } from './elevationSource'
+import { cubeSources, useCubeTerrain } from './cubeTerrain'
 import { maxTextureSize } from './gpuCaps'
 import { DEFAULT_WATER_DEPTH_FACTOR, makeTerrainColor } from './utils/terrainColor'
 import { decodeTruthBase, useTruthTexture } from './useTruthBase'
@@ -53,7 +54,8 @@ import { isScalarLayer } from './scalarLayers'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
 import { koppenProductFor } from './observedKoppen'
 import { useObservedKoppen } from './useObservedKoppen'
-import { monthFromSearch } from '../../components/map/climateTime'
+import { needsMonth, timeTarget } from '../../components/map/mapTopics'
+import { isMonthlyLayer, monthFromSearch } from '../../components/map/climateTime'
 import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
@@ -94,6 +96,8 @@ export interface PlanetViewState {
 
   // --- Monthly climate mode (Phase 4 / tech debt 24) ---
   monthlyMode: boolean
+  monthlyOnly: boolean
+  timeLayer: ReturnType<typeof timeTarget>
   handleMonthlyModeChange: (mode: boolean) => void
   selectMonth: (index: number) => void
   displayingMonthly: boolean
@@ -169,6 +173,7 @@ export interface PlanetViewState {
   baseSourceOptions: BaseSource[]
   setBaseSource: (source: BaseSource) => void
   /** Elevation truth, decoded only while it is the terrain source. */
+  cubeTerrain: ReturnType<typeof useCubeTerrain>
   truthRaster: ElevationRaster | null
   truthImage: THREE.Texture | null
   truthPending: boolean
@@ -219,6 +224,7 @@ export function usePlanetViewState(
   viewKind: PlanetViewKind,
   ebm?: EbmMapView | null,
   inspectorPinned = false,
+  closeView = false,
 ): PlanetViewState {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
@@ -272,7 +278,7 @@ export function usePlanetViewState(
     () => searchParams.get('monthly') === '1' || searchParams.get('play') === '1',
   )
   const [officialMonth, setOfficialMonth] = useState(() => monthFromSearch(searchParams))
-  const monthlyMode = ebm?.time.monthly ?? officialMonthlyMode
+  const monthlyPreference = ebm?.time.monthly ?? officialMonthlyMode
   const monthlyMonth = ebm?.time.month ?? officialMonth
   const setTrialTime = ebm?.setTime
   const handleMonthlyModeChange = useCallback((monthly: boolean) => {
@@ -601,7 +607,7 @@ export function usePlanetViewState(
     // truth.png codes encode the truth's own range, not the mesh elevation range.
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
-    enabled: loadOfficialMap && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable)),
+    enabled: loadOfficialMap && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable && !meta?.cube_terrain)),
     coarseElevation: native,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
@@ -638,9 +644,21 @@ export function usePlanetViewState(
   // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
   // its picture), so it is offered on the desktop layout only.
   const truthMeta = useOfficialMap ? truthRasterMeta(formalMeta) : null
-  const baseSourceOptions = terrainSourceOptions(meta, hasMesh, !!elevation, desktopLayout && truthMeta !== null)
-  const baseSourceDefault = terrainSourceFor(baseSourceOptions, meta, null)
-  const baseSource = terrainSourceFor(baseSourceOptions, meta, searchParams.get('terrain'))
+  const awaitingSatellite = !layerParamPresent.current && !explicitLayerChoice.current &&
+    loadOfficialMesh && !hasMesh && meshPending && truthMeta !== null
+  const cubeMeta = useOfficialMap && !awaitingSatellite && (activeMainLayer === 'terrain' || activeMainLayer === 'landsea')
+    ? meta?.cube_terrain : undefined
+  const choices = cubeSources(cubeMeta, maxTextureSize()).filter(id => desktopLayout || id !== 'auto')
+  const baseSourceOptions = choices.length ? choices
+    : terrainSourceOptions(meta, hasMesh, !!elevation, desktopLayout && truthMeta !== null)
+  const baseSourceDefault = choices[0] ?? terrainSourceFor(baseSourceOptions, meta, null)
+  const requested = searchParams.get('terrain')
+  const preferred = requested === 'truth' ? 'native' : requested as BaseSource
+  const baseSource = choices.length ? (choices.includes(preferred) ? preferred : baseSourceDefault)
+    : terrainSourceFor(baseSourceOptions, meta, requested)
+  const cubeTerrain = useCubeTerrain(worldName ?? '', selectedPlanet ?? '', selectedBranch,
+    choices.length ? cubeMeta : undefined, seaLevelM,
+    baseSource === 'native' || (baseSource === 'auto' && desktopLayout && closeView))
   const terrainSource = terrainBaseFor(baseSource, meta, hasMesh)
   const setBaseSource = useCallback((source: BaseSource) => {
     setSearchParams((prev) => {
@@ -690,7 +708,12 @@ export function usePlanetViewState(
   const observedKoppen = useObservedKoppen(worldName, selectedPlanet, selectedBranch, observedRaster && observedDetail,
     desktopLayout ? undefined : 2048)
   const inspectCell = !cleanMode && (selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
-  const demand = climateDownloads(layerIndex, activeMainLayer, activeColorMode, monthlyMode, inspectCell, experimental)
+  const windsVisible = layerState.layers.winds > 0
+  const timeCandidate = isMonthlyLayer(activeMainLayer) ? activeMainLayer : windsVisible ? 'winds' : null
+  const monthlyOnly = useMemo(() => needsMonth(timeCandidate, cvtMesh ?? null), [timeCandidate, cvtMesh])
+  const monthlyMode = !!timeCandidate && (monthlyOnly || monthlyPreference)
+  const demand = climateDownloads(layerIndex, activeMainLayer, windsVisible ? 'winds' : activeColorMode,
+    monthlyMode, inspectCell, experimental)
   const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
     layerState.layers.roads > 0 || layerState.layers.shipping > 0 || layerState.layers.districts > 0 || layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
   const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, failed: monthlyFailed, displayingMonthly } = useMonthlyClimate({
@@ -841,7 +864,7 @@ export function usePlanetViewState(
   const handleImported = useCallback(
     (r: ImportElevationResult) => {
       void queryClient.invalidateQueries({ queryKey: ['mapPlanets', worldName, selectedBranch] })
-      for (const key of ['elevationBlob', 'truthBase', 'voronoi', 'cvtMesh', 'plates', 'mapMeta']) {
+      for (const key of ['elevationBlob', 'truthBase', 'cubeTerrain', 'voronoi', 'cvtMesh', 'plates', 'mapMeta']) {
         queryClient.invalidateQueries({
           queryKey: [key, worldName, selectedPlanet, selectedBranch],
         })
@@ -889,7 +912,8 @@ export function usePlanetViewState(
     selectedBranch,
     cleanMode, setCleanMode,
     layerState, setLayerState, activeMainLayer, activeColorMode, surfaceTexture, surfaceBase,
-    monthlyMode, handleMonthlyModeChange, selectMonth, displayingMonthly,
+    monthlyMode, monthlyOnly, timeLayer: timeTarget(activeMainLayer, windsVisible, monthlyData),
+    handleMonthlyModeChange, selectMonth, displayingMonthly,
     downscale, setDownscale, observedDetail, setObservedDetail, smoothAvailable, smoothPending: climateClass.pending || scalarPending,
     observedPending: observedKoppen.pending, observedFailed: observedKoppen.failed,
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
@@ -902,7 +926,7 @@ export function usePlanetViewState(
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
     platesError, platePoles, showPlateMotion, setShowPlateMotion,
     elevation, elevationDims, elevationBlob, nativeTerrain: native, satelliteAvailable,
-    terrainSource, baseSource, baseSourceOptions, setBaseSource,
+    terrainSource, baseSource, baseSourceOptions, setBaseSource, cubeTerrain,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,
     meshTextureSize, climateTextureSize,

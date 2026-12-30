@@ -39,6 +39,7 @@ export type LayerKind = 'base' | 'thematic' | 'fill' | 'feature'
 export const LAYER_GROUPS: { id: string; label: string; icon: string }[] = [
   { id: 'imagery', label: 'help:layerGroup.imagery', icon: '🛰️' },
   { id: 'terrain', label: 'help:layerGroup.terrain', icon: '⛰️' },
+  { id: 'water', label: 'help:layerGroup.water', icon: '💧' },
   { id: 'climate', label: 'help:layerGroup.climate', icon: '🌦️' },
   { id: 'ecology', label: 'help:layerGroup.ecology', icon: '🌿' },
   { id: 'civilization', label: 'help:layerGroup.civilization', icon: '🏛️' },
@@ -356,6 +357,10 @@ export const LAYER_HELP: LayerHelpEntry[] = [
     defaultOpacity: 1,
     kind: 'feature',
     group: 'civilization',
+  },
+  {
+    id: 'rivers', label: 'help:layer.rivers.label', desc: 'help:layer.rivers.desc',
+    detail: 'help:layer.rivers.detail', group: 'water', kind: 'feature', defaultOpacity: 1,
   },
   {
     id: 'roads',

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from dreamulator.world_manager import WorldManager
 
+from ..map.cube_display import cube_packet, display_source
 from ..map.heightmap_import import GLOBAL_HEIGHTMAP_MAX_MIB, install_heightmap, validate_heightmap
 from ..map.koppen_product import resolve_koppen_product
 from ..map.manager import MapManager
@@ -167,6 +168,13 @@ def get_map_meta(
 
         meta["cloud_atlas"] = atlas_metadata()
     meta["koppen"], _ = resolve_koppen_product(mgr.map_overlay_dirs(planet_id))
+    from ..map.published_terrain import overview_revision
+
+    scope = mgr.world_dir / "branches" / mgr.branch if mgr.branch else mgr.world_dir
+    if cube := display_source(mgr.map_overlay_dirs(planet_id), meta):
+        meta["cube_terrain"] = cube.source
+    if revision := overview_revision(scope / "maps" / planet_id):
+        meta["water_overview"] = revision
     if terrain := published_terrain(mgr, planet_id):
         meta["native_refinement"] = terrain.metadata
     return meta
@@ -317,6 +325,23 @@ def get_elevation(
 
         return Response(elevation_preview(png_path), media_type="image/png")
     return _file_response(request, png_path, "image/png")
+
+
+@router.get("/{world_name}/maps/{planet_id}/cube/{revision}/{size}")
+def get_cube_elevation(
+    world_name: str, planet_id: str, revision: str, size: int, branch: str | None = None
+) -> Response:
+    """Native face codes for one of the map's declared display tiers."""
+    manager = _get_map_manager(world_name, branch)
+    meta = manager.get_map_metadata_result(planet_id)
+    cube = display_source(manager.map_overlay_dirs(planet_id), meta) if meta else None
+    if (
+        not cube
+        or revision != cube.source["revision"]
+        or size not in (cube.source["size"], cube.source["preview"])
+    ):
+        raise HTTPException(status_code=404, detail="Unavailable cube terrain revision or size")
+    return Response(cube_packet(cube, revision, size), media_type="application/octet-stream")
 
 
 @router.get("/{world_name}/maps/{planet_id}/truth")

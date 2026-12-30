@@ -123,6 +123,11 @@ def package_assets(
         for key, value in products(manager, directory.name, digest, payload, data, written):
             hashes[key] = hashlib.sha256(value).hexdigest()
             yield key, value
+    overview = f"overview/{store.revision}.msgpack"
+    if overview not in written and store.grid is not None:
+        value = region_overview(manager, directory.name, store.revision)
+        hashes[overview] = hashlib.sha256(value).hexdigest()
+        yield overview, value
     manifest = dict(
         schema=SCHEMA,
         planet=directory.name,
@@ -177,11 +182,16 @@ def read_bundle(directory: Path, pins: Pins) -> tuple[dict[str, bytes], dict[str
         records[digest] = record(view, len(payload))
         for name in _products(digest, view):
             files[name] = source / name
-    if not records or files.keys() != data["products"].keys():
+    overview = f"overview/{parent}.msgpack"
+    if not records:
+        files[overview] = source / overview
+    if files.keys() != data["products"].keys():
         raise ValueError("Incomplete featured window products")
     for name, path in files.items():
         if hashlib.sha256(path.read_bytes()).hexdigest() != data["products"][name]:
             raise ValueError(f"Corrupt featured product: {name}")
+    if not records:
+        return {}, files
     index = catalog(directory.name, parent, data["grid_id"], records)
     windows["windows/index.json"] = json.dumps(index, sort_keys=True).encode()
     return windows, files

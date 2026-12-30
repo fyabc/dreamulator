@@ -13,13 +13,12 @@ interface TimeControlProps {
   onMonthlyModeChange: (mode: boolean) => void
   monthIndex: number
   onSelectMonth: (index: number) => void
-  climateAvailable: boolean
+  monthlyOnly: boolean
   loading?: boolean
-  hideModeToggleOnDesktop?: boolean
   series?: MonthlyBarSeries
 }
 
-function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMonth, climateAvailable, loading, series, hideModeToggleOnDesktop = false }: TimeControlProps) {
+function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMonth, monthlyOnly, loading, series }: TimeControlProps) {
   const { t } = useTranslation('map')
   const plot = series?.means.some(Number.isFinite) ? series : undefined
 
@@ -30,22 +29,10 @@ function TimeControl({ monthlyMode, onMonthlyModeChange, monthIndex, onSelectMon
         <Link to="/help#map-time" target="_blank" rel="noreferrer" className="p-0.5 text-gray-500 hover:text-neon-cyan"
           aria-label={t('control.helpButton')} title={t('control.helpButton')}><AtlasIcon name="help" className="size-3.5" /></Link>
       </div>
-      <div className={`${hideModeToggleOnDesktop ? 'flex lg:hidden' : 'flex'} rounded-md border border-gray-700 text-[11px]`}>
-        <button type="button" onClick={() => onMonthlyModeChange(false)} aria-pressed={!monthlyMode}
-          title={t('time.annualHint')} className={`min-h-11 flex-1 rounded-l-md px-2 py-1 transition-colors ${
-            !monthlyMode ? 'bg-neon-cyan/20 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>
-          {t('time.annual')}
-        </button>
-        <button type="button" onClick={() => onMonthlyModeChange(true)} aria-pressed={monthlyMode} disabled={!climateAvailable}
-          data-tutorial-anchor="monthly"
-          title={t('time.monthlyHint')} className={`min-h-11 flex-1 rounded-r-md border-l border-gray-700 px-2 py-1 transition-colors disabled:opacity-50 ${
-            monthlyMode ? 'bg-neon-cyan/20 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}>
-          {t('time.monthly')}
-        </button>
-      </div>
       {loading && !plot && <p role="status" className="text-[11px] text-gray-400">{t('time.loading')}</p>}
       {plot && <MonthlyBarChart series={plot} selectedIndex={monthlyMode ? monthIndex : null}
-        onSelectMonth={onSelectMonth} onClearMonth={() => onMonthlyModeChange(false)} />}
+        onSelectMonth={onSelectMonth} onClearMonth={monthlyOnly ? undefined : () => onMonthlyModeChange(false)}
+        returnHint={monthlyOnly ? t('time.chartHint') : t('time.chartReturnHint')} />}
     </div>
   )
 }
@@ -72,7 +59,7 @@ function cachedMonthlyMeans(layer: MonthlyLayer, monthly: MonthlyClimateData,
 }
 
 export const MapTimeControl = memo(function MapTimeControl({ mesh, layer, monthlyData, cell, ...official }:
-  Omit<TimeControlProps, 'climateAvailable' | 'series' | 'hideModeToggleOnDesktop'> & {
+  Omit<TimeControlProps, 'series'> & {
     mesh: CVTMesh | null
     layer: string | null; monthlyData: MonthlyClimateData | null
     /** Hovered or pinned cell: the chart follows it instead of the layer mean. */
@@ -109,7 +96,7 @@ export const MapTimeControl = memo(function MapTimeControl({ mesh, layer, monthl
   const values = cellValues ?? means
   const layerLabel = monthlyLayer && t(monthlyLayer === 'winds' || monthlyLayer === 'windSpeed'
     ? 'help:layer.compositeWindSpeed.label' : `help:layer.${monthlyLayer}.label`)
-  return <TimeControl {...official} climateAvailable hideModeToggleOnDesktop loading={official.loading && monthlyLayer != null} series={values && monthlyLayer ? {
+  return <TimeControl {...official} loading={official.loading && monthlyLayer != null} series={values && monthlyLayer ? {
     layer: monthlyLayer, means: values,
     title: cellValues && cell
       ? t('time.cellValue', { layer: layerLabel, lat: cell.lat.toFixed(1), lon: cell.lon.toFixed(1) })

@@ -1,4 +1,12 @@
 {
+  "globalWater": {
+    "loading": "Loading global hydrology…",
+    "error": "Could not read the current global water data. Check the hydrology results.",
+    "perennial": "Perennial river",
+    "seasonal": "Seasonal river",
+    "discharge": "Mean discharge {{flow}} m³/s",
+    "retry": "Retry"
+  },
   "recovery": {
     "retry": "Reload data",
     "retrying": "Retrying…",
@@ -620,11 +628,19 @@
     "missingHelp": "This parameter is absent from the input file and cannot be set here in this round."
   },
   "source": {
+    "autoCube": "Auto · {{size}}",
+    "previewCube": "Preview {{size}}",
+    "nativeCube": "Native {{size}}",
+    "hintAutoCube": "Numbers give the width of each of six faces in pixels. Desktop loads native detail on zoom. Narrow screens keep the preview.",
+    "hintPreviewCube": "{{size}} pixels per face. Block averages of native height for quick browsing.",
+    "hintNativeCube": "{{size}} pixels per face. Rendering and cursor elevations use the native cube.",
+    "cubePreviewFallback": "Native data failed to load. Showing the preview. Click to retry.",
+    "cubeFailed": "Cube unavailable. Showing the fallback map. Click to retry.",
     "label": "Layer source",
     "composer": "Composed {{tier}}",
     "truth": "Truth {{tier}}",
     "raster": "Source {{tier}}",
-    "mesh": "Model grid",
+    "mesh": "Model cells",
     "smooth": "Smooth {{tier}}",
     "observedGrid": "Obs grid",
     "observedRaster": "Obs raster",
@@ -1029,13 +1045,35 @@
     "localWindow": "local window",
     "undeclared": "time window not declared"
   },
+  "topic": {
+    "terrain": "Terrain & land",
+    "temperature": "Temperature",
+    "precipitation": "Precipitation",
+    "pressure": "Pressure",
+    "vegetation": "Vegetation & NPP",
+    "shading": "Relief",
+    "shadingHint": "Shade the terrain to show relief. This also updates your map display settings.",
+    "fields": {
+      "terrain": "Elevation",
+      "landsea": "Land/Sea",
+      "temperature": "Temperature",
+      "temperatureRange": "Annual range",
+      "precipitation": "Precipitation",
+      "driestMonthPrecipitation": "Driest month",
+      "pressure": "Anomaly",
+      "slp": "Sea-level pressure",
+      "biomes": "Biomes",
+      "npp": "NPP"
+    }
+  },
   "time": {
+    "total": "Annual total",
     "landMean": "{{layer}} · Land average",
     "cellValue": "{{layer}} · cell {{lat}}°, {{lon}}°",
     "globalMean": "{{layer}} · Global average",
     "windSpeed": "Wind speed",
     "chartHint": "Select a bar to switch to that month.",
-    "chartReturnHint": "Select the active bar again to return to the annual mean.",
+    "chartReturnHint": "Select the active bar again to return to annual data.",
     "loading": "Loading monthly data…",
     "title": "Time",
     "titleHint": "Switch between annual and monthly data.",

@@ -14,6 +14,8 @@
  *   - Double-click: replace cell selection
  *   - Zoom out far enough → "转入星系视图" transition → onTransition
  */
+import { tintCubeGlobe, type CubeLayer } from './map/cubeShader'
+import { tintLakeGlobe, type LakeLayer } from './map/globalWater'
 import { tintPlateGlobe, type PlateOverlay } from './map/plateTrialDisplay'
 import { tintGlobe, type MigrationScene } from './map/migrationDisplay'
 
@@ -79,6 +81,8 @@ interface GlobeViewerProps {
    *  cell selection while set. A drag that rotates the globe does not pick. */
   migration?: MigrationScene
   candidatePlates?: PlateOverlay
+  lakeLayer?: LakeLayer
+  cubeLayer?: CubeLayer | null
   onPickPoint?: (lon: number, lat: number) => void
   /** Bump to restore the default north-up overview camera. */
   viewResetRevision?: number
@@ -373,6 +377,8 @@ interface GlobeSceneProps {
   onCellClick?: (lon: number, lat: number, ctrlKey: boolean) => void
   migration?: MigrationScene
   candidatePlates?: PlateOverlay
+  lakeLayer?: LakeLayer
+  cubeLayer?: CubeLayer | null
   onPickPoint?: (lon: number, lat: number) => void
   viewResetRevision?: number
   onHoverOut?: () => void
@@ -414,7 +420,7 @@ interface NorthAnimState {
 }
 
 function GlobeScene({
-  texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, candidatePlates, viewResetRevision = 0, onHoverOut,
+  texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -788,6 +794,17 @@ function GlobeScene({
       <CellPolygon key={`sel-${id}`} vertices={vertices!} region={regionMap.get(id)!} color="#f0c040" opacity={0.55} />
     ))
 
+  const programKey = [!!candidatePlates, !!migration, !!lakeLayer, !!cubeLayer].join('-')
+  const overlayKey = [programKey, candidatePlates?.texture.uuid, candidatePlates?.opacity,
+    migration?.field.uuid, lakeLayer?.texture.uuid, lakeLayer?.opacity, cubeLayer?.cube.tex.uuid,
+    cubeLayer?.coast, cubeLayer?.relief, cubeLayer?.landsea].join(':')
+  function applyOverlays(shader: THREE.WebGLProgramParametersWithUniforms) {
+    if (lakeLayer) tintLakeGlobe(shader, lakeLayer)
+    if (candidatePlates) tintPlateGlobe(shader, candidatePlates)
+    else if (migration) tintGlobe(shader, migration)
+    if (cubeLayer) tintCubeGlobe(shader, cubeLayer)
+  }
+
   return (
     <>
       <Stars radius={50} depth={30} count={2000} factor={4} saturation={0} fade speed={0.2} />
@@ -865,16 +882,11 @@ function GlobeScene({
         } : undefined}
       >
         <sphereGeometry args={[SPHERE_RADIUS, 64, 32]} />
-        {texture && candidatePlates ? (
-          dayNight ? <meshStandardMaterial key={candidatePlates.texture.uuid + candidatePlates.opacity} map={texture} roughness={0.9} metalness={0.05}
-            onBeforeCompile={shader => tintPlateGlobe(shader, candidatePlates)} />
-            : <meshBasicMaterial key={candidatePlates.texture.uuid + candidatePlates.opacity} map={texture} toneMapped={false}
-              onBeforeCompile={shader => tintPlateGlobe(shader, candidatePlates)} />
-        ) : texture && migration ? (
-          dayNight ? <meshStandardMaterial key={migration.field.uuid} map={texture} roughness={0.9} metalness={0.05}
-            onBeforeCompile={shader => tintGlobe(shader, migration)} />
-            : <meshBasicMaterial key={migration.field.uuid} map={texture} toneMapped={false}
-              onBeforeCompile={shader => tintGlobe(shader, migration)} />
+        {texture && (candidatePlates || migration || lakeLayer || cubeLayer) ? (
+          dayNight ? <meshStandardMaterial key={overlayKey} map={texture} roughness={0.9} metalness={0.05}
+            customProgramCacheKey={() => programKey} onBeforeCompile={applyOverlays} />
+            : <meshBasicMaterial key={overlayKey} map={texture} toneMapped={false}
+              customProgramCacheKey={() => programKey} onBeforeCompile={applyOverlays} />
         ) : texture && scalePreview && regionDetail ? (
           <GlobeRegionMaterial map={texture} detail={regionDetail} />
         ) : texture ? (
@@ -917,7 +929,7 @@ function GlobeScene({
 
 export default function GlobeViewer({
   texture, onReady, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
-  onCellHover, onCellClick, onPickPoint, migration, candidatePlates, viewResetRevision, onHoverOut, onDistanceChange,
+  onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
@@ -1009,7 +1021,7 @@ export default function GlobeViewer({
           <GlobeScene
             texture={texture} onReady={onReady} renderComposite={renderComposite} distanceRef={distanceRef}
             cameraLonLatRef={cameraLonLatRef}
-            onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint} migration={migration} candidatePlates={candidatePlates}
+            onCellHover={onCellHover} onCellClick={onCellClick} onPickPoint={onPickPoint} migration={migration} lakeLayer={lakeLayer} cubeLayer={cubeLayer} candidatePlates={candidatePlates}
             viewResetRevision={viewResetRevision}
             onHoverOut={onHoverOut}
             vertices={vertices} regions={regions}

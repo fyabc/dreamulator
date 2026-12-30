@@ -1070,8 +1070,13 @@ export const staticApi = {
   },
 
   getRegionOverview: async (world: string, planet: string, parent: string, branch?: string | null, signal?: AbortSignal): Promise<ArrayBuffer> => {
-    if (await browserProject(world)) throw new Error('terrain_water_missing')
     if (!/^[a-f0-9]{64}$/.test(parent)) throw new Error('terrain_water_invalid_digest')
+    const project = await browserProject(world)
+    if (project) {
+      const file = !branch && project.build?.files.get(`maps/${planet}/terrain-pyramid/overview/${parent}.msgpack`)
+      if (!file) throw new Error('terrain_water_missing')
+      return file.arrayBuffer()
+    }
     const res = await fetch(staticApi.nativeTerrainUrl(world, planet, `overview/${parent}.msgpack`, branch), { signal })
     if (!res.ok) throw new Error('terrain_water_missing')
     return res.arrayBuffer()
@@ -1161,6 +1166,12 @@ export const staticApi = {
     )
     if (result === null) throw new Error(`No static elevation data for ${planetId}`)
     return result
+  },
+
+  getCubeTerrain: async (name: string, planet: string, branch: string | null, revision: string, size: number, signal?: AbortSignal) => {
+    if (await browserProject(name)) return null
+    const path = `/maps/${planet}/cube-${revision}-${size}.bin`
+    return fetchBranchAwareBlob(name, branch, path, path, signal)
   },
 
   getTruthPngBlob: async (name: string, planetId: string, branch?: string | null, signal?: AbortSignal) => {

@@ -26,6 +26,21 @@ def pyramid_root(planet_dir: Path) -> Path:
     return planet_dir / "refinement" / PYRAMID_DIRECTORY / "root"
 
 
+def overview_revision(directory: Path) -> str | None:
+    """Cheap discovery only. region_overview checks the root and its inputs before use."""
+    root = pyramid_root(directory)
+    try:
+        revision = (root / "current").read_text(encoding="utf-8").strip()
+        if not re.fullmatch("[0-9a-f]{64}", revision):
+            return None
+        folder = revision_dir(root, revision)
+        if (folder / "catchment_km2.npy").is_file() and (folder / "manifest.json").is_file():
+            return revision
+    except OSError:
+        pass
+    return None
+
+
 def region_candidates(manager: MapManager, planet: str) -> dict[str, Any] | None:
     """Discover candidates without reconstructing every joint window or publishing assets."""
     scope = manager.world_dir

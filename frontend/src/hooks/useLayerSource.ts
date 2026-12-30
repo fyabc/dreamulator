@@ -80,9 +80,14 @@ export function useLayerSource(
   })
   if (!plan) return null
 
+  const spec = vs.meta?.cube_terrain
+  const cubeMode = plan.kind === 'terrain' && !!spec && ['auto', 'native', 'preview'].includes(plan.value)
   const cells = formatCells(vs.cvtMesh?.cells.length ?? 0)
   const describe = (id: string): LayerSourceOption => {
     switch (id) {
+      case 'auto': return { id, label: t('source.autoCube', { size: vs.cubeTerrain.cube?.size ?? '…' }), hint: t('source.hintAutoCube') }
+      case 'preview': return { id, label: t('source.previewCube', { size: spec?.preview }), hint: t('source.hintPreviewCube', { size: spec?.preview }) }
+      case 'native': return { id, label: t('source.nativeCube', { size: spec?.size }), hint: t('source.hintNativeCube', { size: spec?.size }) }
       case 'composer': {
         const tier = rasterTier(vs.meshTextureSize.width)
         return { id, label: t('source.composer', { tier }), hint: t('source.hintComposer') }
@@ -107,14 +112,16 @@ export function useLayerSource(
     }
   }
   const options = plan.ids.map(describe)
-  const failed = (plan.value === 'truth' && vs.truthFailed) || (plan.kind === 'observed' && vs.observedFailed && vs.observedDetail)
-  const pending = !failed && ((plan.value === 'truth' && vs.truthPending) ||
+  const failed = (cubeMode && vs.cubeTerrain.failed) || (plan.value === 'truth' && vs.truthFailed) || (plan.kind === 'observed' && vs.observedFailed && vs.observedDetail)
+  const pending = !failed && ((cubeMode && vs.cubeTerrain.pending) || (plan.value === 'truth' && vs.truthPending) ||
     (plan.value === 'composer' && !vs.surfaceBase) ||
     (plan.value === 'smooth' && vs.smoothPending) || (plan.value === 'observedRaster' && vs.observedPending))
   const onChange = (id: string) => {
-    if (plan.kind === 'terrain') vs.setBaseSource(id as BaseSource)
+    if (cubeMode && failed && id === plan.value) void vs.cubeTerrain.retry()
+    else if (plan.kind === 'terrain') vs.setBaseSource(id as BaseSource)
     else if (plan.kind === 'climate') vs.setDownscale(id === 'smooth')
     else if (plan.kind === 'observed') vs.setObservedDetail(id === 'observedRaster')
   }
-  return { kind: plan.kind, value: plan.value, options, pending, failed, onChange }
+  const failureHint = cubeMode ? t(vs.cubeTerrain.cube ? 'source.cubePreviewFallback' : 'source.cubeFailed') : undefined
+  return { kind: plan.kind, value: plan.value, options, pending, failed, failureHint, onChange }
 }

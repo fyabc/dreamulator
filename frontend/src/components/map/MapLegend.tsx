@@ -1,3 +1,4 @@
+import { WATER_COLOR } from '../../viewers/map/globalRivers'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -15,15 +16,15 @@ const FROZEN_LAKE = '#c8e1eb'
 const OCEAN = '#1a5276'
 const LAND = '#4caf50'
 
-export default function MapLegend({ visible }: { visible: boolean }) {
+export default function MapLegend({ visible, cube, water }: { visible: boolean; cube?: boolean; water?: boolean }) {
   const { t } = useTranslation('map')
   if (!visible) return null
 
   const items: Array<{ color: string; key: string }> = [
-    { color: OCEAN, key: 'legend.ocean' },
+    { color: cube ? '#1565c0' : OCEAN, key: 'legend.ocean' },
     { color: LAND, key: 'legend.land' },
-    { color: LAKE, key: 'legend.lake' },
-    { color: FROZEN_LAKE, key: 'legend.frozenLake' },
+    ...(!cube ? [{ color: LAKE, key: 'legend.lake' }, { color: FROZEN_LAKE, key: 'legend.frozenLake' }] : []),
+    ...(water ? [{ color: WATER_COLOR, key: 'help:layer.rivers.label' }] : []),
   ]
 
   return (

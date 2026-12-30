@@ -34,6 +34,13 @@ it('keeps global lakes on their native faces and projects rivers across the date
     radiusKm: 6371, extentKmX: 6, extentKmY: 4 })
   expect(map.xy[2] - map.xy[0]).toBeCloseTo(2.22, 1)
   await expect(readOverview(buffer(), 'stale', 6371)).rejects.toThrow()
+  const extended = (width: number, end: number) => gzipSync(encode({ ...packet,
+    lake_links: new Uint8Array(new Uint32Array([0, end]).buffer),
+    lake_widths: new Uint8Array(new Float32Array([width]).buffer),
+  })).slice().buffer as ArrayBuffer
+  expect((await readOverview(extended(2, 1), 'root', 6371)).lakeWidths?.[0]).toBe(2)
+  await expect(readOverview(extended(0, 1), 'root', 6371)).rejects.toThrow()
+  await expect(readOverview(extended(2, 2), 'root', 6371)).rejects.toThrow()
   packet.edges[4] = 2
   await expect(readOverview(buffer(), 'root', 6371)).rejects.toThrow()
 })

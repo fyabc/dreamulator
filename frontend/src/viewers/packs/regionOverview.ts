@@ -1,3 +1,4 @@
+import { cubeUV } from '../map/cubeProjection'
 import { decode } from '@msgpack/msgpack'
 import { kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
 
@@ -10,6 +11,8 @@ type Packet = {
   lakes: Uint8Array
   positions: Uint8Array
   edges: Uint8Array
+  lake_links?: Uint8Array
+  lake_widths?: Uint8Array
   flow: Uint8Array
   regime: Uint8Array
 }
@@ -24,12 +27,16 @@ export async function readOverview(bytes: ArrayBuffer, parent: string, radius: n
     frames.length !== 6 || !frames.every(f => f.length === 3 && f.every(a =>
       a.length === 3 && a.every(Number.isFinite))) ||
     ![p.edges, p.positions, p.flow, regime].every(a => a instanceof Uint8Array) ||
+    (p.lake_links !== undefined && (!(p.lake_links instanceof Uint8Array) || p.lake_links.length % 8)) ||
+    (p.lake_links !== undefined && (!(p.lake_widths instanceof Uint8Array) || p.lake_widths.length * 2 !== p.lake_links.length)) ||
     p.positions.length % 8 || p.edges.length !== regime.length * 8 || p.flow.length !== regime.length * 4)
     throw new Error('Invalid regional overview')
   const positions = new Float32Array(p.positions.slice().buffer)
   const edges = new Uint32Array(p.edges.slice().buffer)
+  const lakeWidths = p.lake_links && p.lake_widths ? new Float32Array(p.lake_widths.slice().buffer) : undefined
+  const lakeLinks = p.lake_links ? new Uint32Array(p.lake_links.slice().buffer) : undefined
   const flow = new Float32Array(p.flow.slice().buffer)
-  if (!edges.every(n => n < positions.length / 2) ||
+  if (lakeWidths?.some(v => !Number.isFinite(v) || v <= 0) || lakeLinks?.some(n => n >= positions.length / 2) || !edges.every(n => n < positions.length / 2) ||
       !positions.every((v, i) => Math.abs(v) <= (i % 2 ? 180 : 90)) ||
       !flow.every(v => Number.isFinite(v) && v >= 0) || !regime.every(v => v <= 1))
     throw new Error('Invalid overview geometry')
@@ -37,20 +44,12 @@ export async function readOverview(bytes: ArrayBuffer, parent: string, radius: n
   // The server supplies the oriented axes for the six equiangular cube faces.
   // The bit plane keeps native lake cells even across the antimeridian and poles.
   function lakeAt(lat: number, lon: number) {
-    const rad = Math.PI / 180, c = Math.cos(lat * rad)
-    const x = c * Math.cos(lon * rad), y = c * Math.sin(lon * rad), z = Math.sin(lat * rad)
-    const dot = (a: number[]) => x * a[0] + y * a[1] + z * a[2]
-    let face = 0, best = -Infinity
-    for (let i = 0; i < frames.length; i++) {
-      const normal = dot(frames[i][0])
-      if (normal > best) { best = normal; face = i }
-    }
-    const pixel = (axis: number[]) => Math.min(size - 1, Math.max(0,
-      Math.floor(size * (.5 + Math.atan(dot(axis) / best) * 2 / Math.PI))))
-    const cell = pixel(frames[face][2]) * size + pixel(frames[face][1])
+    const { face, u, v } = cubeUV(frames, lon, lat)
+    const pixel = (t: number) => Math.max(0, Math.min(size-1, Math.floor(t*size)))
+    const cell = pixel(v)*size + pixel(u)
     return !!(lakes[face * stride + (cell >> 3)] & (1 << (cell & 7)))
   }
-  return { positions, edges, flow, regime, lakeAt }
+  return { positions, edges, flow, regime, lakeLinks, lakeWidths, lakeAt, size, frames, lakes }
 }
 
 export type Overview = Awaited<ReturnType<typeof readOverview>>

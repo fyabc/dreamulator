@@ -20,7 +20,7 @@ const DEFAULT_LAYER_OPACITIES: LayerOpacities = {
   soil: 0, provinces: 0, temperature: 0, precipitation: 0, temperatureError: 0,
   temperatureRange: 0, driestMonthPrecipitation: 0,
   precipitationError: 0, pressureError: 0, windError: 0, currentError: 0,
-  pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0, roads: 0, shipping: 0, districts: 0,
+  pressure: 0, slp: 0, habitable: 0, agriculture: 0, namingRegions: 0, settlements: 0, roads: 0, shipping: 0, districts: 0, rivers: 0,
   epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0,
 }
 
@@ -29,7 +29,7 @@ function isRadioKind(kind: string): boolean {
   return kind === 'base' || kind === 'thematic'
 }
 
-const overlayLinks = ['plates', 'roads', 'shipping', 'districts', 'settlements'] as const
+const overlayLinks = ['plates', 'rivers', 'roads', 'shipping', 'districts', 'settlements', 'winds', 'currents'] as const
 
 export function linkedOverlays(state: LayerState) {
   return overlayLinks.filter(layer => state.layers[layer] > 0).join(',')
@@ -45,10 +45,10 @@ export function syncLinkedOverlays(params: URLSearchParams, overlays: string) {
 
 export function initialLayerState(layerParam: string | null, isEarth: boolean, overlayParam?: string | null): LayerState {
   const state = applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
-  const requested = overlayParam?.split(',')
+  const requested = overlayParam?.split(',').map(id => id === 'lakes' ? 'rivers' : id)
   for (const id of overlayLinks) {
     if (!requested?.includes(id)) continue
-    state.layers[id] = id === 'plates' ? applyLayerLink(state, id, isEarth).layers[id] : 1
+    state.layers[id] = id === 'plates' || id === 'winds' || id === 'currents' ? applyLayerLink(state, id, isEarth).layers[id] : 1
   }
   return state
 }
@@ -103,5 +103,7 @@ export function activeMainLayerId(state: LayerState): ColorMode | null {
 
 export function inspectionLayerId(state: LayerState): ColorMode | null {
   const layer = state.inspectedLayer
-  return layer && state.layers[layer] > 0 ? layer : activeMainLayerId(state)
+  // River hover is independent of the underlying terrain or climate readout.
+  return layer && layer !== 'rivers' && state.layers[layer] > 0
+    ? layer : activeMainLayerId(state)
 }
