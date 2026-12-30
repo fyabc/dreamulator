@@ -157,7 +157,8 @@ def read_bundle(directory: Path, pins: Pins) -> tuple[dict[str, bytes], dict[str
         or data["windows"] != sorted(set(data["windows"]))
         or data["planet"] != directory.name
         or not isinstance(data.get("inputs"), dict)
-        or data["inputs"] != _sources(directory, data["inputs"])
+        # Featured windows and the standalone overview both come from a cube root.
+        or data["inputs"] != _sources(directory, data["inputs"], cube_target=True)
         or not DIGEST.fullmatch(parent)
         or not pins.keys() <= set(data["windows"])
     ):

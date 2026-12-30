@@ -33,6 +33,8 @@ from dreamulator.media.carto_render import carto_snapshot
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from dreamulator.map.models import CubeSurfaceGrid
+
 
 def _climate(demand: float = 0) -> ClimateRunoff:
     return ClimateRunoff(np.array([[1, 0, 0]]), np.full((1, 12), 10.0), np.full((1, 12), demand))
@@ -485,15 +487,13 @@ def _native_heights(planet: Path) -> np.ndarray:
     return values
 
 
-def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) -> None:
+def _native_climate(planet: Path) -> CubeSurfaceGrid:
     from dreamulator.map.export import export_climate_layers, save_surface_grid
     from dreamulator.map.grid_columns import set_cell_column
     from dreamulator.map.material_grid import material_grid
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
-    from dreamulator.map.terrain_pyramid import StaleHydrologyError
     from dreamulator.map.truth_sampling import truth_mesh_sha256
 
-    planet = _planet_inputs(tmp_path)
     _native_heights(planet)
     config = TerrainPipelineConfig(radius_km=6371, seed=42)
     grid = material_grid(config, 6)
@@ -508,6 +508,20 @@ def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) 
     archive = planet / "mesh/cvt_mesh.msgpack.gz"
     save_surface_grid(archive, grid)
     export_climate_layers(grid, planet / "climate", config, diagnostic_pngs=False)
+    return grid
+
+
+def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) -> None:
+    from dreamulator.map.export import save_surface_grid
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.terrain_pyramid import StaleHydrologyError
+
+    planet = _planet_inputs(tmp_path)
+    grid = _native_climate(planet)
+    n = grid.num_cells
+    path = planet / "terrain/truth.json"
+    meta = json.loads(path.read_bytes())
+    archive = planet / "mesh/cvt_mesh.msgpack.gz"
     revision = build_world_hydrology(planet)
     assert TerrainPyramid(planet).meta["inputs"]["climate_grid"] == grid.grid_id
     climate_path = planet / "climate/climate_metadata.json"
@@ -530,6 +544,32 @@ def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) 
         ClimateRunoff.read(planet)
     with pytest.raises(ValueError, match="native terrain"):
         build_world_hydrology(planet)
+
+
+def test_featured_overview_checks_cube_climate_overlap(tmp_path: Path) -> None:
+    import shutil
+
+    from dreamulator.map.manager import MapManager
+    from scripts.release.featured_windows import DIRECTORY, package_assets, read_bundle
+
+    planet = _planet_inputs(tmp_path)
+    _native_climate(planet)
+    parent = build_world_hydrology(planet)
+    restored = tmp_path / "release/maps/test"
+    shutil.copytree(planet, restored, ignore=shutil.ignore_patterns("refinement"))
+    for key, body in package_assets(MapManager(tmp_path), planet, {}, set()):
+        target = restored / DIRECTORY / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(body)
+    windows, products = read_bundle(restored, {})
+    assert not windows and set(products) == {f"overview/{parent}.msgpack"}
+    manifest = restored / DIRECTORY / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    assert data["inputs"]["climate_overlap"] == "eac-area-v1"
+    data["inputs"]["climate_overlap"] = "eac-center-v1"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid featured window manifest"):
+        read_bundle(restored, {})
 
 
 def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
