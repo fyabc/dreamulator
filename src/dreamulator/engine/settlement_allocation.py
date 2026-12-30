@@ -819,7 +819,7 @@ def build_settlement_document(
             key = hashlib.sha256(
                 json.dumps(
                     [
-                        "civilization-network-v10",
+                        "civilization-network-v12",
                         grid.fingerprint,
                         grid.level,
                         radius,

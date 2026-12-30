@@ -185,8 +185,8 @@
       },
       "districts": {
         "label": "District boundaries",
-        "desc": "Lilac lines separate administrative districts.",
-        "detail": "Larger seats have more influence locally. Higher road classes lower travel costs. Select a settlement for the seat, member count and approximate area. Authored territories are separate."
+        "desc": "Lilac lines separate districts. Pale orange marks the edge of unassigned territory.",
+        "detail": "Seat population and road costs influence boundaries. Borders can cross lakes and end at the coast. Pale orange marks unassigned territory where access may be blocked or unconfirmed. Select a settlement for its seat, member count and estimated land and lake areas. Authored territories are separate."
       },
     "settlements": {
       "label": "Settlements",

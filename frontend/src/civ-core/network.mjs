@@ -1,6 +1,7 @@
 import { shipping } from './shipping.mjs'
+import { boundaries, localAccess, territory } from './districts.mjs'
 import { competingRoads, demandRanks, traffic } from './traffic.mjs'
-import { RAD, arc, degrees, edgeCost, parentOf, refinePasses, triangles, travelCost, workspace } from './grid.mjs'
+import { RAD, degrees, edgeCost, measureLine, parentOf, refinePasses, workspace } from './grid.mjs'
 
 function connections(t, w) {
   const pairs = new Map()
@@ -84,29 +85,9 @@ function measureRoads(t, w, trail, sites, links) {
       if (mid) points.push(mid)
       points.push([t.xy[2 * v], t.xy[2 * v + 1]])
     }
-    // Keep the adjacent corridor as evidence. Final linework can bypass a
-    // bend only when its whole arc is dry and costs no more than the detour.
-    const line = []
-    const weight = (p, q) => travelCost(t.g, ...p, ...q)
-    for (const p of points) {
-      while (line.length > 1) {
-        const x = line.at(-2),
-          y = line.at(-1)
-        if (weight(x, p) > weight(x, y) + weight(y, p)) break
-        line.pop()
-      }
-      line.push(p)
-    }
-    let length = 0
-    link.cost = 0
-    for (let j = 1; j < line.length; j++) {
-      const p = line[j - 1],
-        q = line[j]
-      link.cost += weight(p, q)
-      if (!Number.isFinite(link.cost)) throw Error('Road crossed an impassable pixel')
-      length += arc(...p, ...q) * t.g.meta.radius
-    }
-    Object.assign(link, { cells, line, length })
+    const measured = measureLine(t.g, points)
+    if (!Number.isFinite(measured.cost)) throw Error('Road crossed an impassable pixel')
+    Object.assign(link, { cells, ...measured })
   }
 }
 
@@ -125,7 +106,7 @@ function routesFor(t, sites, links) {
     nodes.push(p.map(degrees))
     return nodes.length - 1
   }
-  for (const { i, k, cells, line, length } of links) {
+  function addPath({ i, k, cells = [], line, length }) {
     for (let j = 1; j < cells.length; j++) {
       const f = edge(t, cells[j - 1], cells[j]),
         r = edge(t, cells[j], cells[j - 1])
@@ -149,11 +130,13 @@ function routesFor(t, sites, links) {
       from: sites[i].id,
       to: sites[k].id,
       length_km: Math.round(length * 1000) / 1000,
+      rank: 0,
       corridor: cells,
       segments: ids,
     })
   }
-  return { nodes, segments, routes, roads }
+  links.forEach(addPath)
+  return { nodes, segments, routes, roads, addPath }
 }
 
 function centersFor(t, w, sites, roads) {
@@ -161,7 +144,8 @@ function centersFor(t, w, sites, roads) {
     .map((s, i) => i)
     .sort(
       (a, b) =>
-        Number(sites[b].admin) - Number(sites[a].admin) || sites[b].population - sites[a].population || a - b,
+        Number(sites[b].admin) - Number(sites[a].admin) ||
+        sites[b].population - sites[a].population || a - b,
     )
   const served = new Uint8Array(t.n)
   const centers = []
@@ -182,20 +166,6 @@ function centersFor(t, w, sites, roads) {
   }
   t.g.meta.records = centers.map((i) => t.g.meta.records[i])
   return centers
-}
-
-function boundary(t, a, b) {
-  function face(i) {
-    let corners
-    triangles(t.g, parentOf(t, i), t.l, (j, p, q, r) => {
-      if (i === j) corners = [p.slice(), q.slice(), r.slice()]
-    })
-    return corners
-  }
-  const other = face(b)
-  const ends = face(a).filter((p) => other.some((q) => p.every((v, i) => q[i] === v)))
-  if (ends.length !== 2) throw Error('District edge does not have two vertices')
-  return ends.map((p) => [degrees(Math.atan2(p[2], p[0])), degrees(Math.asin(p[1]))])
 }
 
 // Relative speeds for a hypothetical pre-industrial network (off-road = 1).
@@ -233,7 +203,7 @@ export function islandService(sites, links, voyages, w, centers, radius) {
   return choices
 }
 
-function districtsFor(t, w, sites, roads, centers, links, voyages) {
+function districtsFor(t, w, sites, roads, centers, links, voyages, addPath) {
   const seeds = centers.map((i) => [[sites[i].node, 0]])
   const options = { terrain: true, free: false, roads, roadSpeeds }
   w.solve(t, seeds, options)
@@ -268,53 +238,43 @@ function districtsFor(t, w, sites, roads, centers, links, voyages) {
     area_km2: 0,
   }))
   const crossings = islandService(sites, links, voyages, w, centers, t.g.meta.radiusM)
+  // Save the actual walk to each mainland settlement before territory()
+  // reuses the search buffers. A seat's competition delay isn't travel.
+  const walk = sites.map(({ node }) => {
+    const seat = w.owner[node]
+    return crossings.has(seat) ? Infinity : w.d[node] - delays[seat]
+  })
   for (let v = 0; v < t.n; v++) {
     const join = crossings.get(w.owner[v])
     if (join) w.owner[v] = join.host
   }
+  const reasons = territory(t, w, districts)
+  localAccess(t, sites, links, w.owner, centers, walk, addPath)
   sites.forEach((s) => districts[w.owner[s.node]].members.push(s.id))
-  const edges = [],
-    nodes = [],
-    indices = new Map()
-  function node(pt) {
-    const key = pt.join(',')
-    if (!indices.has(key)) {
-      indices.set(key, nodes.length)
-      nodes.push(pt)
-    }
-    return indices.get(key)
-  }
-  let unclaimed = 0
+  const { edges, nodes } = boundaries(t, w.owner)
+  for (const d of districts) d.lake_area_km2 = 0
   for (let i = 0; i < t.n; i++) {
     const a = w.owner[i]
-    if (a < 0) {
-      if (t.z[i] >= 2) unclaimed++
-      continue
-    }
-    districts[a].area_km2 += t.areas[i]
-    for (let j = 3 * i; j < 3 * i + 3; j++) {
-      const k = t.adj[j],
-        b = w.owner[k]
-      if (k <= i || !t.length[j] || b < 0 || a === b) continue
-      const [p, q] = boundary(t, i, k)
-      edges.push([node(p), node(q), a, b])
-    }
+    if (!t.z[i]) continue
+    if (a >= 0 && t.z[i] >= 2) districts[a].area_km2 += t.areas[i]
+    if (a >= 0 && t.z[i] === 1) districts[a].lake_area_km2 += t.areas[i]
   }
   const retained = districts.filter((d) => d.members.length)
   const index = new Map(retained.map((d, i) => [d, i]))
   for (const edge of edges) {
-    edge[2] = index.get(districts[edge[2]])
-    edge[3] = index.get(districts[edge[3]])
+    for (const side of [2, 3]) if (edge[side] >= 0) edge[side] = index.get(districts[edge[side]])
   }
   for (const d of retained) {
     if (!d.members.includes(d.center)) throw Error('Unowned district center')
     d.area_km2 = Math.round(d.area_km2 * 100) / 100
+    d.lake_area_km2 = Math.round(d.lake_area_km2 * 100) / 100
   }
   return {
     districts: retained,
     edges,
     nodes,
-    unclaimed,
+    unclaimed: reasons.isolated + reasons.unresolved + reasons.no_seat,
+    unclaimed_reasons: reasons,
     crossings: [...crossings].map(([old, trip]) => ({
       island: districts[old].center,
       center: districts[trip.host].center,
@@ -414,7 +374,7 @@ export function network(t, sites) {
   measureRoads(t, work, trail, sites, candidates)
   const { layer, links: voyages } = shipping(t.g, sites, backbone)
   const links = competingRoads(sites.length, candidates, voyages, t.g.meta.radiusM)
-  const { nodes, segments, routes, roads } = routesFor(t, sites, links)
+  const { nodes, segments, routes, roads, addPath } = routesFor(t, sites, links)
   // Choose seats before classifying roads, then allocate land once the
   // corridor grades are known. Boundaries cannot feed back into demand.
   const centers = centersFor(t, work, sites, roads)
@@ -425,7 +385,7 @@ export function network(t, sites) {
     if (demand[i] === 2 && !route.rank) route.rank = 1
   })
   // An unbuilt road does not turn a mainland seat into an island.
-  const districts = districtsFor(t, work, sites, roads, centers, candidates, voyages)
+  const districts = districtsFor(t, work, sites, roads, centers, candidates, voyages, addPath)
   const connected = new Set()
   for (const r of routes) {
     connected.add(r.from)

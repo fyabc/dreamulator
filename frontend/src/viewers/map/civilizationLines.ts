@@ -238,10 +238,15 @@ export function paintNetwork(ctx: CanvasRenderingContext2D | OffscreenCanvasRend
       stroke(['#ffefd1', '#ffce73', '#ff9847'][rank], [0.8, 1.15, 1.9][rank])
     }
   } else {
-    ctx.beginPath()
-    for (const [a, b] of layer.edges) edge(a, b)
-    stroke('#28183bc9', detail === 'local' ? 2.8 : 1.7)
-    stroke('#f6c4ff', detail === 'local' ? 1.35 : 0.85)
+    // Keep frontiers continuous at every scale, including transparent exports.
+    for (const frontier of [true, false]) {
+      ctx.beginPath()
+      for (const [a, b, left, right] of layer.edges) {
+        if ((left < 0 || right < 0) === frontier) edge(a, b)
+      }
+      stroke('#28183bc9', detail === 'local' ? 2.8 : 1.7)
+      stroke(frontier ? '#ffdb99' : '#f6c4ff', detail === 'local' ? 1.35 : 0.85)
+    }
   }
   ctx.restore()
 }

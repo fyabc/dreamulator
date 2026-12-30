@@ -187,10 +187,12 @@ export interface Roads extends CivilizationGeometry {
 
 export interface Districts extends CivilizationGeometry {
   schema: 'districts-v1'
+  /** Endpoints and adjacent district indices. -1 marks an unassigned side. */
   edges: [number, number, number, number][]
-  districts: { id: string; name: string; center: string; members: string[]; area_km2: number }[]
+  districts: { id: string; name: string; center: string; members: string[]; area_km2: number; lake_area_km2?: number }[]
   crossings?: { island: string; center: string; from: string; to: string }[]
   unclaimed: number
+  unclaimed_reasons?: { isolated: number; unresolved: number; no_seat: number }
 }
 
 export interface Shipping extends CivilizationGeometry {

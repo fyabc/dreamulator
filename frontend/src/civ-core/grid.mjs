@@ -72,7 +72,7 @@ export function pixel(g, x, y) {
 }
 // The face axes come from the same cube grid that produced the file.
 // Strict greater-than retains the first face for ties, as in cube_grid.inverse.
-export function waterIndexAt(spec, lon, lat) {
+export function waterIndexAt(spec, lon, lat, tolerance = 0) {
   const { width, height, frames } = spec
   if (!frames) {
     const col = (Math.floor((0.5 + lon / (2 * PI)) * width) + width) % width
@@ -83,18 +83,18 @@ export function waterIndexAt(spec, lon, lat) {
   let face = 0, best = -Infinity
   for (let i = 0; i < frames.length; i++) {
     const d = dot(frames[i][0], vec)
-    if (d > best) { face = i; best = d }
+    if (d > best + tolerance) { face = i; best = d }
   }
   const address = axis => Math.min(width - 1, Math.max(0,
-    Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI)) * width)))
+    Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI) + tolerance) * width)))
   return (face * width + address(frames[face][2])) * width + address(frames[face][1])
 }
-export function sample(g, lon, lat) {
+export function sample(g, lon, lat, tolerance = 0) {
   const value = g.meta.cube
-    ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat)]]
+    ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat, tolerance)]]
     : pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
   if (!g.native) return value
-  const i = waterIndexAt(g.meta.native, lon, lat)
+  const i = waterIndexAt(g.meta.native, lon, lat, tolerance)
   const water = (g.native[i >> 2] >> (2 * (i & 3))) & 3
   // A dry native cell may share its exchange pixel with water. Keep
   // ambiguous footprints out of both the site set and shipping paths.
@@ -205,6 +205,36 @@ export function travelCost(g, x, y, u, v, freight = true) {
   if (x === u && y === v) return sample(g, x, y) >= 2 ? 0 : Infinity
   const cost = traverse(g, x, y, u, v, false, false, roadProfile(g, freight))
   return cost < 0 ? Infinity : cost
+}
+
+// Keep only shortcuts that stay on land and never increase travel cost.
+// Use the same profile for simplifying, verifying and pricing the final line.
+export function measureLine(g, points, freight = true) {
+  const weight = (p, q) => travelCost(g, ...p, ...q, freight)
+  const line = []
+  for (const p of points) {
+    if (line.length && line.at(-1)[0] === p[0] && line.at(-1)[1] === p[1]) continue
+    while (line.length > 1) {
+      const a = line.at(-2), b = line.at(-1)
+      const direct = weight(a, p)
+      if (!Number.isFinite(direct) || direct > weight(a, b) + weight(b, p)) break
+      line.pop()
+    }
+    line.push(p)
+  }
+  let cost = 0, length = 0
+  for (let j = 1; j < line.length; j++) {
+    const a = line[j - 1], b = line[j]
+    cost += weight(a, b)
+    length += arc(...a, ...b) * g.meta.radius
+  }
+  return { line, cost, length }
+}
+
+// The two-pixel case of the same walking profile as traverse().
+export function footStep(g, a, b, metres) {
+  const { effort, grade } = roadProfile(g, false)
+  return Math.max(1, Math.round(metres * (effort[a] + effort[b]) / 2 + grade[a * 256 + b]))
 }
 
 // The short arc projects to a straight line on each cube face. Clip the chord
@@ -552,6 +582,9 @@ export function build(g, l) {
     adj,
     length,
     off,
+    // Preserve the evidence pixel before Float32 rounding can place a
+    // coastal anchor on the other side of a pixel boundary.
+    anchor: l && g.meta.sites ? new Uint32Array(n) : null,
     areas: g.meta.level ? new Float32Array(n) : null,
     water: l && !g.meta.cube ? waterIndex(g) : null,
     bends: new Map(),
@@ -591,6 +624,8 @@ export function build(g, l) {
     if (Math.abs(w) < 1e-16) stats.flat++
     total += Math.abs(w)
     z[i] = !g.meta.cube && !g.native && g.type[p] === 1 ? 1 : sample(g, x, y)
+    if (t.anchor) t.anchor[i] = waterIndexAt(g.meta.cube ?? g.meta, x, y)
+    if (t.areas) t.areas[i] = Math.abs(w)
     if (z[i] >= 2 && Math.abs(w) >= 1e-16) {
       weights[i - start] = Math.abs(w)
       usable += Math.abs(w)
@@ -634,6 +669,7 @@ export function build(g, l) {
           xy[2 * i] = x
           xy[2 * i + 1] = y
           z[i] = value
+          if (t.anchor) t.anchor[i] = waterIndexAt(g.meta.cube ?? g.meta, x, y)
           weights[i - start] = 1
         }
       })
@@ -649,7 +685,9 @@ export function build(g, l) {
     // spherical fractions but cannot replace the authoritative parent area.
     const squareKmPerSteradian = g.area[p] / total
     stats.area += usable * squareKmPerSteradian
-    if (t.areas) for (let i = start; i < end; i++) t.areas[i] = weights[i - start] * squareKmPerSteradian
+    if (t.areas) {
+      for (let i = start; i < end; i++) t.areas[i] *= squareKmPerSteradian
+    }
     let left = g.budget[p]
     if (!left) continue
     if (!usable) {
@@ -806,7 +844,7 @@ export function workspace(n, trace = false) {
     lastSingle = single
     touched.length = 0
     len = 0
-    const { g, xy } = t,
+    const { g, xy, access } = t,
       sites = g.meta.records
     const relief = terrain && t.l
     function segment(k, u, v) {
@@ -867,6 +905,20 @@ export function workspace(n, trace = false) {
             via = from
           }
         }
+      // A local pixel search generates its neighbors lazily within the same budget.
+      if (access) {
+        const links = access(x, d[x])
+        if (links) for (const { to, cost } of links) {
+          const score = d[x] + cost
+          if (pos[to] === -2 || score > limit || score >= INF) continue
+          if (score > d[to] || (score === d[to] && owner[x] >= owner[to])) continue
+          if (single && pos[to] === -1) touched.push(to)
+          d[to] = score
+          owner[to] = owner[x]
+          if (prev) prev[to] = x
+          add(to)
+        }
+      }
       for (let j = edgeStart(t, x), end = edgeEnd(t, x); j < end; j++) {
         const w = t.length[j]
         if (!w || (checked && w >= 0x80000000)) continue

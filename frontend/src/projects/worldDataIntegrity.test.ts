@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { jsonBlob } from './creationSnapshot'
+import { exportStarterWorld } from './starterWorld'
 import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
 import { checkBuild } from './worldDataIntegrity'
 import type { BrowserWorldBuild } from './elevationProject'
@@ -70,6 +71,25 @@ describe('world archive versions and byte integrity', () => {
 })
 
 describe('declared civilization products, including old archives without checksums', () => {
+  it('round trips an unassigned frontier, separate lake area and connectivity evidence', async () => {
+    const data = build()
+    const file = directory + 'districts.json'
+    const district = { ...geometry, schema: 'districts-v1', nodes: [[0, 0], [1, 0]], edges: [[0, 1, -1, 0]],
+      districts: [{ id: 'district', name: 'Port', center: 'port', members: ['port'], area_km2: 123, lake_area_km2: 4 }],
+      unclaimed: 1, unclaimed_reasons: { isolated: 1, unresolved: 0, no_seat: 0 } }
+    data.files.set(file, jsonBlob(district))
+    const creationSnapshot = await exportStarterWorld(
+      { template: 'minimal', id: project.id, title: project.name, seed: 43 },
+      { root: { metadata: { tags: [] }, planet_ids: [planet], layers: {} }, inputs: {
+        'layers/astronomy/input/stellar.yaml': 'name: Star\n',
+        'layers/geological/input/planets.yaml': 'planets: []\n',
+      } }, new Date(0).toISOString())
+    const restored = await importWorldData(await exportWorldData({
+      ...project, creationKind: 'starter', creationSnapshot, build: data,
+    }))
+    expect(JSON.parse(await restored.build!.files.get(file)!.text())).toEqual(district)
+  })
+
   it.each(['roads', 'districts', 'shipping', 'settlements'])('requires declared %s even when empty', async name => {
     const data = build()
     data.files.delete(directory + name + '.json')
