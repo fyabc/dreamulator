@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798662984856,
+  "lastUpdate": 1798662986881,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2684,6 +2684,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000319834877825777",
             "extra": "mean: 13.644213199995647 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "33783af96e489aa10bfa8174ee0d5b2128a08297",
+          "message": "fix(release): 按六面根图的面积分摊规则校验精选水文包",
+          "timestamp": "2026-12-31T04:00:33+08:00",
+          "tree_id": "87a60971de2e06f781bd8b54debd7e21c2744488",
+          "url": "https://github.com/fyabc/dreamulator/commit/33783af96e489aa10bfa8174ee0d5b2128a08297"
+        },
+        "date": 1798662985089,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 2.3895484315366837,
+            "unit": "iter/sec",
+            "range": "stddev: 0.4239110194884736",
+            "extra": "mean: 418.48911149999776 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.3199362728353616,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6636610283050708",
+            "extra": "mean: 431.0463229999968 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 366.88628234929007,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0001359286376088789",
+            "extra": "mean: 2.725640200000612 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 69.2205659063679,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00021712936874321593",
+            "extra": "mean: 14.446573600000079 msec\nrounds: 5"
           }
         ]
       }
