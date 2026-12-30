@@ -19,6 +19,7 @@ from .cube_grid import (
     interpolate,
     inverse,
     pixel_directions,
+    snap_pixel_edges,
     to_engine_xyz,
 )
 from .display_raster import _bilinear, _encode_dem, _smoothstep
@@ -530,8 +531,10 @@ class RidgeSurface:
                 points = _positions(pixel, codes.shape)
                 lon, lat = xyz_to_lonlat(*points.T)
                 projected.ravel()[block] = _bilinear(change, np.asarray(lon), np.asarray(lat))
-                rows = ((90 - np.asarray(lat)) * shape[0] / 180).astype(int).clip(0, shape[0] - 1)
-                cols = ((np.asarray(lon) + 180) * shape[1] / 360).astype(int) % shape[1]
+                row = snap_pixel_edges((90 - np.asarray(lat)) * shape[0] / 180, shape[0])
+                col = snap_pixel_edges((np.asarray(lon) + 180) * shape[1] / 360, shape[1])
+                rows = row.astype(int).clip(0, shape[0] - 1)
+                cols = col.astype(int) % shape[1]
                 groups.ravel()[block] = chain[rows, cols]
 
             relief_blocks(codes.size, workers, project, size=65536)

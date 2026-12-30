@@ -155,6 +155,20 @@ def _axis(
     return axes[:, :, 2], confidence
 
 
+def sample_strike(strike: np.ndarray, points: np.ndarray, size: int) -> np.ndarray:
+    """Interpolate unoriented axes, then choose one phase convention per wave packet."""
+    faces, coords = cube_grid.inverse(points)
+
+    def moments(ids: np.ndarray) -> np.ndarray:
+        return _tensor(strike[ids]).reshape(-1, 9)
+
+    moment = cube_grid.interpolate(faces, coords, size, moments, channels=9).reshape(-1, 3, 3)
+    axes, confidence = _axis(points, moment, relative=False)
+    dominant = np.argmax(np.abs(axes), axis=1)
+    orientation = np.sign(axes[np.arange(len(axes)), dominant])
+    return np.asarray(axes * (orientation * confidence)[:, None])
+
+
 def _aligned(
     ground: np.ndarray, points: np.ndarray, direction: np.ndarray, radius: float, span_km: float
 ) -> np.ndarray:

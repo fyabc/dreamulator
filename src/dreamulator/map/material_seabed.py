@@ -41,7 +41,8 @@ def abyssal_cones(
     change = np.zeros(height.size, dtype=np.float32)
     for centre, peak, reach in zip(centres[valid], relief[valid], base[valid], strict=True):
         pixel = _window(centre, reach / radius, height.shape)
-        distance = radius * np.arccos(np.clip(_positions(pixel, height.shape) @ centre, -1, 1))
+        chord = np.linalg.norm(_positions(pixel, height.shape) - centre, axis=1)
+        distance = 2 * radius * np.arcsin(np.minimum(1, chord / 2))
         change[pixel] = np.maximum(change[pixel], peak * np.maximum(0, 1 - distance / reach))
     return change, int(valid.sum())
 

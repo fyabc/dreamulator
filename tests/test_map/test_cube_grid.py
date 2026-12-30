@@ -95,6 +95,18 @@ def test_indexed_centres_and_multichannel_stencils_are_exact():
         )
 
 
+@pytest.mark.parametrize("size", [192, 2560])
+def test_cube_centers_follow_scalar_equiangular_reference(size: int) -> None:
+    positions = (np.arange(size) + 0.5) / size
+    tangent = np.array([math.tan((value - 0.5) * math.pi / 2) for value in positions])
+    expected = np.column_stack([np.ones(size), tangent, -tangent[::-1]])
+    expected /= np.linalg.norm(expected, axis=1, keepdims=True)
+    pixels = np.arange(size - 1, -1, -1) * size + np.arange(size)
+    actual = pixel_directions(pixels, size)
+    np.testing.assert_array_equal(actual, direction(0, positions, positions[::-1]))
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=2 * np.finfo(float).eps)
+
+
 @pytest.mark.parametrize("depth", [2, 3, 4])
 def test_adoption_shares_vertices_even_at_rotated_edges_and_cube_corners(depth: int) -> None:
     grid = CubeGrid.plan(6371)

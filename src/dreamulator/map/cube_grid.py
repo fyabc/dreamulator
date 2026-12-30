@@ -44,13 +44,24 @@ def to_engine_xyz(positions: np.ndarray) -> np.ndarray:
     return from_engine_xyz(positions)
 
 
+def _face_tangent(position: np.ndarray) -> np.ndarray:
+    """Evaluate Lambert's tangent fraction in fixed order on the EAC face (±π/4)."""
+    angle = position * (np.pi / 2)
+    square = angle * angle
+    tail = square / 17
+    for odd in range(15, 1, -2):
+        tail = square / (odd - tail)
+    result = angle / (1 - tail)
+    return np.where(np.abs(position) == 0.5, 2 * position, result)
+
+
 def direction(face: int, col: float | np.ndarray, row: float | np.ndarray) -> np.ndarray:
     """Return unit vectors at normalized face positions, with rows increasing down."""
     if not 0 <= face < 6:
         raise ValueError("Invalid cube face")
     normal, right, down = FRAMES[face]
     position = np.stack(np.broadcast_arrays(col, row), axis=-1) - 0.5
-    tangent = np.where(np.abs(position) == 0.5, 2 * position, np.tan(position * (np.pi / 2)))
+    tangent = _face_tangent(position)
     vector = normal + tangent[..., 0, None] * right + tangent[..., 1, None] * down
     return np.asarray(vector / np.linalg.norm(vector, axis=-1, keepdims=True))
 
@@ -315,7 +326,7 @@ def cap_candidates(center: np.ndarray, angle: float, size: int) -> Iterator[np.n
 
 @lru_cache(maxsize=8)
 def _pixel_tangents(size: int) -> np.ndarray:
-    return np.asarray(np.tan(((np.arange(size) + 0.5) / size - 0.5) * (np.pi / 2)))
+    return _face_tangent((np.arange(size) + 0.5) / size - 0.5)
 
 
 def _directions(ids: np.ndarray, tangent: np.ndarray) -> np.ndarray:

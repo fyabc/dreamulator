@@ -477,7 +477,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v2: + the P0 crust-state fields on VoronoiCell (crust_thickness_km,
     # crust_density_kg_m3, …).  Old mesh pickles predate the Pydantic fields,
     # so they must not be replayed.
-    "mesh": 2,
+    "mesh": 3,
     # v2: + crust_type cell field (all-cache-hit corruption fix); v3 (debt 46): rotation
     # rates normalised to the mean plate speed; v4: oceanic specks inside continents filled
     # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
@@ -517,7 +517,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
     "terrain": 61,  # Sample every contributing coast on the six-face grid.
-    "truth": 15,
+    "truth": 16,
 }
 
 

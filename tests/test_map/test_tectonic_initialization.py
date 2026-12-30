@@ -757,8 +757,8 @@ def test_oceanic_front_is_directed_finite_and_has_one_magma_budget():
     pixels = np.arange(63 * 512, 66 * 512)
     sampled = subduction_bands(contacts, config, sites=_positions(pixels, shape))
     raster = subduction_bands(contacts, config, shape=shape)
-    np.testing.assert_allclose(raster.trench_m[pixels], sampled.trench_m, atol=0.001)
-    np.testing.assert_allclose(raster.platform_m[pixels], sampled.platform_m, atol=0.001)
+    np.testing.assert_allclose(raster.trench_m[pixels], sampled.trench_m, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(raster.platform_m[pixels], sampled.platform_m, atol=1e-9, rtol=0)
     contacts.arc_reachable[:] = False
     assert not arc_edifices(mesh, contacts, config).volcanoes
     blocked = subduction_bands(contacts, config, sites=sites)

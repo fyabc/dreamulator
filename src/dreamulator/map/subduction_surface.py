@@ -171,9 +171,7 @@ def subduction_bands(
     radius = config.radius_km
     count = len(sites) if sites is not None else int(np.prod(shape or ()))
     tree = cKDTree(sites) if sites is not None else None
-    dtype = np.float64 if sites is not None else np.float32
-    trench, platform, support = np.zeros((3, count), dtype=dtype)
-    overlap = np.zeros_like(platform)
+    trench, platform, support, overlap = (np.zeros(count, dtype=np.float64) for _ in range(4))
     footprint = np.zeros(count, dtype=bool)
     axis = np.full(count if sites is not None else 0, np.nan)
     alpha = flexural_parameter_km(config.gravity_m_s2)
@@ -228,9 +226,10 @@ def subduction_bands(
             column = mass * np.maximum(0, 1 - abs(across - distance) / _ARC_HALF_WIDTH_KM)
             platform[index] += column * intensity
             overlap[index] += column
-    trench /= np.maximum(1, support)
-    platform /= np.maximum(1, overlap)
-    platform *= rise
+    active_pixels = slice(None) if sites is not None else np.flatnonzero(footprint)
+    trench[active_pixels] /= np.maximum(1, support[active_pixels])
+    platform[active_pixels] /= np.maximum(1, overlap[active_pixels])
+    platform[active_pixels] *= rise
     if sites is not None:
         axis -= trench
     return SubductionBands(trench, platform, axis, footprint)
@@ -250,8 +249,7 @@ class SubductionInputs:
         from .ridge_surface import _positions, _window
 
         bands = subduction_bands(surface.contacts, surface.config, shape=codes.shape)
-        target = bands.trench_m + bands.platform_m
-        height = np.zeros_like(target)
+        height = np.zeros(codes.size, dtype=np.float32)
         radius = surface.config.radius_km
         vents = 0
         if surface.catalog is not None and self.hotspot_m is None:
@@ -277,9 +275,8 @@ class SubductionInputs:
             pixel = active[block]
             faces, bary = linear.locate(_positions(pixel, codes.shape))
             nodes = linear.faces[faces]
-            change = surface.seafloor.response(
-                nodes, bary, target[pixel, None] - self.native_m[nodes]
-            )
+            target = bands.trench_m[pixel] + bands.platform_m[pixel]
+            change = surface.seafloor.response(nodes, bary, target[:, None] - self.native_m[nodes])
             original = codes.flat[pixel]
             result = _encode_dem(original * step + offset + change + height[pixel], fields)
             codes.flat[pixel] = result

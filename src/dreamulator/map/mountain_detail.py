@@ -11,7 +11,7 @@ from scipy.ndimage import distance_transform_edt
 from . import cube_grid, cube_hydrology, material_landscape
 from ._material_blocks import relief_blocks
 from ._material_relief import Packets, blur, expand, smoothstep
-from .mountain_relief import LIMIT_M, SPACING_KM, BeltFields, Exchange, reduce_cube
+from .mountain_relief import LIMIT_M, SPACING_KM, BeltFields, Exchange, reduce_cube, sample_strike
 from .noise_kernels import fbm_on_points
 from .prog_erosion import flow_accumulation
 
@@ -138,7 +138,7 @@ def _pattern(
 
     def orient(block: slice) -> None:
         if strike is not None:
-            along = material_landscape.sample_fields(strike, points[block], size // 4)
+            along = sample_strike(strike, points[block], size // 4)
             normal[block] = np.cross(points[block], along)
         else:
             assert surface is not None
@@ -153,7 +153,7 @@ def _pattern(
     output = np.empty(len(ids), np.float32)
 
     def evaluate(block: slice) -> None:
-        field = packets.evaluate(cube_grid.pixel_directions(ids[block], size))
+        field = packets.evaluate(cube_grid.pixel_directions(ids[block], size)).astype(np.complex128)
         angle = np.abs(np.angle(field)) / np.pi
         rounded = np.sqrt((1 + 2 * np.sqrt(0.1)) * angle**2 + 0.1) - np.sqrt(0.1)
         radial = np.arctan(24 * np.abs(field)) * (2 / np.pi)

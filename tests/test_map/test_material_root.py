@@ -69,6 +69,32 @@ def config():
     )
 
 
+def test_ridge_wave_packets_ignore_independent_axis_reversals():
+    size = 64
+    rng = np.random.default_rng(1729)
+    strike = rng.normal(size=(6 * (size // 4) ** 2, 3)).astype(np.float32)
+    strike[::11] = 0
+    pixels = np.arange(6 * size**2)
+
+    def pattern():
+        return mountain_detail._pattern(pixels, size, 42, 1100.0, 60.0, workers=1, strike=strike)
+
+    expected = pattern()
+    assert np.isfinite(expected).all() and np.ptp(expected) > 0
+    strike[::3] *= -1
+    np.testing.assert_array_equal(pattern(), expected)
+
+
+def test_opposing_strikes_reinforce_instead_of_cancelling():
+    strike = np.zeros((6 * 2**2, 3), dtype=np.float32)
+    strike[::2, 1] = 1
+    strike[1::2, 1] = -1
+    center = np.array([[1.0, 0.0, 0.0]])
+    np.testing.assert_array_equal(mountain_relief.sample_strike(strike, center, 2), [[0, 1, 0]])
+    strike[:] = 0
+    np.testing.assert_array_equal(mountain_relief.sample_strike(strike, center, 2), [[0, 0, 0]])
+
+
 def test_overlapping_mountain_budgets_conserve_mass_across_faces():
     size = 16
     area = cube_hydrology.face_areas_km2(size, 6371)
