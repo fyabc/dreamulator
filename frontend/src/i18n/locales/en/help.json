@@ -26,7 +26,7 @@
     "plates": {
       "label": "Plates",
       "desc": "Color by tectonic plate",
-      "detail": "Each tectonic plate is colored distinctly. The Earth-like template uses Material to generate plates and continental crust together by default. The faster Cortial 2019 option divides a spherical grid into plates. Colors cycle from a 15-color palette. Can stack over any base/thematic layer. Arrows show the direction of motion at a representative point on each plate. Longer arrows indicate faster movement. You can hide the arrows independently. Open Geology in the global map lab to infer candidate plates from elevation, adjust partition detail and download a ZIP. This experiment does not change the world or infer motion."
+      "detail": "Color assignment prioritizes contrast between neighboring plates. The Earth-like template uses Material to generate plates and continental crust together by default. The faster Cortial 2019 option divides a spherical grid into plates. Plates can overlay base and thematic maps. Each arrow matches its plate’s color and shows the direction of motion at a representative point. Longer arrows indicate faster movement. You can hide the arrows independently. Open Geology in the global map lab to infer candidate plates from elevation, adjust partition detail and download a ZIP. This experiment does not change the world or infer motion."
     },
     "boundaries": {
       "label": "Crust & Boundaries",
@@ -384,7 +384,7 @@
         },
         {
           "title": "World overview",
-          "content": "Overview shows world settings, the seed and the creation date. Select the star system card to open Astronomy for the current branch. The illustration shows direct orbits around the primary, while the total includes satellite orbits. Open the star system viewer from the sidebar to inspect positions."
+          "content": "Overview shows world settings, the seed and the creation date. Select the star system card to open Astronomy for the current branch. The illustration shows direct orbits around the primary, while the total includes satellite orbits. The catalog opens on the target body and separates computed values from inputs. Locate a body in the system, or view its sky where supported. Switch to Documents when articles are available. In Geology, select a body to inspect its elevation range and surface settings. Select a map layer to open that body’s globe. In Climate, compare temperature and precipitation over land and ocean, explore Köppen classes, or open a climate map."
         },
         {
           "title": "Sidebar navigation",

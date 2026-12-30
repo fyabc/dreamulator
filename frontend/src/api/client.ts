@@ -1,4 +1,5 @@
 import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { ClimateSummary } from './climateSummary'
 import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
 import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
@@ -595,6 +596,13 @@ const readApi = {
       ? staticApi.getHabitableZones(name, branch)
       : fetchJson<any>(
           `/worlds/${name}/habitable-zones${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
+        ),
+
+  getClimateSummary: (name: string, branch?: string | null) =>
+    isStaticMode()
+      ? staticApi.getClimateSummary(name, branch)
+      : fetchJson<ClimateSummary | null>(
+          `/worlds/${encodeURIComponent(name)}/climate/summary${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 
   getClimate: (name: string, branch?: string | null) =>

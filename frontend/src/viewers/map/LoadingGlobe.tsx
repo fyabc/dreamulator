@@ -45,12 +45,13 @@ function paintGlobe(canvas: HTMLCanvasElement, width: number, height: number, co
   target.putImageData(image, 0, 0)
 }
 
-export function LoadingGlobe({ elevation, meta, lat, lon, marker = false }: {
+export function LoadingGlobe({ elevation, meta, lat, lon, marker = false, still = false }: {
   elevation?: Blob | Raster
   meta?: ElevationRange
   lat: number
   lon: number
   marker?: boolean
+  still?: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   // Keep the previous pass visible while the finer bitmap is decoding.
@@ -92,13 +93,13 @@ export function LoadingGlobe({ elevation, meta, lat, lon, marker = false }: {
 
   return (
     <div aria-hidden="true" className="relative aspect-square shrink-0 rounded-full border border-sky-200/20 shadow-[0_0_55px_#4291ce40]"
-      style={{ width: 'min(54cqh, 66cqw, 360px)' }}>
+      style={{ width: still ? '100%' : 'min(54cqh, 66cqw, 360px)' }}>
       <canvas ref={canvas} width={size} height={size} data-preview={painted}
         className={`h-full w-full rounded-full ${marker ? 'motion-safe:transition-opacity duration-300' : ''} ${painted ? 'opacity-100' : 'opacity-0'}`} />
       <div className="absolute inset-0 rounded-full shadow-[inset_0_0_14px_#9cd9ff66]" />
-      <div className="absolute -inset-3 rounded-full border border-sky-200/10 border-t-sky-200/80 motion-safe:animate-spin"
-        style={{ animationDuration: '3s' }} />
-      {marker && !painted && <div className="absolute inset-0 overflow-hidden rounded-full bg-sky-200/5">
+      {!still && <div className="absolute -inset-3 rounded-full border border-sky-200/10 border-t-sky-200/80 motion-safe:animate-spin"
+        style={{ animationDuration: '3s' }} />}
+      {(marker || still) && !painted && <div className="absolute inset-0 overflow-hidden rounded-full bg-sky-200/5">
         <div className="absolute inset-y-0 inset-x-1/4 rounded-[50%] border-x border-sky-200/15" />
         <div className="absolute inset-x-0 inset-y-1/4 border-y border-sky-200/15" />
         <div className="absolute inset-y-0 left-1/2 border-l border-sky-200/15" />

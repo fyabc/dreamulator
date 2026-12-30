@@ -1,4 +1,5 @@
 import type { Addition, Removal, Proposal } from '../stellar/structure'
+import type { ClimateSummary } from './climateSummary'
 import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
 import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
@@ -987,6 +988,13 @@ export const staticApi = {
       // Older exports lack the field; treat a missing flag as rendered.
       rendered: doc.rendered !== false,
     }
+  },
+
+  getClimateSummary: async (name: string, branch?: string | null): Promise<ClimateSummary | null> => {
+    const project = await browserProject(name)
+    if (project) return readBrowserProduct<ClimateSummary>(!branch
+      ? project.build?.files.get('layers/climate/derived/climate_summary.yaml') : undefined)
+    return fetchStaticJson<ClimateSummary | null>(`${astronomyScope(name, branch)}/climate_summary.json`, () => null)
   },
 
   getClimate: (name: string, branch?: string | null) =>

@@ -31,7 +31,7 @@ import type { ImportElevationResult } from '../../components/map/ImportElevation
 import type { ImportedState } from '../../api/elevationImport'
 import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
-import { civilizationOverlays, syncCivilizationOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
+import { linkedOverlays, syncLinkedOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
 import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
 import { decodePngToFloat32 } from './utils/elevationDecode'
@@ -266,7 +266,7 @@ export function usePlanetViewState(
   }, [applyLayers])
   const activeMainLayer = activeMainLayerId(layerState)
   const officialMainLayer = activeMainLayerId(officialLayers)
-  const overlays = civilizationOverlays(officialLayers)
+  const overlays = linkedOverlays(officialLayers)
 
   const [officialMonthlyMode, setOfficialMonthlyMode] = useState(
     () => searchParams.get('monthly') === '1' || searchParams.get('play') === '1',
@@ -578,7 +578,7 @@ export function usePlanetViewState(
       if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
         next.set('layer', officialMainLayer)
       } else next.delete('layer')
-      syncCivilizationOverlays(next, overlays)
+      syncLinkedOverlays(next, overlays)
       return next
     }, { replace: true })
   }, [officialMainLayer, defaultMainLayer, overlays, setSearchParams])

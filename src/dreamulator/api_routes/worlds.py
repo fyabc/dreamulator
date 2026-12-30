@@ -30,6 +30,7 @@ from dreamulator.build_jobs import (
     local_compute_slot,
     parameter_lab_writes,
 )
+from dreamulator.climate_overview import climate_overview
 from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
 from dreamulator.models.catalog import load_entities
@@ -1172,6 +1173,15 @@ def get_civilization_document(
 ) -> dict[str, Any]:
     """Read a specific .md file from the civilization layer input directory. (Legacy.)"""
     return get_layer_document(world_name, "civilization", filename, branch)
+
+
+@router.get("/{world_name}/climate/summary")
+def get_climate_summary(world_name: str, branch: str | None = None) -> dict[str, Any] | None:
+    """Read the official result independently of optional climate settings."""
+    try:
+        return climate_overview(_manager.world_dir(world_name), branch)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.get("/{world_name}/climate")

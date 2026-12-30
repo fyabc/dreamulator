@@ -102,6 +102,7 @@ Python 按采样足迹将气候场映回世界网格，并按气候网格与目�
 | `climate_monthly.msgpack` | 按 CVT 格点顺序保存气候场。轨道月方案保存气温、降水、风矢量及气压异常，以 int16 和各自的比例、偏移量编码。显式日照以 float32 保存气温、地温、估算降水和海冰，由时间轴元数据区分稳态和太阳时相。 |
 | `climate_monthly.npz` | 保存同批月温、月降水的 float32 科学数组，以 SHA-256 绑定同批显示包。气候月场读取器优先使用这份文件，只有显示包的旧产物可以直接反量化。 |
 | `climate_yearly.msgpack` | 由月场计算统一气候描述（UCC）、连续描述量和缺失状态，供分类及下游使用。引擎结果用参照年，观测导入可声明各自的统计窗口。 |
+| 气候概览 | 本机接口 `GET /api/worlds/{world_name}/climate/summary` 和静态文件 `climate_summary.json` 共用 `climate_overview.py`，按分支读取正式摘要。浏览器自建世界从工程读取同名 YAML 产物。只有观测导入可用气候栅格元数据中的实测范围。生成地图的编码上下限不能替代统计值。设定文件 `climate.yaml` 与实验台试算均独立于正式摘要。 |
 | `climate_metadata.json` 与 `climate_summary.yaml` | 分别保存地图编码与气候摘要。求解器标记用于区分快速气候与 GCM，快速气候另外记录日照路线和版本。 |
 
 年度包的描述量和分类按格子分批计算。批量导出与单格诊断共用时段权重、供需比、有效性判断和分类阈值。[年度描述实现](../../../../src/dreamulator/map/ucc.py)

@@ -571,7 +571,45 @@ def test_empty_overview_tab_exports(export_static: Any, tmp_path: Path) -> None:
     for layer in ("astronomy", "geological", "climate", "ecology", "civilization", "design-notes"):
         assert result[f"{layer}_documents"] == []
     assert result["climate"] is None
+    assert result["climate_summary"] is None
     assert result["ecology"] is None
+
+
+def test_climate_overview_inherits_results_separately_from_settings(
+    export_static: Any, tmp_path: Path
+) -> None:
+    world = tmp_path / "example"
+    _build_world(world)
+    _write(world / "layers/climate/input/climate.yaml", "author: test\n")
+    path = "layers/climate/derived/climate_summary.yaml"
+    _write(world / path, "temperature_C: {global: {mean: 0}, ocean: {mean: .nan}}\n")
+    branch = world / "branches" / "warm"
+    _write_yaml(branch / "branch.yaml", {"name": "warm", "fork_layer": "climate"})
+    result = export_static._export_layer_data(world, "warm")
+    assert result["climate"] == {"author": "test"}
+    assert result["climate_summary"]["temperature_C"] == {
+        "global": {"mean": 0},
+        "ocean": {"mean": None},
+    }
+    _write(branch / path, "temperature_C: {global: {mean: 17}}\ngcm_provenance: private-path\n")
+    summary = export_static._export_layer_data(world, "warm")["climate_summary"]
+    assert summary == {"temperature_C": {"global": {"mean": 17}}}
+
+
+def test_climate_overview_only_uses_observed_raster_ranges(tmp_path: Path) -> None:
+    from dreamulator.climate_overview import climate_overview
+
+    world = tmp_path / "example"
+    _build_world(world)
+    planet = world / "maps" / "rock"
+    _write(planet / "map.yaml", "planet_id: rock\n")
+    metadata = planet / "climate/climate_metadata.json"
+    _write(metadata, '{"temperature_range_c": [-90, 70], "koppen_source": "model"}')
+    assert climate_overview(world) is None
+    _write(metadata, '{"temperature_range_c": [-43, 28], "koppen_source": "observed"}')
+    result = climate_overview(world)
+    assert result and result["planet"]["id"] == "rock"
+    assert result["temperature_C"]["global"] == {"min": -43, "max": 28}
 
 
 def test_export_layer_data_renders_documents(export_static: Any, tmp_path: Path) -> None:

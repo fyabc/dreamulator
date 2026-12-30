@@ -20,7 +20,9 @@ def test_categorical_palettes_load():
 
     assert palettes.whittaker_colors()["tropical_rainforest"] == "#317A22"
     assert palettes.soil_colors()["mollisol"] == "#33691E"
-    assert len(palettes.plate_colors()) == 20
+    plates = palettes.plate_colors()
+    assert len(set(plates)) == len(plates) == 64
+    assert all(len(palettes.hex_to_rgb(color)) == 3 for color in plates)
 
 
 def test_continuous_scale_shape():

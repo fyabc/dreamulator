@@ -83,7 +83,7 @@ function visibleAnchor(bins: Map<number, Cell>, previous: Cell | undefined, proj
 export function plateArrows(samples: ReturnType<typeof plateSamples>, poles: ReturnType<typeof movingPlates>,
   project: PointProjector, width: number, height: number, anchors: Map<string, Cell>) {
   const point = { x: 0, y: 0, edgeFade: 0 }
-  const arrows: { x: number; y: number; angle: number; length: number }[] = []
+  const arrows: { id: string; x: number; y: number; angle: number; length: number }[] = []
   let maxRate = 0
   for (const pole of poles.values()) maxRate = Math.max(maxRate, Math.abs(pole.omega_rad_yr))
   // Larger plates have priority where space is limited.
@@ -96,7 +96,7 @@ export function plateArrows(samples: ReturnType<typeof plateSamples>, poles: Ret
     const direction = { east: east / speed, north: north / speed, dx: 0, dy: 0 }
     if (!project(best.lon, best.lat, point, direction) || Math.hypot(direction.dx, direction.dy) < 1e-8) continue
     anchors.set(id, best)
-    arrows.push({ x: point.x, y: point.y, angle: Math.atan2(direction.dy, direction.dx),
+    arrows.push({ id, x: point.x, y: point.y, angle: Math.atan2(direction.dy, direction.dx),
       length: 20 + 32 * Math.min(1, speed / maxRate) })
   }
   return arrows

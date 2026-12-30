@@ -1,0 +1,47 @@
+.geo-hero.overview-system {
+  justify-content: center;
+  padding: 23px clamp(20px, 3cqw, 36px);
+  min-height: 202px;
+  background: radial-gradient(ellipse at 85% 15%, #234544, transparent 55%),
+    linear-gradient(110deg, #112831, #101d29 60%, #13242c);
+}
+.geo-hero::before { opacity: .52 }
+.geo-lead { width: 69%; overflow-wrap: anywhere; text-shadow: 0 1px 4px #0c1623 }
+.geo-kicker, .geo-actions, .geo-actions a, .geo-gases, .geo-water>div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.geo-kicker { color: var(--accent); font-size: 13px }
+.geo-kicker span { color: #e6c695; padding-left: 12px; border-left: 1px solid #506066; margin-left: 4px }
+.geo-lead h2 { font-size: clamp(24px,3cqw,34px); font-weight: 600; letter-spacing: -.02em; line-height: 1.25; margin: 7px 0 5px }
+.geo-lead p, .geo-map p, .geo-gases { color: #b9ced9; font-size: 13px; overflow-wrap: anywhere }
+.geo-lead dl { display: flex; flex-wrap: wrap; gap: 9px clamp(16px,3cqw,42px) }
+.geo-globe { position: absolute; top: 50%; right: 5%; width: min(27%, 280px); transform: translateY(-41%); z-index: -1 }
+.geo-globe[data-dry=true] canvas { filter: grayscale(.94) sepia(.32) }
+.geo-info h3 { font-size: 16px; margin: 0 0 14px }
+.geo-map + .geo-settings { border-top: 1px solid var(--rule); margin-top: 19px; padding-top: 18px }
+.geo-map p { margin-top: 12px }
+.geo-actions a { padding: 8px 14px; font-size: 14px; border-radius: 8px; border: 1px solid #37545a; color: #a6ecde; background: #19323a }
+.geo-actions a:hover { background: #234847; border-color: #498982 }
+.geo-actions svg { width: 17px; height: 17px }
+.geo-water { font-size: 13px; font-variant-numeric: tabular-nums }
+.geo-water>div:first-child { justify-content: space-between; color: #93ceff }
+.geo-water span:last-child { color: #bfdb98 }
+.geo-water b { font-weight: 600; margin-inline-start: 4px }
+.geo-water>div:last-child { margin-top: 8px; background: #a0bf7f; height: 7px; overflow: hidden; border-radius: 8px }
+.geo-water i { display: block; height: 100%; background: #63abe2 }
+.geo-gases { margin-top: 16px; column-gap: 14px }
+.geo-gases span { color: #dbe9ed; overflow-wrap: anywhere }
+@container world-detail (max-width: 720px) {
+  .geo-globe { right: -3%; width: min(34%, 210px); transform: translateY(-50%) }
+  .geo-lead dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .geo-actions a { min-height: 42px }
+}
+@container world-detail (max-width: 510px) {
+  .geo-lead { width: 100% }
+  .geo-lead h2, .geo-lead>p, .geo-kicker { width: 67% }
+  .geo-globe { top: 14px; right: -2%; transform: none; width: min(33%, 112px) }
+  .geo-actions a { padding: 8px 10px; font-size: 13px }
+}

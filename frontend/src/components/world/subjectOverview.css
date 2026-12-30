@@ -1,0 +1,107 @@
+.subject-overview {
+  --rule: #30434d;
+  --quiet: #a1b6c2;
+  --accent: #91e6d4;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 16px;
+  font-size: 14px;
+}
+.subject-mode, .subject-mode button, .subject-message, .astro-links, .astro-links a, .astro-launch,
+.astro-kicker, .astro-lead ul, .subject-items button, .astro-name, .astro-flags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.subject-mode { width: fit-content; max-width: 100%; background: #0a161d; border: 1px solid var(--rule); border-radius: 10px; padding: 3px; gap: 3px }
+.subject-mode button { padding: 8px 15px; color: var(--quiet); border-radius: 7px; font-weight: 500 }
+.subject-mode button[aria-pressed=true] { color: #c5fff1; background: #204b49 }
+.subject-mode button:hover, .subject-write, .subject-message a { color: var(--accent) }
+.subject-mode span { font-variant-numeric: tabular-nums; font-size: 12px; padding-inline: 6px; border-radius: 5px; background: #ffffff12 }
+.subject-mode svg, .astro-links svg, .astro-launch svg, .astro-kicker svg { width: 17px; height: 17px; flex: none }
+.subject-message { justify-content: space-between; flex-wrap: wrap; color: var(--quiet); padding: 10px 14px; border: 1px solid var(--rule); border-radius: 9px }
+.subject-write { width: fit-content; text-decoration: underline; text-underline-offset: 4px }
+.subject-overview :is(a,button,select,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+
+.astro-hero.overview-system {
+  justify-content: center;
+  min-height: 202px;
+  padding: 22px clamp(20px, 3cqw, 36px);
+  background: radial-gradient(ellipse at 78% 46%, #242b40, transparent 53%),linear-gradient(108deg,#163237,#0b1725 65%,#0c1725);
+}
+.astro-hero .overview-sky { width: min(54%, 570px); right: 4%; top: 50%; max-height: none; transform: translateY(-43%); mask-image: linear-gradient(to right,transparent,#000 28%) }
+.astro-lead { width: 63%; text-shadow: 0 1px 4px #0c1623 }
+.astro-kicker { color: var(--accent); font-size: 13px; flex-wrap: wrap }
+.astro-kicker span { color: #e6c695; border-inline-start: 1px solid #506066; padding-inline-start: 12px; margin-inline-start: 4px }
+.astro-lead h2 { font-size: clamp(24px,3cqw,34px); font-weight: 600; letter-spacing: -.02em; line-height: 1.25; margin-block: 7px 5px; overflow-wrap: anywhere }
+.astro-lead ul { flex-wrap: wrap; gap: 4px 14px; color: #b9ced9; font-size: 13px }
+.astro-lead b { font-size: 15px; color: #f1f7fa; font-weight: 550 }
+.astro-launch { position: absolute; top: 18px; right: 20px; padding: 8px 12px; font-size: 13px; border-radius: 8px; color: var(--accent); background: #0b1925d9; border: 1px solid #54707b }
+.astro-launch:hover { background: #244644 }
+.astro-hero>small { position: absolute; bottom: 13px; right: 21px; font-size: 11px; color: #92a6b4 }
+.astro-intro { font-size: 13px; color: var(--quiet); margin: -4px 2px 0 }
+.astro-intro summary { cursor: pointer; display: flex; gap: 10px; align-items: center; white-space: nowrap }
+.astro-intro summary::-webkit-details-marker { display: none }
+.astro-intro summary::before { content: ''; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 6px; height: 6px; transform: rotate(-45deg); flex: none }
+.astro-intro[open] summary::before { transform: rotate(45deg) }
+.astro-intro summary span { text-overflow: ellipsis; overflow: hidden; color: #b9ced9; border-left: 1px solid var(--rule); padding-left: 10px }
+.astro-intro[open] summary span { display: none }
+.astro-intro summary:hover { color: var(--accent) }
+.astro-intro p, .astro-description { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.8; color: #c9d9e2; margin-top: 10px }
+.subject-catalog { display: grid; grid-template-columns: minmax(232px, 29%) minmax(0, 1fr); gap: 16px; align-items: start }
+.subject-tree.overview-panel { padding: 18px 10px 10px }
+.subject-tree h3 { margin: 0 10px 14px; font-size: 15px }
+.subject-tree select { display: none }
+.subject-items { display: grid; max-height: min(62vh, 44rem); overflow: auto; scrollbar-width: thin; gap: 3px }
+.subject-items button { width: 100%; text-align: start; font-size: 14px; gap: 11px; color: #ccdce3; padding: 10px 9px; min-height: 42px; border-radius: 8px; border: 1px solid transparent }
+.subject-items button:hover { background: #263943 }
+.subject-items button[aria-pressed=true] { background: #193f40; border-color: #387271; color: #b2f3e5 }
+.subject-items button span:nth-child(2) { overflow-wrap: anywhere }
+.subject-items button small { color: var(--accent); font-size: 11px; margin-inline-start: auto; flex: none }
+.astro-dot { display: block; flex: none; width: 13px; height: 13px; border-radius: 50%; box-shadow: inset -2px -2px 4px #0006; background: radial-gradient(circle at 32% 23%,#f6dec0,#ab8065 50%,#4b3f3d 92%) }
+.astro-dot.astro-star { background: radial-gradient(circle at 40% 40%,#fff9cb,#fbb25b 68%,#d8743c); box-shadow: 0 0 10px #ffae595c }
+.astro-dot.astro-moon,.astro-dot.astro-other { background: radial-gradient(circle at 35% 30%,#ccd3da,#616d79); width: 10px; height: 10px }
+.astro-dot.astro-target { background: radial-gradient(ellipse at 30% 32%,#e1f6e6,#51b8bc 32%,#286295 65%,#0a2547) }
+.astro-dot.astro-giant { background: linear-gradient(160deg,#f5d3a5 20%,#c8886a 36%,#eed4aa 45% 54%,#ac674d 60%,#edd0a2) }
+.subject-info.overview-panel { padding: clamp(18px,2.2cqw,26px) }
+.astro-name { gap: 13px; flex-wrap: wrap; overflow-wrap: anywhere; padding-bottom: 16px; border-bottom: 1px solid var(--rule) }
+.astro-name .astro-dot { width: 36px; height: 36px }
+.astro-name h3 { font-size: 21px; line-height: 1.3; font-weight: 600 }
+.astro-name p { margin-top: 4px; color: var(--quiet); font-size: 13px }
+.astro-flags { margin-inline-start: auto; flex-wrap: wrap }
+.astro-flags span { padding: 4px 9px; font-size: 12px; border-radius: 6px; background: #244340; color: #9fe2d2 }
+.subject-metrics { font-variant-numeric: tabular-nums; margin-top: 17px }
+.subject-metrics h4 { margin-bottom: 10px; font-size: 13px; color: var(--accent); font-weight: 550 }
+.subject-metrics dl { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 13px 14px }
+.subject-metrics dt { overflow-wrap: anywhere; font-size: 12px; color: var(--quiet); margin-bottom: 3px }
+.subject-metrics dd { font-size: 15px; line-height: 1.45; font-weight: 550; overflow-wrap: anywhere; color: #edf5fa }
+.astro-lead dl { display: flex; flex-wrap: wrap; gap: 9px clamp(20px,3cqw,42px) }
+.astro-links { border-top: 1px solid var(--rule); margin-top: 18px; padding-top: 15px; flex-wrap: wrap; gap: 12px 24px }
+.astro-links a { font-size: 13px; color: var(--accent); min-height: 30px }
+.astro-links a:hover { text-decoration: underline; text-underline-offset: 4px }
+@container world-detail (max-width: 910px) {
+  .subject-info dl { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .astro-hero .overview-sky { right: 0 }
+}
+@container world-detail (max-width: 720px) {
+  .subject-catalog { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .subject-items { display: none }
+  .subject-tree.overview-panel { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; gap: 12px }
+  .subject-tree h3 { margin: 0; font-size: 13px; flex: none }
+  .subject-tree select { display: block; background: #182f37; border: 1px solid #3a515d; border-radius: 7px; min-width: 0; max-width: 72%; padding: 8px; text-overflow: ellipsis }
+  .astro-launch { position: static; width: fit-content; margin-top: 14px; padding: 6px 10px }
+  .astro-lead { width: 100% }
+  .astro-hero .overview-sky { top: 10px; width: 63%; right: -3%; transform: none }
+  .astro-lead h2, .astro-kicker { max-width: 72% }
+  .astro-lead dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .astro-hero>small { right: 14px; bottom: 24px }
+}
+@container world-detail (max-width: 510px) {
+  .subject-info dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .astro-flags { margin-inline-start: 0 }
+  .astro-hero .overview-sky { width: 61%; right: -6%; top: 25px }
+  .astro-kicker span { margin: 0; padding: 0; border: none }
+  .astro-lead ul { margin-top: 12px }
+  .subject-mode button { padding-inline: 10px; font-size: 13px }
+  .subject-mode svg { display: none }
+}

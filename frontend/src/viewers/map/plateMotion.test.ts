@@ -50,6 +50,7 @@ describe('plate motion', () => {
       { ...point(15, 0), plate_id: 'b' }], all)
     const arrows = plateArrows(samples, all, project, 300, 300, new Map())
     expect(arrows).toHaveLength(1)
+    expect(arrows[0].id).toBe('a')
     expect(arrows[0].x).toBe(101)
     expect(arrows[0].angle).toBeCloseTo(0)
     expect(plateArrows(samples, all, project, 100, 100, new Map())).toEqual([])

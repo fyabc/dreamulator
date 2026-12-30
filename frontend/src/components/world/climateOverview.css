@@ -1,0 +1,64 @@
+.climate-hero.overview-system {
+  justify-content: center;
+  padding: 24px clamp(20px, 3cqw, 36px);
+  background: radial-gradient(ellipse at 84% 40%, #815d44 0%, transparent 33%),
+    linear-gradient(110deg, #132c36, #13232f 60%, #23424a);
+}
+.climate-hero::before { opacity: .4 }
+.climate-sky {
+  position: absolute; right: 0; bottom: -1px; z-index: -1;
+  width: min(46%, 500px);
+  mask-image: linear-gradient(to right, transparent, black 50%);
+}
+.climate-hero h2 { font-size: clamp(24px,3cqw,34px); font-weight: 600; line-height: 1.25; margin-top: 8px; overflow-wrap: anywhere }
+.climate-kicker, .climate-links, .climate-links a, .climate-classes li {
+  display: flex; align-items: center; gap: 8px;
+}
+.climate-kicker, .climate-links { flex-wrap: wrap }
+.climate-kicker { color: var(--accent); font-size: 13px }
+.climate-kicker span { color: #ffcf8d; border-left: 1px solid #52656c; padding-left: 12px; margin-left: 4px }
+.climate-hero .subject-metrics { max-width: 71% }
+.climate-hero dl { display: flex; flex-wrap: wrap; gap: 10px clamp(18px,3cqw,38px) }
+.climate-hero dd { font-size: 18px; font-weight: 600 }
+.climate-links { margin-top: 19px }
+.climate-links a { padding: 7px 12px; background: #15333aec; border: 1px solid #406268; border-radius: 8px; color: #aff3e5 }
+.climate-links a:hover { background: #25535d }
+.climate-links svg { width: 16px; height: 16px }
+.climate-grid { display: grid; grid-template-columns: minmax(0,1.22fr) minmax(0,1fr); gap: 16px; font-variant-numeric: tabular-nums }
+.climate-grid:empty { display: none }
+.climate-grid > :only-child { grid-column: 1 / -1 }
+.climate-grid .overview-panel { padding: clamp(16px,2.2cqw,26px); overflow-wrap: anywhere }
+.climate-grid h3 { font-size: 16px; margin-bottom: 14px }
+.climate-grid p { font-size: 13px; color: #abc2ce; line-height: 1.6; margin-top: 8px }
+.climate-stats table { width: 100%; text-align: left; margin-bottom: 14px }
+.climate-stats th { color: #bfd2da; font-weight: 450; font-size: 13px }
+.climate-stats th:first-child { width: 18% }
+.climate-stats td { font-weight: 600; width: 41% }
+.climate-stats td, .climate-stats th { padding: 10px 4px; border-bottom: 1px solid var(--rule); vertical-align: top }
+.climate-stats small { display: block; color: var(--quiet); font-size: 12px; font-weight: 400; margin-top: 2px }
+.climate-strip { margin-top: 14px; height: 9px; border-radius: 8px; overflow: hidden; display: flex }
+.climate-classes ul { margin-top: 12px }
+.climate-classes li { padding-block: 8px; border-bottom: 1px solid var(--rule) }
+.climate-classes i { background: #859ca4 }
+.climate-classes li i { width: 11px; height: 11px; border: 1px solid #ffffff33; flex: none; border-radius: 3px }
+.climate-classes li b { min-width: 35px; font-weight: 550 }
+.climate-classes span { color: #c1d2dc }
+.climate-classes strong { margin-left: auto; font-weight: 550 }
+.climate-classes summary, .climate-settings summary { cursor: pointer; color: var(--accent); padding-block: 12px 3px }
+.climate-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 12px }
+@container world-detail (max-width: 820px) {
+  .climate-grid { grid-template-columns: minmax(0,1fr) }
+  .climate-hero .subject-metrics { max-width: 100%; width: 100% }
+  .climate-hero dl { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .climate-sky { bottom: auto; top: -8px; width: min(42%, 230px) }
+  .climate-hero h2, .climate-kicker { width: 68% }
+  .climate-links a { min-height: 42px; padding: 7px 9px; font-size: 13px; gap: 5px }
+}
+@container world-detail (max-width: 510px) {
+  .climate-hero.overview-system { padding: 17px 14px; background: linear-gradient(110deg, #132c36, #13232f 60%, #23424a) }
+  .climate-sky { width: 38%; top: 8px }
+  .climate-links { gap: 6px }
+  .climate-links svg { display: none }
+  .climate-stats td { font-size: 13px }
+  .climate-hero dt { font-size: 12px }
+}

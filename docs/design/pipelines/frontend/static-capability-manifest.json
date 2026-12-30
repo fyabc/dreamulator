@@ -150,11 +150,11 @@
       "static": "自建世界可分类编写、搜索和预览 Markdown，导入纯文本、下载原文、恢复回收站文档，随工程备份和另存。已发布世界只读。",
       "api": "本机版统一管理已有 Markdown 和新文档，可筛选正文、概述与设计决策。预览支持已有模板，保存和下载使用原文。遇到冲突可以另存副本。",
       "cli": "本机快照包含个人文档。snapshot restore 也可恢复浏览器格式 2 备份中的文档。",
-      "notes": "概览和编辑器共用阅读器。学科页可切换文章，设计笔记保留历史分组。正式决策只读，可以另建私人提议。编辑器读写基础世界。分支专属内容在概览阅读。新建和导入的文档默认私密，随备份保存，不参与模拟和模板发布。每个工程含回收站最多 256 篇、共 16 MiB，每篇最多 1 MiB。",
+      "notes": "概览和编辑器共用阅读器。天文学默认展示主星和目标天体，可从目录查看推导结果与输入参数，构建前只展示已有输入。地质页优先列出有地图的天体，分开展示高程图摘要和地表设定，可打开当前天体的地图图层。气候页区分正式摘要、导入的观测资料和已保存的高度图试算，可比较海陆气候并进入对应图层。有文档时可切换阅读，文章链接直接定位原文。设计笔记保留历史分组。正式决策只读，可以另建私人提议。编辑器读写基础世界。分支专属内容在概览阅读。新建和导入的文档默认私密，随备份保存，不参与模拟和模板发布。每个工程含回收站最多 256 篇、共 16 MiB，每篇最多 1 MiB。",
       "ui": ["world", "data"],
-      "files": ["frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/noteText.ts", "frontend/src/projects/projectStore.ts", "frontend/src/projects/projectDirectory.ts", "frontend/src/projects/worldDataArchive.ts", "frontend/src/api/client.ts", "frontend/src/api/staticClient.ts", "src/dreamulator/setting_files.py", "src/dreamulator/api_routes/worlds.py", "src/dreamulator/browser_backup.py", "scripts/release/export_static.py"],
-      "static_evidence": ["frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/projectStore.ts", "frontend/src/api/staticClient.ts"],
-      "tests": ["frontend/src/projects/settingFiles.test.ts", "frontend/src/projects/projectDirectory.test.ts", "tests/test_setting_files.py", "tests/test_world_snapshot.py", "tests/test_export_static.py"]
+      "files": ["frontend/src/components/world/SubjectOverview.tsx", "frontend/src/components/world/AstronomyOverview.tsx", "frontend/src/components/world/GeologyOverview.tsx", "frontend/src/components/world/SubjectDetails.tsx", "frontend/src/components/world/geologyModel.ts", "frontend/src/components/world/ClimateOverview.tsx", "frontend/src/components/world/TemperatureTrialEntry.tsx", "frontend/src/components/world/climateModel.ts", "frontend/src/api/climateSummary.ts", "src/dreamulator/climate_overview.py", "frontend/src/components/LayerDocuments.tsx", "frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/noteText.ts", "frontend/src/projects/projectStore.ts", "frontend/src/projects/projectDirectory.ts", "frontend/src/projects/worldDataArchive.ts", "frontend/src/api/client.ts", "frontend/src/api/staticClient.ts", "src/dreamulator/setting_files.py", "src/dreamulator/api_routes/worlds.py", "src/dreamulator/browser_backup.py", "scripts/release/export_static.py"],
+      "static_evidence": ["frontend/src/components/world/AstronomyOverview.tsx", "frontend/src/components/world/GeologyOverview.tsx", "frontend/src/components/world/ClimateOverview.tsx", "frontend/src/pages/SettingNotebook.tsx", "frontend/src/projects/settingFiles.ts", "frontend/src/projects/projectStore.ts", "frontend/src/api/staticClient.ts"],
+      "tests": ["frontend/src/components/world/astronomyModel.test.ts", "frontend/src/components/world/geologyModel.test.ts", "frontend/src/components/world/climateModel.test.ts", "frontend/src/projects/settingFiles.test.ts", "frontend/src/projects/projectDirectory.test.ts", "tests/test_setting_files.py", "tests/test_world_snapshot.py", "tests/test_export_static.py"]
     },
     {
       "id": "world-backup",
@@ -348,7 +348,7 @@
       "static": "自建世界和发布世界共用板块读取逻辑。两种视图都可显示没有板块的高度图世界。",
       "api": "可",
       "cli": "可制图和裁切，不提供交互视图。",
-      "notes": "平面与球面地图共用随天体轴倾角变化的回归线和极圈，可在原页重试失败的数据请求。月度下载失败和没有月度结果分别提示。过期分支或天体链接由用户选择替代目标。浏览器禁止本地存储时，静态站仍可查看和导出发布目录中的地图。静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
+      "notes": "平面与球面共用板块邻接配色。运动箭头与所属板块同色。两种地图共用随天体轴倾角变化的回归线和极圈，可在原页重试失败的数据请求。月度下载失败和没有月度结果分别提示。过期分支或天体链接由用户选择替代目标。浏览器禁止本地存储时，静态站仍可查看和导出发布目录中的地图。静态站先下载高程图，再读取网格并合成遥感图。平面图和球面图共用静态图层索引，按需读取月度及年度气候、板块运动和聚落数据。旧数据包仍可直接读取。平面图和球面图分批装配网格，按需生成并缓存图层纹理。两个视图的平滑专题图与卫星图共用高程采样和海陆判定。浏览器按球面距离对气温、降水等连续变量加权，再按图例着色。卫星图只在陆地上平滑群系反射色和可见冰盖。两个视图都可在板块图层显示运动箭头，各端以 JSON 数组交换板块，读取时兼容旧封装。平面和球面的风向箭头共用固定风速标尺，视图拥挤时自动减少箭头。新开全球地图默认显示球面，继续上次浏览时保留原投影。桌面地图默认显示图标栏，导航的展开偏好与管理页分开保存。全球地图和区域地图共用图层搜索，支持按中英文名称和分组筛选。桌面全球地图支持浮动选点详情、固定指标面板和自动显示月度图表。",
       "ui": ["map2d", "map3d", "region"],
       "files": [
         "frontend/src/components/map/MapEmptyState.tsx",
@@ -371,6 +371,7 @@
         "frontend/src/viewers/map/useSurfacePicture.ts",
         "frontend/src/viewers/celestial/land.ts",
         "frontend/src/viewers/map/plateMotion.ts",
+        "frontend/src/viewers/map/plateColors.ts",
         "frontend/src/components/map/PlateMotionArrows.tsx",
         "src/dreamulator/map/plate_io.py",
         "src/dreamulator/api_routes/maps.py"
@@ -389,6 +390,7 @@
         "frontend/src/viewers/map/useSurfacePicture.ts",
         "frontend/src/viewers/celestial/land.ts",
         "frontend/src/viewers/map/plateMotion.ts",
+        "frontend/src/viewers/map/plateColors.ts",
         "frontend/src/components/map/PlateMotionArrows.tsx",
         "frontend/src/api/staticClient.ts"
       ],
@@ -405,6 +407,8 @@
         "frontend/src/viewers/celestial/land.test.ts",
         "tests/test_map/test_surface_composer_parity.py",
         "frontend/src/viewers/map/plateMotion.test.ts",
+        "frontend/src/viewers/map/plateColors.test.ts",
+        "tests/test_map/test_palettes.py",
         "frontend/src/api/staticClientPlates.test.ts",
         "tests/test_map/test_elevation_import_build.py",
         "tests/test_export_static.py",

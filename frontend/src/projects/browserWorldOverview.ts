@@ -28,7 +28,7 @@ async function readOverview(snapshot: CreationSnapshot) {
     mass_sol: star.mass, radius_sol: star.radius, temperature_k: star.temperature }))
   const orbits = Array.isArray(system?.orbits) ? system.orbits.filter((orbit: Partial<Orbit>): orbit is Orbit =>
     typeof orbit?.body_id === 'string' && typeof orbit.parent_id === 'string') as Orbit[] : []
-  const stellarSystem = typeof system?.name === 'string' ? { name: system.name, stars, orbits,
+  const stellarSystem = typeof system?.name === 'string' ? { name: system.name, stars, orbits, bodies: entries(system.bodies),
     description: typeof system.description === 'string' ? system.description : undefined } : null
   const paths = Array.from(snapshot.files.keys())
   const inputs = worldLayers.filter(layer => paths.some(path => path.startsWith(`layers/${layer}/input/`) && path.endsWith('.yaml')))

@@ -11,6 +11,7 @@
  * Explicit layer selections share the same rasterizer and texture cache.
  */
 
+import { plateColors } from './plateColors'
 import { inlandLake } from './rasterDomain'
 import type { TerrainSource } from './elevationSource'
 import * as THREE from 'three'
@@ -23,7 +24,7 @@ import type { YearlyClimateData } from '../../api/yearlyClimate'
 import { displayKoppenClass, koppenClassColor } from './koppenDownscale'
 import { scalarColor, scalarMonthValues, scalarScale, scalarValue, type ScalarLayer } from './scalarLayers'
 import {
-  PLATE_COLORS,
+  PROVINCE_COLORS,
   KOPPEN_COLORS,
   uccClassColor,
   WHITTAKER_COLORS,
@@ -390,14 +391,17 @@ function overlayColors(name: OverlayName, mesh: CVTMesh, seaLevel: number): Cell
     return colors
   }
   switch (name) {
-    case 'plates':
+    case 'plates': {
+      const palette = new Map<string, RGB>()
+      for (const [id, color] of plateColors(mesh.cells)) palette.set(id, hexRgb(color))
+      return paint(cell => cell.plate_id ? palette.get(cell.plate_id) : undefined)
+    }
     case 'provinces': {
-      // Assign colours in order of first appearance, independently per layer.
       const palette = new Map<string, RGB>()
       return paint(cell => {
-        const id = name === 'plates' ? cell.plate_id : cell.biogeographic_province
+        const id = cell.biogeographic_province
         if (!id) return
-        if (!palette.has(id)) palette.set(id, hexRgb(PLATE_COLORS[palette.size % PLATE_COLORS.length]))
+        if (!palette.has(id)) palette.set(id, hexRgb(PROVINCE_COLORS[palette.size % PROVINCE_COLORS.length]))
         return palette.get(id)
       })
     }

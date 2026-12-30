@@ -61,6 +61,7 @@ from local_branches import local_only_branches  # noqa: E402
 
 from dreamulator import doc_render  # noqa: E402
 from dreamulator.civmap.manager import CivMapManager  # noqa: E402
+from dreamulator.climate_overview import climate_overview  # noqa: E402
 from dreamulator.climate_trial import (  # noqa: E402
     BROWSER_TRIAL_MAX_CELLS,
     TrialUnavailableError,
@@ -340,6 +341,8 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     planets = geological_planets(world_dir, branch)
     if planets:
         result["planets"] = planets
+
+    result["climate_summary"] = climate_overview(world_dir, branch)
 
     # Match the API's null response when a layer has no authored settings.
     for layer in ("climate", "ecology"):

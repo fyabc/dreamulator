@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { PointProjector, VoronoiCell } from '../../viewers/map/types'
+import { plateColors } from '../../viewers/map/plateColors'
 import { plateArrows, plateSamples, type movingPlates } from '../../viewers/map/plateMotion'
 
 export type PlatePoles = ReturnType<typeof movingPlates>
@@ -17,6 +18,7 @@ export default function PlateMotionArrows({ cells, poles, projectRef }: {
     const samples = plateSamples(cells, poles)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (!samples.size) return
+    const colors = plateColors(cells)
     const anchors = new Map<string, VoronoiCell>()
     let epoch: number | undefined
     let frame: number
@@ -33,7 +35,7 @@ export default function PlateMotionArrows({ cells, poles, projectRef }: {
       ctx.clearRect(0, 0, w, h)
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      for (const { x, y, angle, length } of plateArrows(samples, poles, project, w, h, anchors)) {
+      for (const { id, x, y, angle, length } of plateArrows(samples, poles, project, w, h, anchors)) {
         ctx.save()
         ctx.translate(x, y)
         ctx.rotate(angle)
@@ -44,11 +46,15 @@ export default function PlateMotionArrows({ cells, poles, projectRef }: {
         ctx.moveTo(end - head, -head * 0.75)
         ctx.lineTo(end, 0)
         ctx.lineTo(end - head, head * 0.75)
-        ctx.strokeStyle = 'rgba(6, 19, 32, 0.88)'
-        ctx.lineWidth = 6
+        // The thin outer rim stays visible over dark water, the keyline over light land.
+        ctx.strokeStyle = 'rgba(248, 251, 255, .85)'
+        ctx.lineWidth = 9
         ctx.stroke()
-        ctx.strokeStyle = '#fff'
-        ctx.lineWidth = 3
+        ctx.strokeStyle = '#0b1827'
+        ctx.lineWidth = 7
+        ctx.stroke()
+        ctx.strokeStyle = colors.get(id)!
+        ctx.lineWidth = 4
         ctx.stroke()
         ctx.restore()
       }

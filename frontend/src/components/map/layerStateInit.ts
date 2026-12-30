@@ -29,14 +29,14 @@ function isRadioKind(kind: string): boolean {
   return kind === 'base' || kind === 'thematic'
 }
 
-const civilizationLayers = ['roads', 'shipping', 'districts', 'settlements'] as const
+const overlayLinks = ['plates', 'roads', 'shipping', 'districts', 'settlements'] as const
 
-export function civilizationOverlays(state: LayerState) {
-  return civilizationLayers.filter(layer => state.layers[layer] > 0).join(',')
+export function linkedOverlays(state: LayerState) {
+  return overlayLinks.filter(layer => state.layers[layer] > 0).join(',')
 }
 
 /** A bare settlement link must survive startup until its marker layer loads. */
-export function syncCivilizationOverlays(params: URLSearchParams, overlays: string) {
+export function syncLinkedOverlays(params: URLSearchParams, overlays: string) {
   const wasVisible = params.get('overlays')?.split(',').includes('settlements')
   if (wasVisible && !overlays.split(',').includes('settlements')) params.delete('settlement')
   if (overlays) params.set('overlays', overlays)
@@ -46,7 +46,10 @@ export function syncCivilizationOverlays(params: URLSearchParams, overlays: stri
 export function initialLayerState(layerParam: string | null, isEarth: boolean, overlayParam?: string | null): LayerState {
   const state = applyLayerLink({ layers: { ...DEFAULT_LAYER_OPACITIES } }, layerParam, isEarth)
   const requested = overlayParam?.split(',')
-  for (const id of civilizationLayers) if (requested?.includes(id)) state.layers[id] = 1
+  for (const id of overlayLinks) {
+    if (!requested?.includes(id)) continue
+    state.layers[id] = id === 'plates' ? applyLayerLink(state, id, isEarth).layers[id] : 1
+  }
   return state
 }
 

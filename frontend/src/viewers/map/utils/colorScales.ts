@@ -46,10 +46,7 @@ export const SOIL_COLORS: Record<string, string> = palettesJson.categorical.soil
 /** Distinct categorical palette for tectonic plates. */
 export const PLATE_COLORS: string[] = palettesJson.categorical.plate
 
-/** Get a hex colour for a plate index. */
-export function plateColor(index: number): string {
-  return PLATE_COLORS[index % PLATE_COLORS.length]
-}
+export const PROVINCE_COLORS: string[] = palettesJson.categorical.province
 
 // ---------------------------------------------------------------------------
 // Continuous scales (ColorStop[] — RGB triplets)

@@ -1,3 +1,4 @@
+import SubjectOverview, { type SubjectContent } from './world/SubjectOverview'
 import { useState, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -8,7 +9,8 @@ import type { Note } from '../projects/noteText'
 import { protectedDecision, type Subject } from '../projects/settingFiles'
 import { api } from '../api/client'
 
-interface LayerDocumentsProps {
+export interface LayerDocumentsProps {
+  overview?: SubjectContent
   worldName: string
   layer: Subject
   notes: Note[]
@@ -63,20 +65,9 @@ function getCategory(type: string): string {
   return ''
 }
 
-export default function LayerDocuments({
-  worldName,
-  layer,
-  branch, notes, local, writable,
-}: LayerDocumentsProps) {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const [navOpen, setNavOpen] = useState(false)
-  const [showSuperseded, setShowSuperseded] = useState(false)
+export default function LayerDocuments(props: LayerDocumentsProps) {
+  const { worldName, layer, branch, notes, local, writable, overview } = props
   const { t } = useTranslation('worlds')
-
-  // Selected document is persisted in the URL (?doc=<filename>) so a refresh
-  // or a shared link restores the same document.
-  const docParam = searchParams.get('doc')
-
   // Fetch document list (design-notes has its own endpoint)
   const isDesignNotes = layer === 'design-notes'
   const { data: published, isLoading, isError } = useQuery({
@@ -92,6 +83,32 @@ export default function LayerDocuments({
   const documents = useMemo(() => [...(published ?? []), ...notes.map(note => ({
     filename: note.name, title: note.title, status: note.status, type: note.kind, note,
   }))], [published, notes])
+  const reader = <DocumentPane {...props} documents={documents} isLoading={isLoading} isError={isError} />
+  if (!overview) return reader
+  const writeLink = writable && !branch && !isLoading && !isError
+    ? '/worlds/' + encodeURIComponent(worldName) + '/notes?subject=' + layer : undefined
+  return <>
+    <SubjectOverview key={JSON.stringify([worldName, branch, layer])} {...overview}
+      world={worldName} subject={layer} branch={branch} writeLink={writeLink}
+      filenames={documents.map(item => item.filename)}>
+      {reader}
+    </SubjectOverview>
+    {isError && <p className="text-sm text-amber-300">{t('notes.readFailed')}</p>}
+  </>
+}
+
+function DocumentPane({ worldName, layer, branch, writable, local, documents, isLoading, isError }:
+  LayerDocumentsProps & { documents: any[]; isLoading: boolean; isError: boolean }) {
+  const isDesignNotes = layer === 'design-notes'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [navOpen, setNavOpen] = useState(false)
+  const [showSuperseded, setShowSuperseded] = useState(false)
+  const { t } = useTranslation('worlds')
+
+  // Selected document is persisted in the URL (?doc=<filename>) so a refresh
+  // or a shared link restores the same document.
+  const docParam = searchParams.get('doc')
+
   // Resolve the effective document: the URL param if it names a doc in this
   // layer, else _overview.md, else the first doc.  A stale `doc` (e.g. a shared
   // link whose `tab` points at another layer) silently falls back.
