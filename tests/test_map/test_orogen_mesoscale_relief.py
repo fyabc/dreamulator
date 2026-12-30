@@ -9,12 +9,12 @@ from dreamulator.map.orogen_mesoscale_relief import (
     apply_orogen_mesoscale_relief,
     mesoscale_relief_field,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
 
 
 @pytest.fixture(scope="module")
 def mesh_xyz() -> np.ndarray:
-    from dreamulator.map.cvt_mesh import generate_cvt_mesh
+    from tests.legacy_cvt import generate_cvt_mesh
 
     mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=4000, lloyd_iterations=1, seed=5))
     return np.asarray(mesh.cell_xyz, dtype=np.float64)

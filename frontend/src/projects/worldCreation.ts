@@ -2,17 +2,25 @@ import type { TerrainPrecision } from '../api/worldParameters'
 import rules from '../../../src/dreamulator/world_creation.json'
 
 export const creationRules = rules
-export const gridRules = rules.grid
-export const materialGrids = Object.entries(gridRules.materialFaces).map(([key, face]) =>
+export const gridRules = { ...rules.grid, max: 6 * rules.grid.faces.fine ** 2 }
+export const cubeGrids = Object.entries(gridRules.faces).map(([key, face]) =>
   ({ key, face, cells: 6 * face ** 2 }))
-export const trialCellLimit = Math.max(...materialGrids.map(grid => grid.cells))
-export function materialCells(quality: keyof typeof gridRules.materialFaces) {
-  return 6 * gridRules.materialFaces[quality] ** 2
+export const trialCellLimit = Math.max(...cubeGrids.map(grid => grid.cells))
+export function cubeCells(quality: keyof typeof gridRules.faces) {
+  return 6 * gridRules.faces[quality] ** 2
 }
-export const defaultHeightmapCells = gridRules.presets[gridRules.heightmapDefault as keyof typeof gridRules.presets]
+export const defaultHeightmapCells = cubeCells(gridRules.heightmapDefault as keyof typeof gridRules.faces)
+
+// Convert requested budgets only. The archive's grid ID identifies stored data.
+export function simulationCells(budget: number) {
+  if (budget === gridRules.legacyBudgets.draft) return cubeCells('draft')
+  if (budget === gridRules.legacyBudgets.standard) return cubeCells('standard')
+  const half = Math.max(budget >= gridRules.min ? 3 : 1, Math.round(Math.sqrt(budget / 24)))
+  return 24 * half ** 2
+}
 
 export function validCells(cells: number, material = false) {
-  if (material) return materialGrids.some(grid => grid.cells === cells)
+  if (material) return cubeGrids.some(grid => grid.cells === cells)
   return Number.isSafeInteger(cells) && cells >= gridRules.min && cells <= gridRules.max
 }
 
@@ -71,7 +79,7 @@ export const namingPath = 'layers/civilization/input/settlement_config.yaml'
 export type PlateAlgorithm = 'cortial2019' | 'material'
 export type StarterSettings = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
 export type StarterInput = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
-  num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.materialFaces }
+  num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.faces }
 
 export function resolveStarter(input: StarterInput, native = false): StarterSettings {
   const { id, template = rules.defaultTemplate } = input
@@ -84,11 +92,11 @@ export function resolveStarter(input: StarterInput, native = false): StarterSett
     throw new Error('Invalid plate algorithm')
   }
   const cells = input.quality === undefined ? input.num_cells
-    : native ? materialCells(input.quality) : input.quality === 'fine' ? undefined : gridRules.presets[input.quality]
+    : cubeCells(input.quality)
   if ((input.quality !== undefined && cells === undefined) || (cells !== undefined && !validCells(cells, native))) throw new Error('Invalid grid size')
   if (!isCreationWorldId(id) || !isCreationTitle(title) || !isCreationSeed(seed) ||
       typeof template !== 'string' || !template) throw new Error('Invalid starter settings')
-  return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: cells }),
+  return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: simulationCells(cells) }),
     ...(input.civilization_level && { civilization_level: input.civilization_level }),
     ...(input.naming && { naming: input.naming }),
     ...(input.plate_algorithm && { plate_algorithm: input.plate_algorithm }),

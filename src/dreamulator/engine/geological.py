@@ -321,13 +321,27 @@ class GeologicalEngine(BaseEngine):
             return True
         config, _ = self._load_terrain_config()
         config.geography = load_geography_spec(self.find_input("geography.yaml"))
-        if not uses_material_plates(config) or config.elevation_source == "imported":
-            return True
         planet = self._detect_planet_id()
-        if planet in sources:
+        if config.elevation_source == "imported" and planet not in sources:
             return True
         root = self.maps_output_dir / planet
         layout = PlanetLayout.for_planet(root)
+        if planet in sources or not uses_material_plates(config):
+            import yaml
+
+            from dreamulator.build_precision import simulation_face_size
+            from dreamulator.map.cube_grid import SIMULATION_GRID
+
+            try:
+                stored = yaml.safe_load((root / "map.yaml").read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                return False
+            grid = stored.get("simulation_grid") if isinstance(stored, dict) else None
+            return (
+                isinstance(grid, dict)
+                and grid.get("id") == f"{SIMULATION_GRID}:{simulation_face_size(config.num_nodes)}"
+                and find_mesh_file(root) is not None
+            )
         manifest = layout.read_path("tectonics_json")
         if manifest is None:
             return False
@@ -376,22 +390,22 @@ class GeologicalEngine(BaseEngine):
         source: ElevationImportSource,
         warnings: list[str],
     ) -> EngineResult:
-        from dreamulator.map.cvt_mesh import generate_cvt_mesh
         from dreamulator.map.elevation_input import (
             read_elevation_source,
             sample_elevation_import,
             validate_elevation_input_target,
         )
-        from dreamulator.map.export import save_cvt_mesh
+        from dreamulator.map.export import save_surface_grid
         from dreamulator.map.layout import PlanetLayout
         from dreamulator.map.manager import MapManager
+        from dreamulator.map.material_grid import simulation_grid
         from dreamulator.map.models import MapMetadata
 
         self.report_step("read_elevation", plan=self._import_steps)
         validate_elevation_input_target(self.world_dir, self._branch_name())
         imported = read_elevation_source(source, self.find_input(source.relative_path))
         self.report_step("mesh")
-        mesh = generate_cvt_mesh(config)
+        mesh = simulation_grid(config)
         self.report_step("sample_elevation")
         sample_elevation_import(mesh, imported)
         self.report_step("export")
@@ -407,13 +421,13 @@ class GeologicalEngine(BaseEngine):
             sea_level_m=0.0 if mapping.mode == "threshold" else mapping.sea_level_m,
             voronoi_seed=config.seed,
             voronoi_num_cells=mesh.num_cells,
-            cvt_jitter_sigma=config.jitter_sigma,
-            cvt_lloyd_iterations=config.lloyd_iterations,
+            simulation_grid=mesh.metadata(),
+            pipeline_version="3.0-eac",
             elevation_import=source.provenance,
         )
         mgr.save_map_metadata(planet_id, metadata)
         mgr.save_elevation_metres(planet_id, imported.metres)
-        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh, normalize_initial=True)
+        save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
         mgr.save_plates(planet_id, [])
         # The retained original image is the authority for imported worlds;
         # record it instead of duplicating a 16K raster.
@@ -447,6 +461,9 @@ class GeologicalEngine(BaseEngine):
             import yaml as _yaml
 
             data = _yaml.safe_load(map_yaml.read_text(encoding="utf-8")) or {}
+            data.pop("cvt_jitter_sigma", None)
+            data.pop("cvt_lloyd_iterations", None)
+            data["radius_km"] = mesh.radius_km
             data["truth"] = {
                 "source": "imported",
                 "hash": source.sha256,
@@ -463,7 +480,7 @@ class GeologicalEngine(BaseEngine):
             map_yaml.write_text(
                 _yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
             )
-        # A legacy network would shadow the new CVT mesh in MapManager.get_voronoi().
+        # An imported surface owns its grid. Drop obsolete network data.
         (output_dir / "voronoi.json").unlink(missing_ok=True)
         return EngineResult(
             engine_name=self.name,
@@ -523,7 +540,9 @@ class GeologicalEngine(BaseEngine):
 
                 if allow_truth and planet_id not in sources and material_profile(cfg):
                     return 6 * material_face_size(cfg.num_nodes) ** 2, False
-                return cfg.num_nodes, False
+                from dreamulator.build_precision import simulation_face_size
+
+                return 6 * simulation_face_size(cfg.num_nodes) ** 2, False
             mesh_path = self._find_imported_mesh(planet_id)
 
         if mesh_path is None:

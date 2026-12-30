@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
 @dataclass
@@ -58,7 +58,7 @@ def _kind(area_km2: float) -> str:
 
 
 def inventory_land(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sea_level_m: float = 0.0,
     *,
     min_area_km2: float = _SMALL_ISLAND_KM2,

@@ -14,7 +14,7 @@ from PIL import Image
 
 from dreamulator.map.export import (
     export_cell_index_grid,
-    load_cvt_mesh_model,
+    load_surface_grid,
     render_terrain_layer,
     save_rgba_png,
 )
@@ -39,7 +39,7 @@ def main() -> None:
     args = parser.parse_args()
     sources = [args.mesh, args.baseline_bed, args.new_source, args.geometry, args.metadata]
     hashes = {str(path): sha(path) for path in sources}
-    mesh = load_cvt_mesh_model(args.mesh)
+    mesh = load_surface_grid(args.mesh)
     with np.load(args.baseline_bed) as data:
         baseline = data["legacy_m"]
         accepted = data["tectonic_m"]

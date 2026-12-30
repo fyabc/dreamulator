@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from dreamulator.map.boundary_network import extract_boundary_network, trace_boundary_paths
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _mesh(num_nodes: int = 600):

@@ -16,7 +16,7 @@ from dreamulator.map.terrain_source_export import TerrainSourceTrace, load_terra
 
 @pytest.fixture(scope="module")
 def fixed_tectonics():
-    cfg = TerrainPipelineConfig(num_nodes=128, num_plates=6, lloyd_iterations=1)
+    cfg = TerrainPipelineConfig(num_nodes=128, num_plates=6)
     state = run_terrain_pipeline(cfg, stages=["mesh", "plates", "boundaries"])
     return cfg, state
 
@@ -28,7 +28,7 @@ def test_fixed_state_replays_and_terrain_edits_preserve_source(fixed_tectonics, 
     def forbidden(*args, **kwargs):
         pytest.fail("Fixed tectonics must not be regenerated")
 
-    monkeypatch.setattr("dreamulator.map.terrain_pipeline.generate_cvt_mesh", forbidden)
+    monkeypatch.setattr("dreamulator.map.terrain_pipeline.material_grid", forbidden)
     monkeypatch.setattr("dreamulator.map.terrain_pipeline.generate_plate_state", forbidden)
     monkeypatch.setattr("dreamulator.map.terrain_pipeline.detect_boundaries", forbidden)
     a = run_terrain_pipeline(cfg, stages=["terrain"], tectonic_state=state)
@@ -59,7 +59,7 @@ def test_explicit_terrane_survives_legacy_crust_cleanup(fixed_tectonics, algorit
     state.mesh.cells[0].crust_type = "continental"
     inferred = run_terrain_pipeline(config, stages=["terrain"], tectonic_state=state)
     assert inferred.mesh.cells[0].crust_type == "oceanic"
-    ids = np.full(config.num_nodes, "", dtype="U16")
+    ids = np.full(state.mesh.num_cells, "", dtype="U16")
     ids[0] = "fragment-A"
     state.terrane_id = ids
     trace = {} if algorithm == "cortial2019_asymmetric" else None

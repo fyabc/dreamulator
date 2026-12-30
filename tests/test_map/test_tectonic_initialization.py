@@ -169,7 +169,6 @@ def test_material_raster_cut_survives_flat_scores_and_cache_changes(tmp_path):
         seed=7,
         radius_km=1100,
         num_nodes=300,
-        lloyd_iterations=1,
         num_plates=9,
         continent_count=2,
         plate_algorithm="material",
@@ -245,7 +244,6 @@ def test_material_cache_and_export_preserve_independent_ownership(tmp_path, monk
         seed=7,
         radius_km=1100,
         num_nodes=300,
-        lloyd_iterations=1,
         num_plates=9,
         plate_algorithm="material",
         tectonic_mode="quick",
@@ -319,7 +317,6 @@ def test_material_truth_keeps_fold_geometry_and_native_sources_across_replay(tmp
         seed=7,
         radius_km=1100,
         num_nodes=300,
-        lloyd_iterations=1,
         num_plates=9,
         plate_algorithm="material",
         tectonic_mode="quick",
@@ -333,7 +330,7 @@ def test_material_truth_keeps_fold_geometry_and_native_sources_across_replay(tmp
         export_height=64,
     )
     cache = CacheConfig(enabled=True)
-    run_terrain_pipeline(config, tmp_path, cache=cache)
+    result = run_terrain_pipeline(config, tmp_path, cache=cache)
     truth = read_truth(tmp_path)
     geology = tmp_path / "geology"
     sources, manifest = load_terrain_source_fields(geology / "terrain_sources.npz")
@@ -347,7 +344,7 @@ def test_material_truth_keeps_fold_geometry_and_native_sources_across_replay(tmp
         "writeback_m",
         "writeback_water_fraction",
     ):
-        assert sources[name].shape == (config.num_nodes,)
+        assert sources[name].shape == (result.mesh.num_cells,)
     with np.load(geology / "tectonics.npz", allow_pickle=False) as archive:
         count = truth.meta["mountain_surface"]["fold_fronts"]
         assert archive["fold_xyz"].shape == (count, 2, 3)

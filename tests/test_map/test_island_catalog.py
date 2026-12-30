@@ -21,7 +21,7 @@ from dreamulator.map.models import CVTMesh, VoronoiCell
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-TINY = dict(num_nodes=6000, lloyd_iterations=1, num_plates=8, seed=7, tectonic_duration_my=20.0)
+TINY = dict(num_nodes=6000, num_plates=8, seed=7, tectonic_duration_my=20.0)
 
 
 def test_cone_keeps_volume_and_caps_relief() -> None:

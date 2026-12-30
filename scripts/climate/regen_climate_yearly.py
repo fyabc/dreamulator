@@ -35,7 +35,7 @@ sys.path.insert(0, str(_ROOT / "src"))
 from dreamulator.map.export import (  # noqa: E402
     find_mesh_file,
     load_climate_monthly,
-    load_cvt_mesh_model,
+    load_surface_grid,
     write_engine_climate_yearly,
 )
 
@@ -97,7 +97,7 @@ def main() -> None:
             print(f"[skip] {map_dir.name}: no monthly series or mesh")
             continue
         t, p = _load_monthly(monthly)
-        mesh = load_cvt_mesh_model(mesh_path)
+        mesh = load_surface_grid(mesh_path)
         write_engine_climate_yearly(
             mesh,
             map_dir,

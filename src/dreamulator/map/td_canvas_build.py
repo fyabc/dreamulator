@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from dreamulator.gcm.native_partition import NativePrecipitationField
 
     from .canvas_precipitation import CanvasPrecipitationCoverage
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .terrain_source import TerrainSource
 
 #: Default generation parameters: the 90 m model, the region chain's seed and condition SNRs,
@@ -144,7 +144,7 @@ def _component_at(land: tc.LandModel, lat: float, lon: float) -> int:
     return int(land.labels[k])
 
 
-def plan_world_layout(mesh: CVTMesh, radius_km: float, cfg: CanvasLayoutConfig) -> WorldLayout:
+def plan_world_layout(mesh: SurfaceGrid, radius_km: float, cfg: CanvasLayoutConfig) -> WorldLayout:
     """Land components and canvas layout; raises when a canvas exceeds its anisotropy cap."""
     land = tc.land_components(mesh, radius_km, cfg.land_cuts())
     names = {_component_at(land, *p): cid for cid, p in cfg.names.items()}
@@ -344,7 +344,7 @@ class MeshColumns:
 
     @classmethod
     def from_mesh(
-        cls, mesh: CVTMesh, t_monthly_c: np.ndarray, p_monthly_mm: np.ndarray
+        cls, mesh: SurfaceGrid, t_monthly_c: np.ndarray, p_monthly_mm: np.ndarray
     ) -> MeshColumns:
         cells = mesh.cells
         lat = np.array([c.lat for c in cells])

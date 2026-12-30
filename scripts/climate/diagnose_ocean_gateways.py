@@ -50,7 +50,7 @@ import yaml
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,7 +79,7 @@ class Mesh:
     """Flat arrays of the cell fields this diagnostic needs."""
 
     def __init__(self, path: Path) -> None:
-        mesh = load_cvt_mesh_model(path)
+        mesh = load_surface_grid(path)
         cells = mesh.cells
         self.n = len(cells)
         self.z = np.array([c.elevation for c in cells])

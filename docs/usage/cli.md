@@ -27,9 +27,9 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
 - `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
 - 本机默认的类地模板使用 Material。用 `--quality draft`、`--quality standard` 或 `--quality fine` 选择六面模拟网格，每面边长分别为 96、160 和 192 格，总计 55,296、153,600 和 221,184 格。省略时使用标准档。三档地形分辨率相同，精细档会增加后续计算的时间和内存开销。
-- `--cells` 与 `--quality` 互斥。完整 Material 构建只接受三档对应的格数。Cortial 和高度图导入可选 5 万格的草稿档、20 万格的标准档或 100 到 200000 之间的整数。最简模板默认使用 10 万格。
+- `--cells` 与 `--quality` 互斥。完整 Material 构建只接受三档对应的格数。Cortial 和高度图导入也支持这三档，还可以指定 100 到 221184 之间的格数预算。程序将每面边长取到最接近的偶数，最少为 6 格。兼容值 50000 和 200000 分别选用快速档和标准档。世界会保存换算后的实际格数。
 - 类地模板默认使用 `material` 联合生成板块和陆壳。若要缩短构建时间，可选择 `--plate-algorithm cortial2019`。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
-- `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
+- `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 153,600 格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
 
 网格单元数控制推演采样密度。默认类地模板在本机使用 Material 生成每面 2560 像素的六面地形和 8192 × 4096 像素的全球交换图。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器直接在所选六面模拟网格上生成 Material 地形。导入的高度图保留原始像素尺寸。
 
@@ -179,7 +179,7 @@ dreamulator build demo --data-dir data/worlds
 
 CLI 使用快速气候核心。将 **Node.js 22.18 或更新版本**放在 `PATH` 中即可离线计算。
 Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气候核心。快速核心在 1° 全球网格求解，再把结果映射到
-世界的 CVT 网格。输出仍存入现有的逐月、年均气候包与地图图层，`climate_summary.yaml` 记录实际的 `climate_solver`。
+世界的模拟网格。输出仍存入现有的逐月、年均气候包与地图图层，`climate_summary.yaml` 记录实际的 `climate_solver`。
 缺少 Node.js、启用旧版辐射覆盖或母行星增温、显式将 CO₂ 设为零时，气候层会报出阻止构建的原因。已有气候结果仍可查看。
 指定已有 GCM 气候数据的分支继续使用冻结的 GCM 结果。
 
@@ -275,7 +275,7 @@ dreamulator climate import-elevation earth --branch climate-dev
 dreamulator climate import-elevation earth --branch climate-dev -n 100000  # 更多节点
 ```
 
-下载 ETOPO1 全球 DEM（~400 MB，首次），重采样为等距矩形栅格 + CVT mesh。
+首次使用时下载 ETOPO1 全球高程数据（约 400 MB）。导入程序保留经纬度栅格，并按六面模拟格的中心采样。
 
 ### 典型工作流
 
@@ -746,8 +746,8 @@ dreamulator map plates data/worlds/earth/maps/planet_earth/terrain/exchange.png 
 输入必须是 2:1、宽度不超过 4096；`--mapping-file` 可读入 `ElevationMapping` YAML。若高程图旁边有 `map.yaml` 且没有显式改高程映射，CLI 会自动采用其中的 `elevation_min_m`/`elevation_max_m`/`sea_level_m`。
 默认输出 `exports/plates/<stem>/`，包含 `plates.png`、`plate-ids.png`、
 `plate-boundaries.png`、`boundary-field.png`、`plate-candidates.json` 和 `run.json`。候选板块没有运动参数，不能直接替代世界的 `geology/plates.json`。
-`--geojson` 额外写出 `plate-boundaries.geojson`。首次运行若没有网格缓存，会先生成并缓存
-200k 基础 CVT 网格；之后单次推断通常在 1–2 分钟内。详细算法和模型卡见
+`--geojson` 额外写出 `plate-boundaries.geojson`。首次运行若没有网格缓存，会生成并缓存
+每面边长 160 格的六面网格。详细算法和模型卡见
 [板块边界推断](../design/pipelines/map/plate-inference.md)。
 
 ### 目录迁移（map migrate-layout）
@@ -946,7 +946,7 @@ dreamulator region build <pack> --mode hydrology
 dreamulator region build <pack> --mode redraw --residual-gain 2 --seed 7
 ```
 
-`--native-resolution-km` 声明混合输入的有效原生尺度，默认使用图像像素尺度或 CVT 平均格距。
+`--native-resolution-km` 声明混合输入的有效原生尺度，默认使用图像像素尺度或 模拟网格平均格距。
 `--preserve-wavelength-km` 声明可信长波边界，默认是四个原生像素长度。
 `--cap-depression-depth` 显式限制新增洼地深度，修整结果单独保存。
 `--reuse-height` 校验模式、输入与尺度后复用 TD 供体，改变这些条件时需要重新构建。
@@ -1373,8 +1373,7 @@ dreamulator build myworld --only geological
 
 ```yaml
 terrain:
-  num_nodes: 100000         # CVT 分辨率（默认 10 万 cell；现行标准 20 万，如 demo）
-  lloyd_iterations: 8       # Lloyd 松弛迭代
+  num_nodes: 153600         # 标准档每面边长 160 格
   mountain_asymmetry: 0.4   # 山脉不对称度（0=对称， 1=强不对称）
   shelf_width_km: 150.0     # 大陆架宽度
   target_land_fraction: 0.29  # 陆地占比目标；缺省从 planets.yaml 的
@@ -1468,7 +1467,7 @@ data/worlds/<name>/
 ├── world.yaml                    # 世界元数据
 ├── maps/<planet>/                # 地图产物（构建输出，已 gitignore）
 │   ├── terrain/exchange.png      # 高度图（4K 交换栅格）
-│   ├── mesh/cvt_mesh.msgpack.gz  # CVT 网格
+│   ├── mesh/cvt_mesh.msgpack.gz  # 列式模拟网格，具体几何由包内标识决定
 │   ├── geology/plates.json       # 板块数据
 │   └── climate/                  # 气候派生与气候图层
 │       ├── climate_monthly.msgpack  # 月度气候场

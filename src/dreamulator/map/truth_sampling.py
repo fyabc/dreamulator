@@ -167,7 +167,10 @@ def sample_truth_to_mesh(
 
     n = mesh.num_cells
     width, height = truth.width, truth.height
-    tree = cKDTree(_cell_xyz(mesh))
+    from .cube_grid import cell_index, from_engine_xyz
+    from .models import CubeSurfaceGrid
+
+    tree = None if isinstance(mesh, CubeSurfaceGrid) else cKDTree(_cell_xyz(mesh))
     sum_w = np.zeros(n, dtype=np.float64)
     sum_z = np.zeros(n, dtype=np.float64)
     sum_z2 = np.zeros(n, dtype=np.float64)
@@ -184,7 +187,11 @@ def sample_truth_to_mesh(
         np.multiply(cos_lat, first, out=block[..., 0])
         block[..., 1] = north[y0:y1, None]
         np.multiply(cos_lat, east, out=block[..., 2])
-        ids = tree.query(block.reshape(-1, 3), workers=workers)[1]
+        if isinstance(mesh, CubeSurfaceGrid):
+            ids = cell_index(from_engine_xyz(block.reshape(-1, 3)), mesh.face_size)
+        else:
+            assert tree is not None
+            ids = tree.query(block.reshape(-1, 3), workers=workers)[1]
         z = truth.metres(truth.values[y0:y1])
         weights = np.broadcast_to(cos_lat, z.shape).reshape(-1)
         ids = np.asarray(ids, dtype=np.int64).reshape(-1)

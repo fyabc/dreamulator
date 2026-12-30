@@ -19,7 +19,7 @@ from dreamulator.query_registry import query
 if TYPE_CHECKING:
     from scipy.spatial import cKDTree
 
-    from dreamulator.map.models import CVTMesh, SurfaceGrid, VoronoiCell
+    from dreamulator.map.models import SurfaceGrid, VoronoiCell
 
 __all__ = ["cell_facts", "lonlat_to_xyz", "mesh_adjacency", "nearest_cell"]
 
@@ -50,7 +50,7 @@ def lonlat_to_xyz(lon_deg: float, lat_deg: float) -> tuple[float, float, float]:
     return (cos_lat * math.cos(lon), math.sin(lat), cos_lat * math.sin(lon))
 
 
-def nearest_cell(mesh: CVTMesh, tree: cKDTree, lon_deg: float, lat_deg: float) -> VoronoiCell:
+def nearest_cell(mesh: SurfaceGrid, tree: cKDTree, lon_deg: float, lat_deg: float) -> VoronoiCell:
     """最近 cell：给定 (lon, lat) 度，返回球面上最近的 ``VoronoiCell``。
 
     ``tree`` 由 ``build_export_tree(mesh)`` 构建（``export.py``），调用方缓存。
@@ -76,7 +76,7 @@ class CellFactsParams(BaseModel):
     context="mesh",
     params_model=CellFactsParams,
 )
-def cell_facts(mesh: CVTMesh, tree: cKDTree, lon_deg: float, lat_deg: float) -> dict[str, Any]:
+def cell_facts(mesh: SurfaceGrid, tree: cKDTree, lon_deg: float, lat_deg: float) -> dict[str, Any]:
     """锚点空间查询：最近 cell 的事实（koppen/驯化/离岸/海拔/biome/…）。
 
     返回的字段对齐 harness.md §9.2 的三个维度：地理锚点（海拔/离岸/地壳）、

@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .cvt_mesh import fibonacci_sphere
+from dreamulator.map.sphere_points import fibonacci_sphere
+
 from .grid_columns import set_cell_column
 from .models import EulerPole, SurfaceGrid, TectonicPlate
 from .pipeline_types import TerrainPipelineConfig, lonlat_to_xyz

@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import _fill_closed_water_basins
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _basin_mesh() -> tuple:

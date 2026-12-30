@@ -19,7 +19,7 @@ import numpy as np
 from .pipeline_types import xyz_to_lonlat
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 BOUNDARY_COLORS = {
     "convergent": "#d62728",
@@ -140,7 +140,7 @@ def _base_axes(title: str, font: Any) -> tuple[Any, Any]:
 
 
 def _plate_boundary_segments(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     pid: np.ndarray,
     btype: np.ndarray,
     lon: np.ndarray,
@@ -170,7 +170,7 @@ def _plate_boundary_segments(
     return segments
 
 
-def _boundary_and_coast_masks(mesh: CVTMesh) -> tuple[np.ndarray, np.ndarray]:
+def _boundary_and_coast_masks(mesh: SurfaceGrid) -> tuple[np.ndarray, np.ndarray]:
     n = mesh.num_cells
     pid = np.array([c.plate_id or "" for c in mesh.cells])
     elev = np.array([c.elevation for c in mesh.cells])
@@ -207,7 +207,7 @@ def _legend(ax: Any, font: Any, include_coast: bool = True) -> None:
 
 
 def render_atlas(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     label: str,
     output_dir: Path,
     *,
@@ -234,7 +234,8 @@ def render_atlas(
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.colors import LinearSegmentedColormap, ListedColormap
-    from scipy.spatial import cKDTree
+
+    from .export import build_export_tree
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -243,7 +244,7 @@ def render_atlas(
     lon = np.deg2rad(np.array([c.lon for c in mesh.cells]))
     lat = np.deg2rad(np.array([c.lat for c in mesh.cells]))
     xyz = np.asarray(mesh.cell_xyz, float)
-    xyz /= np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
+    xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
     elev = np.array([c.elevation for c in mesh.cells])
     pid = np.array([c.plate_id or "" for c in mesh.cells])
     btype = np.array([c.boundary_type or "" for c in mesh.cells])
@@ -259,7 +260,7 @@ def render_atlas(
     pts = np.stack([np.cos(lb) * np.cos(lg), np.sin(lb), np.cos(lb) * np.sin(lg)], axis=-1).reshape(
         -1, 3
     )
-    idx = cKDTree(xyz).query(pts)[1].reshape(lb.shape)
+    idx = build_export_tree(mesh).query(pts)[1].reshape(lb.shape)
     xg, yg = _mollweide_xy(lg, lb)
     written: list[Path] = []
 

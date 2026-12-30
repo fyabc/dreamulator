@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import (
     _apply_continental_shelf,
     _coastal_generators,
@@ -17,6 +15,8 @@ from dreamulator.map.terrain_synthesizer import (
     _shelf_receiver_elevation,
     _shelf_wedge_thickness,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh

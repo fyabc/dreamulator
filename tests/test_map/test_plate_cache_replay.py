@@ -29,7 +29,6 @@ class TestPlateIdCacheReplay:
         cfg = TerrainPipelineConfig(
             num_nodes=150,
             seed=42,
-            lloyd_iterations=2,
             num_plates=6,
             tectonic_steps=5,
             export_width=64,
@@ -65,7 +64,6 @@ def test_cache_hit_replays_crust_thickness_and_density(tmp_path):
     cfg = TerrainPipelineConfig(
         num_nodes=150,
         seed=42,
-        lloyd_iterations=2,
         num_plates=6,
         tectonic_steps=3,
         export_width=64,

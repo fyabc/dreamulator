@@ -36,7 +36,7 @@ import numpy as np
 
 from dreamulator.gcm.earth_evaluation import CONTINENTS, OCEAN_BASINS, box_mask, koppen_from_monthly
 from dreamulator.import_solar_common import load_monthly_climate
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -79,7 +79,7 @@ def load_world(world: str, planet: str, branch: str | None, *, monthly: bool = T
     path = find_mesh_file(maps)
     if path is None:
         raise FileNotFoundError(f"no mesh under {maps}; build the world first")
-    mesh = load_cvt_mesh_model(path)
+    mesh = load_surface_grid(path)
     cells = mesh.cells
     t_monthly = p_monthly = None
     if monthly and (maps / "climate_monthly.msgpack").exists():

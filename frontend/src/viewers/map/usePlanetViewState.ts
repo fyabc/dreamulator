@@ -524,11 +524,9 @@ export function usePlanetViewState(
     : noOfficialMap ? browserWorld ? 'needsHeightmap' : 'unbuilt'
     : mapAssetsUnbuilt ? 'unbuilt' : !elevation && (mapLoadError || publishedMapUnavailable) ? 'error' : null
 
-  // Legacy voronoi fallback — fetched only when the CVT mesh is unavailable
-  // (query failed or returned null). The mesh's `cells` carry the same data
-  // with a richer property set; on a normal load this endpoint (a ~219 MB
-  // JSON synthesized server-side per request) would be pure waste.
-  const loadLegacyVoronoi = loadOfficialMap && (cvtMeshError || cvtMesh === null)
+  // A failed native archive cannot be replaced by an earlier world's cell IDs.
+  const loadLegacyVoronoi = loadOfficialMap && !!meta && !meta.simulation_grid &&
+    (cvtMeshError || cvtMesh === null)
   const { data: voronoi, isPending: voronoiPending } = useQuery({
     queryKey: ['voronoi', worldName, selectedPlanet, selectedBranch],
     queryFn: () => api.getVoronoi(worldName!, selectedPlanet, selectedBranch),

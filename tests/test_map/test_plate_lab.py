@@ -8,12 +8,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import save_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_inference.browser import PlateTrial
 from dreamulator.map.plate_inference.mesh import (
-    _from_cvt_mesh,
+    _from_surface_grid,
     generate_plate_mesh,
     load_plate_mesh,
 )
@@ -21,6 +19,8 @@ from dreamulator.map.plate_inference.models import load_model_set
 from dreamulator.map.plate_inference.segmentation import replay_segmentation, segment_plates
 from dreamulator.map.plate_inference.trees import _predict_numpy, predict_tree_model
 from dreamulator.map.plate_inference.types import SegmentationParams
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 @pytest.mark.parametrize("variant", ["full", "backfill"])
@@ -50,7 +50,7 @@ def test_column_mesh_preserves_geometry_and_radius(tmp_path: Path) -> None:
     path = tmp_path / "cvt_mesh.msgpack.gz"
     save_cvt_mesh(path, model)
     mesh = load_plate_mesh(path)
-    original = _from_cvt_mesh(model, source="test", fingerprint="")
+    original = _from_surface_grid(model, source="test", fingerprint="")
     for name in ("xyz", "lon", "lat", "area_km2", "offsets", "neighbors"):
         np.testing.assert_array_equal(getattr(mesh, name), getattr(original, name))
     assert mesh.radius_km == pytest.approx(3200.0)
@@ -59,7 +59,7 @@ def test_column_mesh_preserves_geometry_and_radius(tmp_path: Path) -> None:
 
 
 def test_replay_matches_fresh_runs_and_does_not_mutate_recommendation() -> None:
-    mesh = generate_plate_mesh(600, lloyd_iterations=1)
+    mesh = generate_plate_mesh(600)
     field = np.random.default_rng(17).uniform(size=mesh.num_cells).astype("f4")
     params = SegmentationParams(init_regions=36, stop_confidence=0.49, smooth_passes=1)
     result = segment_plates(field, mesh, params, keep_history=True)

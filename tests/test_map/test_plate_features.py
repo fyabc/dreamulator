@@ -13,7 +13,7 @@ from dreamulator.map.plate_inference.models import choose_variant
 
 
 def test_feature_matrix_shape_and_domains() -> None:
-    mesh = generate_plate_mesh(64, lloyd_iterations=1)
+    mesh = generate_plate_mesh(64)
     grid_index = build_raster_grid(mesh, 64, 32)
     elev = np.linspace(-3000.0, 3000.0, 64 * 32).reshape(32, 64)
     land = elev > 0.0
@@ -28,7 +28,7 @@ def test_feature_matrix_shape_and_domains() -> None:
 
 
 def test_backfill_flag_is_recorded() -> None:
-    mesh = generate_plate_mesh(32, lloyd_iterations=1)
+    mesh = generate_plate_mesh(32)
     grid_index = build_raster_grid(mesh, 32, 16)
     elev = np.zeros((16, 32), dtype=float)
     land = np.zeros((16, 32), dtype=bool)

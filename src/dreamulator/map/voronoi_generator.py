@@ -1,11 +1,4 @@
-"""Voronoi network helper — heightmap sampling.
-
-The legacy Voronoi-network generation and plate assignment (generate_voronoi,
-assign_cells_to_plates) were removed together with the old heightmap-based
-pipeline; the current build uses cvt_mesh.py + plate_generator.py.
-sample_heightmap is kept because sync_voronoi_from_elevation (the elevation
-import workflow) still uses it.
-"""
+"""Sample heightmaps for historical Voronoi network files only."""
 
 from __future__ import annotations
 

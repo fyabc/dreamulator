@@ -48,17 +48,37 @@ class PlateTrial:
         return str(variants[self.variant]["file"])  # type: ignore[index]
 
     def run(self, progress: Callable[[str], None]) -> str:
-        offsets = (self.folder / "offsets").read_bytes()
-        mesh = _column_mesh(
-            {
-                "num_cells": len(offsets) // 4 - 1,
-                "columns": {
-                    name: {"t": "d", "data": (self.folder / name).read_bytes()}
-                    for name in ("x", "y", "z", "lon", "lat", "area_km2")
-                },
-                "neighbors": {"off": offsets, "idx": (self.folder / "neighbors").read_bytes()},
-            }
-        )
+        geometry = self.folder / "geometry"
+        if geometry.exists():
+            from dreamulator.map.cube_grid import SIMULATION_GRID
+            from dreamulator.world_creation import MAX_TRIAL_CELLS
+
+            from .mesh import generate_plate_mesh
+
+            spec = json.loads(geometry.read_bytes())
+            size = spec["face_size"]
+            if (
+                type(size) is not int
+                or size < 2
+                or size % 2
+                or 6 * size**2 > MAX_TRIAL_CELLS
+                or spec["id"] != f"{SIMULATION_GRID}:{size}"
+                or spec["num_cells"] != 6 * size**2
+            ):
+                raise ValueError("Invalid plate simulation grid")
+            mesh = generate_plate_mesh(spec["num_cells"], radius_km=spec["radius_km"])
+        else:
+            offsets = (self.folder / "offsets").read_bytes()
+            mesh = _column_mesh(
+                {
+                    "num_cells": len(offsets) // 4 - 1,
+                    "columns": {
+                        name: {"t": "d", "data": (self.folder / name).read_bytes()}
+                        for name in ("x", "y", "z", "lon", "lat", "area_km2")
+                    },
+                    "neighbors": {"off": offsets, "idx": (self.folder / "neighbors").read_bytes()},
+                }
+            )
         self.automatic = infer_plates_from_heightmap(
             self.data,
             filename="elevation.png",

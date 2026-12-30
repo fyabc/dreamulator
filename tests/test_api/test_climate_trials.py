@@ -16,17 +16,17 @@ from fastapi.testclient import TestClient
 
 from dreamulator.api_routes import climate_trials, worlds
 from dreamulator.engine.climate import ClimateEngine
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import (
     MESH_FILENAME,
     export_elevation_png,
     load_cvt_mesh_model,
     save_cvt_mesh,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_manager import WorldManager
 from dreamulator.world_snapshot import export_snapshot, restore_snapshot
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path

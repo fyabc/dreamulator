@@ -115,9 +115,9 @@ def main(argv: list[str] | None = None) -> int:
             import numpy as np
 
             from dreamulator.gcm.cvt_area import CvtPrecipitationCoverage
-            from dreamulator.map.export import load_cvt_mesh_model
+            from dreamulator.map.export import load_surface_grid
 
-            source_mesh = load_cvt_mesh_model(mesh)
+            source_mesh = load_surface_grid(mesh)
             coverage = CvtPrecipitationCoverage.load(
                 args.precipitation_coverage,
                 precipitation.partition,

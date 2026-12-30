@@ -121,11 +121,12 @@ def test_title_length_in_unicode_code_points() -> None:
         ({"quality": "standard"}, 153600),
         ({"quality": "fine"}, 221184),
         ({"num_cells": 221184}, 221184),
-        ({"plate_algorithm": "cortial2019", "num_cells": 100}, 100),
-        ({"plate_algorithm": "cortial2019", "num_cells": 12345}, 12345),
-        ({"plate_algorithm": "cortial2019"}, 200000),
-        ({"template": "minimal"}, 100000),
-        ({"template": "minimal", "quality": "draft"}, 50000),
+        ({"plate_algorithm": "cortial2019", "num_cells": 100}, 216),
+        ({"plate_algorithm": "cortial2019", "num_cells": 12345}, 12696),
+        ({"plate_algorithm": "cortial2019"}, 153600),
+        ({"plate_algorithm": "cortial2019", "quality": "fine"}, 221184),
+        ({"template": "minimal"}, 101400),
+        ({"template": "minimal", "quality": "draft"}, 55296),
     ],
 )
 def test_grid_selection(
@@ -142,7 +143,7 @@ def test_grid_selection(
         args.extend(["--cells" if key == "num_cells" else "--" + key.replace("_", "-"), str(value)])
     cli = CliRunner().invoke(app, args)
     assert cli.exit_code == 0, cli.output
-    if cells in (55296, 153600, 221184):
+    if "plate_algorithm" not in opts and "template" not in opts:
         assert "2560 px per terrain face" in cli.output
         terrain = root / "api/grid/layers/geological/input/terrain_config.yaml"
         assert yaml.safe_load(terrain.read_text(encoding="utf-8"))["terrain"]["num_nodes"] == cells
@@ -161,8 +162,7 @@ def test_grid_selection(
         {"num_cells": 99},
         {"num_cells": 200001},
         {"num_cells": 200000},
-        {"plate_algorithm": "cortial2019", "quality": "fine"},
-        {"plate_algorithm": "cortial2019", "num_cells": 221184},
+        {"plate_algorithm": "cortial2019", "num_cells": 221185},
         {"num_cells": True},
         {"num_cells": 123.5},
         {"quality": "high"},
@@ -234,7 +234,7 @@ def test_heightmap_creation_is_atomic(creation: tuple[TestClient, Path]) -> None
     assert response.json()["output_resolution"] == [64, 32]
     assert create(image_bytes).status_code == 409
     settings = client.get("/api/worlds/coast/world-parameters").json()
-    assert settings["num_cells"] == 50000 and settings["precision"]["mode"] == "imported"
+    assert settings["num_cells"] == 55296 and settings["precision"]["mode"] == "imported"
     cli = CliRunner().invoke(
         app, ["init", "coast", "--seed", "0", "--heightmap", str(path), "--quality", "draft"]
     )
@@ -243,7 +243,7 @@ def test_heightmap_creation_is_atomic(creation: tuple[TestClient, Path]) -> None
         folder = root / side / "coast/layers/geological/input"
         source = load_elevation_sources(folder / SOURCE_MANIFEST)[response.json()["planet_id"]]
         assert source.sha256 == hashlib.sha256(image_bytes).hexdigest()
-        assert "num_nodes: 50000" in (folder / "terrain_config.yaml").read_text(encoding="utf-8")
+        assert "num_nodes: 55296" in (folder / "terrain_config.yaml").read_text(encoding="utf-8")
 
 
 def test_starter_overrides_survive_grid_write_and_preserve_unexposed_inputs(

@@ -10,8 +10,8 @@ from dreamulator.map.continent_framework import (
     MARGIN_PASSIVE,
     build_continent_framework,
 )
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _mesh(num_nodes: int = 3000):

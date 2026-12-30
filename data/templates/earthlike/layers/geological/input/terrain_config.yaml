@@ -6,8 +6,6 @@ planet:
 
 terrain:
   num_nodes: 153600
-  jitter_sigma: 0.3
-  lloyd_iterations: 8
   continental_elevation_m: 350.0
   initial_relief_amplitude_m: 2000.0
   initial_relief_scale_km: 3000.0

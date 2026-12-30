@@ -75,14 +75,18 @@ def inverse(vector: np.ndarray, *, snap_faces: bool = False) -> tuple[np.ndarray
 _ANGULAR_ROUNDOFF = _GEOMETRY["roundoff_ulps"] * np.finfo(np.float64).eps
 
 
+def snap_pixel_edges(scaled: np.ndarray, size: int) -> np.ndarray:
+    """Treat round-off at a shared edge as an exact integer before truncation."""
+    nearest = np.rint(scaled)
+    return np.where(abs(scaled - nearest) <= size * _ANGULAR_ROUNDOFF, nearest, scaled)
+
+
 def cell_index(vector: np.ndarray, size: int) -> np.ndarray:
     """Return face-major, row-major cell IDs for cube-frame vectors, including edges."""
     if type(size) is not int or size < 2:
         raise ValueError("Invalid simulation face size")
     face, uv = inverse(vector, snap_faces=True)
-    scaled = uv * size
-    nearest = np.rint(scaled)
-    scaled = np.where(abs(scaled - nearest) <= size * _ANGULAR_ROUNDOFF, nearest, scaled)
+    scaled = snap_pixel_edges(uv * size, size)
     xy = np.minimum(scaled.astype(np.int64), size - 1)
     return np.asarray((face * size + xy[..., 1]) * size + xy[..., 0])
 

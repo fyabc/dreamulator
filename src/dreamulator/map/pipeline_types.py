@@ -91,7 +91,7 @@ class TerrainImportRecipe:
 
 @dataclass
 class TerrainPipelineConfig:
-    """Complete configuration for the CVT terrain generation pipeline.
+    """Complete configuration for the terrain generation pipeline.
 
     All physical quantities use SI-derived units with explicit suffixes.
     """
@@ -119,10 +119,8 @@ class TerrainPipelineConfig:
     orbital_period_days: float = 365.25
     surface_pressure_hpa: float = 1013.25
 
-    # CVT mesh generation
+    # Requested simulation cell budget
     num_nodes: int = 100_000
-    jitter_sigma: float = 0.3
-    lloyd_iterations: int = 8
 
     # Tectonic plates
     num_plates: int = 20
@@ -1103,7 +1101,7 @@ class TerrainPipelineConfig:
     # with lakes occupying a small fraction of the basin floor.
     closed_basin_lake_fraction: float = 0.05
 
-    # Large-scale hillslope diffusion on the CVT mesh
+    # Large-scale hillslope diffusion on the surface grid
     # (mesh_surface_process.py).  The diffusivity is an *effective* value for
     # topography at the 100 km scale, not soil creep.  Calibration (observation
     # fit at the mesh scale): at Earth gravity and a 20 Myr history window,

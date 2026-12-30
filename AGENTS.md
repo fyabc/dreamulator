@@ -25,9 +25,9 @@ dreamulator/
 │   │   ├── layers.py        # 层级定义和工具函数
 │   │   └── branch.py        # 分支元数据模型
 │   ├── engine/              # 模拟引擎（DAG pipeline）
-│   ├── map/                 # 地图子系统（球面 CVT 网格 + 板块构造管线）
-│   │   ├── models.py        # 地图数据模型（MapMetadata, CVTMesh, VoronoiCell, TectonicPlate）
-│   │   ├── cvt_mesh.py      # CVT 球面网格（Fibonacci 螺旋 + Lloyd 松弛）
+│   ├── map/                 # 地图子系统（等角立方体六面网格和板块构造管线）
+│   │   ├── models.py        # 地图数据模型（MapMetadata, CubeSurfaceGrid, VoronoiCell, TectonicPlate）
+│   │   ├── cube_grid.py     # 六面坐标、跨面邻接和格号定位
 │   │   ├── plate_generator.py  # 板块剖分（Cortial 2019）+ 地理锚定地壳切分
 │   │   ├── tectonic_simulator.py # 构造时间演化（旋转/俯冲/碰撞/裂解/海沟弧）
 │   │   ├── terrain_synthesizer.py # 地形合成（边界效应 + fBm + 海平面校准）
@@ -37,7 +37,7 @@ dreamulator/
 │   │   ├── importer.py      # 外部高度图导入（PNG/TIFF 解码 + 重采样）
 │   ├── gcm/             # ExoPlaSim offline-oracle 薄适配层（mapping/runner/
 │   │                    # diagnostics/plotting；[gcm] 可选 extra）
-│   │   ├── export.py        # CVT → 等距圆柱栅格导出
+│   │   ├── export.py        # 模拟网格读写和等距圆柱栅格导出
 │   │   └── manager.py       # 地图 CRUD + 分支继承 + 图层注册表
 │   ├── civmap/              # 文明地图子系统（真实地球行政区划 + 架空领土涂色）
 │   │   ├── models.py        # 数据模型（CivCountry, CivSnapshot, CivTerritory）
@@ -360,7 +360,7 @@ physics → chemistry → astronomy → geological → climate → ecology → c
    发版前跑 `uv run python scripts/release/publish_world_data.py` 一条命令完成「构建 + 打包 + 上传」到固定 release
    tag `worlds-data`，`deploy-pages.yml` 下载后做静态导出。**顺序：先 publish 再 push 会影响数据的
    input 改动**，否则 Pages 拿到旧数据。mesh 盘上格式 = `cvt_mesh.msgpack.gz`（gzip 帧 msgpack）；
-   读写一律走 `map/export.py` 的 `save_cvt_mesh` / `load_cvt_mesh` / `load_cvt_mesh_model` / `find_mesh_file`（嗅探兼容旧格式）。
+   读写一律走 `map/export.py`。用 `find_mesh_file` 定位档案，`save_surface_grid` 和 `load_surface_grid` 按包内标识读写六面网格并兼容旧格式。仅历史 CVT 档案使用 `save_cvt_mesh`、`load_cvt_mesh` 和 `load_cvt_mesh_model`。
 8. **导出产物一律进 `exports/`**：图片、视频、QA 静帧与对比图等导出产物统一写到主仓库
    `exports/`（已 gitignore），按链分子目录；相关导出/渲染脚本放 `scripts/media/` 随版本管理。
    `exports/` 内的大文件不进 git 也不走 release（气象图层包等同理）。

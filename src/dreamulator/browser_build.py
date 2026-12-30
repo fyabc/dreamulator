@@ -84,10 +84,6 @@ def build_world(
     engine = grid_engine(LayerResolver(world), config.seed.seed)
     cells, reuses_mesh = engine.preview_mesh_cells()
     native = bool(grid_precision(engine).material_face_pixels)
-    if not native:
-        from dreamulator.world_creation import MAX_BUILD_CELLS
-
-        max_cells = min(max_cells, MAX_BUILD_CELLS)
     if cells is None or not MIN_BUILD_CELLS <= cells <= max_cells or reuses_mesh:
         raise ValueError(
             f"Browser builds require a reproducible grid of at most {max_cells:,} cells"

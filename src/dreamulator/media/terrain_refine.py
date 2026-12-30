@@ -31,7 +31,7 @@ from dreamulator.media.terrain_blend import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.region_export import RegionWindow
 
 #: Coarse conditioning pixel size (km) of the 90 m model — fixed upstream.
@@ -382,14 +382,14 @@ def _pack_map_dir(meta: dict[str, Any]) -> Path:
     return map_dir
 
 
-def _mesh_and_window(pack_dir: Path) -> tuple[CVTMesh, RegionWindow]:
+def _mesh_and_window(pack_dir: Path) -> tuple[SurfaceGrid, RegionWindow]:
     """The pack's source mesh and its azimuthal-equidistant window.
 
     Shared by the conditioning export and the monthly-regime loader.  Both
     sample the window's AEQ plane: conditioning on the coarse TD grid, the
     regime on the pack's own 2048-class grid.
     """
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.region_export import read_radius_km, region_window
 
     meta = json.loads((pack_dir / "input" / "meta.json").read_text(encoding="utf-8"))
@@ -397,7 +397,7 @@ def _mesh_and_window(pack_dir: Path) -> tuple[CVTMesh, RegionWindow]:
     mesh_file = find_mesh_file(map_dir)
     if mesh_file is None:
         raise FileNotFoundError(f"no cvt mesh under {map_dir}")
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
     radius_km = read_radius_km(map_dir)
     window = region_window(meta["center_lat"], meta["center_lon"], meta["span_km"], radius_km)
     return mesh, window

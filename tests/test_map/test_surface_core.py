@@ -13,9 +13,9 @@ import math
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.display_raster import CHANNEL_ORDER, bounded_c1, collect_channels
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 @pytest.fixture(scope="module")

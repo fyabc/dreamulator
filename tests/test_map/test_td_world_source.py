@@ -10,10 +10,11 @@ import msgpack
 import numpy as np
 from PIL import Image
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh, write_climate_monthly_scientific
-from dreamulator.map.pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
+from dreamulator.map.pipeline_types import xyz_to_lonlat
 from dreamulator.map.td_world_source import terrain_packet
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path

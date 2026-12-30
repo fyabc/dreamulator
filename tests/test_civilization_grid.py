@@ -12,10 +12,10 @@ from dreamulator.engine.settlement_allocation import (
     build_settlement_document,
     validate_settlement_document,
 )
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.node_runtime import node_ts_runtime
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.models.settlement import SettlementConfig, SettlementOverridesDocument
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path

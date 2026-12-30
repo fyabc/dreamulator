@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from dreamulator.map.cvt_mesh import fibonacci_sphere
 from dreamulator.map.plate_drift import (
     ExposedMargins,
     contact_flux,
@@ -16,6 +15,7 @@ from dreamulator.map.plate_drift import (
     land_crossings,
 )
 from dreamulator.map.plate_fan import solve_plate_fan
+from dreamulator.map.sphere_points import fibonacci_sphere
 from dreamulator.map.terrane import MaterialMesh
 
 

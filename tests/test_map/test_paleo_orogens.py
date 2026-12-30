@@ -7,7 +7,6 @@ import math
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.paleo_orogens import (
     DECAY_MYR,
     RESIDUAL_CREST_M,
@@ -16,7 +15,8 @@ from dreamulator.map.paleo_orogens import (
     residual_crest_m,
 )
 from dreamulator.map.paleo_sutures import AuthorSuture, lonlat_to_xyz
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def test_residual_crest_decay() -> None:

@@ -46,7 +46,7 @@ import numpy as np
 import yaml
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 # ---------------------------------------------------------------------------
 # Baseline / report schema version (increment when structure changes)
@@ -377,10 +377,10 @@ def _load_lgm_reference() -> dict[str, Any]:
 
 def load_saved_model_climate(
     world_dir: Path, planet_id: str, branch: str | None
-) -> tuple[CVTMesh, Path, Path, dict[str, Any]]:
+) -> tuple[SurfaceGrid, Path, Path, dict[str, Any]]:
     """Read the mesh and climate provenance from the same owning scope."""
     from dreamulator.io.loader import load_world
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.koppen_product import has_observed_koppen
     from dreamulator.map.layout import PlanetLayout
     from dreamulator.models.layers import Layer, get_layer_index
@@ -423,7 +423,7 @@ def load_saved_model_climate(
                 metadata["climate_solver"] = summary.get("climate_solver")
             elif metadata_path is None:
                 break
-        mesh = load_cvt_mesh_model(mesh_path)
+        mesh = load_surface_grid(mesh_path)
         if any(
             cell.temperature_C is not None
             or cell.precipitation_mm is not None
@@ -438,7 +438,7 @@ def load_saved_model_climate(
     )
 
 
-def koppen_sampling_grid_sha256(mesh: CVTMesh) -> str:
+def koppen_sampling_grid_sha256(mesh: SurfaceGrid) -> str:
     """Identify the indexed coordinates used to sample per-cell observations."""
     digest = hashlib.sha256()
     row = struct.Struct("<qdd")
@@ -447,14 +447,14 @@ def koppen_sampling_grid_sha256(mesh: CVTMesh) -> str:
     return digest.hexdigest()
 
 
-def validate_zonal_temperature(mesh: CVTMesh) -> dict[str, Any]:
+def validate_zonal_temperature(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated zonal-mean temperature against ERA5 reference.
 
     Aggregates cells into 2° latitude bands and compares against observed
     zonal means. Reports RMSE, mean bias, and spatial correlation.
 
     Args:
-        mesh: CVTMesh with temperature_C populated.
+        mesh: SurfaceGrid with temperature_C populated.
 
     Returns:
         Dict with metrics.
@@ -515,11 +515,11 @@ def validate_zonal_temperature(mesh: CVTMesh) -> dict[str, Any]:
     }
 
 
-def validate_zonal_precipitation(mesh: CVTMesh) -> dict[str, Any]:
+def validate_zonal_precipitation(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated zonal-mean precipitation against GPCP reference.
 
     Args:
-        mesh: CVTMesh with precipitation_mm populated.
+        mesh: SurfaceGrid with precipitation_mm populated.
 
     Returns:
         Dict with metrics.
@@ -618,7 +618,7 @@ def _score_monthly_zonal(monthly: np.ndarray, lats: np.ndarray, ref: np.ndarray)
     }
 
 
-def validate_seasonal_temperature(mesh: CVTMesh) -> dict[str, Any]:
+def validate_seasonal_temperature(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated monthly temperature against NCEP monthly ltm.
 
     Requires cells to carry ``temperature_monthly_c`` (N, 12) in °C — populated
@@ -642,7 +642,7 @@ def validate_seasonal_temperature(mesh: CVTMesh) -> dict[str, Any]:
     return result
 
 
-def validate_seasonal_precipitation(mesh: CVTMesh) -> dict[str, Any]:
+def validate_seasonal_precipitation(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated monthly precipitation against GPCP monthly climatology.
 
     Requires cells to carry ``precipitation_monthly_mm`` (N, 12) in mm/month —
@@ -669,14 +669,14 @@ def validate_seasonal_precipitation(mesh: CVTMesh) -> dict[str, Any]:
     return result
 
 
-def validate_koppen_distribution(mesh: CVTMesh) -> dict[str, Any]:
+def validate_koppen_distribution(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated Köppen class distribution against Beck et al. 2018.
 
     Reports the match rate for major climate groups (first letter)
     and individual classes.
 
     Args:
-        mesh: CVTMesh with koppen_class populated.
+        mesh: SurfaceGrid with koppen_class populated.
 
     Returns:
         Dict with metrics.
@@ -731,7 +731,7 @@ def validate_koppen_distribution(mesh: CVTMesh) -> dict[str, Any]:
     }
 
 
-def load_koppen_reference(mesh: CVTMesh, obs_path: Path) -> tuple[dict[str, str], str]:
+def load_koppen_reference(mesh: SurfaceGrid, obs_path: Path) -> tuple[dict[str, str], str]:
     """Read a categorical reference only when it matches the model grid."""
     if not obs_path.exists():
         raise ValueError(f"Observed Koppen data not found: {obs_path}")
@@ -760,7 +760,7 @@ def load_koppen_reference(mesh: CVTMesh, obs_path: Path) -> tuple[dict[str, str]
     return obs_cells, alignment
 
 
-def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
+def validate_koppen_spatial(mesh: SurfaceGrid, obs_path: Path) -> dict[str, Any]:
     """Cell-by-cell spatial comparison of simulated vs observed Koppen classes.
 
     Loads the Beck et al. (2018) per-cell reference (from convert_koppen_map.py)
@@ -771,7 +771,7 @@ def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
         - Top confusion pairs
 
     Args:
-        mesh: CVTMesh with koppen_class populated.
+        mesh: SurfaceGrid with koppen_class populated.
         obs_path: Path to koppen_obs.json (from convert_koppen_map.py).
 
     Returns:
@@ -873,11 +873,11 @@ def validate_koppen_spatial(mesh: CVTMesh, obs_path: Path) -> dict[str, Any]:
     }
 
 
-def validate_land_fraction(mesh: CVTMesh) -> dict[str, Any]:
+def validate_land_fraction(mesh: SurfaceGrid) -> dict[str, Any]:
     """Compare simulated land fraction against real Earth (~29%).
 
     Args:
-        mesh: CVTMesh with elevation populated.
+        mesh: SurfaceGrid with elevation populated.
     Returns:
         Dict with land fraction and pass/fail.
     """

@@ -264,16 +264,16 @@ def climate_import_elevation(
     planet: str = typer.Option("earth", "--planet", "-p", help="Planet ID"),
     source: str = typer.Option("etopo1", "--source", "-s", help="Data source: etopo1"),
     resolution: str = typer.Option("2048x1024", "--resolution", "-r", help="Output WxH"),
-    mesh_nodes: int = typer.Option(32768, "--mesh-nodes", "-n", help="CVT mesh node count"),
+    mesh_nodes: int = typer.Option(32768, "--mesh-nodes", "-n", help="Cube simulation cell budget"),
     skip_download: bool = typer.Option(False, "--skip-download", help="Use cached data"),
-    skip_mesh: bool = typer.Option(False, "--skip-mesh", help="Skip CVT mesh generation"),
+    skip_mesh: bool = typer.Option(False, "--skip-mesh", help="Skip cube grid generation"),
     seed: int = typer.Option(42, "--seed", help="RNG seed for mesh"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Import real Earth elevation data (ETOPO1) into a world branch.
 
     Downloads ETOPO1 global DEM, resamples to equirectangular grid,
-    generates a CVT mesh, and saves to the branch's geological input.
+    generates a cube grid, and saves to the branch's geological input.
     """
     _set_data_dir(data_dir)
 
@@ -304,7 +304,7 @@ def climate_import_elevation(
 
     # Call the import logic
     from dreamulator.import_earth_elevation import (
-        build_cvt_mesh_from_grid,
+        build_grid_from_elevation,
         extract_etopo1_to_raster,
         prepare_etopo1,
         save_elevation_png,
@@ -320,17 +320,18 @@ def climate_import_elevation(
 
     # Save
     save_elevation_png(elevation, output_dir, elev_min, elev_max)
-    save_yaml_map(output_dir, res_w, res_h, elev_min, elev_max, provenance)
+    mesh = None if skip_mesh else build_grid_from_elevation(elevation, mesh_nodes, seed)
+    save_yaml_map(output_dir, res_w, res_h, elev_min, elev_max, provenance, grid=mesh)
+    if mesh is not None:
+        from dreamulator.map.export import save_surface_grid
+        from dreamulator.map.layout import PlanetLayout
 
-    # CVT mesh
-    if not skip_mesh:
-        mesh = build_cvt_mesh_from_grid(elevation, mesh_nodes, seed)
-        from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
-
-        mesh_path = output_dir / MESH_FILENAME
-        save_cvt_mesh(mesh_path, mesh, backup_existing=True)
+        mesh_path = PlanetLayout.for_planet(output_dir, output_dir.name).path(
+            "mesh_combined", for_write=True
+        )
+        save_surface_grid(mesh_path, mesh, backup_existing=True)
         mesh_size_mb = mesh_path.stat().st_size / (1024 * 1024)
-        console.print(f"  Saved CVT mesh: {mesh_path.name} ({mesh_size_mb:.1f} MB)")
+        console.print(f"  Saved cube grid: {mesh_path.name} ({mesh_size_mb:.1f} MB)")
 
     console.print(f"\n[green]Done![/green] Output: {output_dir}")
     console.print(

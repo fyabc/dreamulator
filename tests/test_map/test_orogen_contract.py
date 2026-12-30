@@ -24,7 +24,7 @@ from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 if TYPE_CHECKING:
     from pathlib import Path
 
-TINY = dict(num_nodes=1500, lloyd_iterations=1, num_plates=8, seed=7, tectonic_duration_my=20.0)
+TINY = dict(num_nodes=1500, num_plates=8, seed=7, tectonic_duration_my=20.0)
 
 
 @pytest.fixture(scope="module")
@@ -152,6 +152,10 @@ def test_export_preserves_exact_contract_and_binds_mesh(built, tmp_path: Path) -
     assert payload["segments"][0]["retained_km_median"] is not None
     assert payload["geometry"]["contacts"][0]["xyz"]
     other = res.mesh.model_copy(deep=True)
+    with pytest.raises(ValueError, match="read-only"):
+        other.cells[0].lat += 0.001
+    # Simulate a corrupted coordinate on the independent copy.
+    other.cells.column("lat").setflags(write=True)
     other.cells[0].lat += 0.001
     with pytest.raises(ValueError, match="geometry"):
         load_orogen_contract(path, mesh=other)

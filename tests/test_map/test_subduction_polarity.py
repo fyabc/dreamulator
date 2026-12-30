@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 from dreamulator.map.island_catalog import _arc_geometry
 from dreamulator.map.models import CVTMesh, EulerPole, TectonicPlate, VoronoiCell
 from dreamulator.map.orogen_contract import (
@@ -98,7 +98,6 @@ def built():
         num_nodes=3000,
         radius_km=1500,
         seed=7,
-        lloyd_iterations=1,
         num_plates=8,
         tectonic_duration_my=20,
     )
@@ -121,7 +120,7 @@ def test_export_binds_contacts_to_final_plate_names(built, tmp_path: Path) -> No
     )
     path = tmp_path / "geology" / "orogen_contract.json"
     restored = load_orogen_contract(path, mesh=result.mesh)
-    persisted = load_cvt_mesh_model(find_mesh_file(tmp_path))
+    persisted = load_surface_grid(find_mesh_file(tmp_path))
     assert load_orogen_contract(path, mesh=persisted) == restored
     interfaces = json.loads(path.read_text(encoding="utf-8"))["geometry"]["interfaces"]
     expected = {(seg.id, cid) for seg in restored.segments for cid in seg.cell_ids}

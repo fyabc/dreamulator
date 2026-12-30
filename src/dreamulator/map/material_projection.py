@@ -7,7 +7,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import cube_grid
 from .boundary_detector import detect_boundaries
@@ -19,13 +18,11 @@ from .models import CubeWorkGrid
 from .orogen_contract import build_orogen_contract, resolve_contract_polarities
 from .pipeline_types import lonlat_to_xyz
 from .tectonic_simulator import run_tectonic_evolution
-from .terrain_truth import read_truth
 from .truth_sampling import (
     apply_truth_stats,
     coast_report,
     cube_area_mean,
     sample_cube_to_grid,
-    sample_truth_to_mesh,
     truth_mesh_sha256,
 )
 from .water_bodies import compute_land_mask
@@ -34,21 +31,16 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .island_catalog import IslandCatalog
-    from .models import CVTMesh
     from .pipeline_types import TerrainPipelineConfig
     from .terrain_pipeline import TerrainPipelineResult
 
 
-def _project_islands(mesh: CVTMesh | CubeWorkGrid, catalogue: IslandCatalog) -> None:
+def _project_islands(mesh: CubeWorkGrid, catalogue: IslandCatalog) -> None:
     if not catalogue.volcanoes:
         return
     coordinates = np.array([(vent.lon, vent.lat) for vent in catalogue.volcanoes])
     points = np.column_stack(lonlat_to_xyz(*coordinates.T))
-    indices = (
-        cube_grid.cell_index(cube_grid.from_engine_xyz(points), mesh.face_size)
-        if isinstance(mesh, CubeWorkGrid)
-        else cKDTree(mesh.cell_xyz).query(points)[1]
-    )
+    indices = cube_grid.cell_index(cube_grid.from_engine_xyz(points), mesh.face_size)
     for vent, index in zip(catalogue.volcanoes, indices, strict=True):
         vent.cell = int(index)
         cell = mesh.cells[index]
@@ -67,7 +59,7 @@ def _project_islands(mesh: CVTMesh | CubeWorkGrid, catalogue: IslandCatalog) -> 
 
 def project_to_simulation(
     result: TerrainPipelineResult,
-    mesh: CVTMesh | CubeWorkGrid,
+    mesh: CubeWorkGrid,
     config: TerrainPipelineConfig,
     output_dir: Path,
     meta: dict[str, Any],
@@ -79,41 +71,34 @@ def project_to_simulation(
     work = result.mesh
     if original is None or work is None:
         raise ValueError("Missing material root")
-    if isinstance(mesh, CubeWorkGrid):
-        if not isinstance(work, CubeWorkGrid) or codes is None:
-            raise ValueError("Native simulation requires the Material work grid and cube")
-        from .cube_remap import back_project
-        from .terrain_truth import decode_metres, downsample_area_mean
+    if not isinstance(work, CubeWorkGrid) or codes is None:
+        raise ValueError("Native simulation requires the Material work grid and cube")
+    from .cube_remap import back_project
+    from .terrain_truth import decode_metres, downsample_area_mean
 
-        width, height = config.export_width, config.export_height
-        raster_height = 4 * ((max(height, (width + 1) // 2) + 3) // 4)
-        exchange = back_project(codes, raster_height)
-        if exchange.shape != (height, width):
-            exchange = downsample_area_mean(exchange, width, height)
-        result.elevation_grid = decode_metres(exchange, meta)
-        meta["derived"]["exchange"] = {
-            "width": width,
-            "height": height,
-            "resampler": "eac-area-mean-v1",
-        }
-        stats = sample_cube_to_grid(codes, meta, mesh.face_size)
-        nearest = (
-            np.arange(mesh.num_cells)
-            if mesh.face_size == work.face_size
-            else cube_grid.cell_index(cube_grid.from_engine_xyz(mesh.cell_xyz), work.face_size)
-        )
-        meta["derived"]["simulation_grid"] = {
-            "id": mesh.grid_id,
-            "num_cells": mesh.num_cells,
-            "source_sha256": meta["cube"]["sha256"],
-            "resampler": "eac-overlap-v1",
-        }
-    else:
-        truth = read_truth(output_dir)
-        if truth is None or truth.meta["sha256"] != meta["sha256"]:
-            raise ValueError("Missing material root or inconsistent truth")
-        stats = sample_truth_to_mesh(mesh, truth, sea_level_m=config.sea_level_offset_m)
-        nearest = cKDTree(work.cell_xyz).query(mesh.cell_xyz)[1]
+    width, height = config.export_width, config.export_height
+    raster_height = 4 * ((max(height, (width + 1) // 2) + 3) // 4)
+    exchange = back_project(codes, raster_height)
+    if exchange.shape != (height, width):
+        exchange = downsample_area_mean(exchange, width, height)
+    result.elevation_grid = decode_metres(exchange, meta)
+    meta["derived"]["exchange"] = {
+        "width": width,
+        "height": height,
+        "resampler": "eac-area-mean-v1",
+    }
+    stats = sample_cube_to_grid(codes, meta, mesh.face_size)
+    nearest = (
+        np.arange(mesh.num_cells)
+        if mesh.face_size == work.face_size
+        else cube_grid.cell_index(cube_grid.from_engine_xyz(mesh.cell_xyz), work.face_size)
+    )
+    meta["derived"]["simulation_grid"] = {
+        "id": mesh.grid_id,
+        "num_cells": mesh.num_cells,
+        "source_sha256": meta["cube"]["sha256"],
+        "resampler": "eac-overlap-v1",
+    }
     atlas = original.atlas
     owner, core, reworked = atlas.sample(mesh.cell_xyz)
     state = replace(
@@ -139,12 +124,7 @@ def project_to_simulation(
         "ice_thickness_m",
     ):
         values = cell_column(work.cells, name, object if name == "landform" else float)
-        if (
-            isinstance(mesh, CubeWorkGrid)
-            and isinstance(work, CubeWorkGrid)
-            and mesh.face_size != work.face_size
-            and name in ("sediment_thickness_m", "ice_thickness_m")
-        ):
+        if mesh.face_size != work.face_size and name in ("sediment_thickness_m", "ice_thickness_m"):
             if name == "ice_thickness_m":
                 values = np.nan_to_num(values, nan=0.0)
             projected = cube_area_mean(

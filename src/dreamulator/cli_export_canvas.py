@@ -132,7 +132,7 @@ def _plan_world(
     """(mesh, layout, radius, map_dir, world_dir, source) for a world's canvas layout."""
     from dreamulator.gcm.fields import mesh_fingerprint
     from dreamulator.map import td_canvas_build as tb
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.layout import PlanetLayout
     from dreamulator.map.manager import MapManager
     from dreamulator.map.region_export import read_radius_km
@@ -157,7 +157,7 @@ def _plan_world(
         console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
         raise typer.Exit(code=1) from None
     console.print(f"Loading {mesh_file}")
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
     radius = read_radius_km(map_dir, world_dir)
     try:
         layout = tb.plan_world_layout(mesh, radius, cfg)
@@ -642,7 +642,7 @@ def _planned_mesh(canvas: Path, data_dir: Path | None) -> tuple[Any, dict[str, A
     """
     from dreamulator.gcm.fields import mesh_fingerprint
     from dreamulator.map import td_canvas as tc
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.manager import MapManager
     from dreamulator.world_manager import WorldManager
 
@@ -661,7 +661,7 @@ def _planned_mesh(canvas: Path, data_dir: Path | None) -> tuple[Any, dict[str, A
     if map_dir is None or mesh_file is None:
         console.print(f"[red]No mesh file for planet '{source['planet']}'[/red]")
         raise typer.Exit(code=1) from None
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
     fingerprint = mesh_fingerprint(mesh)[:12]
     if source.get("mesh_fingerprint") not in (None, fingerprint):
         console.print(
@@ -752,7 +752,7 @@ def _erode_one(
     import numpy as np
 
     from dreamulator.engine.geological import GeologicalEngine
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.incision_time import effective_incision_time_myr
     from dreamulator.map.manager import MapManager
     from dreamulator.map.orogen_contract import load_orogen_contract
@@ -800,7 +800,7 @@ def _erode_one(
     if geo is None:
         console.print(f"[red]Geological configuration could not be loaded: {warnings}[/red]")
         raise typer.Exit(code=1) from None
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
     console.print(f"Effective incision time from {contract_path.name} ...")
     teff = effective_incision_time_myr(
         mesh,

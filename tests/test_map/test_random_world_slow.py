@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import generate_plates
 from dreamulator.map.tectonics_metrics import measure_crust, measure_plates
+from tests.legacy_cvt import generate_cvt_mesh
 
 pytestmark = pytest.mark.slow
 

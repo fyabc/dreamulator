@@ -46,7 +46,6 @@ from dreamulator.models.layers import Layer
 from dreamulator.models.planet import Planet  # noqa: TCH001 — used at runtime
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from dreamulator.map.fast_climate import FastGridSolver
@@ -219,15 +218,12 @@ class ClimateEngine(BaseEngine):
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
             )
 
-        from dreamulator.map.export import load_surface_grid
-
         mesh, mesh_source, mwarnings = _load_geological_grid(
             self.layer_derived_dirs,
             self.layer_input_dirs,
             maps_dir=self.maps_output_dir,
             planet_id=planet.id,
             world_dir=self.world_dir,
-            loader=load_surface_grid,
         )
         warnings.extend(mwarnings)
         if mesh is None:
@@ -614,14 +610,14 @@ class ClimateEngine(BaseEngine):
         semantics through its JSON intermediate, and removes any legacy
         ``cvt_mesh.json`` twin so the planet carries a single mesh.
         """
-        from ..map.export import save_cvt_mesh, save_surface_grid
+        from ..map.export import save_surface_grid
         from ..map.models import CubeSurfaceGrid
 
         if isinstance(mesh, CubeSurfaceGrid):
             save_surface_grid(target, mesh)
             return
         try:
-            save_cvt_mesh(target, mesh)
+            save_surface_grid(target, mesh)
             logger.info("Updated source mesh with climate data: %s", target)
             return
         except Exception as e:
@@ -639,7 +635,7 @@ class ClimateEngine(BaseEngine):
                 for mesh_path in iter_mesh_files(geo_dir / "maps"):
                     try:
                         canonical = mesh_path.with_name(MESH_FILENAME)
-                        save_cvt_mesh(canonical, mesh)
+                        save_surface_grid(canonical, mesh)
                         logger.info("Updated source mesh with climate data: %s", canonical)
                         return
                     except Exception as e:
@@ -902,36 +898,16 @@ def geological_mesh_candidates(
     return candidates, legacy_dirs
 
 
-def _load_cvt_mesh_from_geological(
+def _load_geological_grid(
     layer_derived_dirs: dict[str, Path],
     layer_input_dirs: dict[str, Path] | None = None,
     maps_dir: Path | None = None,
     *,
     planet_id: str | None = None,
     world_dir: Path | None = None,
-) -> tuple[CVTMesh | None, Path | None, list[str]]:
-    """Load the CVT mesh, planet-scoped, with parent-world inheritance."""
-    from ..map.export import load_cvt_mesh_model
+) -> tuple[CVTMesh | CubeSurfaceGrid | None, Path | None, list[str]]:
+    from ..map.export import load_surface_grid
 
-    return _load_geological_grid(
-        layer_derived_dirs,
-        layer_input_dirs,
-        maps_dir,
-        planet_id=planet_id,
-        world_dir=world_dir,
-        loader=load_cvt_mesh_model,
-    )
-
-
-def _load_geological_grid[T](
-    layer_derived_dirs: dict[str, Path],
-    layer_input_dirs: dict[str, Path] | None,
-    maps_dir: Path | None,
-    *,
-    planet_id: str | None,
-    world_dir: Path | None,
-    loader: Callable[[Path], T],
-) -> tuple[T | None, Path | None, list[str]]:
     candidates, legacy_dirs = geological_mesh_candidates(
         layer_derived_dirs, layer_input_dirs, maps_dir, planet_id=planet_id, world_dir=world_dir
     )
@@ -948,7 +924,7 @@ def _load_geological_grid[T](
         try:
             # Sniffing loader: legacy JSON keeps the pydantic-core fast path,
             # msgpack unpacks via the C extension then validates.
-            return loader(mesh_path), mesh_path, []
+            return load_surface_grid(mesh_path), mesh_path, []
         except Exception as e:
             return None, None, [f"Failed to load simulation grid from {mesh_path}: {e}"]
 

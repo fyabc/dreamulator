@@ -16,7 +16,7 @@ import argparse
 import json
 from pathlib import Path
 
-from dreamulator.map.export import load_cvt_mesh_model
+from dreamulator.map.export import load_surface_grid
 from dreamulator.map.tectonics_metrics import measure_tectonics
 
 
@@ -37,7 +37,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    mesh = load_cvt_mesh_model(args.mesh)
+    mesh = load_surface_grid(args.mesh)
     metrics = measure_tectonics(mesh, sea_level_m=args.sea_level_m)
     text = json.dumps(metrics.as_dict(), indent=2, sort_keys=True)
     if args.output is not None:

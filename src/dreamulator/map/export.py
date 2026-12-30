@@ -53,15 +53,27 @@ CVTMeshLike = Union["CVTMesh", dict[str, Any]]
 # ---------------------------------------------------------------------------
 
 
-def build_export_tree(mesh: SurfaceGrid) -> cKDTree:
-    """Build the unit-sphere KD-tree for equirectangular export.
+class CubeLookup:
+    """Lookup with the same query shape as the legacy point index."""
 
-    Callers exporting multiple fields for the same mesh should build this
-    once and pass it to ``export_equirectangular`` (Stage 0.3: avoids
-    rebuilding the tree per field).
-    """
+    def __init__(self, grid: CubeSurfaceGrid) -> None:
+        self.grid = grid
+
+    def query(self, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        from .cube_grid import cell_index, from_engine_xyz
+
+        ids = cell_index(from_engine_xyz(xyz), self.grid.face_size)
+        return np.linalg.norm(self.grid.cell_xyz[ids] - xyz, axis=-1), ids
+
+
+def build_export_tree(mesh: SurfaceGrid) -> cKDTree | CubeLookup:
+    """Resolve containing cells. Only unstructured historical grids need a tree."""
     from scipy.spatial import cKDTree
 
+    from .models import CubeSurfaceGrid
+
+    if isinstance(mesh, CubeSurfaceGrid):
+        return CubeLookup(mesh)
     return cKDTree(mesh.cell_xyz)
 
 
@@ -69,7 +81,7 @@ def export_cell_index_grid(
     mesh: SurfaceGrid,
     width: int = 4096,
     height: int = 2048,
-    tree: cKDTree | None = None,
+    tree: cKDTree | CubeLookup | None = None,
     *,
     pixel_centers: bool = False,
 ) -> np.ndarray:
@@ -120,7 +132,7 @@ def export_equirectangular(
     width: int = 4096,
     height: int = 2048,
     field: str = "elevation",
-    tree: cKDTree | None = None,
+    tree: cKDTree | CubeLookup | None = None,
 ) -> np.ndarray:
     """Rasterize cell data using the grid's native pixel lookup.
 
@@ -158,7 +170,7 @@ def export_equirectangular(
 
 
 def export_multiple_fields(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     fields: list[str] | None = None,
 ) -> dict[str, np.ndarray]:
@@ -188,7 +200,7 @@ def export_multiple_fields(
 
 
 def render_categorical_layer(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     field: str,
     palette: dict[str, str],
@@ -215,7 +227,7 @@ def render_categorical_layer(
 
 
 def render_continuous_layer(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     field: str,
     scale: list[ColorStop],
@@ -346,7 +358,7 @@ def draw_graticule(rgba: np.ndarray, step_deg: float, *, pixel_centers: bool = F
 
 
 def plate_velocity_east_north(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     omega_by_plate: dict[str, tuple[np.ndarray, float]],
     radius_km: float,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -380,7 +392,7 @@ def plate_velocity_east_north(
 
 
 def render_plate_motion_layer(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     omega_by_plate: dict[str, tuple[np.ndarray, float]],
     radius_km: float,
@@ -723,15 +735,21 @@ def save_cvt_mesh(
         meshes[path] = model
 
 
-def save_surface_grid(path: Path, mesh: CVTMesh | CubeSurfaceGrid) -> None:
+def save_surface_grid(
+    path: Path, mesh: CVTMesh | CubeSurfaceGrid, *, backup_existing: bool = False
+) -> None:
     """Save a simulation archive, preserving the geometry-specific format."""
     import msgpack
 
     from .models import CVTMesh
 
     if isinstance(mesh, CVTMesh):
-        save_cvt_mesh(path, mesh)
+        save_cvt_mesh(path, mesh, backup_existing=backup_existing)
         return
+    if backup_existing and path.is_file():
+        import shutil
+
+        shutil.copy2(path, path.with_name(MESH_FILENAME + ".prev"))
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_compressed_mesh(
         path, msgpack.packb(pack_mesh(mesh), use_bin_type=True), compression_level=_MESH_GZIP_LEVEL
@@ -939,17 +957,13 @@ def save_outputs(
     map_data["width"] = config.export_width
     map_data["height"] = config.export_height
     map_data["voronoi_seed"] = config.seed
-    map_data["voronoi_num_cells"] = config.num_nodes
+    map_data["voronoi_num_cells"] = mesh.num_cells
     if isinstance(mesh, CVTMesh):
-        map_data["cvt_jitter_sigma"] = config.jitter_sigma
-        map_data["cvt_lloyd_iterations"] = config.lloyd_iterations
+        map_data["cvt_jitter_sigma"] = mesh.jitter_sigma
+        map_data["cvt_lloyd_iterations"] = mesh.lloyd_iterations
         map_data.pop("simulation_grid", None)
     else:
-        map_data["simulation_grid"] = {
-            "id": mesh.grid_id,
-            "face_size": mesh.face_size,
-            "num_cells": mesh.num_cells,
-        }
+        map_data["simulation_grid"] = mesh.metadata().model_dump()
         map_data.pop("cvt_jitter_sigma", None)
         map_data.pop("cvt_lloyd_iterations", None)
     # Sync PNG encoding range (frontend uses these to decode elevation.png)

@@ -7,14 +7,14 @@ import dataclasses
 import numpy as np
 import pytest
 
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import _apply_interior_lowlands
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
 
 
 def _plateau_world() -> tuple[object, np.ndarray, np.ndarray]:
     """All-continental mesh at 3 km; a convergent edge at the equator and a wide
     orogen (plateau) footprint reaching 25°N, i.e. far beyond the 600 km ramp."""
-    from dreamulator.map.cvt_mesh import generate_cvt_mesh
+    from tests.legacy_cvt import generate_cvt_mesh
 
     mesh = generate_cvt_mesh(TerrainPipelineConfig(num_nodes=3000, lloyd_iterations=1, seed=3))
     lat = np.array([c.lat for c in mesh.cells])

@@ -419,14 +419,14 @@ def init(
         None, help="Plate generator (earthlike defaults to material, cortial2019 is faster)"
     ),
     quality: GridPreset | None = typer.Option(
-        None, help="Grid preset instead of --cells (fine requires native Material terrain)"
+        None, help="Cube grid preset: draft, standard or fine"
     ),
     cells: int | None = typer.Option(
         None,
         "--cells",
         min=MIN_BUILD_CELLS,
         max=MAX_LOCAL_CELLS,
-        help="Custom grid size instead of --quality",
+        help="Cell budget rounded to six equal faces with even edges",
     ),
     heightmap: Path | None = typer.Option(
         None, exists=True, dir_okay=False, help="Global 2:1 elevation image"
@@ -1635,7 +1635,7 @@ Terrain generation output for **{world}** · planet `{planet_id}` · branch `{br
 {branch_root.name}/
 └── maps/{planet_id}/
     ├── terrain/exchange.png     ← heightmap (16-bit PNG)
-    ├── mesh/cvt_mesh.msgpack.gz ← spherical Voronoi mesh (gzip msgpack)
+    ├── mesh/cvt_mesh.msgpack.gz ← simulation grid (gzip msgpack)
     ├── geology/plates.json      ← tectonic plate definitions
     ├── map.yaml                 ← pipeline parameters
     └── timeline/          ← time-evolution snapshots (when enabled)
@@ -1737,29 +1737,23 @@ def terrain_info(
     console.print(table)
 
     # ---- Land / sea ratio (from the mesh file) ----
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
     if mesh_file is not None:
         console.print("[bold]Land / Sea Ratio[/bold]")
-        mesh = load_cvt_mesh(mesh_file)
-        cells = mesh.get("cells", [])
+        mesh = load_surface_grid(mesh_file)
+        cells = mesh.cells
         if cells:
             total = len(cells)
-            total_area = 0.0
-            land_area = 0.0
-            continental_area = 0.0
-            elevs = []
-            for c in cells:
-                elev = c.get("elevation", 0)
-                area = c.get("area_km2", 0)
-                elevs.append(elev)
-                total_area += area
-                if elev > 0:
-                    land_area += area
-                if c.get("crust_type") == "continental":
-                    continental_area += area
+            from dreamulator.map.grid_columns import cell_column, cell_labels
+            from dreamulator.map.water_bodies import resolve_land_mask
 
+            elevs = cell_column(cells, "elevation")
+            area = cell_column(cells, "area_km2")
+            total_area = float(area.sum())
+            land_area = float(area[resolve_land_mask(cells)].sum())
+            continental_area = float(area[cell_labels(cells, "crust_type") == "continental"].sum())
             land_pct = land_area / total_area * 100
             crust_pct = continental_area / total_area * 100
             elev_min = min(elevs)

@@ -285,9 +285,9 @@
       "title": "Branch System",
       "summary": "Like a Git branch. Forks at a DAG layer, sharing all data above it and storing only the fork layer and below. Different branches of the same planet can have different land/sea distributions, climates, or civilizations."
     },
-    "cvt": {
-      "title": "CVT Spherical Mesh",
-      "summary": "Centroidal Voronoi Tessellation — a uniform spherical mesh via Fibonacci spiral + Lloyd relaxation. The mesh supplies climate samples. Global river routing uses native elevation pixels, not mesh edges."
+    "simulationGrid": {
+      "title": "Six-face simulation grid",
+      "summary": "Six square grids cover the planet. Climate, ecology and civilization use these cells. More cells per face give finer detail. Global rivers follow elevation pixels independently of simulation cell boundaries."
     },
     "cortial": {
       "title": "Plates and continental crust",

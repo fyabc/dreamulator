@@ -102,11 +102,11 @@ from dreamulator.result_contract import REFERENCE_MONTH_DAYS
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 
 def probe_alignment(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     window: RegionWindow,
     indices_full: np.ndarray,
     n: int = 5,
@@ -190,7 +190,7 @@ DEFAULT_OUT_RES = 2048
 
 
 def _window_cells(
-    mesh: CVTMesh, window: RegionWindow, margin_km: float
+    mesh: SurfaceGrid, window: RegionWindow, margin_km: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(indices, x_km, y_km) of cells inside the window plus a plane margin.
 
@@ -208,7 +208,7 @@ def _window_cells(
 
 
 def _interpolate_window(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     window: RegionWindow,
     out_res: int,
     field_values: np.ndarray,
@@ -281,7 +281,7 @@ def _nearest_indices_on_grid(tree: Any, lon_grid: np.ndarray, lat_grid: np.ndarr
     return np.asarray(idx).reshape(lon_grid.shape)
 
 
-def _cell_column_f32(mesh: CVTMesh, field: str, *, none_as: float = math.nan) -> np.ndarray:
+def _cell_column_f32(mesh: SurfaceGrid, field: str, *, none_as: float = math.nan) -> np.ndarray:
     """Per-cell numeric field as float32 (missing → ``none_as``)."""
     return np.fromiter(
         (float(v) if (v := getattr(c, field, None)) is not None else none_as for c in mesh.cells),
@@ -351,7 +351,7 @@ def _export_headwaters(
 
 
 def _categorical_code_grid(
-    mesh: CVTMesh, indices: np.ndarray, field: str
+    mesh: SurfaceGrid, indices: np.ndarray, field: str
 ) -> tuple[np.ndarray, dict[str, int]]:
     """Per-pixel uint8 class codes on the output grid + the name→code map.
 
@@ -370,7 +370,7 @@ def _categorical_code_grid(
 
 
 def _export_categorical_channel(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     out_dir: Path,
     stem: str,
@@ -424,7 +424,7 @@ def _export_glacier_mask(
 
 
 def _export_climate_channels(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     out_dir: Path,
     scalars: dict[str, np.ndarray],
@@ -499,7 +499,7 @@ def _export_climate_channels(
 
 
 def _lake_evaporation_column(
-    mesh: CVTMesh, t_monthly: np.ndarray, astronomy: dict[str, Any]
+    mesh: SurfaceGrid, t_monthly: np.ndarray, astronomy: dict[str, Any]
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Annual open-water evaporation per mesh cell (mm/yr) and its provenance.
 
@@ -542,7 +542,7 @@ def _lake_evaporation_column(
 
 
 def export_region_pack(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     center_lat: float,
     center_lon: float,

@@ -22,7 +22,7 @@ import yaml
 from dreamulator.engine.astronomy import AstronomyEngine
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.climate import (
-    _load_cvt_mesh_from_geological,
+    _load_geological_grid,
     _materialize_writable_mesh,
 )
 from dreamulator.engine.geological import GeologicalEngine
@@ -306,7 +306,7 @@ class TestMeshSelection:
         _write_mesh(maps / "alpha" / "cvt_mesh.json", seed=1, lon=10.0)
         _write_mesh(maps / "beta" / "cvt_mesh.json", seed=2, lon=20.0)
 
-        mesh, source, warnings = _load_cvt_mesh_from_geological({}, maps_dir=maps, planet_id="beta")
+        mesh, source, warnings = _load_geological_grid({}, maps_dir=maps, planet_id="beta")
         assert mesh is not None and not warnings
         assert source == maps / "beta" / "cvt_mesh.json"
         assert mesh.cells[0].lon == 20.0
@@ -316,12 +316,12 @@ class TestMeshSelection:
         _write_mesh(maps / "_baseline_alpha" / "cvt_mesh.json", seed=1, lon=10.0)
         _write_mesh(maps / "alpha" / "cvt_mesh.json", seed=2, lon=20.0)
 
-        mesh, source, _ = _load_cvt_mesh_from_geological({}, maps_dir=maps, planet_id="alpha")
+        mesh, source, _ = _load_geological_grid({}, maps_dir=maps, planet_id="alpha")
         assert source == maps / "alpha" / "cvt_mesh.json"
         assert mesh is not None and mesh.cells[0].lon == 20.0
 
     def test_no_mesh_reports_searched_paths(self, tmp_path: Path) -> None:
-        mesh, source, warnings = _load_cvt_mesh_from_geological(
+        mesh, source, warnings = _load_geological_grid(
             {}, maps_dir=tmp_path / "maps", world_dir=tmp_path
         )
         assert mesh is None and source is None
@@ -343,7 +343,7 @@ class TestBranchMeshIsolation:
         branch_maps = world / "branches" / "cl-fork" / "maps"
 
         # Loader inherits the root mesh when the branch has none.
-        mesh, source, warnings = _load_cvt_mesh_from_geological(
+        mesh, source, warnings = _load_geological_grid(
             {}, maps_dir=branch_maps, planet_id="planet_x", world_dir=world
         )
         assert mesh is not None and not warnings
@@ -374,7 +374,7 @@ class TestBranchMeshIsolation:
         os.utime(stale, (1_000_000, 1_000_000))
         os.utime(root_mesh, (2_000_000, 2_000_000))
 
-        mesh, source, _ = _load_cvt_mesh_from_geological(
+        mesh, source, _ = _load_geological_grid(
             {}, maps_dir=branch_maps, planet_id="planet_x", world_dir=world
         )
         assert source == root_mesh and mesh is not None and mesh.seed == 2
@@ -395,7 +395,7 @@ class TestBranchMeshIsolation:
         os.utime(own, (1_000_000, 1_000_000))
         os.utime(root_mesh, (2_000_000, 2_000_000))
 
-        _, source, _ = _load_cvt_mesh_from_geological(
+        _, source, _ = _load_geological_grid(
             {}, maps_dir=branch / "maps", planet_id="planet_x", world_dir=world
         )
         assert source == own

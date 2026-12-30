@@ -2,7 +2,7 @@ import { decode } from '@msgpack/msgpack'
 import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
 import { installBrowserGridSolver, loadBrowserSolver } from './browserSolverRuntime'
 import type { ClimateInput } from '../climate-core/climateInput'
-import { gridRules, trialCellLimit } from '../projects/worldCreation'
+import { trialCellLimit } from '../projects/worldCreation'
 
 export type BrowserHeightmapMapping =
   | { mode: 'range'; min_m: number; max_m: number; sea_level_m: number }
@@ -56,7 +56,7 @@ function aligned(value: unknown, buffers: Transferable[]): unknown {
 self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
   let error = 'browser_runtime'
   try {
-    const limit = typeof request.mesh !== 'string' && 'image' in request.mesh ? gridRules.max : trialCellLimit
+    const limit = trialCellLimit
     if (!Number.isSafeInteger(request.cells) || request.cells < 1 || request.cells > limit) {
       error = 'browser_grid_limit'
       throw new RangeError('Invalid browser climate grid size')
@@ -83,18 +83,18 @@ self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
 import json, sys
 from pathlib import Path
 sys.path.insert(0, '/solver')
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
+from dreamulator.map.material_grid import simulation_grid
 from dreamulator.map.elevation_input import sample_elevation_import
-from dreamulator.map.export import save_cvt_mesh
+from dreamulator.map.export import save_surface_grid
 from dreamulator.map.importer import import_heightmap_metres
 from dreamulator.map.models import ElevationMapping
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 source = json.loads(elevation_request)
 mapping = ElevationMapping.model_validate(source['mapping'])
 imported = import_heightmap_metres(Path('/elevation.png').read_bytes(), mapping, filename=source['name'])
-mesh = generate_cvt_mesh(TerrainPipelineConfig.from_dict(json.loads(trial_request)['config']))
+mesh = simulation_grid(TerrainPipelineConfig.from_dict(json.loads(trial_request)['config']))
 sample_elevation_import(mesh, imported)
-save_cvt_mesh(Path('/mesh.bin'), mesh, normalize_initial=True)
+save_surface_grid(Path('/mesh.bin'), mesh)
 del mesh, imported
 Path('/elevation.png').unlink()
 `)

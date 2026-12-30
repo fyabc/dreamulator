@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.spatial import cKDTree
 
+from dreamulator.map.sphere_points import fibonacci_sphere
+
 from ._kernel_runtime import njit
-from .cvt_mesh import fibonacci_sphere
 from .paleo_kinematics import rotation_matrices
 from .pipeline_types import lonlat_to_xyz
 from .plate_transport import _unit

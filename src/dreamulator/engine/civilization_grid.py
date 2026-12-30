@@ -252,25 +252,65 @@ def _cube_evidence(
     use: np.ndarray,
 ) -> tuple[bytes, dict[str, Any], WaterGrid]:
     """Encode the native faces in strips. The solver walks the same faces for every arc."""
+    from dreamulator.map.elevation_input import raster_indices
+
     size = mesh.face_size
     raw = None
     scale, offset = 1.0, 0.0
     manifest = manager.find_map_artifact(planet, "truth_json") if manager else None
-    if manifest:
+    source = "mesh"
+    dry_pixels = None
+    n = size
+    if manifest and manager:
         from dreamulator.map.layout import planet_root_for
         from dreamulator.map.terrain_truth import read_cube_codes
         from dreamulator.map.truth_sampling import truth_mesh_sha256
 
         info = json.loads(manifest.read_bytes())
-        if "cube" not in info:
+        if "cube" in info:
+            raw = read_cube_codes(planet_root_for(manifest), info)
+            expected = truth_mesh_sha256(mesh, source=info["cube"]["sha256"])
+            if info["derived"]["mesh"] != expected:
+                raise ValueError("Terrain does not match civilization grid")
+            scale = info["encoding"]["scale_m"]
+            offset = info["encoding"]["offset_m"] - info["sea_level_m"]
+            n = raw.shape[1]
+            source = "truth"
+        elif info.get("source") == "imported" and info.get("retained_path"):
+            from dreamulator.map.elevation_input import (
+                read_elevation_source,
+                world_elevation_source,
+            )
+
+            original = world_elevation_source(manager.world_dir, manager.branch, planet)
+            if original is None or info["sha256"] != original[0].sha256:
+                raise ValueError("Heightmap does not match civilization grid")
+            imported = read_elevation_source(*original)
+            raw, dry_pixels = imported.metres, imported.land
+            offset = -info["sea_level_m"]
+            source = "truth"
+        elif info.get("source") == "imported" and info.get("projection") == "equirectangular":
+            from dreamulator.map.terrain_truth import read_truth, truth_pixel_sha256
+
+            truth = read_truth(planet_root_for(manifest))
+            if truth is None or truth_pixel_sha256(truth.values) != info["sha256"]:
+                raise ValueError("Invalid observation raster for civilization")
+            raw = truth.values
+            scale = info["encoding"]["scale_m"]
+            offset = info["encoding"]["offset_m"] - info["sea_level_m"]
+            source = "truth"
+        elif info.get("source") == "generated" and info.get("projection") == "equirectangular":
+            raw, scale, offset, source = _terrain(manager, planet)
+            if source != "truth" or info["derived"]["mesh"] != truth_mesh_sha256(
+                mesh, source=info["sha256"]
+            ):
+                raise ValueError("Terrain does not match civilization grid")
+        else:
             raise ValueError("Missing native terrain for civilization")
-        raw = read_cube_codes(planet_root_for(manifest), info)
-        expected = truth_mesh_sha256(mesh, source=info["cube"]["sha256"])
-        if info["derived"]["mesh"] != expected:
-            raise ValueError("Terrain does not match civilization grid")
-        scale = info["encoding"]["scale_m"]
-        offset = info["encoding"]["offset_m"] - info["sea_level_m"]
-    n = raw.shape[1] if raw is not None else size
+        if raw is not None and raw.ndim == 2:
+            from dreamulator.map.cube_grid import DEFAULT_FACE_PIXELS
+
+            n = max(size, min(DEFAULT_FACE_PIXELS, raw.shape[0] // 2, raw.shape[1] // 4))
     water, stale = registered_water(manager, planet)
     if water and (not water.cube or water.width != n or water.height != n):
         raise ValueError("Hydrology does not match civilization terrain")
@@ -282,9 +322,24 @@ def _cube_evidence(
         for row in range(0, n, 64):
             block = pixels[face, row : row + 64]
             ids = (face * size + parents[row : row + 64, None]) * size + parents
-            values = height[ids] if raw is None else raw[face, row : row + 64] * scale + offset
+            if raw is None:
+                values = height[ids]
+                dry = land[ids]
+            elif raw.ndim == 2:
+                from dreamulator.map.cube_grid import direction, to_engine_xyz
+                from dreamulator.map.pipeline_types import xyz_to_lonlat
+
+                positions = direction(
+                    face, (np.arange(n) + 0.5) / n, (row + np.arange(len(block))[:, None] + 0.5) / n
+                )
+                lon, lat = xyz_to_lonlat(*np.moveaxis(to_engine_xyz(positions), -1, 0))
+                x, y = raster_indices(np.asarray(lon), np.asarray(lat), raw.shape[1], raw.shape[0])
+                values = raw[y, x] * scale + offset
+                dry = dry_pixels[y, x] if dry_pixels is not None else values > 0
+            else:
+                values = raw[face, row : row + 64] * scale + offset
+                dry = values > 0
             block[:] = np.rint(253 * np.sqrt(np.clip(values / top, 0, 1))) + 2
-            dry = land[ids] if raw is None else values > 0
             if packed is not None:
                 start = (face * n + row) * n
                 index = np.arange(start, start + block.size).reshape(block.shape)
@@ -304,7 +359,7 @@ def _cube_evidence(
         top=top,
         cube=water.spec,
         evidence=[pixels.size],
-        source="truth" if raw is not None else "mesh",
+        source=source,
     )
     return pixels.tobytes(), meta, water
 

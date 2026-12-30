@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .orogen_contract import OrogenContract
 
 #: Cells with less present orogen relief than this are platform (m).
@@ -38,7 +38,7 @@ PLATFORM_RELIEF_M = 100.0
 
 
 def effective_incision_time_myr(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     contract: OrogenContract,
     radius_km: float,
     gravity_m_s2: float,

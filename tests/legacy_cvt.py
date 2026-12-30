@@ -1,4 +1,4 @@
-"""Spherical CVT (Centroidal Voronoi Tessellation) mesh generation.
+"""Historical unstructured fixtures for migration and geometry tests.
 
 Pipeline:
     1. Fibonacci sphere spiral → uniform initial points
@@ -8,12 +8,12 @@ Pipeline:
     5. Adjacency graph construction (Delaunay dual)
     6. Cell area computation (spherical polygon excess)
 
-See ``docs/design/pipelines/geology/geological-pipeline.md`` §3 for algorithm details.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from itertools import chain, pairwise
 from typing import Any
 
@@ -21,42 +21,19 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.spatial import ConvexHull, SphericalVoronoi, cKDTree
 
-from .models import CVTMesh, VoronoiCell
-from .pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
+from dreamulator.map.models import CVTMesh, VoronoiCell
+from dreamulator.map.pipeline_types import TerrainPipelineConfig, xyz_to_lonlat
+from dreamulator.map.sphere_points import fibonacci_sphere as fibonacci_sphere
 
 logger = logging.getLogger(__name__)
 
-# Golden ratio for Fibonacci spiral
-_PHI = (1 + np.sqrt(5)) / 2
 
+@dataclass
+class LegacyGridConfig(TerrainPipelineConfig):
+    """Keep fixture sampling controls out of the product configuration."""
 
-# ---------------------------------------------------------------------------
-# Point generation
-# ---------------------------------------------------------------------------
-
-
-def fibonacci_sphere(n: int) -> np.ndarray:
-    """Generate *n* approximately uniform points on the unit sphere.
-
-    Uses the Fibonacci spiral:
-        φ_k = arccos(1 - 2(k + 0.5) / N)
-        θ_k = 2π k / Φ
-
-    Args:
-        n: Number of points.
-
-    Returns:
-        Array of shape (n, 3) with unit vectors.
-    """
-    indices = np.arange(n, dtype=np.float64)
-    phi = np.arccos(1 - 2 * (indices + 0.5) / n)  # polar angle [0, π]
-    theta = 2 * np.pi * indices / _PHI  # azimuthal angle
-
-    x = np.sin(phi) * np.cos(theta)
-    y = np.cos(phi)  # y = up (north pole)
-    z = np.sin(phi) * np.sin(theta)
-
-    return np.column_stack([x, y, z])
+    jitter_sigma: float = 0.3
+    lloyd_iterations: int = 8
 
 
 def jitter_points(
@@ -215,6 +192,8 @@ def generate_cvt_mesh(config: TerrainPipelineConfig) -> CVTMesh:
     Returns:
         CVTMesh with cells, adjacency, vertices, and regions populated.
     """
+    sigma = getattr(config, "jitter_sigma", 0.3)
+    iterations = getattr(config, "lloyd_iterations", 8)
     rng = np.random.default_rng(config.seed)
     n = config.num_nodes
 
@@ -225,13 +204,13 @@ def generate_cvt_mesh(config: TerrainPipelineConfig) -> CVTMesh:
     points = fibonacci_sphere(n)
 
     # 2. Random jitter
-    logger.info("  Step 2/6: Random jitter (σ=%.2f)", config.jitter_sigma)
-    points = jitter_points(points, config.jitter_sigma, rng)
+    logger.info("  Step 2/6: Random jitter (σ=%.2f)", sigma)
+    points = jitter_points(points, sigma, rng)
 
     # 3. Lloyd relaxation
-    logger.info("  Step 3/6: Lloyd relaxation (%d iterations)", config.lloyd_iterations)
-    if config.lloyd_iterations > 0:
-        points = lloyd_relaxation(points, config.lloyd_iterations)
+    logger.info("  Step 3/6: Lloyd relaxation (%d iterations)", iterations)
+    if iterations > 0:
+        points = lloyd_relaxation(points, iterations)
 
     # 4. SphericalVoronoi computation
     logger.info("  Step 4/6: SphericalVoronoi computation")
@@ -254,8 +233,8 @@ def generate_cvt_mesh(config: TerrainPipelineConfig) -> CVTMesh:
     mesh = CVTMesh(
         seed=config.seed,
         num_cells=n,
-        jitter_sigma=config.jitter_sigma,
-        lloyd_iterations=config.lloyd_iterations,
+        jitter_sigma=sigma,
+        lloyd_iterations=iterations,
         cells=cells,
         adjacency=adj_str,
         vertices=vertices,

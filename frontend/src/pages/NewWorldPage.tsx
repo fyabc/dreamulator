@@ -26,7 +26,7 @@ import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, h
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { namingStyles, type NamingStyle, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
-  defaultHeightmapCells, gridRules, materialCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
+  defaultHeightmapCells, simulationCells, cubeCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
 import { projectIds, projectsKey, storageIssue, worldOverviewPath } from '../projects/projectStore'
 import sampleUrl from '../tutorial/bay-height.png'
 import outlineUrl from '../tutorial/bay-outline.png'
@@ -77,10 +77,8 @@ function WorldForm() {
   const native = starter && templates.algorithm === 'material'
     && !!templates.selected?.precision?.material_face_pixels
   const precisionKey = native ? gridKey + '/cube' : gridKey
-  const legacyDefault = templates.selected?.precision?.material_face_pixels
-    ? gridRules.presets.standard : templates.selected?.num_nodes
-  const defaultCells = native ? materialCells(smallDevice ? 'draft' : 'standard')
-    : initialGrid(starter ? legacyDefault : defaultHeightmapCells, mobileDefaults)
+  const defaultCells = native ? cubeCells(smallDevice ? 'draft' : 'standard')
+    : initialGrid(starter ? simulationCells(templates.selected?.num_nodes ?? cubeCells('standard')) : defaultHeightmapCells, mobileDefaults)
   const grid = gridEdits[precisionKey] ?? String(defaultCells ?? '')
   const cells = Number(grid)
   const profile = starter ? templates.selected?.precision : undefined
@@ -131,7 +129,7 @@ function WorldForm() {
     save.reset()
   }, onSuccess: ({ loaded, mapping }, choice) => {
     if (choice === 'sample') {
-      setGridEdits(previous => previous.heightmap ? previous : { ...previous, heightmap: '50000' })
+      setGridEdits(previous => previous.heightmap ? previous : { ...previous, heightmap: String(cubeCells('draft')) })
     }
     setMappingMode(!mapping && isBinaryOutline(loaded) ? 'outline' : 'range')
     setDarkLand(false)
@@ -148,7 +146,7 @@ function WorldForm() {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (!input) throw new Error('No heightmap selected')
     return exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
-      seed, meshCells: cells, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? heightmapDefaults[tilt],
+      seed, meshCells: simulationCells(cells), params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? heightmapDefaults[tilt],
         rotationDays: changes[rotation] ?? heightmapDefaults[rotation] }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
   }

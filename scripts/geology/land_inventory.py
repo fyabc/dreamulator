@@ -27,7 +27,7 @@ import numpy as np
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 from dreamulator.map.land_inventory import inventory_counts, inventory_land
 
 _COLORS = {
@@ -78,9 +78,7 @@ def _plate_boundary_segments(mesh) -> dict[str, list[list[tuple[float, float]]]]
     # CVT convention: y is north and z is longitude (see xyz_to_lonlat).
     lon = np.degrees(np.arctan2(verts[:, 2], verts[:, 0]))
     lat = np.degrees(np.arcsin(np.clip(verts[:, 1], -1.0, 1.0)))
-    segments: dict[str, list[list[tuple[float, float]]]] = {
-        kind: [] for kind in _BOUNDARY_COLORS
-    }
+    segments: dict[str, list[list[tuple[float, float]]]] = {kind: [] for kind in _BOUNDARY_COLORS}
     seen: set[tuple[int, int]] = set()
     for cid, cell in enumerate(mesh.cells):
         pid = cell.plate_id
@@ -102,16 +100,13 @@ def _plate_boundary_segments(mesh) -> dict[str, list[list[tuple[float, float]]]]
             btype = next((kind for kind in kinds if kind in _BOUNDARY_COLORS), "transform")
             for segment in _split_dateline(lon[a], lat[a], lon[b], lat[b]):
                 segments[btype].append(
-                    [
-                        (float(np.radians(p[0])), float(np.radians(p[1])))
-                        for p in segment
-                    ]
+                    [(float(np.radians(p[0])), float(np.radians(p[1]))) for p in segment]
                 )
     return segments
 
 
 def _plot(mesh_path: Path, regions, out: Path) -> None:
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     n = mesh.num_cells
     lon = np.array([c.lon for c in mesh.cells], dtype=np.float64)
     lat = np.array([c.lat for c in mesh.cells], dtype=np.float64)
@@ -162,8 +157,7 @@ def _plot(mesh_path: Path, regions, out: Path) -> None:
     )
     ax.tick_params(axis="y", labelsize=7)
     handles = [
-        Patch(facecolor=color, label=label.replace("_", " "))
-        for label, color in _COLORS.items()
+        Patch(facecolor=color, label=label.replace("_", " ")) for label, color in _COLORS.items()
     ]
     for btype, color in _BOUNDARY_COLORS.items():
         handles.append(Line2D([], [], color=color, linewidth=0.9, label=f"{btype} boundary"))
@@ -185,7 +179,7 @@ def main() -> None:
     mesh_path = find_mesh_file(args.map)
     if mesh_path is None:
         raise SystemExit(f"no CVT mesh under {args.map}")
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     regions = inventory_land(mesh, args.sea_level_m, min_area_km2=args.min_area_km2)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     payload = {

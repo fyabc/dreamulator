@@ -3,7 +3,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isStaticMode } from '../../api/mode'
 import type { TerrainPrecision } from '../../api/worldParameters'
-import { creationRules, gridRules, isCreationSeed, materialCells, materialGrids, precisionError, validCells } from '../../projects/worldCreation'
+import { creationRules, gridRules, isCreationSeed, cubeCells, cubeGrids, simulationCells, precisionError, validCells } from '../../projects/worldCreation'
 
 type GridProps = {
   value: string
@@ -14,28 +14,22 @@ type GridProps = {
 }
 
 export function GridPresetSelect({ value, onChange, disabled, className, native }: GridProps) {
-  const { t, i18n } = useTranslation('worlds')
-  if (native) return <select className={className} aria-label={t('parameters.quality')} disabled={disabled}
-    value={value} onChange={event => onChange(event.target.value)}>
-    {materialGrids.map(({ key, face, cells }) => <option value={cells} key={key}>
+  const { t } = useTranslation('worlds')
+  const preset = cubeGrids.some(grid => grid.cells === Number(value))
+  return <select className={className} aria-label={t('parameters.quality')} disabled={disabled}
+    value={preset ? value : 'custom'} onChange={event => onChange(event.target.value === 'custom' ? '' : event.target.value)}>
+    {cubeGrids.map(({ key, face, cells }) => <option value={cells} key={key}>
       {t(`parameters.cubePresets.${key}`, { face })}
     </option>)}
-  </select>
-  const { standard, draft } = gridRules.presets
-  const selected = Number(value) === draft || Number(value) === standard ? String(Number(value)) : 'custom'
-  return <select className={className} aria-label={t('parameters.quality')} disabled={disabled}
-    value={selected} onChange={event => onChange(event.target.value === 'custom' ? '' : event.target.value)}>
-    <option value={standard}>{t('parameters.gridPresets.standard', { cells: standard.toLocaleString(i18n.language) })}</option>
-    <option value={draft}>{t('parameters.gridPresets.draft', { cells: draft.toLocaleString(i18n.language) })}</option>
-    <option value="custom">{t('parameters.gridPresets.custom')}</option>
+    {!native && <option value="custom">{t('parameters.gridPresets.custom')}</option>}
   </select>
 }
 
-function MobileGridHint({ cells, native }: { cells: number; native: boolean }) {
+function MobileGridHint({ cells }: { cells: number }) {
   const { t, i18n } = useTranslation('worlds')
   const desktop = useIsDesktop()
   if (desktop || !isStaticMode()) return null
-  const recommended = native ? materialCells('draft') : gridRules.presets.draft
+  const recommended = cubeCells('draft')
   return <p className={cells > recommended ? 'text-sm text-amber-200' : 'text-sm text-space-muted'}>
     {t(cells > recommended ? 'browserBuild.mobileRisk' : 'browserBuild.mobileHelp',
       { count: recommended, cells: recommended.toLocaleString(i18n.language) })}
@@ -48,6 +42,7 @@ export function PrecisionHint({ cells, profile, imported, native = !!profile?.ma
 }) {
   const { t, i18n } = useTranslation('worlds')
   if (!validCells(cells, native) || profile?.mode === 'fixed') return null
+  cells = simulationCells(cells)
   const browser = isStaticMode()
   const error = precisionError(profile, cells, browser)
   if (error) return <p role="alert" className="text-sm text-amber-200">{t('parameters.precision.invalid', { error })}</p>
@@ -62,7 +57,7 @@ export function PrecisionHint({ cells, profile, imported, native = !!profile?.ma
   } else {
     message = t('parameters.precision.exchange', { width: profile.exchange_width, height: profile.exchange_height })
   }
-  return <><p className="text-sm text-gray-400" aria-live="polite">{message}</p><MobileGridHint cells={cells} native={native} /></>
+  return <><p className="text-sm text-gray-400" aria-live="polite">{!native && t('parameters.cubeSize', { face: Math.sqrt(cells / 6), cells: cells.toLocaleString(i18n.language) })} {message}</p><MobileGridHint cells={cells} /></>
 }
 
 export function CreationGridFields({ value, onChange, className, seed, setSeed, profile, imported }: GridProps & {
@@ -90,7 +85,7 @@ export function CreationGridFields({ value, onChange, className, seed, setSeed, 
         <GridPresetSelect native={native} className={className} value={value} onChange={onChange} />
       </label>
     </div>
-    {!native && <><label className="flex min-w-0 flex-col gap-1 text-gray-200">{t('parameters.grid')}
+    {!native && !cubeGrids.some(grid => grid.cells === cells) && <><label className="flex min-w-0 flex-col gap-1 text-gray-200">{t('parameters.grid')}
       <input type="number" className={className} required min={gridRules.min} max={gridRules.max} step={1}
         aria-invalid={!validCells(cells)} value={value} onChange={event => onChange(event.target.value)} />
     </label>

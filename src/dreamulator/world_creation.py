@@ -19,12 +19,12 @@ SEED_MIN: int = _rules["seedMin"]
 SEED_MAX: int = _rules["seedMax"]
 HEIGHTMAP_TAG: str = _rules["heightmapTag"]
 MIN_BUILD_CELLS: int = _rules["grid"]["min"]
-MAX_BUILD_CELLS: int = _rules["grid"]["max"]
-MATERIAL_FACES: dict[str, int] = _rules["grid"]["materialFaces"]
-MATERIAL_CELLS = {quality: 6 * face**2 for quality, face in MATERIAL_FACES.items()}
-MAX_LOCAL_CELLS = max(MAX_BUILD_CELLS, *MATERIAL_CELLS.values())
-MAX_TRIAL_CELLS = MAX_LOCAL_CELLS
-GRID_PRESETS: dict[str, int] = _rules["grid"]["presets"]
+GRID_FACES: dict[str, int] = _rules["grid"]["faces"]
+GRID_PRESETS = {quality: 6 * face**2 for quality, face in GRID_FACES.items()}
+LEGACY_BUDGETS: dict[str, int] = _rules["grid"]["legacyBudgets"]
+MAX_BUILD_CELLS = max(GRID_PRESETS.values())
+MAX_LOCAL_CELLS = MAX_BUILD_CELLS
+MAX_TRIAL_CELLS = MAX_BUILD_CELLS
 HEIGHTMAP_CELLS = GRID_PRESETS[_rules["grid"]["heightmapDefault"]]
 GridCells = Annotated[int, Field(ge=MIN_BUILD_CELLS, le=MAX_LOCAL_CELLS, strict=True)]
 GridPreset = Literal["draft", "standard", "fine"]
@@ -77,17 +77,17 @@ class WorldCreateRequest(BaseModel):
     def resolve_cells(self, default: int, *, material: bool = False) -> int:
         if material:
             if self.num_cells is not None:
-                if self.num_cells not in MATERIAL_CELLS.values():
+                if self.num_cells not in GRID_PRESETS.values():
                     raise ValueError(
                         "Material requires a preset. Use --quality draft, standard or fine."
                     )
                 return self.num_cells
-            return MATERIAL_CELLS[self.quality or "standard"]
-        if self.quality == "fine":
-            raise ValueError("Fine quality requires native Material terrain")
+            return GRID_PRESETS[self.quality or "standard"]
+        from dreamulator.build_precision import simulation_face_size
+
         if self.quality is not None:
             return GRID_PRESETS[self.quality]
-        return default if self.num_cells is None else self.num_cells
+        return 6 * simulation_face_size(default if self.num_cells is None else self.num_cells) ** 2
 
     @field_validator("name")
     @classmethod

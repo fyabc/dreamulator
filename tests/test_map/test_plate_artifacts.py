@@ -26,7 +26,7 @@ from dreamulator.map.plate_inference.types import (
 
 
 def _result() -> PlateInferenceResult:
-    mesh = generate_plate_mesh(64, lloyd_iterations=1)
+    mesh = generate_plate_mesh(64)
     labels = (mesh.lon > 0.0).astype(np.int32)
     grid = build_raster_grid(mesh, 32, 16)
     plates = [

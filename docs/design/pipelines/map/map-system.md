@@ -1,6 +1,6 @@
 # 地图系统
 
-dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互地图，基于球面 CVT 网格，
+dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互地图，使用等角立方体六面网格，
 支持外部高度图导入、多图层查看与分支继承。
 
 > 对应源码：`src/dreamulator/map/`、`src/dreamulator/api_routes/maps.py`、
@@ -30,7 +30,7 @@ dreamulator 的地图系统为每颗有固体表面的行星提供 2D/3D 交互�
 
 - **地质来源。** [板块与地体](../geology/tectonic-landforms.md)可以使用独立的球面几何。构造来源解释地貌，不直接给出最后采用的水路。
 - **全球地面。** [地质管线](../geology/geological-pipeline.md)在满足条件时物化高程栅格。导入世界保留作者提供的原图。
-- **模拟网格。** 球面质心沃罗诺伊网格（CVT）提供格子面积和邻接关系，承载构造采样及气候、生态等模拟状态。它不是每个区域细节的唯一来源。
+- **模拟网格。** 六面模拟网格提供格子面积和邻接关系，承载构造采样及气候、生态等模拟状态。它不是每个区域细节的唯一来源。
 - **区域地面和排水。** [原生金字塔](terrain-pyramid.md)绑定全球根版和各档已采纳范围，正式窗口从指定版本读取。
 - **观看和交换。** [地表核心](display-raster.md)在浏览器中合成卫星着色。观看图和交换图都不反向更新地面。
 
@@ -187,7 +187,7 @@ Material 在 `map.yaml` 中用 `simulation_grid` 记录网格标识、每面边�
 
 Python 与浏览器共用 `cube_geometry.json` 中的轴定义和舍入容差。输入经纬度转换为单位向量后，面法向得分在相对容差内并列时取最小面号。面内坐标接近格线时先吸附到格线，再按左闭右开区间取格，最外沿归入最后一格。容差等于双精度数在 1 处相邻数间隔的 32 倍。此规则用于离散选格，连续高程仍在像素之间插值。
 
-平面和球面的指标面板直接根据经纬度定位六面格。聚落按自身经纬度分组，避免误用其他几何的同号格。静态导出保留完整档案，探索器的精简字段包也携带相同的网格标识。常规世界构建仍交付 CVT，六面档案的读写与显示可以独立验证。
+平面和球面的指标面板直接根据经纬度定位六面格。聚落按自身经纬度分组，避免误用其他几何的同号格。静态导出保留完整档案，探索器的精简字段包也携带相同的网格标识。新构建与导入共用六面网格。历史工程仍可读取球面质心沃罗诺伊网格（CVT）。
 
 Python 通过 `save_cvt_mesh` 写入 CVT 档案，通过 `load_cvt_mesh` 读取记录，或通过
 `load_cvt_mesh_model` 获取校验后的模型。地质层首次交接时，构建器按字段分别校验模拟格，
@@ -214,7 +214,7 @@ API 二进制端点返回磁盘档案并支持 ETag，静态导出使用同一�
 
 地图上的高程有两种存法，单位都是米，只是存储形式不同：
 
-- **CVT 网格**的 `cell.elevation` 直接以米保存高程，海平面由输入声明，默认是 0 m。气候与生态层按米消费，海陆以 `water_class` 为权威判据。
+- **模拟网格**的 `cell.elevation` 直接以米保存高程，海平面由输入声明，默认是 0 m。气候与生态层按米消费，海陆以 `water_class` 为权威判据。
 - **栅格** `elevation.png` 是 16 位归一化 PNG，它的米制刻度写在同目录 `map.yaml` 的 `elevation_min_m` 与
   `elevation_max_m` 里：米数 = `elevation_min_m` + v ×（`elevation_max_m` − `elevation_min_m`）。旧的 Voronoi
   网络由 `sample_heightmap` 按这条式子从栅格采样，格子上存的同样是米。
@@ -258,15 +258,14 @@ API 导入把原图按 SHA-256 内容哈希保存在地质层 `input/elevation_s
 地图栅格与网格是可重新生成的产物。分支在自己的地质输入中保存覆盖，未覆盖文件按继承链读取。
 参照世界的 root 不接受导入，继承地质层的气候分支也不能覆盖地形。
 
-地图视图把高程栅格和 CVT 模拟网格分别读取。对于导入世界，地形、海陆和海岸线默认从 `elevation.png` 绘制，网格字段仍从 CVT 读取。放大高程图不会增加气候图层的纹理尺寸或计算分辨率。静态导出沿用同一份 `elevation.png` 和 `elevation_import` 元数据，区域网页按像素中心投影裁切导入高程。
+地图视图把高程栅格和模拟网格分别读取。对于导入世界，地形、海陆和海岸线默认从 `elevation.png` 绘制，模拟字段从网格档案读取。放大高程图不会增加气候图层的纹理尺寸或计算分辨率。静态导出沿用同一份 `elevation.png` 和 `elevation_import` 元数据，区域网页按像素中心投影裁切导入高程。
 
-地质引擎优先读取该行星的导入声明，校验原图哈希，再生成带邻接关系与面积的 CVT 网格。
-它复用 `generate_cvt_mesh` 与标准行星参数解析，半径来自该行星的基准输入。
-高程与海陆从同一个等距圆柱像素采样，避免在海岸混合两类高度；这是包含像素采样，
-不是对每个球面格子的面积求积。网格海陆面积与栅格像素比例因此属于不同口径。
+地质引擎优先读取该行星的导入声明，校验原图哈希，再生成带邻接关系与面积的六面网格。
+它复用 `simulation_grid` 与标准行星参数解析，半径来自该行星的基准输入。
+程序根据格心定位所属的等距圆柱像素，从同一个像素读取高程与海陆，避免在海岸混合两类高度。像素边界的浮点误差按共享几何容差处理。网格海陆面积与栅格像素比例因此属于不同口径。
 
 导入像素声明的所有非陆地格都作为水域，本入口尚不区分内陆湖与开阔海洋，也不推测板块构造史。
-构建写出空板块表，移除会遮蔽新 CVT 网格的旧 Voronoi 表。海平面同步到地图元数据与气候配置，
+构建写出空板块表，清除同一行星的旧 Voronoi 表。海平面同步到地图元数据与气候配置，
 气候读取网格的 `water_class`，不会把海底高度当作大气下边界。
 
 导入声明与原图纳入地质构建的过期判定，重新导入后下游会重算。删除地图后可以从输入重建；
@@ -284,7 +283,7 @@ API 导入把原图按 SHA-256 内容哈希保存在地质层 `input/elevation_s
 |------|------|----------|
 | `map/models.py` | Pydantic 数据模型 | — |
 | `map/elevation_codec.py` | 高度图 PNG ↔ numpy 编解码 | Pillow 16-bit PNG I/O |
-| `map/voronoi_generator.py` | 高度图采样（`sample_heightmap`；Voronoi 生成 + Lloyd 已迁至 `cvt_mesh.py` / `plate_generator.py`） | [Red Blob Games](https://www.redblobgames.com/x/2022-voronoi-maps-tutorial/)、scipy.spatial.Voronoi |
+| `map/voronoi_generator.py` | 仅为历史工程中的 Voronoi 网络采样高程。 | [Red Blob Games](https://www.redblobgames.com/x/2022-voronoi-maps-tutorial/)、scipy.spatial.Voronoi |
 | `map/terrain_synthesizer.py` | 程序化地形合成（双峰基底 + 边界效应 + 热点 + fBm） | [Red Blob Games](https://www.redblobgames.com/maps/terrain/) 地形生成方法论 |
 | `map/elevation_input.py` | 原图保留、导入声明与构建网格采样 | SHA-256 内容寻址与分支继承 |
 | `map/importer.py` | 外部高度图导入：格式解码，以及按 `ElevationMapping` 转成米的导入契约（见上节） | — |
@@ -293,7 +292,7 @@ API 导入把原图按 SHA-256 内容哈希保存在地质层 `input/elevation_s
 ## API
 
 地图后端路由全部在 `api_routes/maps.py`，前缀 `/api/worlds/{w}/maps/{p}`，按功能分组：
-元数据与栅格图层（elevation PNG / climate-monthly）、CVT 网格（`cvt-mesh`）、矢量数据
+元数据与栅格图层（elevation PNG / climate-monthly）、模拟网格（沿用 `cvt-mesh` 路径）、矢量数据
 （voronoi / plates）、写操作（elevation / import-elevation / generate / DELETE）。导入预览不属于某个已有世界，
 路由为 `/api/elevation-preview`，同样只在 API 模式提供。
 

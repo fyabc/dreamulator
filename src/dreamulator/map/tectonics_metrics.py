@@ -9,7 +9,7 @@ The random-world design uses three kinds of measurements:
 - terrain distribution (land fraction, elevation quantiles, ocean depth).
 
 The functions here are read-only and deliberately independent of the terrain
-pipeline caches.  They accept any ``CVTMesh``; a plate list is optional because
+pipeline caches.  They accept any ``SurfaceGrid``; a plate list is optional because
 the same metrics apply to an imported Earth mesh with ``plate_id`` only.
 """
 
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh, TectonicPlate
+    from .models import SurfaceGrid, TectonicPlate
 
 
 @dataclass(frozen=True)
@@ -111,15 +111,15 @@ class TectonicMetrics:
 # ---------------------------------------------------------------------------
 
 
-def _area(mesh: CVTMesh) -> np.ndarray:
+def _area(mesh: SurfaceGrid) -> np.ndarray:
     return np.asarray([max(0.0, float(c.area_km2)) for c in mesh.cells], dtype=np.float64)
 
 
-def _xyz(mesh: CVTMesh) -> np.ndarray:
+def _xyz(mesh: SurfaceGrid) -> np.ndarray:
     return np.asarray([(c.x, c.y, c.z) for c in mesh.cells], dtype=np.float64)
 
 
-def _components(mask: np.ndarray, mesh: CVTMesh) -> list[np.ndarray]:
+def _components(mask: np.ndarray, mesh: SurfaceGrid) -> list[np.ndarray]:
     """Connected components of *mask* on the cell adjacency graph."""
     n = len(mesh.cells)
     seen = np.zeros(n, dtype=np.bool_)
@@ -190,7 +190,7 @@ def _plate_aspect(plate_cells: np.ndarray, xyz: np.ndarray) -> float:
     return float(math.sqrt(max(float(eigenvalues[-1]), smallest) / smallest))
 
 
-def _coastline_complexity(land: np.ndarray, mesh: CVTMesh) -> float:
+def _coastline_complexity(land: np.ndarray, mesh: SurfaceGrid) -> float:
     """Boundary edges divided by sqrt(number of land cells)."""
     land_count = int(land.sum())
     if land_count == 0:
@@ -211,7 +211,7 @@ def _coastline_complexity(land: np.ndarray, mesh: CVTMesh) -> float:
 
 
 def measure_plates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate] | None = None,
     *,
     radius_km: float | None = None,
@@ -324,7 +324,7 @@ def measure_plates(
 
 
 def measure_area_ledger(
-    mesh: CVTMesh, *, target_continental_fraction: float | None = None
+    mesh: SurfaceGrid, *, target_continental_fraction: float | None = None
 ) -> AreaLedger:
     """Measure the continental/oceanic area split and its residual against a target."""
     area = _area(mesh)
@@ -349,7 +349,7 @@ def measure_area_ledger(
     )
 
 
-def measure_crust(mesh: CVTMesh) -> CrustMetrics:
+def measure_crust(mesh: SurfaceGrid) -> CrustMetrics:
     """Measure continental area, components, coastline and thickness."""
     area = _area(mesh)
     total_area = float(area.sum())
@@ -385,7 +385,7 @@ def measure_crust(mesh: CVTMesh) -> CrustMetrics:
     )
 
 
-def measure_terrain(mesh: CVTMesh, *, sea_level_m: float = 0.0) -> TerrainMetrics:
+def measure_terrain(mesh: SurfaceGrid, *, sea_level_m: float = 0.0) -> TerrainMetrics:
     """Measure land fraction, elevation quantiles and ocean depth."""
     area = _area(mesh)
     total_area = float(area.sum())
@@ -429,7 +429,7 @@ def measure_terrain(mesh: CVTMesh, *, sea_level_m: float = 0.0) -> TerrainMetric
 
 
 def measure_tectonics(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     plates: list[TectonicPlate] | None = None,
     *,
     sea_level_m: float = 0.0,

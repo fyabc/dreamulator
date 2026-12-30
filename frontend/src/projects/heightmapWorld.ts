@@ -9,7 +9,7 @@ import type { MappingDiagnostic } from '../api/elevationImport'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import { creationMetadata, creationRules, namingPath, namingStyles, type NamingStyle, isCreationSeed, isCreationTitle, isCreationWorldId,
-  trimTitle, validCells } from './worldCreation'
+  simulationCells, trimTitle, validCells } from './worldCreation'
 import { maxSnapshotBytes, jsonBlob as json, readCreationSnapshot, sha256, writeCreationSnapshot,
   type CreationSnapshot } from './creationSnapshot'
 import { worldLayers } from './worldLayers'
@@ -123,7 +123,7 @@ export function heightmapEbmSource(
     epochMeanAnomalyDeg: null,
     legacySubPlanetWarmingK: 0,
   }
-  return { cells: meshCells, forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
+  return { cells: simulationCells(meshCells), forcing, mesh: { image: heightmap.original, name: heightmap.filename, sha256: heightmap.sha256, mapping },
     co2MoleFraction, climateInput, config: { seed, num_nodes: meshCells, elevation_source: 'imported',
       sea_level_offset_m: mapping.mode === 'range' ? mapping.sea_level_m : 0,
       stellar_luminosity_sol: params.luminosity,

@@ -7,7 +7,6 @@ from dataclasses import replace
 import numpy as np
 from scipy.spatial import SphericalVoronoi
 
-from dreamulator.map.cvt_mesh import build_adjacency_graph, fibonacci_sphere
 from dreamulator.map.paleo_blocks import (
     Blocks,
     Weld,
@@ -22,6 +21,7 @@ from dreamulator.map.paleo_kinematics import (
     rotation_matrices,
 )
 from dreamulator.map.paleo_sutures import AuthorSuture, reopened_rift_pairs
+from tests.legacy_cvt import build_adjacency_graph, fibonacci_sphere
 
 RADIUS_KM = 6371.0
 OMEGA = 1.0e-8

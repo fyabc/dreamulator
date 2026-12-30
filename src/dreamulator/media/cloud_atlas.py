@@ -35,11 +35,11 @@ def bake_atlas(source: Path, radius_km: float, width: int = 2048) -> Path:
     import numpy as np
     from PIL import Image
 
-    from dreamulator.map.export import export_cell_index_grid, load_cvt_mesh_model
+    from dreamulator.map.export import export_cell_index_grid, load_surface_grid
     from dreamulator.media.cloud_render import ambient_cloud_layers
 
     target = atlas_path(source, radius_km, for_write=True)
-    mesh = load_cvt_mesh_model(source)
+    mesh = load_surface_grid(source)
     indices = export_cell_index_grid(mesh, width, width // 2)
     layers = ambient_cloud_layers(mesh, indices, radius_km=radius_km, seed=7)
     pixels = np.zeros((*indices.shape, 3), dtype=np.uint8)

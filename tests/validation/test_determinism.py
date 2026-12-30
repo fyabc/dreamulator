@@ -28,7 +28,6 @@ from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 cfg = TerrainPipelineConfig()
 cfg.num_nodes = 4096
 cfg.num_plates = 15
-cfg.lloyd_iterations = 3
 cfg.tectonic_steps = 0
 res = run_terrain_pipeline(cfg, None, stages=["mesh", "plates", "boundaries", "terrain"])
 cells = res.mesh.cells

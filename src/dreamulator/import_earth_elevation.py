@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Import real Earth elevation data into dreamulator's CVT mesh format.
+"""Import real Earth elevation data into dreamulator's cube grid format.
 
 Downloads ETOPO1 (1 arc-minute global relief model) from NOAA, resamples to
 the configured equirectangular resolution, and produces:
 
     - elevation.png       — 16-bit PNG heightmap
     - metadata.json       — encoding parameters + data provenance
-    - cvt_mesh.msgpack.gz — CVT mesh with elevation assigned to cells
+    - cvt_mesh.msgpack.gz — cube grid with elevation assigned to cells
     - map.yaml            — map metadata for the frontend
 
 Usage:
@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import CubeSurfaceGrid
 
 import numpy as np
 from PIL import Image
@@ -54,7 +54,7 @@ _ETOPO1_EXPECTED_SIZE_MB = 420
 _DEFAULT_WIDTH = 2048
 _DEFAULT_HEIGHT = 1024
 
-# Default CVT mesh node count
+# Default cube grid node count
 _DEFAULT_MESH_NODES = 32768
 
 # Earth radius in km
@@ -314,6 +314,8 @@ def save_yaml_map(
     elev_max: float,
     provenance: dict[str, Any] | None = None,
     planet_id: str | None = None,
+    *,
+    grid: CubeSurfaceGrid | None = None,
 ) -> None:
     """Save map.yaml with elevation range and generation metadata."""
     import yaml
@@ -333,6 +335,13 @@ def save_yaml_map(
         "elevation_range_m": [round(elev_min, 1), round(elev_max, 1)],
         "pipeline_version": "etopo1-import",
     }
+    if grid is not None:
+        map_data.update(
+            simulation_grid=grid.metadata().model_dump(),
+            radius_km=grid.radius_km,
+            voronoi_num_cells=grid.num_cells,
+            voronoi_seed=grid.seed,
+        )
     if provenance:
         map_data["source"] = provenance.get("source", "")
         map_data["source_resolution"] = provenance.get("source_resolution", "")
@@ -346,56 +355,29 @@ def save_yaml_map(
 
 
 # ---------------------------------------------------------------------------
-# CVT mesh generation from elevation grid
+# cube grid generation from elevation grid
 # ---------------------------------------------------------------------------
 
 
-def build_cvt_mesh_from_grid(
+def build_grid_from_elevation(
     elevation_grid: np.ndarray,
     num_nodes: int = _DEFAULT_MESH_NODES,
     seed: int = 42,
-) -> CVTMesh:
-    """Generate a CVT mesh with real Earth elevation assigned to cells.
-
-    Uses the terrain pipeline's Fibonacci + Lloyd CVT generation, then
-    samples the elevation grid at each cell's geographic coordinates.
-
-    Args:
-        elevation_grid: 2D array (height, width) in metres.
-        num_nodes: Number of CVT cells.
-        seed: RNG seed for reproducibility.
-
-    Returns:
-        CVTMesh with elevation field populated from the real Earth grid.
-    """
-    from dreamulator.map.cvt_mesh import generate_cvt_mesh
-    from dreamulator.map.elevation_codec import lon_lat_to_pixel
+) -> CubeSurfaceGrid:
+    """Sample the measured Earth raster at native simulation cell centres."""
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.material_grid import simulation_grid
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
-    height, width = elevation_grid.shape
-
-    config = TerrainPipelineConfig(
-        seed=seed,
-        num_nodes=num_nodes,
-        lloyd_iterations=8,
-        jitter_sigma=0.3,
-        radius_km=_EARTH_RADIUS_KM,
+    mesh = simulation_grid(
+        TerrainPipelineConfig(seed=seed, num_nodes=num_nodes, radius_km=_EARTH_RADIUS_KM)
     )
+    height, width = elevation_grid.shape
+    from dreamulator.map.elevation_input import raster_indices
 
-    print(f"  Generating CVT mesh with {num_nodes} nodes ...")
-    mesh = generate_cvt_mesh(config)
-
-    # Sample elevation from the real Earth grid at each cell center
-    n_land = 0
-    for c in mesh.cells:
-        x, y = lon_lat_to_pixel(c.lon, c.lat, width, height)
-        c.elevation = float(elevation_grid[y, x])
-        if c.elevation >= 0.0:
-            n_land += 1
-
-    land_pct = n_land / num_nodes * 100
-    print(f"  Sampled elevation: {n_land}/{num_nodes} land cells ({land_pct:.1f}%)")
-    print("  Earth actual land fraction: ~29%")
+    x, y = raster_indices(mesh.cell_lon, mesh.cell_lat, width, height)
+    set_cell_column(mesh.cells, "elevation", elevation_grid[y, x])
+    print(f"  Sampled Earth elevation on Cube {mesh.face_size} ({mesh.num_cells:,} cells)")
 
     return mesh
 
@@ -423,7 +405,7 @@ def main() -> None:
         "--mesh-nodes",
         type=int,
         default=_DEFAULT_MESH_NODES,
-        help=f"Number of CVT mesh nodes (default: {_DEFAULT_MESH_NODES})",
+        help=f"Number of cube grid nodes (default: {_DEFAULT_MESH_NODES})",
     )
     parser.add_argument(
         "--seed",
@@ -439,7 +421,7 @@ def main() -> None:
     parser.add_argument(
         "--skip-mesh",
         action="store_true",
-        help="Skip CVT mesh generation (only produce elevation.png)",
+        help="Skip cube grid generation (only produce elevation.png)",
     )
     args = parser.parse_args()
 
@@ -459,20 +441,19 @@ def main() -> None:
 
     # --- Save PNG + metadata ---
     save_elevation_png(elevation, output_dir, elev_min, elev_max)
-    save_yaml_map(output_dir, res_w, res_h, elev_min, elev_max, provenance)
-
-    # --- Build CVT mesh ---
-    if not args.skip_mesh:
-        mesh = build_cvt_mesh_from_grid(elevation, args.mesh_nodes, args.seed)
-
-        from dreamulator.map.export import save_cvt_mesh
+    mesh = (
+        None if args.skip_mesh else build_grid_from_elevation(elevation, args.mesh_nodes, args.seed)
+    )
+    save_yaml_map(output_dir, res_w, res_h, elev_min, elev_max, provenance, grid=mesh)
+    if mesh is not None:
+        from dreamulator.map.export import save_surface_grid
         from dreamulator.map.layout import PlanetLayout
 
         mesh_path = PlanetLayout.for_planet(output_dir, output_dir.name).path(
             "mesh_combined", for_write=True
         )
-        save_cvt_mesh(mesh_path, mesh)
-        print(f"  Saved CVT mesh: {mesh_path} ({mesh_path.stat().st_size / (1024 * 1024):.1f} MB)")
+        save_surface_grid(mesh_path, mesh, backup_existing=True)
+        print(f"  Saved cube grid: {mesh_path} ({mesh_path.stat().st_size / (1024 * 1024):.1f} MB)")
 
     print("\nDone! Real Earth elevation imported successfully.")
     print(f"  Output: {output_dir}")

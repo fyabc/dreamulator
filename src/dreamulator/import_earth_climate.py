@@ -57,7 +57,7 @@ from .map.koppen_product import OBSERVED_KOPPEN_FILE, has_observed_koppen
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from dreamulator.map.models import CVTMesh, VoronoiCell
+    from dreamulator.map.models import SurfaceGrid, VoronoiCell
 
 
 def ocean_band_anomaly_monthly(
@@ -545,7 +545,7 @@ def import_earth_climate(
     beck_path: Path | None = None,
 ) -> None:
     """Sample real climate onto the mesh and write the climate files."""
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model, save_cvt_mesh
+    from dreamulator.map.export import find_mesh_file, load_surface_grid, save_surface_grid
 
     data_dir = data_dir or work_dir() / "climatology"
     beck_path = beck_path or beck_raster()
@@ -555,7 +555,7 @@ def import_earth_climate(
         raise FileNotFoundError(
             f"no mesh file under {output_dir} — run the ETOPO1 elevation importer first."
         )
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     lats = np.array([c.lat for c in mesh.cells], dtype=np.float64)
     lons = np.array([c.lon for c in mesh.cells], dtype=np.float64)
 
@@ -676,7 +676,7 @@ def import_earth_climate(
     # Write the mesh file (per-cell annual climate fields).  Root mesh =
     # real-data anchor with a single on-disk copy — keep the previous
     # generation as .prev so a bad re-import is one copy away from recovery.
-    save_cvt_mesh(mesh_path, mesh, backup_existing=True)
+    save_surface_grid(mesh_path, mesh, backup_existing=True)
     print(f"  Updated {mesh_path.name}: {mesh_path}")
 
     # Write climate_monthly.msgpack (quantized int16, same as the engine).
@@ -687,8 +687,8 @@ def import_earth_climate(
     _write_beck_raster(output_dir, beck)
 
 
-def _write_monthly_msgpack(mesh: CVTMesh, output_dir: Path) -> None:
-    from dreamulator.map.export import _quantize_int16
+def _write_monthly_msgpack(mesh: SurfaceGrid, output_dir: Path) -> None:
+    from dreamulator.map.export import _climate_grid_identity, _quantize_int16
 
     t_monthly = getattr(mesh, "_t_monthly_c", None)
     p_monthly = getattr(mesh, "_p_monthly_mm", None)
@@ -702,6 +702,7 @@ def _write_monthly_msgpack(mesh: CVTMesh, output_dir: Path) -> None:
     import msgpack
 
     monthly = {
+        **_climate_grid_identity(mesh),
         "num_cells": mesh.num_cells,
         "months": 12,
         "dtype": "int16",
@@ -736,7 +737,7 @@ def _write_monthly_msgpack(mesh: CVTMesh, output_dir: Path) -> None:
     print(f"  Wrote climate_monthly.msgpack: {layout.path('climate_monthly_msgpack')}")
 
 
-def _write_secondary_exports(mesh: CVTMesh, output_dir: Path, currents_source: str) -> None:
+def _write_secondary_exports(mesh: SurfaceGrid, output_dir: Path, currents_source: str) -> None:
     from collections import Counter
 
     from dreamulator.map.export import export_equirectangular, export_layer_png

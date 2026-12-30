@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from scipy.spatial import SphericalVoronoi
 
-from dreamulator.map.cvt_mesh import build_adjacency_graph, fibonacci_sphere
 from dreamulator.map.paleo_kinematics import (
     PlateKinematics,
     adjacency_csr,
@@ -21,6 +20,7 @@ from dreamulator.map.paleo_kinematics import (
     rotation_matrices,
     synthesize_seafloor_age,
 )
+from tests.legacy_cvt import build_adjacency_graph, fibonacci_sphere
 
 RADIUS_KM = 1000.0
 #: 5 cm/yr at the rotation equator: ω = v / R.

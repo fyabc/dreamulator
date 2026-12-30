@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import (
     _airy_convergence_uplift,
     _airy_rift_subsidence,
@@ -18,6 +16,8 @@ from dreamulator.map.terrain_synthesizer import (
     _rift_root_from_valley,
     _tectonic_thickness_km,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from dreamulator.map.models import CVTMesh

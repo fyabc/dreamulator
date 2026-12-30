@@ -181,7 +181,7 @@ def test_template_discovery_across_cli_api_and_static(
     client = TestClient(api)
     registry = client.get("/api/templates").json()
     assert [item["id"] for item in registry] == ["earthlike", "island", "minimal"]
-    assert registry[1]["num_nodes"] == 45678
+    assert registry[1]["num_nodes"] == 6 * 88**2
     settings = {"name": "api-test", "title": "Island", "template": "island", "seed": 42}
     for invalid in ("../minimal", "local", "unknown"):
         response = client.post("/api/worlds", json={**settings, "template": invalid})

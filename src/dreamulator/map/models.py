@@ -240,6 +240,10 @@ def map_metadata_result(data: dict[str, Any], *, has_mesh: bool | None = None) -
     metadata = MapMetadata.model_validate(data)
     extra = TypeAdapter(dict[str, Any]).dump_python(data, mode="json")
     result = {**extra, **metadata.model_dump(mode="json"), **result_metadata()}
+    if metadata.simulation_grid:
+        result.pop("cvt_jitter_sigma", None)
+        result.pop("cvt_lloyd_iterations", None)
+        result["voronoi_num_cells"] = metadata.simulation_grid.num_cells
     # An imported raster can be viewed before the first build. The on-disk
     # count is a target, while viewers use zero to skip fetching a missing mesh.
     if metadata.elevation_import is not None and has_mesh is False:
@@ -823,6 +827,11 @@ class CubeSurfaceGrid(SurfaceGrid):
         from .cube_grid import SIMULATION_GRID
 
         return f"{SIMULATION_GRID}:{self.face_size}"
+
+    def metadata(self) -> SimulationGridMetadata:
+        return SimulationGridMetadata(
+            id=self.grid_id, face_size=self.face_size, num_cells=self.num_cells
+        )
 
 
 class CubeWorkGrid(CubeSurfaceGrid):

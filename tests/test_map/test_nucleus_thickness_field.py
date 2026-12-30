@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import (
     _select_continent_seeds,
     assign_crust_types,
@@ -13,6 +11,8 @@ from dreamulator.map.plate_generator import (
     generate_plates,
 )
 from dreamulator.map.tectonics_metrics import measure_crust
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _mesh(num_nodes: int = 2500):

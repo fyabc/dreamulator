@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import (
     _cohere_plates_to_continents,
     _protect_thick_crust_cores,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def test_large_continent_is_welded_to_dominant_plate():

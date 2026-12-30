@@ -30,9 +30,7 @@ from rich.table import Table
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import numpy as np
-
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.media.atmosphere_render import AtmosphereModel
     from dreamulator.media.cloud_config import AtmosphereSettings
 
@@ -104,7 +102,7 @@ def _set_data_dir(data_dir: Path | None) -> None:
 
 def _render_layer(
     name: str,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     elev_min: float,
     elev_max: float,
@@ -171,8 +169,6 @@ def _render_layer(
             sea_level=sea_level,
         )
     if name == "pressure":  # annual ΔP, ±5 hPa, land and ocean; ice-cap/high-terrain mask
-        import numpy as np
-
         dp = _cell_array(mesh, "pressure_anomaly_annual_hpa")
         reliable = np.array([c.slp_reduction_unreliable is not True for c in mesh.cells])
         return render_value_layer(
@@ -181,7 +177,6 @@ def _render_layer(
     if name == "slp":  # absolute sea-level pressure as its departure from the
         # zonal mean (±12 hPa): the centres of action are longitudinal features,
         # so the belts would otherwise swamp them at any usable colour range.
-        import numpy as np
 
         slp = _cell_array(mesh, "slp_annual_hpa")
         lat = np.array([c.lat for c in mesh.cells], dtype=np.float64)
@@ -201,7 +196,6 @@ def _render_layer(
 
 def _zonal_departure(values: np.ndarray, lat: np.ndarray, step: float = 2.0) -> np.ndarray:
     """Departure of a field from its own zonal mean, band by band."""
-    import numpy as np
 
     out = np.full(values.shape, np.nan)
     edges = np.arange(-90.0, 90.0 + step, step)
@@ -212,8 +206,7 @@ def _zonal_departure(values: np.ndarray, lat: np.ndarray, step: float = 2.0) -> 
     return out
 
 
-def _cell_array(mesh: CVTMesh, field: str) -> np.ndarray:
-    import numpy as np
+def _cell_array(mesh: SurfaceGrid, field: str) -> np.ndarray:
 
     return np.array(
         [
@@ -224,10 +217,9 @@ def _cell_array(mesh: CVTMesh, field: str) -> np.ndarray:
 
 
 def _render_diff_layer(
-    name: str, mesh: CVTMesh, ref: CVTMesh, indices: np.ndarray, sea_level: float
+    name: str, mesh: SurfaceGrid, ref: SurfaceGrid, indices: np.ndarray, sea_level: float
 ) -> np.ndarray:
     """Difference layers ``mesh − ref`` (same ranges as the frontend error layers)."""
-    import numpy as np
 
     land = np.array([c.elevation >= sea_level for c in mesh.cells])
     # Which layers mask the sea is a statement about where the comparison means
@@ -250,7 +242,6 @@ def _render_diff_layer(
     if name == "slp_diff":  # ±8 hPa: both fields as departures from their own
         # zonal mean, so each one's reference cancels (the engine's absolute
         # field against the observations or another branch).
-        import numpy as np
 
         lat = np.array([c.lat for c in mesh.cells], dtype=np.float64)
         delta = _zonal_departure(_cell_array(mesh, "slp_annual_hpa"), lat) - _zonal_departure(
@@ -445,20 +436,20 @@ def export_layers(
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
 
-    from dreamulator.map.export import load_cvt_mesh_model
+    from dreamulator.map.export import load_surface_grid
 
     if mesh_path is not None:
         if not mesh_path.exists():
             console.print(f"[red]Mesh file not found: {mesh_path}[/red]")
             raise typer.Exit(code=1) from None
         mesh_file = mesh_path
-    mesh = load_cvt_mesh_model(mesh_file)
-    ref_mesh: CVTMesh | None = None
+    mesh = load_surface_grid(mesh_file)
+    ref_mesh: SurfaceGrid | None = None
     if compare_mesh is not None:
-        ref_mesh = load_cvt_mesh_model(compare_mesh)
-        if ref_mesh.num_cells != mesh.num_cells or any(
-            a.id != b.id for a, b in zip(mesh.cells, ref_mesh.cells, strict=True)
-        ):
+        ref_mesh = load_surface_grid(compare_mesh)
+        if getattr(ref_mesh, "grid_id", None) != getattr(
+            mesh, "grid_id", None
+        ) or not np.array_equal(mesh.cell_xyz, ref_mesh.cell_xyz):
             console.print("[red]--compare-mesh has a different cell geometry.[/red]")
             raise typer.Exit(code=1) from None
 
@@ -477,7 +468,6 @@ def export_layers(
         if not plates:
             console.print("[red]plate_motion requires a map with tectonic plates.[/red]")
             raise typer.Exit(code=1) from None
-        import numpy as np
 
         omega_by_plate = {
             p.id: (
@@ -673,7 +663,7 @@ def export_region(
             raise typer.Exit(code=1) from None
         planet_id = planets[0]
 
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     map_dir = mm._maps_dir(planet_id)
     mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
@@ -689,7 +679,7 @@ def export_region(
     sea_level = meta.sea_level_m if meta else 0.0
     radius_km = read_radius_km(map_dir, world_dir)
 
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
 
     # Monthly climate series → the runoff channel (Manabe-bucket annual land
     # runoff, the hydrology legs' accumulation weight).  Worlds whose build
@@ -1531,14 +1521,14 @@ def export_clouds(
             raise typer.Exit(code=1) from None
         planet_id = planets[0]
 
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     map_dir = mm._maps_dir(planet_id)
     mesh_file = find_mesh_file(map_dir) if map_dir is not None else None
     if map_dir is None or mesh_file is None:
         console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
         raise typer.Exit(code=1) from None
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
 
     meta = mm.get_map_metadata(planet_id)
     sea_level = meta.sea_level_m if meta else 0.0
@@ -1705,8 +1695,6 @@ def export_clouds(
     for name, path in paths.items():
         console.print(f"  [green]{name}[/green] → {path} ({path.stat().st_size / 1024:.0f} KB)")
     if ocean_fraction is not None:
-        import numpy as np
-
         # Ocean mask on the weather pack's grid: the video chain's tropical
         # genesis reads it so cyclones are born over water, not on continents.
         np.save(out_dir / "ocean_fraction.npy", ocean_fraction.astype(np.float32))
@@ -1784,7 +1772,7 @@ def export_atlas(
     """Render the standard geological atlas (GPlates-style reference sheets)."""
     _set_data_dir(data_dir)
     from dreamulator.map.atlas import ATLAS_MAPS, render_atlas
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     requested = [name.strip() for name in maps.split(",") if name.strip()]
     invalid = [name for name in requested if name not in ATLAS_MAPS]
@@ -1812,7 +1800,7 @@ def export_atlas(
     if mesh_file is None:
         console.print(f"[red]No mesh file found for planet '{planet_id}'.[/red]")
         raise typer.Exit(code=1) from None
-    mesh = load_cvt_mesh_model(mesh_file)
+    mesh = load_surface_grid(mesh_file)
     out = output or (Path("exports") / "map-atlas" / f"{world}-{planet_id}")
     console.print(
         f"Rendering {len(requested)} atlas sheet(s) for {world}/{planet_id} "

@@ -5,11 +5,11 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import SphericalVoronoi
 
-from dreamulator.map.cvt_mesh import build_adjacency_graph, fibonacci_sphere
 from dreamulator.map.paleo_blocks import build_blocks
 from dreamulator.map.paleo_history import Orogens
 from dreamulator.map.paleo_kinematics import PlateKinematics, adjacency_csr
 from dreamulator.map.paleo_snapshot import DepthLaw, land_mask, ocean_hosts, snapshot
+from tests.legacy_cvt import build_adjacency_graph, fibonacci_sphere
 
 RADIUS_KM = 6371.0
 OMEGA = 2.0e-8

@@ -50,7 +50,7 @@ from dreamulator.earth_cache import earth_cache
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import CubeSurfaceGrid, CVTMesh, SurfaceGrid
 
 # A parsed plate outline: ``{"name": str, "rings": [[(lon, lat), ...], ...]}``.
 PlateEntry = dict[str, Any]
@@ -376,7 +376,7 @@ def parse_pb2002_steps(text: str) -> list[tuple[float, float, float, float, str]
     return steps
 
 
-def assign_pb2002_boundaries(mesh: CVTMesh, steps_text: str) -> None:
+def assign_pb2002_boundaries(mesh: SurfaceGrid, steps_text: str) -> None:
     """Assign ``boundary_type`` per cell from the nearest PB2002 step's class.
 
     The steps are the manually-classified plate-boundary segments (Bird 2003);
@@ -472,7 +472,7 @@ def build_tectonic_plates(
     result: list[dict[str, Any]] = []
     for code, cell_ids in by_plate.items():
         name = plates[code]["name"]
-        # Area-weighted continental fraction (cells are ~equal-area on a CVT).
+        # Area-weighted continental fraction.
         area = np.array([mesh_cells[i].area_km2 for i in cell_ids])
         is_cont = np.array([mesh_cells[i].crust_type == "continental" for i in cell_ids])
         cont_frac = float(np.sum(area[is_cont]) / np.sum(area)) if area.sum() > 0 else 0.0
@@ -507,18 +507,18 @@ def build_tectonic_plates(
 # ---------------------------------------------------------------------------
 
 
-def _load_mesh(mesh_path: Path) -> CVTMesh:
-    """Load a mesh file (either generation) as a ``CVTMesh`` model."""
-    from dreamulator.map.export import load_cvt_mesh_model
+def _load_mesh(mesh_path: Path) -> CVTMesh | CubeSurfaceGrid:
+    """Load a mesh file (either generation) as a ``SurfaceGrid`` model."""
+    from dreamulator.map.export import load_surface_grid
 
-    return load_cvt_mesh_model(mesh_path)
+    return load_surface_grid(mesh_path)
 
 
-def _save_mesh(mesh: CVTMesh, mesh_path: Path) -> None:
-    """Write a ``CVTMesh`` model back via the canonical serializer."""
-    from dreamulator.map.export import save_cvt_mesh
+def _save_mesh(mesh: CVTMesh | CubeSurfaceGrid, mesh_path: Path) -> None:
+    """Write a ``SurfaceGrid`` model back via the canonical serializer."""
+    from dreamulator.map.export import save_surface_grid
 
-    save_cvt_mesh(mesh_path, mesh)
+    save_surface_grid(mesh_path, mesh)
 
 
 def import_earth_tectonics(output_dir: Path, *, cache: Path | None = None) -> None:

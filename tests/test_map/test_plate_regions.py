@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from dreamulator.map.cvt_mesh import fibonacci_sphere
 from dreamulator.map.paleo_kinematics import fit_rotation
 from dreamulator.map.plate_drift import _rotation_samples
 from dreamulator.map.plate_fan import solve_plate_fan
 from dreamulator.map.plate_generator import coherent_velocity_field
 from dreamulator.map.plate_regions import merge_rotation_regions, select_rotation_exchanges
+from dreamulator.map.sphere_points import fibonacci_sphere
 
 
 def flow(points):

@@ -259,28 +259,25 @@ def build_mesh_from_dem(
     source: str,
     source_resolution: str,
 ) -> Any:
-    """Generate the CVT mesh, sample the DEM onto cells, write mesh/png/yaml.
+    """Generate the six-face grid, sample the DEM onto cells, write mesh/png/yaml.
 
     ``radius_km`` MUST be the target body's radius — TerrainPipelineConfig
     defaults are Earth's (silent-error pitfall, see memory
-    earth-defaults-engine-pitfall).  Returns the CVTMesh.
+    earth-defaults-engine-pitfall).  Returns the native simulation grid.
     """
     from .import_earth_elevation import save_elevation_png
-    from .map.cvt_mesh import generate_cvt_mesh
+    from .map.grid_columns import set_cell_column
+    from .map.material_grid import simulation_grid
     from .map.pipeline_types import TerrainPipelineConfig
 
     config = TerrainPipelineConfig(
         seed=seed,
         num_nodes=num_nodes,
-        lloyd_iterations=8,
-        jitter_sigma=0.3,
         radius_km=radius_km,
     )
-    print(f"  Generating CVT mesh ({num_nodes} nodes, R={radius_km} km) …")
-    mesh = generate_cvt_mesh(config)
-
-    lats = np.array([c.lat for c in mesh.cells], dtype=np.float64)
-    lons = np.array([c.lon for c in mesh.cells], dtype=np.float64)
+    mesh = simulation_grid(config)
+    lats = mesh.cell_lat
+    lons = mesh.cell_lon
     elev = sample_regular_grid(
         dem,
         lat_start=lat_start,
@@ -290,22 +287,16 @@ def build_mesh_from_dem(
         lats=lats,
         lons=lons,
     )
-    for c, e in zip(mesh.cells, elev, strict=True):
-        c.elevation = float(e)
-        # No hydrosphere split by default; water-bearing worlds (Titan's methane
-        # seas) override water_class after this call.
-        c.water_class = "land"
+    set_cell_column(mesh.cells, "elevation", elev)
+    set_cell_column(mesh.cells, "water_class", np.full(mesh.num_cells, "land"))
 
-    from .map.export import save_cvt_mesh
+    from .map.export import save_surface_grid
     from .map.layout import PlanetLayout
 
     output_dir.mkdir(parents=True, exist_ok=True)
     layout = PlanetLayout.for_planet(output_dir, planet_id)
     mesh_path = layout.path("mesh_combined", for_write=True)
-    # No plate boundaries on these worlds → distance_to_boundary_km = inf;
-    # save_cvt_mesh's JSON intermediate keeps non-finite values sanitized
-    # (strict JSON, browser-safe).
-    save_cvt_mesh(mesh_path, mesh)
+    save_surface_grid(mesh_path, mesh)
     print(f"  Wrote {mesh_path.name} ({mesh_path.stat().st_size / 1e6:.1f} MB)")
 
     # elevation.png (2048×1024 resample) + map.yaml.
@@ -343,6 +334,10 @@ def build_mesh_from_dem(
         "sea_level_m": 0.0,
         "elevation_range_m": [round(e_min, 1), round(e_max, 1)],
         "pipeline_version": "solar-import",
+        "simulation_grid": mesh.metadata().model_dump(),
+        "voronoi_seed": seed,
+        "voronoi_num_cells": mesh.num_cells,
+        "radius_km": mesh.radius_km,
         "source": source,
         "source_resolution": source_resolution,
         "num_plates": 0,
@@ -373,7 +368,12 @@ def write_climate_monthly(
     ``bin_days`` declares the duration of each of the 12 bins — reference month
     for earth and the demo world, Martian month for Mars, etc.  P is mm *per bin*.
     """
-    from .map.export import _quantize_int16
+    from .map.export import (
+        _climate_grid_identity,
+        _quantize_int16,
+        find_mesh_file,
+        load_surface_grid,
+    )
 
     t_q, t_s, t_o = _quantize_int16(np.asarray(t_monthly, dtype=np.float64))
     p_q, p_s, p_o = _quantize_int16(np.asarray(p_monthly, dtype=np.float64))
@@ -395,6 +395,12 @@ def write_climate_monthly(
     }
     if extra_metadata:
         payload.update(extra_metadata)
+    mesh_path = find_mesh_file(output_dir)
+    if mesh_path is not None:
+        grid = load_surface_grid(mesh_path)
+        if grid.num_cells != t_monthly.shape[0] or t_monthly.shape != p_monthly.shape:
+            raise ValueError("Monthly observations do not match the simulation grid")
+        payload.update(_climate_grid_identity(grid))
     from dreamulator.map.layout import PlanetLayout
 
     out = PlanetLayout.for_planet(output_dir, output_dir.name).path(
@@ -431,19 +437,19 @@ def apply_climate_to_mesh(
     ``water_class`` overrides the all-land default for worlds with a surface
     liquid inventory (Titan's methane seas → "ocean"; declared per world).
     """
-    from .map.export import find_mesh_file, load_cvt_mesh_model, save_cvt_mesh
+    from .map.export import find_mesh_file, load_surface_grid, save_surface_grid
 
     mesh_path = find_mesh_file(output_dir)
     if mesh_path is None:
         raise FileNotFoundError(f"no mesh file under {output_dir}")
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     for c, t, p in zip(mesh.cells, t_annual, p_annual, strict=True):
         c.temperature_C = float(t)
         c.precipitation_mm = float(p)
     if water_class is not None:
         for c, w in zip(mesh.cells, water_class, strict=True):
             c.water_class = str(w)
-    save_cvt_mesh(mesh_path, mesh)
+    save_surface_grid(mesh_path, mesh)
     print("  Applied annual T/P to mesh cell fields")
 
 
@@ -459,7 +465,7 @@ def write_climate_secondary(
         export_equirectangular,
         export_layer_png,
         find_mesh_file,
-        load_cvt_mesh_model,
+        load_surface_grid,
     )
 
     mesh_path = find_mesh_file(output_dir)
@@ -468,7 +474,7 @@ def write_climate_secondary(
     from dreamulator.map.layout import PlanetLayout
 
     layout = PlanetLayout.for_planet(output_dir, output_dir.name)
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     t_grid = export_equirectangular(mesh, width, height, field="temperature_C")
     p_grid = export_equirectangular(mesh, width, height, field="precipitation_mm")
     export_layer_png(
@@ -528,7 +534,8 @@ def write_ucc_yearly(
     Returns the land class distribution (code → cell count) for console output.
     """
     from .engine.climate_physics import potential_evapotranspiration_hamon_monthly
-    from .map.export import find_mesh_file, load_cvt_mesh
+    from .map.export import find_mesh_file, load_surface_grid
+    from .map.grid_columns import cell_column, cell_labels
     from .map.layout import PlanetLayout
     from .map.ucc import (
         PHASE_CODE_LETTERS_V2,
@@ -550,8 +557,8 @@ def write_ucc_yearly(
     _mesh_path = find_mesh_file(output_dir)
     if _mesh_path is None:
         raise FileNotFoundError(f"no mesh file under {output_dir}")
-    mesh = load_cvt_mesh(_mesh_path)
-    water_class = np.array([c.get("water_class") or "" for c in mesh["cells"]], dtype=str)
+    mesh = load_surface_grid(_mesh_path)
+    water_class = cell_labels(mesh.cells, "water_class")
     if len(water_class) != n:
         raise ValueError("mesh/monthly cell-count mismatch")
 
@@ -565,11 +572,7 @@ def write_ucc_yearly(
         raise ValueError(f"unsupported demand_model {demand_model!r}")
 
     is_land = water_class == "land"
-    elevation_m = (
-        np.array([float(c.get("elevation") or 0.0) for c in mesh["cells"]])
-        if lapse_rate_c_per_km is not None
-        else None
-    )
+    elevation_m = cell_column(mesh.cells, "elevation") if lapse_rate_c_per_km is not None else None
     print(f"  Computing UCC descriptors + {PROFILE_CURRENT} classification ({n} cells) …")
     arrays = yearly_cell_arrays(
         t_monthly,
@@ -613,6 +616,9 @@ def write_ucc_yearly(
         payload["lapse_rate_c_per_km"] = lapse_rate_c_per_km
     if extra_metadata:
         payload.update(extra_metadata)
+    from .map.export import _climate_grid_identity
+
+    payload.update(_climate_grid_identity(mesh))
     out = layout.path("climate_yearly_msgpack", for_write=True)
     out.write_bytes(msgpack.packb(payload))
     print(f"  Wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB)")

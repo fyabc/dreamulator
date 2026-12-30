@@ -6,15 +6,15 @@ from pathlib import Path
 import pytest
 
 from dreamulator.map import fast_climate
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import MESH_FILENAME, load_cvt_mesh_model, save_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.validate_climate import (
     koppen_sampling_grid_sha256,
     run_validation,
     validate_zonal_temperature,
 )
 from dreamulator.world_manager import WorldManager
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _model_map(scope: Path, temperature: float, solver: str = "orogen") -> Path:

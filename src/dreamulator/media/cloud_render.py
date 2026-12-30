@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.media.atmosphere_render import AtmosphereModel, EclipseShadow
     from dreamulator.media.cyclone_render import Cyclone
     from dreamulator.media.weather_conditioning import WeatherFrame
@@ -322,29 +322,32 @@ BAND_ROWS = 256
 # ---------------------------------------------------------------------------
 
 
-def smooth_mesh_field(mesh: CVTMesh, values: np.ndarray, rounds: int) -> np.ndarray:
+def smooth_mesh_field(mesh: SurfaceGrid, values: np.ndarray, rounds: int) -> np.ndarray:
     """Diffusive smoothing on the cell adjacency graph (uniform in km).
 
     Each round sets ``v_i ← (2·v_i + Σ_neighbours v) / (2 + degree)`` —
     a graph-Laplacian step weighted toward self so two rounds approximate a
     Gaussian of ~one cell pitch without washing out the Hadley banding.
     """
-    n = mesh.num_cells
-    offsets = np.zeros(n + 1, dtype=np.int64)
-    for i in range(n):
-        offsets[i + 1] = offsets[i] + len(mesh.adjacency.get(str(i), ()))
-    flat = np.empty(int(offsets[-1]), dtype=np.int64)
-    pos = 0
-    for i in range(n):
-        nb = mesh.adjacency.get(str(i), ())
-        for j in nb:
-            flat[pos] = j
-            pos += 1
+    from dreamulator.map.plate_generator import mesh_adjacency_csr
+
+    offsets, flat = mesh_adjacency_csr(mesh)
+    if not flat.size:
+        # Some historical observation grids store edges only in the archive adjacency map.
+        from dreamulator.map.models import CVTMesh
+
+        if not isinstance(mesh, CVTMesh) or not mesh.adjacency:
+            return values.astype(np.float64, copy=True)
+        rows = [mesh.adjacency.get(str(i), []) for i in range(mesh.num_cells)]
+        offsets = np.cumsum([0, *map(len, rows)])
+        flat = np.asarray([j for row in rows for j in row], dtype=np.int64)
     deg = np.diff(offsets).astype(np.float64)
 
     out = values.astype(np.float64, copy=True)
     for _ in range(rounds):
-        sums = np.add.reduceat(out[flat], offsets[:-1])
+        sums = np.zeros_like(out)
+        connected = deg > 0
+        sums[connected] = np.add.reduceat(out[flat], offsets[:-1][connected])
         out = (2.0 * out + sums) / (2.0 + deg)
     return out
 
@@ -1168,7 +1171,7 @@ def cloud_texture_equirect(
 # ---------------------------------------------------------------------------
 
 
-def _mesh_field(mesh: CVTMesh, field: str) -> np.ndarray | None:
+def _mesh_field(mesh: SurfaceGrid, field: str) -> np.ndarray | None:
     """Cell values of an optional per-cell field, or ``None`` when absent.
 
     Frozen GCM climates fill the cloud-cover fields on every cell; engine
@@ -1191,7 +1194,7 @@ def _mesh_field(mesh: CVTMesh, field: str) -> np.ndarray | None:
     return values
 
 
-def has_gcm_cloud_fields(mesh: CVTMesh) -> bool:
+def has_gcm_cloud_fields(mesh: SurfaceGrid) -> bool:
     """Whether the mesh carries the frozen GCM total-cloud field."""
     return _mesh_field(mesh, "cloud_total_frac") is not None
 
@@ -1251,7 +1254,7 @@ def vertical_split_weights(
 
 
 def cloud_vertical_weights(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     *,
     smooth_rounds: int = MESH_SMOOTH_ROUNDS,
@@ -1279,7 +1282,7 @@ def cloud_vertical_weights(
 
 
 def pack_ocean_fraction(
-    mesh: CVTMesh, lat_deg: np.ndarray, lon_deg: np.ndarray, sea_level_m: float
+    mesh: SurfaceGrid, lat_deg: np.ndarray, lon_deg: np.ndarray, sea_level_m: float
 ) -> np.ndarray:
     """Ocean flag (1/0) of the nearest mesh cell on a regular lat×lon grid.
 
@@ -1288,9 +1291,8 @@ def pack_ocean_fraction(
     genesis sampler where the surface is water.  ``lat_deg``/``lon_deg`` are
     the 1-D grid axes (ascending latitude), matching the pack convention.
     """
-    from scipy.spatial import cKDTree
+    from dreamulator.map.export import build_export_tree
 
-    cell_xyz = np.array([[c.x, c.y, c.z] for c in mesh.cells], dtype=np.float64)
     land = np.array([c.elevation >= sea_level_m for c in mesh.cells], dtype=np.float64)
     lat = np.radians(np.asarray(lat_deg, dtype=float))
     lon = np.radians(np.asarray(lon_deg, dtype=float))
@@ -1303,13 +1305,13 @@ def pack_ocean_fraction(
         ),
         axis=-1,
     ).reshape(-1, 3)
-    _, j = cKDTree(cell_xyz).query(grid)
+    _, j = build_export_tree(mesh).query(grid)
     ocean = np.asarray(1.0 - land[j], dtype=np.float64)
     return ocean.reshape(lat_deg.size, lon_deg.size)
 
 
 def conditioning_grids(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     *,
     smooth_rounds: int = MESH_SMOOTH_ROUNDS,
@@ -1372,7 +1374,7 @@ SURFACE_SEA_DEEP = (7, 20, 37)
 
 
 def surface_base_rgb(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     sea_level_m: float,
     *,
@@ -1617,7 +1619,7 @@ class AmbientCloudLayers:
 
 
 def ambient_cloud_layers(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     indices: np.ndarray,
     *,
     radius_km: float,
@@ -1669,7 +1671,7 @@ def ambient_cloud_layers(
 
 
 def clouds_globe(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     out_dir: Path,
     *,
     radius_km: float,
@@ -1724,7 +1726,7 @@ def clouds_globe(
     """
     from PIL import Image
 
-    from dreamulator.map.export import build_export_tree, export_cell_index_grid, save_rgba_png
+    from dreamulator.map.export import export_cell_index_grid, save_rgba_png
 
     # Sun defaults: a weather frame supplies the model's own sub-solar point;
     # the legacy default keeps the sun 25° west of the view centre.
@@ -1736,8 +1738,7 @@ def clouds_globe(
     if sun_lat_deg is None:
         sun_lat_deg = 20.0
 
-    tree = build_export_tree(mesh)
-    indices = export_cell_index_grid(mesh, width, height, tree=tree)
+    indices = export_cell_index_grid(mesh, width, height)
     uses_gcm_cover = has_gcm_cloud_fields(mesh)
     out_dir.mkdir(parents=True, exist_ok=True)
 

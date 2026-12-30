@@ -1,3 +1,4 @@
+import { trialCellLimit } from '../../projects/worldCreation'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -73,7 +74,10 @@ export function usePlateSession() {
           labels: new Uint16Array(data.labels), boundary: new Uint8Array(data.boundary), summary: data.summary,
         }))
       }
-      const columns = packGeometry(cvtMesh.cells)
+      const columns: Record<string, ArrayBuffer> = cvtMesh.grid
+        ? { geometry: new TextEncoder().encode(JSON.stringify({ id: cvtMesh.grid.id, face_size: cvtMesh.grid.face_size,
+            radius_km: cvtMesh.grid.radius_km, num_cells: cvtMesh.cells.length })).buffer }
+        : packGeometry(cvtMesh.cells)
       const mapping = JSON.stringify({ mode: 'range', min_m: meta.elevation_min_m, max_m: meta.elevation_max_m, sea_level_m: meta.sea_level_m })
       const base = new URL(import.meta.env.BASE_URL, document.baseURI).href
       w.postMessage({ op: 'start', columns, base, mapping, mode, elevation: elevationBlob } satisfies PlateRequest, Object.values(columns))
@@ -110,7 +114,7 @@ export function usePlateTrial(vs: PlanetViewState, open: boolean, blocked: boole
   const { meta, elevationDims, cvtMesh, elevationBlob, cursor } = vs
   const count = cvtMesh?.cells.length ?? 0
   const unavailable = blocked ? 'official' : !meta || !elevationBlob || !count ? 'missing'
-    : elevationDims.w !== 2 * elevationDims.h || elevationDims.w > 8192 || count > 200000 ? 'limit' : ''
+    : elevationDims.w !== 2 * elevationDims.h || elevationDims.w > 8192 || count > trialCellLimit ? 'limit' : ''
   const pending = !!summary && summary.regions !== regions
   const cell = cursor && result ? result.grid[Math.min(1023, Math.max(0, Math.floor((90 - cursor.lat) / 180 * 1024))) * 2048 +
     Math.min(2047, Math.max(0, Math.floor((cursor.lon + 180) / 360 * 2048)))] : undefined

@@ -57,9 +57,6 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
     stage_fields: dict[str, list[str] | None] = {
         "mesh": [
             "num_nodes",
-            "jitter_sigma",
-            "lloyd_iterations",
-            "fibonacci_offset",
             "radius_km",
             "seed",
         ],
@@ -286,9 +283,9 @@ _TERRAIN_FP_EXCLUDES = frozenset(
 
 
 def shared_mesh_cache_dir() -> Path | None:
-    """Directory shared by all worlds for cached CVT meshes, or None when disabled.
+    """Directory shared by all worlds for cached simulation grids, or None when disabled.
 
-    A mesh depends only on its node count, jitter, Lloyd iterations, radius and seed, so worlds
+    A grid cache depends on the geometry, radius and seed, so worlds
     with the same mesh settings reuse one generation.  ``DREAMULATOR_MESH_CACHE`` overrides the
     location (an empty value disables sharing); the default is ``~/.cache/dreamulator/meshes``.
     """
@@ -519,7 +516,7 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v49: large-scale hillslope diffusion before the basin fill.
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
-    "terrain": 60,
+    "terrain": 61,  # Sample every contributing coast on the six-face grid.
     "truth": 15,
 }
 

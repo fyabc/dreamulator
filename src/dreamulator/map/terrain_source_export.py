@@ -117,7 +117,7 @@ _FIELD_BASIS = {
         "convergence or tangential fraction above 0.5; propagated by shelf_coast_cell_id"
     ),
     "shelf_coast_width_m": (
-        "maximum of drowned-crust geometric reach and margin-type mean width; "
+        "effective receiver width after island, drowned-margin and slope limits; "
         "shelf_coast_cell_id below zero marks unavailable coast sources"
     ),
 }

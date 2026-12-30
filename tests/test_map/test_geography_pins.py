@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import numpy as np
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.geography import (
     GeographyFeature,
     GeographySpec,
     build_elevation_pins_at_xyz,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import _apply_geography_pins, apply_elevation_pin_values
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def _world(crosses: bool, target: float, strength: float = 0.7, exponent: float = 0.5):

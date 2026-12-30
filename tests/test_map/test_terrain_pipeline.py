@@ -1,4 +1,4 @@
-"""Tests for the CVT terrain generation pipeline."""
+"""Tests for the terrain pipeline and historical geometry fixtures."""
 
 from __future__ import annotations
 
@@ -8,12 +8,6 @@ import numpy as np
 import pytest
 
 from dreamulator.map import noise_kernels, plate_generator
-from dreamulator.map.cvt_mesh import (
-    fibonacci_sphere,
-    generate_cvt_mesh,
-    jitter_points,
-    lloyd_relaxation,
-)
 from dreamulator.map.noise_kernels import fbm_on_points
 from dreamulator.map.pipeline_types import (
     TerrainPipelineConfig,
@@ -24,6 +18,13 @@ from dreamulator.map.pipeline_types import (
 from dreamulator.map.plate_generator import (
     generate_plates,
     select_plate_seeds,
+)
+from tests.legacy_cvt import (
+    LegacyGridConfig,
+    fibonacci_sphere,
+    generate_cvt_mesh,
+    jitter_points,
+    lloyd_relaxation,
 )
 
 
@@ -203,7 +204,7 @@ class TestLloydRelaxation:
 class TestGenerateCvtMesh:
     def test_basic_generation(self):
         """Full mesh generation should work."""
-        cfg = TerrainPipelineConfig(num_nodes=200, seed=42, lloyd_iterations=2)
+        cfg = LegacyGridConfig(num_nodes=200, seed=42, lloyd_iterations=2)
         mesh = generate_cvt_mesh(cfg)
 
         assert mesh.num_cells == 200
@@ -214,7 +215,7 @@ class TestGenerateCvtMesh:
 
     def test_euler_formula(self):
         """V - E + F = 2 for a sphere (Euler characteristic)."""
-        cfg = TerrainPipelineConfig(num_nodes=500, seed=42, lloyd_iterations=2)
+        cfg = LegacyGridConfig(num_nodes=500, seed=42, lloyd_iterations=2)
         mesh = generate_cvt_mesh(cfg)
 
         V = len(mesh.vertices)
@@ -226,7 +227,7 @@ class TestGenerateCvtMesh:
 
     def test_area_conservation(self):
         """Total cell area should equal sphere surface area."""
-        cfg = TerrainPipelineConfig(num_nodes=500, seed=42, lloyd_iterations=2)
+        cfg = LegacyGridConfig(num_nodes=500, seed=42, lloyd_iterations=2)
         mesh = generate_cvt_mesh(cfg)
 
         total_area = sum(c.area_km2 for c in mesh.cells)
@@ -236,7 +237,7 @@ class TestGenerateCvtMesh:
 
     def test_deterministic(self):
         """Same seed should produce same output."""
-        cfg = TerrainPipelineConfig(num_nodes=100, seed=42, lloyd_iterations=2)
+        cfg = LegacyGridConfig(num_nodes=100, seed=42, lloyd_iterations=2)
         mesh1 = generate_cvt_mesh(cfg)
         mesh2 = generate_cvt_mesh(cfg)
 
@@ -254,7 +255,7 @@ class TestGenerateCvtMesh:
 class TestPlateGeneration:
     @pytest.fixture
     def small_mesh(self):
-        cfg = TerrainPipelineConfig(num_nodes=200, seed=42, lloyd_iterations=2)
+        cfg = LegacyGridConfig(num_nodes=200, seed=42, lloyd_iterations=2)
         return generate_cvt_mesh(cfg)
 
     def test_seed_selection(self, small_mesh):
@@ -392,7 +393,6 @@ class TestTerrainPipeline:
         cfg = TerrainPipelineConfig(
             num_nodes=300,
             seed=42,
-            lloyd_iterations=2,
             num_plates=6,
             export_width=128,
             export_height=64,
@@ -402,7 +402,7 @@ class TestTerrainPipeline:
 
         # Mesh
         assert result.mesh is not None
-        assert result.mesh.num_cells == 300
+        assert result.mesh.num_cells == 6 * 8**2
 
         # Plates
         assert len(result.plates) == 6
@@ -432,7 +432,7 @@ class TestTerrainPipeline:
         """Should be able to run only specific stages."""
         from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-        cfg = TerrainPipelineConfig(num_nodes=100, seed=42, lloyd_iterations=1)
+        cfg = TerrainPipelineConfig(num_nodes=100, seed=42)
 
         # Only mesh
         result = run_terrain_pipeline(cfg, stages=["mesh"])
@@ -443,7 +443,7 @@ class TestTerrainPipeline:
     def test_retired_terrain_climate_stage_directs_to_climate_build(self):
         from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-        config = TerrainPipelineConfig(num_nodes=100, seed=42, lloyd_iterations=1)
+        config = TerrainPipelineConfig(num_nodes=100, seed=42)
         with pytest.raises(ValueError, match="dreamulator build WORLD --only climate"):
             run_terrain_pipeline(config, stages=["mesh", "climate"])
 
@@ -481,7 +481,6 @@ class TestTerrainPipeline:
         cfg = TerrainPipelineConfig(
             num_nodes=100,
             seed=99,
-            lloyd_iterations=1,
             num_plates=4,
             export_width=64,
             export_height=32,
@@ -498,12 +497,9 @@ def test_final_land_fraction_meets_target() -> None:
     land fraction off target: the final trim re-solves on the final surface (debt 47)."""
     import numpy as np
 
-    from dreamulator.map.pipeline_types import TerrainPipelineConfig
     from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-    cfg = TerrainPipelineConfig(
-        num_nodes=3000, lloyd_iterations=1, num_plates=8, seed=11, target_land_fraction=0.3
-    )
+    cfg = TerrainPipelineConfig(num_nodes=3000, num_plates=8, seed=11, target_land_fraction=0.3)
     res = run_terrain_pipeline(
         cfg, stages=["mesh", "plates", "tectonics", "boundaries", "terrain"], cache=None
     )

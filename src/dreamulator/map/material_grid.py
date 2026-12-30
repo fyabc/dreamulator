@@ -19,9 +19,16 @@ def shared_edges(mesh: CubeWorkGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray
     neighbors = mesh.cells.neighbors
     origin, side = np.nonzero(neighbors > np.arange(mesh.num_cells)[:, None])
     target = neighbors[origin, side]
-    first = mesh.regions[origin, np.array([0, 1, 0, 3])[side]]
-    second = mesh.regions[origin, np.array([3, 2, 1, 2])[side]]
-    return origin, target, first, second
+    return origin, target, *edge_vertices(mesh.regions, origin, side)
+
+
+def edge_vertices(
+    regions: np.ndarray, origin: np.ndarray, side: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Get shared vertex IDs for west, east, north and south edges."""
+    first = regions[origin, np.array([0, 1, 0, 3])[side]]
+    second = regions[origin, np.array([3, 2, 1, 2])[side]]
+    return first, second
 
 
 def _corners(size: int) -> tuple[np.ndarray, np.ndarray]:
@@ -45,6 +52,13 @@ def _corners(size: int) -> tuple[np.ndarray, np.ndarray]:
         [direction(face, col / size, row / size).reshape(-1, 3) for face in range(6)]
     )
     return to_engine_xyz(vertices[indices]), regions.reshape(-1, 4).astype(np.int32)
+
+
+def simulation_grid(config: TerrainPipelineConfig) -> CubeWorkGrid:
+    """Create the shared surface for measured rasters and independent tools."""
+    from dreamulator.build_precision import simulation_face_size
+
+    return material_grid(config, simulation_face_size(config.num_nodes))
 
 
 def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> CubeWorkGrid:

@@ -35,7 +35,6 @@ class TestCellFieldCacheReplay:
         cfg = TerrainPipelineConfig(
             num_nodes=800,
             seed=42,
-            lloyd_iterations=2,
             num_plates=8,
             tectonic_steps=8,
             # Exercise the terrain-stage sediment payload: a zero window would
@@ -80,19 +79,10 @@ class TestCellFieldCacheReplay:
         assert r1.orogen_contract.contact_polarities == r2.orogen_contract.contact_polarities
         assert r1.orogen_contract.polarity_sources == r2.orogen_contract.polarity_sources
 
-        dumps1 = [c.model_dump() for c in r1.mesh.cells]
-        dumps2 = [c.model_dump() for c in r2.mesh.cells]
-        assert len(dumps1) == len(dumps2) > 0
-        mismatched = [
-            (i, key)
-            for i, (a, b) in enumerate(zip(dumps1, dumps2, strict=True))
-            for key in a
-            if a[key] != b[key]
-        ]
-        assert not mismatched, (
-            f"cache-hit run diverged from fresh run in {len(mismatched)} cell "
-            f"fields; first few: {mismatched[:5]}"
-        )
+        from dreamulator.map.mesh_columns import pack_mesh
+
+        assert r1.mesh.num_cells == r2.mesh.num_cells > 0
+        assert pack_mesh(r1.mesh) == pack_mesh(r2.mesh)
 
         # And the exported mesh JSON (what the frontend reads) carries them.
         data = _read_exported_mesh(tmp_path)

@@ -21,6 +21,14 @@ class PlateMesh:
     num_cells: int
     source: str
     fingerprint: str
+    face_size: int | None = None
+    regions: np.ndarray | None = None
+
+    @property
+    def grid_id(self) -> str | None:
+        from ..cube_grid import SIMULATION_GRID
+
+        return f"{SIMULATION_GRID}:{self.face_size}" if self.face_size else None
 
     @cached_property
     def radius_km(self) -> float:
@@ -37,7 +45,10 @@ class PlateMesh:
         dots = np.zeros(self.num_edges)
         for axis in range(3):
             dots += self.xyz[self.sources, axis] * self.xyz[self.neighbors, axis]
-        return np.asarray(self.radius_km * np.arccos(np.clip(dots, -1.0, 1.0)))
+        # Use the smoothing comparison precision (1 mm) for all graph
+        # decisions. Tiny arccos differences otherwise reorder equal paths.
+        lengths = self.radius_km * np.arccos(np.clip(dots, -1.0, 1.0))
+        return np.asarray(np.round(lengths, 6))
 
     @property
     def num_edges(self) -> int:

@@ -6,8 +6,8 @@ import numpy as np
 from scipy.spatial import SphericalVoronoi
 
 from dreamulator.map import paleo_topology as pt
-from dreamulator.map.cvt_mesh import build_adjacency_graph, fibonacci_sphere
 from dreamulator.map.paleo_kinematics import PlateKinematics, adjacency_csr
+from tests.legacy_cvt import build_adjacency_graph, fibonacci_sphere
 
 RADIUS_KM = 1000.0
 

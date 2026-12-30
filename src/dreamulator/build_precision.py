@@ -25,15 +25,30 @@ def material_profile(config: TerrainPipelineConfig, *, direct: bool = False) -> 
     )
 
 
+def simulation_face_size(nodes: int) -> int:
+    """Convert a requested budget to a face edge. Stored grids always carry their own ID."""
+    from math import sqrt
+
+    if nodes <= 0:
+        raise ValueError("Grid size must be positive")
+    from dreamulator.world_creation import GRID_FACES, LEGACY_BUDGETS, MIN_BUILD_CELLS
+
+    for name, old in LEGACY_BUDGETS.items():
+        if nodes == old:
+            return GRID_FACES[name]
+    # Opposite hemispheres share an edge in the conservative climate remap.
+    return 2 * max(3 if nodes >= MIN_BUILD_CELLS else 1, int(sqrt(nodes / 24) + 0.5))
+
+
 def material_face_size(nodes: int) -> int:
     """Resolve configured presets only. Never infer the geometry of a stored mesh."""
-    from dreamulator.world_creation import GRID_PRESETS, MATERIAL_CELLS, MATERIAL_FACES
+    from dreamulator.world_creation import GRID_FACES, GRID_PRESETS, LEGACY_BUDGETS
 
-    for name, count in MATERIAL_CELLS.items():
+    for name, count in GRID_PRESETS.items():
         if nodes == count:
-            return MATERIAL_FACES[name]
+            return GRID_FACES[name]
     # Pre-cube template budgets are translated at build time without changing the source.
-    return MATERIAL_FACES["draft" if nodes <= GRID_PRESETS["draft"] else "standard"]
+    return GRID_FACES["draft" if nodes <= LEGACY_BUDGETS["draft"] else "standard"]
 
 
 class TerrainPrecision(BaseModel):
@@ -63,9 +78,9 @@ class TerrainPrecision(BaseModel):
 
     def validate_grid(self, cells: int, *, allow_truth: bool = True) -> None:
         if self.material_face_pixels and allow_truth:
-            from dreamulator.world_creation import MATERIAL_CELLS
+            from dreamulator.world_creation import GRID_PRESETS
 
-            if cells not in MATERIAL_CELLS.values():
+            if cells not in GRID_PRESETS.values():
                 raise ValueError("Choose a native Material grid preset")
         if self.exchange_error:
             raise ValueError(self.exchange_error)

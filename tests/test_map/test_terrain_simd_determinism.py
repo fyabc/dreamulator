@@ -26,7 +26,7 @@ from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
 cfg = TerrainPipelineConfig(
-    num_nodes=5000, seed=7, lloyd_iterations=3, num_plates=10, export_width=64, export_height=32
+    num_nodes=5000, seed=7, num_plates=10, export_width=64, export_height=32
 )
 r = run_terrain_pipeline(cfg, stages=["mesh", "plates", "tectonics", "terrain"])
 np.save(sys.argv[1], np.array([c.elevation for c in r.mesh.cells]))

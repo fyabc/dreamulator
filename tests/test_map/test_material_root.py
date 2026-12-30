@@ -54,7 +54,6 @@ def config():
         seed=7,
         radius_km=1100,
         num_nodes=300,
-        lloyd_iterations=1,
         num_plates=9,
         plate_algorithm="material",
         tectonic_mode="quick",
@@ -565,7 +564,7 @@ def test_geological_grid_has_shared_vertices_and_reciprocal_edges():
         for other in cell.neighbors:
             assert cell.id in mesh.cells[other].neighbors
             assert len(set(mesh.regions[other]) & set(mesh.regions[cell.id])) == 2
-    changed = material_grid.material_grid(replace(settings, num_nodes=750, jitter_sigma=0.8), 12)
+    changed = material_grid.material_grid(replace(settings, num_nodes=750), 12)
     np.testing.assert_array_equal(mesh.cell_xyz, changed.cell_xyz)
 
 
@@ -682,7 +681,7 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
         pytest.fail("Root generation and simulation projection must be independent")
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+        assert not hasattr(terrain_pipeline, "generate_cvt_mesh")
         scoped.setattr("dreamulator.map.export.load_cvt_mesh", forbidden)
         standalone = terrain_pipeline.run_terrain_pipeline(
             settings, tmp_path, root_only=True, cache=cache
@@ -703,16 +702,16 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
     )
     cubes = read_cube_codes(tmp_path, original.meta).copy()
     if legacy_mesh_cache:
-        work_config = replace(settings, num_nodes=6 * 12**2, jitter_sigma=0, lloyd_iterations=0)
+        work_config = replace(settings, num_nodes=6 * 12**2)
         old_key = build_stage_fingerprint("mesh", work_config, geography_hash="material-eac-v1")
         TerrainCache(tmp_path).save("mesh", "incompatible row layout", old_key)
     with monkeypatch.context() as scoped:
         scoped.setattr(terrain_truth, "materialize_truth", forbidden)
         scoped.setattr(terrain_pipeline, "generate_plate_state", forbidden)
-        scoped.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+        assert not hasattr(terrain_pipeline, "generate_cvt_mesh")
         scoped.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 8)
         replay = terrain_pipeline.run_terrain_pipeline(
-            replace(settings, num_nodes=400, jitter_sigma=0.15), tmp_path, cache=cache
+            replace(settings, num_nodes=400), tmp_path, cache=cache
         )
     count = 6 * 8**2
     assert isinstance(replay.mesh, CubeWorkGrid) and replay.mesh.num_cells == count
@@ -779,7 +778,7 @@ def test_uncached_root_ignores_simulation_phase_and_order(tmp_path, monkeypatch)
 def test_native_simulation_reuses_root_without_cvt_or_tiff(tmp_path, monkeypatch):
     import yaml
 
-    from dreamulator.map import material_projection, truth_sampling
+    from dreamulator.map import truth_sampling
     from dreamulator.map.export import find_mesh_file, load_surface_grid
     from dreamulator.map.terrain_cache import CacheConfig
 
@@ -790,11 +789,9 @@ def test_native_simulation_reuses_root_without_cvt_or_tiff(tmp_path, monkeypatch
     def forbidden(*args, **kwargs):
         pytest.fail("Unexpected CVT, TIFF, or regeneration of the native root")
 
-    monkeypatch.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+    assert not hasattr(terrain_pipeline, "generate_cvt_mesh")
     monkeypatch.setattr(terrain_truth, "read_truth", forbidden)
-    monkeypatch.setattr(material_projection, "read_truth", forbidden)
     monkeypatch.setattr(truth_sampling, "sample_truth_to_mesh", forbidden)
-    monkeypatch.setattr(material_projection, "sample_truth_to_mesh", forbidden)
     hashes = set()
     for size in (8, 12):
         result = terrain_pipeline.run_terrain_pipeline(
@@ -844,7 +841,7 @@ def test_browser_simulation_generates_on_the_requested_grid(tmp_path, monkeypatc
 
     monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
     monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 12)
-    monkeypatch.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+    assert not hasattr(terrain_pipeline, "generate_cvt_mesh")
     monkeypatch.setattr(terrain_truth, "materialize_truth", forbidden)
     settings = replace(config(), truth_enabled=False)
     result = terrain_pipeline.run_terrain_pipeline(settings, tmp_path, direct_simulation=True)

@@ -4,7 +4,7 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
 import { carbonBudget, carbonId, inParameterRange, parameterRegistry } from '../api/parameterRegistry'
 import type { ParameterLabState } from '../api/parameterLab'
-import { gridRules, materialCells, trialCellLimit, validCells } from './worldCreation'
+import { gridRules, simulationCells, cubeCells, trialCellLimit, validCells } from './worldCreation'
 import { validPlanetValues, type PlanetValues, type WorldParameters, type WorldParameterUpdate } from '../api/worldParameters'
 import { jsonBlob, readCreationSnapshot, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 import { heightmapCreationPath } from './heightmapWorld'
@@ -105,8 +105,8 @@ export async function readBrowserParameters(archive: Blob, defaults: ParameterDe
   const input = snapshot.files.has(planetsPath) ? await planetInput(snapshot, defaults.planet) : null
   const cube = native && !snapshot.files.has(heightmapCreationPath)
   const cells = cube && !validCells(value, true) && validCells(value)
-    ? materialCells(value <= gridRules.presets.draft ? 'draft' : 'standard') : value
-  return { ...defaults, ...(cube && { direct_material_grid: true, min_cells: materialCells('draft'), max_cells: trialCellLimit }),
+    ? cubeCells(value <= gridRules.legacyBudgets.draft ? 'draft' : 'standard') : simulationCells(value)
+  return { ...defaults, max_cells: trialCellLimit, ...(cube && { direct_material_grid: true, min_cells: cubeCells('draft'), max_cells: trialCellLimit }),
     num_cells: cells, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
     imported: snapshot.files.has(heightmapCreationPath),
     planet: input ? { ...input.values, source: planetsPath, read_only: null, revision, needs_rebuild: false } : null }
@@ -179,7 +179,9 @@ export async function writeBrowserParameters(archive: Blob, settings: WorldParam
     snapshot.files.set(planetsPath, new Blob([text], { type: 'application/yaml' }))
     return writeCreationSnapshot(snapshot.id, snapshot.files)
   }
-  const cells = settings.num_cells
+  const { native } = await gridInput(snapshot)
+  if (!validCells(settings.num_cells, native && !snapshot.files.has(heightmapCreationPath))) throw new Error('Invalid grid size')
+  const cells = simulationCells(settings.num_cells)
   if (!Number.isSafeInteger(cells) || cells < defaults.min_cells || cells > trialCellLimit) throw new Error('Invalid grid size')
   await updateTerrainGrid(snapshot.files, cells)
   if (snapshot.files.has(heightmapCreationPath)) {

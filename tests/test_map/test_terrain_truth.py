@@ -13,9 +13,7 @@ import tifffile
 import yaml
 from PIL import Image
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.layout import PlanetLayout
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 from dreamulator.map.terrain_truth import (
     TruthRaster,
@@ -29,6 +27,8 @@ from dreamulator.map.terrain_truth import (
     truth_pixel_sha256,
 )
 from dreamulator.map.truth_sampling import apply_truth_stats, sample_truth_to_mesh
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -349,11 +349,12 @@ def test_pipeline_writes_truth_and_resamples_the_mesh(tmp_path: Path) -> None:
     assert truth is not None
     np.testing.assert_array_equal(result.elevation_grid, exchange_metres(truth, 64, 32))
     # The exported mesh elevation now comes from the truth's cell means.
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     mesh_file = find_mesh_file(tmp_path / "maps" / "p")
     assert mesh_file is not None
-    saved = load_cvt_mesh_model(mesh_file)
+    saved = load_surface_grid(mesh_file)
+    assert saved.grid_id == meta["simulation_grid"]["id"]
     assert max(cell.elevation for cell in saved.cells) <= truth.metres().max() + 1.0
     apply_truth_stats(
         saved,

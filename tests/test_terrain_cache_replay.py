@@ -22,7 +22,7 @@ from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 if TYPE_CHECKING:
     from pathlib import Path
 
-TINY = dict(num_nodes=800, lloyd_iterations=1, tectonic_steps=2)
+TINY = dict(num_nodes=800, tectonic_steps=2)
 
 
 def _spec(with_overlay: bool) -> GeographySpec:

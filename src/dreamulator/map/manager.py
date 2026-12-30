@@ -271,10 +271,10 @@ class MapManager:
     # -------------------------------------------------------------------
 
     def get_voronoi(self, planet_id: str) -> VoronoiNetwork | None:
-        """Load the Voronoi network for a planet.
-
-        Supports both legacy voronoi.json and new CVT mesh format.
-        """
+        """Expose historical Voronoi data only for worlds without a native grid."""
+        meta = self.get_map_metadata(planet_id)
+        if meta is not None and meta.simulation_grid is not None:
+            return None
         map_dir = self._map_input_dir(planet_id)
         if map_dir is None:
             return None

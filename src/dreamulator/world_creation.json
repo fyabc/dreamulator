@@ -4,9 +4,8 @@
   "heightmapTag": "browser-heightmap",
   "grid": {
     "min": 100,
-    "max": 200000,
-    "materialFaces": { "draft": 96, "standard": 160, "fine": 192 },
-    "presets": { "draft": 50000, "standard": 200000 },
+    "faces": { "draft": 96, "standard": 160, "fine": 192 },
+    "legacyBudgets": { "draft": 50000, "standard": 200000 },
     "heightmapDefault": "standard"
   },
   "idPattern": "^[a-z0-9][a-z0-9_-]*$",

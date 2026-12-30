@@ -61,12 +61,12 @@ def _load_mesh_tree(world_dir: Path, branch: str | None) -> tuple[Any, ...]:
         catalog = yaml.safe_load(f)
     planet_id = catalog["target_body_id"]
 
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
 
     mesh_path = find_mesh_file(world_dir / "maps" / planet_id)
     if mesh_path is None:
         raise FileNotFoundError(f"no mesh file under {world_dir / 'maps' / planet_id}")
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     return mesh, build_export_tree(mesh)
 
 

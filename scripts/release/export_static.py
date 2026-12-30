@@ -411,7 +411,7 @@ def _export_browser_trial(
         load_cvt_mesh,
         load_surface_grid,
         read_cvt_mesh_cell_count,
-        save_cvt_mesh,
+        save_surface_grid,
     )
 
     manifest: dict[str, object] = {"version": 1}
@@ -443,7 +443,7 @@ def _export_browser_trial(
             # Keep published geometry and fields independent of the trial's solver mesh.
             with TemporaryDirectory() as temp:
                 packed = Path(temp) / MESH_FILENAME
-                save_cvt_mesh(packed, prepared)
+                save_surface_grid(packed, prepared)
                 shutil.copyfile(packed, output / mesh_name)
         elif not same_mesh:
             shutil.copyfile(source.mesh_path, output / mesh_name)
@@ -1087,7 +1087,7 @@ def _export_map_data(
         mesh_src = _inherit("mesh_combined")
         # Publish the same mesh archive the API serves. An older source
         # is read through the engine's decoder and written in the current format.
-        from dreamulator.map.export import save_cvt_mesh
+        from dreamulator.map.export import save_surface_grid
 
         displayed_cells = None
         for filename in (GEOMETRY_FILENAME, FIELDS_FILENAME):
@@ -1105,7 +1105,7 @@ def _export_map_data(
                     if payload.get("format") in (MESH_FORMAT, CUBE_FORMAT):
                         shutil.copy2(mesh_src, target)
                     else:
-                        save_cvt_mesh(target, payload)
+                        save_surface_grid(target, payload)
                 except Exception:
                     target.unlink(missing_ok=True)
                     print(f"\n  WARNING: {mesh_src} is not a loadable mesh (possible LFS pointer)")

@@ -10,9 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import MESH_FILENAME, save_cvt_mesh
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.refinement_grid import (
     CHANNEL_NAMES,
     DEFAULT_TILE_STRIDE_CELLS,
@@ -21,6 +19,8 @@ from dreamulator.map.refinement_grid import (
     load_global_conditioning,
     make_global_grid,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path

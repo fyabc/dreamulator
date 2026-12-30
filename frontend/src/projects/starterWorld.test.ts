@@ -34,7 +34,7 @@ describe('starter world snapshots', () => {
     const input = '# Original planets\nplanets:\n  - id: planet_terra\n    name: Terra\n    radius: 1.0\n'
     const archive = await exportStarterWorld(settings, { ...template, inputs: { ...template.inputs, [planets]: input } }, created)
     const before = await readBrowserParameters(archive, defaults, 'first')
-    expect(before).toMatchObject({ num_cells: 100_000, source: planets })
+    expect(before).toMatchObject({ num_cells: 101_400, source: planets })
     expect(before.planet).toMatchObject(defaults.planet)
     const edit = { planetId: 'planet_terra', changes: { 'eps.mixed_layer_depth_m': 18 }, revision: 'first' }
     const edited = await writeBrowserParameters(archive, edit, defaults)
@@ -51,7 +51,7 @@ describe('starter world snapshots', () => {
     expect(await readStarterSnapshot(rebuilt)).toEqual({ id: settings.id, title: settings.title })
     expect(await rebuilt.files.get(planets)?.text()).toContain('# Original planets')
     expect(await rebuilt.files.get('layers/astronomy/input/stellar.yaml')?.text()).toBe('name: Local Star\n')
-    expect(await readBrowserParameters(updated, defaults, 'third')).toMatchObject({ num_cells: 256, planet })
+    expect(await readBrowserParameters(updated, defaults, 'third')).toMatchObject({ num_cells: 216, planet })
   })
 
   it('overrides the active grid alias without reformatting the template', async () => {
@@ -60,7 +60,7 @@ describe('starter world snapshots', () => {
     const files = { ...template, inputs: { ...template.inputs, [path]: text } }
     const archive = await exportStarterWorld({ ...settings, num_cells: 50000 }, files, created)
     const snapshot = await readCreationSnapshot(archive)
-    expect(await snapshot.files.get(path)?.text()).toBe(text.replace('100000', '50000'))
+    expect(await snapshot.files.get(path)?.text()).toBe(text.replace('100000', '55296'))
     expect(files.inputs[path]).toBe(text)
   })
 
@@ -131,10 +131,10 @@ describe('browser Material simulation presets', () => {
     expect((await readBrowserParameters(edited, defaults, 'v2')).num_cells).toBe(221184)
     await expect(writeBrowserParameters(snapshot, { num_cells: 200000, revision: 'v1' }, defaults)).rejects.toThrow()
   })
-  it('keeps custom sizes and the original limit for Cortial', async () => {
+  it('keeps custom sizes and the common fine preset limit for Cortial', async () => {
     const input = { ...settings, plate_algorithm: 'cortial2019' as const }
     const archive = await exportStarterWorld({ ...input, num_cells: 32000 }, material, created)
-    expect(await readBrowserParameters(archive, defaults, 'v1')).toMatchObject({ num_cells: 32000, max_cells: 200000 })
-    await expect(writeBrowserParameters(archive, { num_cells: 221184, revision: 'v1' }, defaults)).rejects.toThrow()
+    expect(await readBrowserParameters(archive, defaults, 'v1')).toMatchObject({ num_cells: 32856, max_cells: 221184 })
+    await expect(writeBrowserParameters(archive, { num_cells: 221185, revision: 'v1' }, defaults)).rejects.toThrow()
   })
 })

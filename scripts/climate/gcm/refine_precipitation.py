@@ -37,7 +37,7 @@ from dreamulator.gcm.terrain_exposure import (  # noqa: E402
     terrain_exposure_index,
 )
 from dreamulator.gcm.to_mesh import bilinear_to_points  # noqa: E402
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model  # noqa: E402
+from dreamulator.map.export import find_mesh_file, load_surface_grid  # noqa: E402
 from dreamulator.map.td_canvas import unit_vectors  # noqa: E402
 
 
@@ -132,7 +132,7 @@ def main() -> None:
     mesh_path = find_mesh_file(args.world / "maps" / args.planet)
     if mesh_path is None:
         raise ValueError("the source world needs its existing geological mesh")
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     lat = np.array([c.lat for c in mesh.cells])
     lon = np.array([c.lon for c in mesh.cells])
     elevation = np.maximum([c.elevation for c in mesh.cells], 0.0)

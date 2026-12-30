@@ -888,11 +888,12 @@
       "cube": "{{cells}} simulation cells across six faces. Terrain stays at {{pixels}} × {{pixels}} pixels per face. More simulation cells add detail to climate, ecology and settlement patterns at a higher time and memory cost.",
       "invalid": "Check terrain settings before building. {{error}}",
       "browserCube": "{{cells}} simulation cells across six faces. The browser generates terrain on this grid, so resolution affects coastlines, climate and settlements. Restore a backup and rebuild locally for high-resolution terrain.",
-      "browser": "Browser builds support up to {{max}} cells and skip global 8K elevation. Restore a backup locally for high-resolution terrain.",
+      "browser": "The browser generates terrain on up to {{max}} simulation cells. Changing resolution can move coastlines. Restore a backup and rebuild locally for high-resolution terrain.",
       "imported": "The heightmap retains its pixel dimensions. Grid size affects terrain sampling and downstream simulations.",
       "truth": "Local builds generate a {{width}} × {{height}} global elevation raster and require more time and memory.",
       "exchange": "Local builds produce a {{width}} × {{height}} exchange raster and skip the separate high-resolution elevation raster."
     },
+    "cubeSize": "{{face}} × {{face}} per face, {{cells}} cells in total.",
     "cubePresets": {
       "draft": "Quick · {{face}}² per face",
       "standard": "Standard · {{face}}² per face",

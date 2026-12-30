@@ -104,7 +104,7 @@ def ensure_gshhg(cache: Path | None = None) -> tuple[Path, Path, Path]:
 
 def import_earth_watermask(output_dir: Path, *, cache: Path | None = None) -> None:
     """Classify each cell's ``water_class`` from GSHHG and write it back."""
-    from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model, save_cvt_mesh
+    from dreamulator.map.export import find_mesh_file, load_surface_grid, save_surface_grid
 
     mesh_path = find_mesh_file(output_dir)
     if mesh_path is None:
@@ -121,7 +121,7 @@ def import_earth_watermask(output_dir: Path, *, cache: Path | None = None) -> No
     land_polys = land_polys + ice_polys
     print(f"Parsed GSHHG: {len(land_polys)} land polygons (+ice front), {len(lake_polys)} lakes")
 
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     lons = np.array([c.lon for c in mesh.cells], dtype=np.float64)
     lats = np.array([c.lat for c in mesh.cells], dtype=np.float64)
 
@@ -144,7 +144,7 @@ def import_earth_watermask(output_dir: Path, *, cache: Path | None = None) -> No
     land_pct = 100 * n_land / len(mesh.cells)
     print(f"Assigned water_class: {n_land}/{len(mesh.cells)} land ({land_pct:.1f}%)")
 
-    save_cvt_mesh(mesh_path, mesh)
+    save_surface_grid(mesh_path, mesh)
     print(f"  Updated {mesh_path.name}: {mesh_path}")
 
 

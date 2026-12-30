@@ -26,7 +26,7 @@ from dreamulator.parameter_registry import (
     storage_values,
     validate_parameter_value,
 )
-from dreamulator.world_creation import MATERIAL_CELLS, MAX_BUILD_CELLS, MIN_BUILD_CELLS, GridCells
+from dreamulator.world_creation import GRID_PRESETS, MAX_BUILD_CELLS, MIN_BUILD_CELLS, GridCells
 
 if TYPE_CHECKING:
     from ruamel.yaml import YAML
@@ -255,7 +255,9 @@ def configure_creation_grid(
     if type(cells) is not int or not settings.min_cells <= cells <= settings.max_cells:
         raise ValueError("Template grid is outside the supported range")
     precision.validate_grid(cells)
-    if cells != engine.preview_mesh_cells(allow_truth=False)[0]:
+    if cells != settings.num_cells or (
+        request.num_cells is not None and cells != engine._load_terrain_config()[0].num_nodes
+    ):
         write_world_grid(resolver, settings, cells)
         if engine.preview_mesh_cells()[0] != cells:
             raise ValueError("Grid override did not reach the active terrain configuration")
@@ -320,8 +322,8 @@ def _read_world_grid(
     precision = None if reuses_mesh or reference else grid_precision(engine)
     native = precision is not None and precision.material_face_pixels is not None
     return WorldGrid(
-        min_cells=min(MATERIAL_CELLS.values()) if native else MIN_BUILD_CELLS,
-        max_cells=max(MATERIAL_CELLS.values()) if native else MAX_BUILD_CELLS,
+        min_cells=min(GRID_PRESETS.values()) if native else MIN_BUILD_CELLS,
+        max_cells=max(GRID_PRESETS.values()) if native else MAX_BUILD_CELLS,
         num_cells=cells if not reference else built,
         built_cells=built,
         reuses_mesh=reuses_mesh,
@@ -416,6 +418,9 @@ def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -
         raise ValueError("Invalid grid size")
     if settings.precision:
         settings.precision.validate_grid(cells)
+    from dreamulator.build_precision import simulation_face_size
+
+    cells = 6 * simulation_face_size(cells) ** 2
     if settings.source is None or settings.read_only is not None:
         raise ValueError("The grid is read-only")
     source, path, editor = _input_editor(resolver, settings.source)

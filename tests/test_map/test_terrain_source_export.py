@@ -9,11 +9,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.island_source import VolcanicCone, catalogue_geometry
 from dreamulator.map.orogen_contract import OrogenContract
 from dreamulator.map.orogen_profile import orogen_relief
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_cache import CacheConfig
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 from dreamulator.map.terrain_source_export import (
@@ -22,6 +20,8 @@ from dreamulator.map.terrain_source_export import (
     load_terrain_source_fields,
     save_terrain_source_fields,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -89,11 +89,11 @@ def test_sparse_trace_restores_plate_and_contact_history_without_changing_terrai
             (rows["before_root_m"], "orogen_before_root_m"),
             (trace.tables["profile_after_root_m"], "active_orogen_m"),
         ):
-            envelope = np.zeros(config.num_nodes)
+            envelope = np.zeros(result.mesh.num_cells)
             np.maximum.at(envelope, rows["cell_id"], values)
             np.testing.assert_array_equal(envelope, trace[name])
         parents, neighbours = trace.tables["smoothing_pairs"].T
-        retained = np.full(config.num_nodes, np.nan)
+        retained = np.full(result.mesh.num_cells, np.nan)
         retained[trace.tables["contact_cell_id"]] = trace.tables["retained_km"]
         means = [
             retained[neighbours[parents == cell]].mean() for cell in trace.tables["contact_cell_id"]
@@ -135,7 +135,7 @@ def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope
     )
     assert all(not a.flags.writeable for a in fields.values())
     restored, meta = load_terrain_source_fields(tmp_path / "geology" / "terrain_sources.npz")
-    assert meta["cell_count"] == cfg.num_nodes
+    assert meta["cell_count"] == captured.mesh.num_cells
     assert meta["source"]["polarity_stage"] == "terrain-crust"
     assert meta["fields"]["cell_area_km2"]["units"] == "km²"
     np.testing.assert_array_equal(
@@ -162,13 +162,14 @@ def test_capture_replays_cached_inputs_and_preserves_surface_and_source_envelope
         fields["shelf_coast_type_active_mask"][reachable], 0.45 * mean_m, mean_m
     )
     np.testing.assert_allclose(fields["shelf_coast_type_width_m"][reachable], expected_type_m)
-    assert np.all(
-        fields["shelf_coast_width_m"][reachable] >= fields["shelf_coast_drowned_width_m"][reachable]
-    )
-    assert np.all(
-        fields["shelf_coast_width_m"][reachable]
-        <= np.maximum(fields["shelf_coast_drowned_width_m"][reachable], 3.0 * expected_type_m)
-    )
+    # Cube receivers inherit the island-limited apron, with a bounded extension
+    # for connected drowned crust. The geometric reach is a separate diagnostic.
+    source = fields["shelf_coast_cell_id"][reachable].astype(int)
+    width = fields["shelf_coast_width_m"]
+    assert np.all(width[source] > 0)
+    assert np.all(width[reachable] >= 0)
+    assert np.all(width[reachable] <= width[source] + 1000 * cfg.tectonic_margin_width_km + 1e-6)
+    assert np.all(fields["shelf_coast_drowned_width_m"][reachable] >= 0)
     assert meta["fields"]["shelf_noise_fraction"]["units"] == "dimensionless"
     assert meta["fields"]["shelf_coast_cell_id"]["units"] == "source cell index; -1 is unavailable"
     np.testing.assert_array_equal(fields["after_shelf_m"], fields["before_coastal_plain_m"])

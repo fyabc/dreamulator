@@ -112,7 +112,7 @@ Burbank 1995）。交替极性的半地堑就是断块，单侧 footwall 抬升�
 所有「宽度、距离、带宽」参数与计算必须以真实长度（km，球面测地距离）为单位，不用格数或
 hop 次数；切换 `num_nodes` 后物理形态应近似不变，只改变采样分辨率。参考实现是
 `distance.geodesic_bfs`，构造演化中为性能保留平均间距的 hop 步长。见
-[地质管线 §3.5](../../pipelines/geology/geological-pipeline.md#35-分辨率与性能)。
+[地质管线的六面网格说明](../../pipelines/geology/geological-pipeline.md#3-六面网格生成)。
 
 按物理长度标定不等于不依赖格网。无网格构建与换网格验收见[地形与模拟网格解耦](terrain-grid-independence.md)。
 更长时间的构造演化见[地质时间轴](geological-timeline.md)与[演化模式](evolution-mode.md)。

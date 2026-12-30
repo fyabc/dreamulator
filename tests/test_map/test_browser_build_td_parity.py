@@ -10,12 +10,12 @@ import msgpack
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.export import MESH_FILENAME, _climate_grid_identity, save_surface_grid
 from dreamulator.map.material_grid import material_grid
 from dreamulator.map.node_runtime import node_ts_runtime
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.td_world_source import terrain_packet
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 pytestmark = pytest.mark.skipif(node_ts_runtime() is None, reason="Node >= 22.18 required")
 

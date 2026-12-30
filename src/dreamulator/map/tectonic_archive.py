@@ -31,9 +31,9 @@ def save_tectonics(
     fold_fields: dict[str, np.ndarray] | None = None,
     truth_sha256: str | None = None,
     *,
-    cell_grid: str = "simulation-cvt",
+    cell_grid: str,
 ) -> str:
-    """Preserve the native plate and material surfaces independently of CVT resolution."""
+    """Preserve the native plate and material surfaces independently of simulation resolution."""
     atlas = state.atlas
     sources = atlas.sources
     fields = {

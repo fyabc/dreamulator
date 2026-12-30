@@ -28,7 +28,7 @@ import numpy as np
 from matplotlib.patches import Patch
 
 from dreamulator.map.chokepoints import detect_chokepoints
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 
 
 def _load_terrain(path: Path) -> np.ndarray | None:
@@ -45,7 +45,7 @@ def _plot(
     *,
     sea_level_m: float,
 ) -> None:
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     terrain = _load_terrain(terrain_png) if terrain_png else None
     fig, ax = plt.subplots(figsize=(18, 9))
     if terrain is not None:
@@ -116,7 +116,7 @@ def main() -> None:
     mesh_path = find_mesh_file(args.map)
     if mesh_path is None:
         raise SystemExit(f"no CVT mesh under {args.map}")
-    mesh = load_cvt_mesh_model(mesh_path)
+    mesh = load_surface_grid(mesh_path)
     chokepoints = detect_chokepoints(
         mesh,
         sea_level_m=args.sea_level_m,
@@ -146,9 +146,7 @@ def main() -> None:
             for p in chokepoints
         ],
     }
-    (args.out_dir / "chokepoints.json").write_text(
-        json.dumps(payload, indent=2), encoding="utf-8"
-    )
+    (args.out_dir / "chokepoints.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     if args.plot:
         _plot(
             mesh_path,

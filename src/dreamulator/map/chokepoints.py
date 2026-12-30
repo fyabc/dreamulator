@@ -20,7 +20,7 @@ from scipy.spatial import cKDTree
 from .distance import geodesic_bfs
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 
 @dataclass
@@ -37,7 +37,7 @@ class Chokepoint:
     area_b_km2: float
 
 
-def _components(mesh: CVTMesh, mask: np.ndarray) -> list[list[int]]:
+def _components(mesh: SurfaceGrid, mask: np.ndarray) -> list[list[int]]:
     seen = np.zeros(mesh.num_cells, dtype=np.bool_)
     out: list[list[int]] = []
     for start in np.flatnonzero(mask):
@@ -75,7 +75,7 @@ def _lonlat(v: np.ndarray) -> tuple[float, float]:
 
 
 def detect_chokepoints(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sea_level_m: float = 0.0,
     *,
     max_width_km: float = 300.0,

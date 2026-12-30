@@ -841,6 +841,11 @@ def load_orogen_contract(path: Path, *, mesh: SurfaceGrid | None = None) -> Orog
             k = int(cid)
             if not 0 <= k < len(mesh.cells) or mesh.cells[k].plate_id not in value[1:]:
                 raise ValueError("polarity contact does not match the source plate assignment")
+    # Validate all cell assignments before using their neighbors. A single corrupt
+    # assignment must yield the same diagnostic regardless of interface order.
+    if mesh is not None:
+        for cid, value in polarity.get("contacts", {}).items():
+            k = int(cid)
             other = value[2] if mesh.cells[k].plate_id == value[1] else value[1]
             if not any(mesh.cells[j].plate_id == other for j in mesh.cells[k].neighbors):
                 raise ValueError("polarity contact does not match the plate-pair interface")

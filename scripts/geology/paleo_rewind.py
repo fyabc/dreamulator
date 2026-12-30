@@ -57,7 +57,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from dreamulator.map.export import find_mesh_file, load_cvt_mesh_model
+from dreamulator.map.export import find_mesh_file, load_surface_grid
 from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.paleo_history import (
     HistoryConfig,
@@ -95,7 +95,7 @@ class World:
         path = find_mesh_file(map_dir)
         if path is None:
             raise SystemExit(f"no mesh file in {map_dir}")
-        cells = load_cvt_mesh_model(path).cells
+        cells = load_surface_grid(path).cells
         catalog = PlanetLayout.for_planet(map_dir).read_path("plates_json")
         plates = read_plate_records(catalog) if catalog else []
         if not plates:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import math
 from typing import TYPE_CHECKING
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
     import numpy as np
 
     from .importer import MetricImport
-    from .models import CVTMesh, ElevationImportProvenance, MapMetadata
+    from .models import ElevationImportProvenance, MapMetadata, SurfaceGrid
 
 SOURCE_MANIFEST = "elevation_imports.yaml"
 _SOURCES = TypeAdapter(dict[str, ElevationImportSource])
@@ -140,39 +139,40 @@ def read_elevation_source(
     )
 
 
-def sample_elevation_import(mesh: CVTMesh, imported: MetricImport) -> None:
+def raster_indices(
+    lon: np.ndarray, lat: np.ndarray, width: int, height: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Find the containing top-down image pixel without interpolating over water."""
+    import numpy as np
+
+    from .cube_grid import snap_pixel_edges
+
+    x = snap_pixel_edges((lon + 180) / 360 * width, width)
+    y = snap_pixel_edges((90 - lat) / 180 * height, height)
+    return np.clip(x.astype(int), 0, width - 1), np.clip(y.astype(int), 0, height - 1)
+
+
+def sample_elevation_import(mesh: SurfaceGrid, imported: MetricImport) -> None:
     """Use the containing raster pixel for both height and class, without mixing across coasts.
 
     This matches the map viewer's equirectangular pixel convention. The input declares every
     non-land pixel as water; separate inland-water masks and geology are not inferred here.
     """
-    from .elevation_codec import lon_lat_to_pixel
-    from .export import _truncate_float_precision
+    import numpy as np
+
+    from .grid_columns import set_cell_column
 
     height, width = imported.metres.shape
-    # Use the coordinates of the initial grid handed to the climate layer.
-    # A few metres can cross a raster pixel boundary even on a coarse mesh.
-    coordinates = json.loads(
-        _truncate_float_precision(json.dumps([[c.lon, c.lat] for c in mesh.cells]).encode())
-    )
-    for cell, (lon, lat) in zip(mesh.cells, coordinates, strict=True):
-        x, y = lon_lat_to_pixel(lon, lat, width, height)
-        cell.elevation = float(imported.metres[y, x])
-        cell.water_class = "land" if imported.land[y, x] else "ocean"
-    # The unassigned tectonic fields remain at mesh defaults. Only the climate water mask
-    # is authoritative; the heightmap does not supply a tectonic history.
+    x, y = raster_indices(mesh.cell_lon, mesh.cell_lat, width, height)
+    set_cell_column(mesh.cells, "elevation", imported.metres[y, x])
+    set_cell_column(mesh.cells, "water_class", np.where(imported.land[y, x], "land", "ocean"))
     _sample_mean_land_elevation(mesh, imported.metres, imported.land)
-    # Store the same coordinates as the point samples. The archive retains
-    # their precision, including when this function is used outside a build.
-    for cell, (lon, lat) in zip(mesh.cells, coordinates, strict=True):
-        cell.lon, cell.lat = lon, lat
-    mesh._lon = mesh._lat = None
 
 
 def _sample_mean_land_elevation(
-    mesh: CVTMesh, metres: np.ndarray, pixels_land: np.ndarray, *, gridline: bool = False
+    mesh: SurfaceGrid, metres: np.ndarray, pixels_land: np.ndarray, *, gridline: bool = False
 ) -> None:
-    """Assign dry pixels to Voronoi cells and integrate by spherical area in strips."""
+    """Assign dry pixels to simulation cells and integrate by spherical area in strips."""
     import numpy as np
     from scipy.spatial import cKDTree
 
@@ -189,17 +189,23 @@ def _sample_mean_land_elevation(
         lat = (edges[1:] + edges[:-1]) / 2
         lon = -180 + (np.arange(width) + 0.5) * (360 / width)
     area_per_row = -np.diff(np.sin(np.radians(edges)))
-    # Use centres rather than the lower-precision Cartesian coordinates in legacy mesh files.
-    centres = lonlat_to_xyz(
-        np.array([cell.lon for cell in mesh.cells]), np.array([cell.lat for cell in mesh.cells])
-    )
-    tree = cKDTree(np.column_stack(centres))
+    from .cube_grid import cell_index, from_engine_xyz
+    from .models import CubeSurfaceGrid
+
+    tree = None
+    if not isinstance(mesh, CubeSurfaceGrid):
+        tree = cKDTree(np.column_stack(lonlat_to_xyz(mesh.cell_lon, mesh.cell_lat)))
     area = np.zeros(mesh.num_cells)
     height_moment = np.zeros(mesh.num_cells)
     for first in range(0, height, 64):
         y, x = np.nonzero(pixels_land[first : first + 64])
         xy = lonlat_to_xyz(lon[x], lat[first + y])
-        cells = tree.query(np.column_stack(xy))[1]
+        xyz = np.column_stack(xy)
+        if isinstance(mesh, CubeSurfaceGrid):
+            cells = cell_index(from_engine_xyz(xyz), mesh.face_size)
+        else:
+            assert tree is not None
+            cells = tree.query(xyz)[1]
         weight = area_per_row[first + y]
         area += np.bincount(cells, weights=weight, minlength=mesh.num_cells)
         height_moment += np.bincount(
@@ -241,7 +247,7 @@ def legacy_elevation_image(mesh_path: Path) -> tuple[Path, MapMetadata, bool] | 
 
 
 def sample_legacy_land_elevation(
-    mesh: CVTMesh, source: tuple[Path, MapMetadata, bool] | None
+    mesh: SurfaceGrid, source: tuple[Path, MapMetadata, bool] | None
 ) -> None:
     """Populate an older point-sampled mesh for temperature projection."""
     if mesh.land_mean_elevation_m is not None or source is None:

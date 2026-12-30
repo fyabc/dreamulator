@@ -12,7 +12,7 @@ from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
 @pytest.fixture(scope="module")
 def mesh():
-    cfg = TerrainPipelineConfig(num_nodes=2000, lloyd_iterations=1, seed=3)
+    cfg = TerrainPipelineConfig(num_nodes=2000, seed=3)
     return run_terrain_pipeline(cfg, stages=["mesh"], cache=None).mesh
 
 

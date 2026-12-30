@@ -3724,7 +3724,9 @@ def _shelf_profile(
         (cell_column(mesh.cells, "convergence_rate_cm_yr") > 0.0)
         | (cell_column(mesh.cells, "tangential_fraction") > 0.5)
     )
-    coast = np.unique(source[seeds])
+    # A shared edge can be nearest to a distant offshore cell but not to
+    # its adjacent sea cell. Include every land source chosen by a receiver.
+    coast = np.unique(source[source >= 0])
     # `shelf_width_km` is a target MEAN, not a uniform floor.  Draw each coast
     # from a log-normal around it, with active margins narrower as on Earth;
     # the COB/drowned margin still wins where it is farther out.
@@ -3848,7 +3850,7 @@ def _shelf_profile(
                     100.0 * placed / supplied,
                 )
 
-    coastal_widths = receiver_width[np.unique(source[seeds])]
+    coastal_widths = receiver_width[coast]
     positive_widths = coastal_widths[coastal_widths > 0]
     logger.info(
         "  Continental shelf: %d shelf + %d slope cells; %d of %d coast cells with a shelf "

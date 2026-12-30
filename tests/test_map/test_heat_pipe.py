@@ -91,9 +91,7 @@ def test_catalogue_heat_pipe_volcanoes() -> None:
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
     from dreamulator.map.terrain_pipeline import run_terrain_pipeline
 
-    cfg = TerrainPipelineConfig(
-        num_nodes=6000, lloyd_iterations=1, num_plates=8, seed=7, tectonic_duration_my=20.0
-    )
+    cfg = TerrainPipelineConfig(num_nodes=6000, num_plates=8, seed=7, tectonic_duration_my=20.0)
     res = run_terrain_pipeline(
         cfg, stages=["mesh", "plates", "tectonics", "boundaries", "terrain"], cache=None
     )

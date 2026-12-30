@@ -38,7 +38,7 @@ from PIL import Image
 from dreamulator.map.export import (
     build_export_tree,
     export_cell_index_grid,
-    load_cvt_mesh_model,
+    load_surface_grid,
 )
 from dreamulator.media.atmosphere_render import AtmosphereModel, EclipseShadow
 from dreamulator.media.globe_spin import SpinRenderer
@@ -85,7 +85,7 @@ def _load_ocean_mask(
     if not path.exists():
         print(f"  ocean mask skipped: mesh not found at {path}", file=sys.stderr)
         return None
-    mesh = load_cvt_mesh_model(path)
+    mesh = load_surface_grid(path)
     indices = export_cell_index_grid(mesh, width, height, tree=build_export_tree(mesh))
     ocean = np.array([c.elevation < sea_level_m for c in mesh.cells], dtype=bool)
     return ocean[indices].astype(np.float64)

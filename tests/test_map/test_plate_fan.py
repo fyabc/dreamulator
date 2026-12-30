@@ -7,14 +7,12 @@ import pytest
 from scipy.spatial import SphericalVoronoi
 from scipy.spatial.transform import Rotation
 
-from dreamulator.map.cvt_mesh import fibonacci_sphere, generate_cvt_mesh
 from dreamulator.map.geography import (
     GeographyFeature,
     GeographySpec,
     compute_geography_land_mask,
     plate_geography_at_xyz,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_fan import (
     _fan,
     authored_directions,
@@ -24,6 +22,8 @@ from dreamulator.map.plate_fan import (
 )
 from dreamulator.map.plate_footprint import plate_contacts
 from dreamulator.map.plate_generator import plate_area_targets
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import fibonacci_sphere, generate_cvt_mesh
 
 
 def test_regular_tetrahedron_has_equal_areas_and_one_contact_per_pair():

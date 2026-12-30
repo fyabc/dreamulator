@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from .models import CVTMesh
+    from .models import SurfaceGrid
 
 #: Coarse conditioning cell (km) of the 90 m model — fixed upstream (= terrain_refine's).
 TD_COARSE_KM = 23.0
@@ -228,7 +228,9 @@ class LandModel:
     elevation_m: np.ndarray | None = None
 
 
-def land_components(mesh: CVTMesh, radius_km: float, cuts: tuple[LandCut, ...] = ()) -> LandModel:
+def land_components(
+    mesh: SurfaceGrid, radius_km: float, cuts: tuple[LandCut, ...] = ()
+) -> LandModel:
     """Label the mesh's connected land components (water_class != "ocean")."""
     cells = mesh.cells
     n = len(cells)

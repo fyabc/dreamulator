@@ -23,7 +23,6 @@ def test_synthesis_preserves_the_computed_incoming_plate_at_shelf_stage(
         gravity_m_s2=gravity,
         num_plates=8,
         seed=7,
-        lloyd_iterations=1,
         tectonic_duration_my=20.0,
     )
     result = run_terrain_pipeline(cfg, stages=["mesh", "plates", "tectonics", "boundaries"])

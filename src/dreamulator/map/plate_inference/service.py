@@ -15,10 +15,7 @@ from ..pipeline_types import xyz_to_lonlat
 from .features import extract_cell_features
 from .mesh import (
     DEFAULT_CELLS,
-    DEFAULT_JITTER,
-    DEFAULT_LLOYD,
     DEFAULT_RADIUS_KM,
-    DEFAULT_SEED,
     build_raster_grid,
     load_or_generate_base_mesh,
 )
@@ -131,9 +128,6 @@ def infer_plates_from_heightmap(
     mapping: ElevationMapping,
     ocean_mode: str = "auto",
     cells: int = DEFAULT_CELLS,
-    seed: int = DEFAULT_SEED,
-    jitter_sigma: float = DEFAULT_JITTER,
-    lloyd_iterations: int = DEFAULT_LLOYD,
     radius_km: float = DEFAULT_RADIUS_KM,
     mesh: PlateMesh | None = None,
     mesh_path: Path | None = None,
@@ -168,9 +162,6 @@ def infer_plates_from_heightmap(
     if mesh is None:
         mesh = load_or_generate_base_mesh(
             cells,
-            seed=seed,
-            jitter_sigma=jitter_sigma,
-            lloyd_iterations=lloyd_iterations,
             radius_km=radius_km,
             force=force_mesh,
             mesh_path=mesh_path,

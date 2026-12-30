@@ -5,13 +5,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.dynamic_topography import (
     AMPLITUDE_AIR_M,
     AMPLITUDE_WATER_M,
     dynamic_topography,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 
 def test_degree_two_about_the_axis() -> None:

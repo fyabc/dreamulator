@@ -630,8 +630,8 @@ def event_grid(n: int, radius_km: float) -> PlateKinematics:
     the graph on this grid instead of the world's mesh keeps event handling the
     same whatever the world's cell count (geological-timeline.md §12).
     """
-    from dreamulator.map.cvt_mesh import fibonacci_sphere
     from dreamulator.map.paleo_kinematics import PlateKinematics, adjacency_csr
+    from dreamulator.map.sphere_points import fibonacci_sphere
 
     xyz = fibonacci_sphere(n)
     tri, _ = delaunay(xyz)

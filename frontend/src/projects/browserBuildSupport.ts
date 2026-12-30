@@ -1,8 +1,8 @@
-import { gridRules } from './worldCreation'
+import { cubeCells } from './worldCreation'
 
 // Browser builds run on the viewing device. A local API build runs on its server.
 export function initialGrid(defaultCells: number | undefined, mobile: boolean) {
-  return mobile && defaultCells !== undefined ? Math.min(defaultCells, gridRules.presets.draft) : defaultCells
+  return mobile && defaultCells !== undefined ? Math.min(defaultCells, cubeCells('draft')) : defaultCells
 }
 
 export function missingWorldFeatures(build: boolean) {

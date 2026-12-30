@@ -40,13 +40,11 @@ _manager = WorldManager()
 
 
 class GenerateRequest(BaseModel):
-    """Request body for procedural terrain generation (CVT pipeline)."""
+    """Request body for procedural terrain generation (cube pipeline)."""
 
     seed: int | None = Field(default=None, description="RNG seed (world seed if omitted)")
-    num_nodes: int = Field(default=100_000, ge=100, le=1_000_000)
+    num_nodes: int = Field(default=153_600, ge=100, le=1_000_000)
     num_plates: int = Field(default=20, ge=1, le=100)
-    jitter_sigma: float = Field(default=0.3, ge=0, le=2.0)
-    lloyd_iterations: int = Field(default=8, ge=0, le=30)
     export_width: int = Field(default=4096, ge=256, le=8192)
     export_height: int = Field(default=2048, ge=128, le=4096)
 
@@ -410,7 +408,7 @@ def get_cvt_mesh(
     branch: str | None = None,
     fmt: str = "json",
 ) -> Any:
-    """Get the CVT mesh data (cells, adjacency, vertices, regions).
+    """Get the simulation grid data (cells, adjacency, vertices, regions).
 
     Query params:
         fmt: ``"json"`` (default) or ``"msgpack"`` — response encoding.
@@ -433,7 +431,7 @@ def get_cvt_mesh(
     if mesh_file is None:
         raise HTTPException(
             status_code=404,
-            detail=f"No CVT mesh data for '{planet_id}'. Run terrain generation first.",
+            detail=f"No simulation grid data for '{planet_id}'. Run terrain generation first.",
         )
 
     # Revalidation check runs before the file is read, so revisits skip the
@@ -637,7 +635,7 @@ async def import_elevation(
 
     The response reports the land fraction, the height of one grey level, whether the sea floor
     is an assumption and any warnings about the image. The original image and contract are
-    retained in geological input; the next build samples them onto a CVT mesh for climate.
+    retained in geological input; the next build samples them onto the simulation grid for climate.
     """
     mgr = _get_map_manager(world_name, branch)
     _, mapping, _ = _import_target_and_mapping(
@@ -855,9 +853,9 @@ def generate_map(
     req: GenerateRequest | None = None,
     branch: str | None = None,
 ) -> dict[str, Any]:
-    """Procedurally generate terrain using the CVT pipeline.
+    """Procedurally generate terrain using the cube pipeline.
 
-    Runs: CVT mesh -> plates -> boundaries -> terrain synthesis -> export.
+    The cube grid supplies plate construction and terrain synthesis.
     The climate stage is skipped (handled by other endpoints).
     """
     import logging
@@ -883,8 +881,6 @@ def generate_map(
         seed=effective_seed,
         num_nodes=params.num_nodes,
         num_plates=params.num_plates,
-        jitter_sigma=params.jitter_sigma,
-        lloyd_iterations=params.lloyd_iterations,
         export_width=params.export_width,
         export_height=params.export_height,
     )
@@ -912,7 +908,7 @@ def generate_map(
         "ok": True,
         "planet_id": planet_id,
         "seed": effective_seed,
-        "num_nodes": cfg.num_nodes,
+        "num_nodes": result.mesh.num_cells if result.mesh else 0,
         "num_plates": cfg.num_plates,
         "num_cells": result.mesh.num_cells if result.mesh else 0,
         "num_boundary_cells": len(result.boundary_cell_ids),

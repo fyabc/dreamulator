@@ -39,12 +39,10 @@ def plates_command(
     gamma: float = typer.Option(1.0, "--gamma", help="threshold gamma exponent"),
     seafloor_m: float = typer.Option(-3800.0, "--seafloor-m", help="threshold assumed sea floor"),
     ocean_mode: str = typer.Option("auto", "--ocean-mode", help="auto | full | backfill"),
-    cells: int = typer.Option(200_000, "--cells", help="Base CVT mesh cell count"),
+    cells: int = typer.Option(153_600, "--cells", min=24, help="Cube simulation cell budget"),
     mesh: Path | None = typer.Option(
         None, "--mesh", help="Reuse a plate-mesh npz or cvt_mesh.msgpack.gz"
     ),
-    seed: int = typer.Option(42, "--seed", help="Mesh seed"),
-    lloyd_iterations: int = typer.Option(8, "--lloyd-iterations", help="Mesh Lloyd iterations"),
     radius_km: float = typer.Option(6371.0, "--radius-km", help="Planet radius for the mesh"),
     init_regions: int = typer.Option(2500, "--init-regions", help="Initial watershed regions"),
     boundary_threshold: float = typer.Option(
@@ -176,8 +174,6 @@ def plates_command(
             ocean_mode=ocean_mode,
             cells=cells,
             mesh_path=mesh,
-            seed=seed,
-            lloyd_iterations=lloyd_iterations,
             radius_km=radius_km,
             params=params,
             progress=lambda message: console.print(f"[dim]{message}…[/dim]"),

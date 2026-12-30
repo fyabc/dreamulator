@@ -122,13 +122,13 @@ def test_import_build_and_deleted_products_reconstruct_from_input(imported_world
     meta_url = "/api/worlds/import-test/maps/planet_gaia/meta"
     assert client.get(meta_url).json()["voronoi_num_cells"] == 0
     result = _geo_build(world)
-    assert client.get(meta_url).json()["voronoi_num_cells"] == 256
+    assert client.get(meta_url).json()["voronoi_num_cells"] == 216
     assert result.metadata["elevation_source"] == "imported"
     assert result.metadata["radius_km"] == pytest.approx(6371 * 0.5)
     mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
     assert mesh_path is not None
     mesh = load_cvt_mesh(mesh_path)
-    assert mesh["num_cells"] == 256
+    assert mesh["num_cells"] == 216
     for cell, land_mean in zip(mesh["cells"], mesh["land_mean_elevation_m"], strict=True):
         land = cell["lon"] < 0
         assert cell["elevation"] == (4000 if land else -2500)
@@ -171,7 +171,7 @@ def test_large_import_keeps_pixels_independent_of_mesh_size(imported_world):
     mgr = MapManager(world)
     meta = mgr.get_map_metadata("planet_gaia")
     heightmap = mgr.get_elevation("planet_gaia")
-    assert meta is not None and meta.voronoi_num_cells == 256
+    assert meta is not None and meta.voronoi_num_cells == 216
     assert heightmap is not None and heightmap.shape == grey.shape
     metres = meta.elevation_min_m + heightmap[1024, 2048:2052] * (
         meta.elevation_max_m - meta.elevation_min_m
@@ -319,26 +319,29 @@ def test_import_rejects_reference_roots_and_branches_that_inherit_geology(import
 
 
 def test_import_samples_at_the_coordinates_written_to_the_mesh(tmp_path: Path) -> None:
-    """Decimal truncation near a source pixel edge must not move the sampled coast."""
+    """Native coordinates survive serialisation even at source pixel edges."""
     from dreamulator.map.elevation_input import sample_elevation_import
-    from dreamulator.map.export import save_cvt_mesh
+    from dreamulator.map.export import load_surface_grid, save_surface_grid
     from dreamulator.map.importer import import_heightmap_metres
-    from dreamulator.map.models import CVTMesh, ElevationMapping, VoronoiCell
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.models import ElevationMapping
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
-    longitude = -53.87696
+    mesh = material_grid(TerrainPipelineConfig(), 12)
     width = 4096
-    original_column = int((longitude + 180) / 360 * width)
-    saved_column = int((-53.8769 + 180) / 360 * width)
-    assert saved_column == original_column + 1
+    saved_column = width // 2
     grey = np.zeros((2, width), dtype=np.uint8)
     grey[:, saved_column:] = 255
     imported = import_heightmap_metres(
         _png8(grey), ElevationMapping(mode="range", min_m=-2000, max_m=1000)
     )
-    mesh = CVTMesh(seed=42, num_cells=1, cells=[VoronoiCell(id=0, lon=longitude, lat=0)])
     sample_elevation_import(mesh, imported)
     path = tmp_path / "cvt_mesh.msgpack.gz"
-    save_cvt_mesh(path, mesh)
-    saved = load_cvt_mesh(path)["cells"][0]
-    assert saved["lon"] == -53.8769
-    assert saved["elevation"] == 1000 and saved["water_class"] == "land"
+    save_surface_grid(path, mesh)
+    saved = load_surface_grid(path)
+    np.testing.assert_array_equal(saved.cell_lon, mesh.cell_lon)
+    np.testing.assert_array_equal(saved.cell_lat, mesh.cell_lat)
+    for c in saved.cells:
+        x = int((c.lon + 180) / 360 * width)
+        assert c.elevation == (1000 if x >= saved_column else -2000)
+        assert c.water_class == ("land" if x >= saved_column else "ocean")

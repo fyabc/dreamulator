@@ -46,9 +46,7 @@ def build_case(manager, client, name, data, mapping, size, *, climate=False):
     planets["planets"][0]["lithosphere"].pop("num_plates", None)
     (geo / "planets.yaml").write_text(yaml.safe_dump(planets), encoding="utf-8")
     (geo / "terrain_config.yaml").write_text(
-        yaml.safe_dump(
-            {"num_nodes": 2048, "lloyd_iterations": 1, "export_width": 512, "export_height": 256}
-        ),
+        yaml.safe_dump({"num_nodes": 2048, "export_width": 512, "export_height": 256}),
         encoding="utf-8",
     )
     target = world / "maps" / "planet_gaia"

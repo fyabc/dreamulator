@@ -17,7 +17,7 @@ from dreamulator.result_contract import REFERENCE_MONTH_DAYS
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.map.region_export import RegionWindow
 
 REFINEMENT_INPUT_VERSION = "region-refinement-inputs-v1"
@@ -252,7 +252,7 @@ def read_refinement_inputs(input_dir: Path, descriptor: dict[str, Any]) -> dict[
 
 def write_world_refinement_inputs(
     input_dir: Path,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     window: RegionWindow,
     t: np.ndarray,
     p: np.ndarray,

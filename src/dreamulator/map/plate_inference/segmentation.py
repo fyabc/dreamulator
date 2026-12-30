@@ -14,11 +14,6 @@ from .mesh import boundary_mask
 from .types import MergeHistory, PlateMesh, SegmentationParams, SegmentationResult
 
 
-def _edge_length(mesh: PlateMesh, i: int, j: int) -> float:
-    dot = float(np.dot(mesh.xyz[i], mesh.xyz[j]))
-    return mesh.radius_km * float(np.arccos(np.clip(dot, -1.0, 1.0)))
-
-
 def _neighbors(mesh: PlateMesh, i: int) -> np.ndarray:
     return mesh.neighbors[mesh.offsets[i] : mesh.offsets[i + 1]]
 
@@ -52,10 +47,39 @@ def _components_within(mesh: PlateMesh, ids: list[int]) -> list[list[int]]:
     return comps
 
 
+def _boundary_components(mesh: PlateMesh, labels: np.ndarray) -> np.ndarray:
+    """Follow actual edges, including across seams and staircase diagonals.
+
+    Boundary *cells* on a square grid may only touch at a corner, even when
+    their boundary segments form a single loop. Key each endpoint by plate
+    so that interfaces meeting at a triple junction stay distinct.
+    """
+    from ..material_grid import edge_vertices
+
+    assert mesh.regions is not None
+    cells, sides = np.nonzero(labels[:, None] != labels[mesh.neighbors.reshape(-1, 4)])
+    count = int(labels.max()) + 1
+    if not cells.size:
+        return np.zeros(count, dtype=np.int64)
+    first, second = edge_vertices(mesh.regions, cells, sides)
+    stride = mesh.num_cells + 2
+    keys = labels[cells].astype(np.int64) * stride + np.stack((first, second))
+    nodes, inverse = np.unique(keys, return_inverse=True)
+    edges = inverse.reshape(2, -1)
+    graph = csr_matrix(
+        (np.ones(len(cells), bool), (edges[0], edges[1])), shape=(len(nodes), len(nodes))
+    )
+    _, component = connected_components(graph, directed=False)
+    _, starts = np.unique(component, return_index=True)
+    return np.bincount(nodes[starts] // stride, minlength=count)
+
+
 def _component_counts(
     mesh: PlateMesh, labels: np.ndarray, boundary: np.ndarray | None = None
 ) -> np.ndarray:
     """Count connected components per plate on the full or boundary-only subgraph."""
+    if boundary is not None and mesh.regions is not None:
+        return _boundary_components(mesh, labels)
     keep = labels[mesh.sources] == labels[mesh.neighbors]
     if boundary is not None:
         keep &= boundary[mesh.sources] & boundary[mesh.neighbors]
@@ -182,7 +206,9 @@ def _basin_seeds(mesh: PlateMesh, field: np.ndarray, params: SegmentationParams)
     )
     cutoff = np.percentile(dist, 40)
     candidates = np.flatnonzero(local_max & (dist > cutoff))
-    candidates = candidates[np.argsort(dist[candidates])[::-1]]
+    # Symmetric cube faces give exact ties. Break them by cell ID on both
+    # native NumPy and WebAssembly, not by the platform sorting kernel.
+    candidates = candidates[np.argsort(-dist[candidates], kind="stable")]
 
     local = (field + np.add.reduceat(field[mesh.neighbors], mesh.offsets[:-1])) / (
         np.diff(mesh.offsets) + 1
@@ -210,7 +236,8 @@ def _basin_seeds(mesh: PlateMesh, field: np.ndarray, params: SegmentationParams)
         for s in seeds:
             min_dot = np.maximum(min_dot, mesh.xyz @ mesh.xyz[s])
         while len(seeds) < count:
-            nxt = int(np.argmin(min_dot))
+            # Dot products of symmetric sites differ by a few ulps with BLAS.
+            nxt = int(np.argmax(min_dot <= min_dot.min() + 8 * np.finfo(float).eps))
             seeds.append(nxt)
             min_dot = np.maximum(min_dot, mesh.xyz @ mesh.xyz[nxt])
     return seeds
@@ -257,14 +284,14 @@ def segment_plates(
     perim = np.zeros(seed_count, dtype=float)
     pairs: dict[tuple[int, int], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     for i in range(mesh.num_cells):
-        for nb in _neighbors(mesh, i):
+        for offset, nb in enumerate(_neighbors(mesh, i), start=int(mesh.offsets[i])):
             j = int(nb)
             if i >= j:
                 continue
             a, b = int(initial[i]), int(initial[j])
             if a == b:
                 continue
-            length = _edge_length(mesh, i, j)
+            length = mesh.distances_km[offset]
             perim[a] += length
             perim[b] += length
             strength = 0.5 * (field[i] + field[j])

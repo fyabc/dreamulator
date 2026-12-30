@@ -3,8 +3,8 @@ import { initialGrid, missingWorldFeatures } from './browserBuildSupport'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('sets a 50k mobile default without increasing smaller grids or changing desktop defaults', () => {
-  expect(initialGrid(200000, true)).toBe(50000)
+it('sets a Cube 96 mobile default without increasing smaller grids or changing desktop defaults', () => {
+  expect(initialGrid(200000, true)).toBe(55296)
   expect(initialGrid(30000, true)).toBe(30000)
   expect(initialGrid(undefined, true)).toBeUndefined()
   expect(initialGrid(200000, false)).toBe(200000)

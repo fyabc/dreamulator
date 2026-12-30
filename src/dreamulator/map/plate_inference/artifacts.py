@@ -148,6 +148,8 @@ def write_artifacts(
         },
         "mesh": {
             "cells": result.mesh.num_cells,
+            "grid_id": result.mesh.grid_id,
+            "face_size": result.mesh.face_size,
             "radius_km": result.mesh.radius_km,
             "source": result.mesh.source,
             "fingerprint": result.mesh.fingerprint,

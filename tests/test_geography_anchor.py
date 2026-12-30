@@ -10,7 +10,6 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from dreamulator.map.cvt_mesh import generate_cvt_mesh
 from dreamulator.map.geography import (
     GeographyFeature,
     GeographySpec,
@@ -19,7 +18,6 @@ from dreamulator.map.geography import (
     build_land_bias_field,
     load_geography_spec,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_synthesizer import (
     _apply_island_arcs,
     _apply_sea_level_calibration,
@@ -27,6 +25,8 @@ from dreamulator.map.terrain_synthesizer import (
     apply_boundary_effects,
     synthesize_terrain,
 )
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
+from tests.legacy_cvt import generate_cvt_mesh
 
 SAMPLE_GEOGRAPHY: dict[str, object] = {
     "version": 1,

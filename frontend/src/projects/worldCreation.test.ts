@@ -25,22 +25,22 @@ it('counts trimmed Unicode code points and preserves explicit zero', () => {
 it('keeps template defaults unless a single valid grid choice is provided', () => {
   const input = { id: 'test', seed: 0 }
   expect(resolveStarter(input).num_cells).toBeUndefined()
-  expect(resolveStarter({ ...input, quality: 'standard' }).num_cells).toBe(200000)
-  expect(resolveStarter({ ...input, quality: 'draft' }).num_cells).toBe(50000)
+  expect(resolveStarter({ ...input, quality: 'standard' }).num_cells).toBe(153600)
+  expect(resolveStarter({ ...input, quality: 'draft' }).num_cells).toBe(55296)
   expect(() => resolveStarter({ ...input, quality: 'draft', num_cells: 100 })).toThrow()
   for (const cells of [100, 12345, 200000]) expect(validCells(cells)).toBe(true)
-  for (const num_cells of [99, 200001, NaN, 400.2]) expect(() => resolveStarter({ ...input, num_cells })).toThrow()
+  for (const num_cells of [99, 221185, NaN, 400.2]) expect(() => resolveStarter({ ...input, num_cells })).toThrow()
 })
 
-it('keeps existing browser and heightmap limits separate from local Material presets', () => {
+it('shares cube presets across all creation paths', () => {
   const input = { id: 'test', seed: 42, plate_algorithm: 'material' as const }
   expect(resolveStarter({ ...input, quality: 'fine' }, true).num_cells).toBe(221184)
-  expect(() => resolveStarter({ ...input, quality: 'fine' })).toThrow('Invalid grid size')
+  expect(resolveStarter({ ...input, quality: 'fine' }).num_cells).toBe(221184)
   expect(resolveStarter({ ...input, quality: 'draft' }, true).num_cells).toBe(55296)
   expect(resolveStarter({ ...input, quality: 'standard' }, true).num_cells).toBe(153600)
   expect(resolveStarter({ ...input, num_cells: 221184 }, true).num_cells).toBe(221184)
   expect(() => resolveStarter({ ...input, num_cells: 200000 }, true)).toThrow()
-  expect(() => resolveStarter({ ...input, num_cells: 221184 })).toThrow()
+  expect(resolveStarter({ ...input, num_cells: 221184 }).num_cells).toBe(221184)
 })
 
 it('checks only the rasters the selected build produces', () => {

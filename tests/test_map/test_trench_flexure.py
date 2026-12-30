@@ -17,7 +17,7 @@ from dreamulator.map.trench_flexure import (
     trench_sources,
 )
 
-TINY = dict(num_nodes=1500, lloyd_iterations=1, num_plates=8, seed=7, tectonic_duration_my=20.0)
+TINY = dict(num_nodes=6 * 22**2, num_plates=8, seed=7, tectonic_duration_my=20.0)
 
 
 def test_flexural_parameter_earth_and_gravity_scaling() -> None:
@@ -121,9 +121,10 @@ def test_forearc_wedge(built) -> None:
 
     cfg, res, contract = built
     n = len(res.mesh.cells)
-    # tiny-world cells are ~580 km apart: a deep axis makes the wedge span several cells
+    # This grid samples an oceanic axis for each downgoing plate.
     axis_mean = np.full(n, -40000.0)
-    surface, width = forearc(res.mesh, contract, axis_mean, cfg.radius_km)
+    trace = {}
+    surface, width = forearc(res.mesh, contract, axis_mean, cfg.radius_km, trace=trace)
     andean = [s for s in contract.segments if s.kind == "andean"]
     if not andean:
         pytest.skip("tiny world has no ocean–continent margin")
@@ -134,12 +135,13 @@ def test_forearc_wedge(built) -> None:
     cap = np.isfinite(surface)
     assert cap.any()
     assert (surface[cap] >= -40000.0).all() and (surface[cap] < 6000.0 + 1e-6).all()
-    # the down-going plate's own axis cells are never bounded (the wedge sits on the other side)
+    # Nearby arcs can overlap. Every cap must come from an axis on a
+    # different plate, even when another zone is subducting at that site.
     cells = res.mesh.cells
-    for seg in andean:
-        for k in seg.cell_ids:
-            if cells[k].plate_id == seg.pro_plate and cells[k].crust_type == "oceanic":
-                assert not cap[k]
+    axes = trace["forearc_surface_axis_id"]
+    assert np.all((axes >= 0) == cap)
+    for k in np.flatnonzero(cap):
+        assert cells[axes[k]].plate_id != cells[k].plate_id
 
 
 def test_continuous_forearc_and_mountain_toe_share_one_axis() -> None:

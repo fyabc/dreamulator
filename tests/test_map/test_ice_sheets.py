@@ -16,12 +16,12 @@ from dreamulator.map.ice_sheets import (
     annual_mean_insolation,
     apply_polar_ice_sheets,
 )
-from dreamulator.map.pipeline_types import TerrainPipelineConfig
+from tests.legacy_cvt import LegacyGridConfig as TerrainPipelineConfig
 
 
 def _flat_world(n: int = 4000, land_frac: float = 0.5) -> object:  # noqa: ANN401
     """Tiny CVT mesh with a synthetic north-pole land cap for dome tests."""
-    from dreamulator.map.cvt_mesh import generate_cvt_mesh
+    from tests.legacy_cvt import generate_cvt_mesh
 
     cfg = TerrainPipelineConfig(num_nodes=n, lloyd_iterations=1, seed=7)
     mesh = generate_cvt_mesh(cfg)

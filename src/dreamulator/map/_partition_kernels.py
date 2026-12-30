@@ -46,7 +46,7 @@ def warped_voronoi(
             continue  # stale heap entry
         step_scale = inv_speed[i]
         for k in range(adj_offsets[u], adj_offsets[u + 1]):
-            v = adj_nbrs[k]
+            v = np.int64(adj_nbrs[k])
             if is_locked[v]:
                 continue
             nd = d + cell_cost[v] * step_scale

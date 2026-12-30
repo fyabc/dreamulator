@@ -285,9 +285,9 @@
       "title": "分支系统",
       "summary": "类似 Git branch。在某一 DAG 层分叉，共享上层数据，仅存储分叉层及之后的数据。同一行星的不同分支可以有不同的海陆分布、气候或文明演化。"
     },
-    "cvt": {
-      "title": "CVT 球面网格",
-      "summary": "Centroidal Voronoi Tessellation — 使用 Fibonacci 螺旋 + Lloyd 松弛生成的球面均匀网格。网格提供气候样本。全球河网按原生高程像元计算，不沿网格边界排水。"
+    "simulationGrid": {
+      "title": "六面模拟网格",
+      "summary": "地表分成六个面，每面由规则的格子组成。气候、生态和文明按格子计算。每面边长越大，格子越细。全球河流沿高程像素汇流，河道不受模拟格边界限制。"
     },
     "cortial": {
       "title": "板块与陆壳",

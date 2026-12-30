@@ -454,7 +454,7 @@ export interface ConceptHelpEntry {
 export const CONCEPT_HELP: ConceptHelpEntry[] = [
   { title: 'help:concept.dag.title', summary: 'help:concept.dag.summary' },
   { title: 'help:concept.branch.title', summary: 'help:concept.branch.summary' },
-  { title: 'help:concept.cvt.title', summary: 'help:concept.cvt.summary' },
+  { title: 'help:concept.simulationGrid.title', summary: 'help:concept.simulationGrid.summary' },
   { title: 'help:concept.cortial.title', summary: 'help:concept.cortial.summary' },
 ]
 

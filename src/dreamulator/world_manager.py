@@ -127,6 +127,8 @@ class WorldManager:
             defaults, co2_budget = starter_defaults(engine, land_override=land_override)
             for preset in spec.presets.values():
                 validate_starter_values(defaults, preset.values)
+            from dreamulator.build_precision import simulation_face_size
+
             templates.append(
                 TemplateInfo(
                     **spec.model_dump(),
@@ -135,7 +137,7 @@ class WorldManager:
                     material_section=material_section(
                         config, folder / "layers/geological/input/terrain_config.yaml"
                     ),
-                    num_nodes=config.num_nodes,
+                    num_nodes=6 * simulation_face_size(config.num_nodes) ** 2,
                     precision=terrain_precision(config),
                     parameter_defaults=defaults,
                     co2_budget=co2_budget,
@@ -211,7 +213,6 @@ class WorldManager:
     ) -> Iterator[Path]:
         """Prepare inputs privately, including an optional heightmap, then publish once."""
         from dreamulator.resolver import LayerResolver
-        from dreamulator.world_creation import GRID_PRESETS
         from dreamulator.world_parameters import configure_creation_grid, write_starter_values
 
         name = request.name
@@ -254,9 +255,7 @@ class WorldManager:
                 LayerResolver(staged),
                 config.seed.seed,
                 request,
-                GRID_PRESETS["standard"]
-                if request.plate_algorithm == "cortial2019" and info.precision.material_face_pixels
-                else info.num_nodes,
+                info.num_nodes,
             )
             publish_staged_world(staged, world_dir)
 

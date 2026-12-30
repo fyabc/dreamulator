@@ -47,7 +47,7 @@ from dreamulator.gcm.weather_pack import load_pack
 from dreamulator.map.export import (
     build_export_tree,
     export_cell_index_grid,
-    load_cvt_mesh_model,
+    load_surface_grid,
 )
 from dreamulator.media.atmosphere_render import AtmosphereModel, EclipseShadow
 from dreamulator.media.cloud_advection import advect_equirect, advection_substeps
@@ -312,7 +312,7 @@ def main() -> None:
     eclipse_meta = meta.get("eclipse")
     eclipse_shadow = EclipseShadow(**eclipse_meta) if isinstance(eclipse_meta, dict) else None
     globe = meta.get("globe") or {}
-    mesh = load_cvt_mesh_model(_mesh_path(meta))
+    mesh = load_surface_grid(_mesh_path(meta))
     tree = build_export_tree(mesh)
     sea_level = float(meta.get("sea_level_m", 0.0))
 
