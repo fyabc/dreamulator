@@ -435,8 +435,9 @@ def cube_store(planet: Path) -> TerrainPyramid:
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
 
 
+@pytest.mark.parametrize("legacy_mesh", [False, True])
 def test_global_water_without_windows(
-    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_mesh: bool
 ) -> None:
     import importlib
     import shutil
@@ -465,6 +466,17 @@ def test_global_water_without_windows(
         target = planet / featured.DIRECTORY / name
         target.parent.mkdir(exist_ok=True, parents=True)
         target.write_bytes(body)
+    if legacy_mesh:
+        manifest = planet / featured.DIRECTORY / "manifest.json"
+        data = json.loads(manifest.read_bytes())
+        data["inputs"].pop("climate_positions")
+        mesh = planet / "mesh/cvt_mesh.msgpack.gz"
+        data["inputs"]["mesh_combined"] = "0" * 64
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ValueError, match="Invalid featured window manifest"):
+            featured.read_bundle(planet, {})
+        data["inputs"]["mesh_combined"] = hashlib.sha256(mesh.read_bytes()).hexdigest()
+        manifest.write_text(json.dumps(data), encoding="utf-8")
     meta.clear()
     assert not export._export_region_assets(
         MapManager(restored), "test", remote, release=True, pins={}, meta=meta

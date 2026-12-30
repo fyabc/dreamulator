@@ -156,7 +156,8 @@ def read_bundle(directory: Path, pins: Pins) -> tuple[dict[str, bytes], dict[str
         data["schema"] != SCHEMA
         or data["windows"] != sorted(set(data["windows"]))
         or data["planet"] != directory.name
-        or data["inputs"] != _sources(directory)
+        or not isinstance(data.get("inputs"), dict)
+        or data["inputs"] != _sources(directory, data["inputs"])
         or not DIGEST.fullmatch(parent)
         or not pins.keys() <= set(data["windows"])
     ):
