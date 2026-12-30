@@ -34,11 +34,18 @@ class Receipts:
     side: np.ndarray
 
 
-def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -> Receipts:
+def _receipts(
+    sources: MountainSources, radius: float, shape: tuple[int, ...], *, workers: int = 1
+) -> Receipts:
     """Enumerate only the pixels in finite strips, including strips crossing the date line."""
-    pixels, owners, loads, directions = [], [], [], []
-    for row in np.flatnonzero(sources.peak_m > 0).tolist():
-        start, end = sources.toe_km[row], sources.extent_km[row]
+    rows = np.flatnonzero(sources.peak_m > 0).tolist()
+    if not rows:
+        return Receipts(np.empty(0, int), np.empty(0, int), np.empty(0), np.empty(0))
+    extent = sources.extent_km
+
+    def section(row: int) -> list[Receipts]:
+        strips: list[Receipts] = []
+        start, end = sources.toe_km[row], extent[row]
         width = sources.length_km[row] / 2 + 4 * _REFERENCE_CRUST_KM
         count = max(1, int(np.ceil((end - start) / (2 * width))))
         bounds = np.linspace(start, end, count + 1)
@@ -55,12 +62,25 @@ def _receipts(sources: MountainSources, radius: float, shape: tuple[int, ...]) -
             slots, height, across = section_load(
                 sources, row, _positions(candidates, shape), radius, strip=(left, right)
             )
-            pixels.append(candidates[slots])
-            owners.append(np.full(len(slots), row, dtype=np.int32))
-            loads.append(height)
-            directions.append(np.where(across < 0, -1, 1).astype(np.int8))
-    if not pixels:
-        return Receipts(np.empty(0, int), np.empty(0, int), np.empty(0), np.empty(0))
+            strips.append(
+                Receipts(
+                    candidates[slots],
+                    np.full(len(slots), row, dtype=np.int32),
+                    height,
+                    np.where(across < 0, -1, 1).astype(np.int8),
+                )
+            )
+        return strips
+
+    sections = relief_blocks(len(rows), workers, lambda batch: section(rows[batch.start]), size=1)
+    pixels, owners, loads, directions = [], [], [], []
+    for strips in sections:
+        for strip in strips:
+            pixels.append(strip.pixel)
+            owners.append(strip.section)
+            loads.append(strip.height_m)
+            directions.append(strip.side)
+    del sections
     columns = []
     for parts in (pixels, owners, loads, directions):
         columns.append(np.concatenate(parts))
@@ -207,8 +227,11 @@ def _folds(
     room: np.ndarray,
     workers: int,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Resolve one plate pair, with receipts still in stable source-section order."""
     config = surface.config
-    rows, inverse = np.unique(group, return_inverse=True)
+    boundaries = np.r_[0, np.flatnonzero(group[1:] != group[:-1]) + 1, len(group)]
+    rows = group[boundaries[:-1]]
+    counts = np.diff(boundaries)
     normal = sources.normal[rows]
     centres = sources.centre[rows]
     pole = _unit(sources.length_km[rows] @ centres)
@@ -233,7 +256,11 @@ def _folds(
     def weighted_sum(vectors: np.ndarray, weights: np.ndarray) -> np.ndarray:
         return np.column_stack(
             [
-                np.bincount(index, weights=vectors[inverse, axis] * weights, minlength=len(points))
+                np.bincount(
+                    index,
+                    weights=np.repeat(vectors[:, axis], counts) * weights,
+                    minlength=len(points),
+                )
                 for axis in range(2)
             ]
         )
@@ -263,13 +290,16 @@ def _folds(
     )
     contrast, gate = _zones(query, total, area)
     available = room * (1 - config.orogen_relief_localization * (1 - gate))
-    change = np.zeros_like(volume)
-    breaks = np.flatnonzero(np.diff(group)) + 1
-    for start, stop in zip(np.r_[0, breaks], np.r_[breaks, len(group)], strict=True):
-        slots = index[start:stop]
-        change[start:stop] = fold_exchange(
-            volume[start:stop], available[slots], fronts.factor[slots], contrast[slots]
+    change = np.empty_like(volume)
+
+    def exchange(batch: slice) -> None:
+        section = slice(boundaries[batch.start], boundaries[batch.stop])
+        slots = index[section]
+        change[section] = fold_exchange(
+            volume[section], available[slots], fronts.factor[slots], contrast[slots]
         )
+
+    relief_blocks(len(rows), workers, exchange, size=1)
     endpoints = vertices.reshape(-1, 2)[edges[fronts.selected]]
     lines = _front_endpoints(endpoints, pole, basis, config.radius_km)
     return config.orogen_relief_strength * change / area[index], lines
@@ -299,7 +329,7 @@ def apply_mountains(
             fold_plates=np.empty((0, 2), dtype=int),
             fold_collision=np.empty(0, dtype=bool),
         )
-    receipts = _receipts(sources, radius, codes.shape)
+    receipts = _receipts(sources, radius, codes.shape, workers=workers)
     if not len(receipts.pixel):
         return {"pixels": 0, "sections": len(sources.first), "fold_fronts": 0}
     pixel, index = _pixel_index(receipts.pixel, codes.size)
@@ -346,7 +376,8 @@ def apply_mountains(
                 continue
             code = labels[indices[0]]
             selected = eligible[indices]
-            slots, local = _pixel_index(index[selected], len(pixel))
+            addresses = index[selected]
+            slots, local = _pixel_index(addresses, len(pixel))
             change, lines = _folds(
                 surface,
                 sources,
@@ -364,8 +395,9 @@ def apply_mountains(
             if fold_fields is not None and len(lines):
                 segments.append(lines)
                 owners.append(np.full(len(lines), code, dtype=int))
-            residual += abs(float(change @ area[index[selected]])) / 1000
-            np.add.at(target, index[selected], change)
+            residual += abs(float(change @ area[addresses])) / 1000
+            np.add.at(target, addresses, change)
+        del eligible, labels, order
     if fold_fields is not None and segments:
         identity = pairs[np.concatenate(owners)]
         fold_fields.update(
@@ -376,9 +408,9 @@ def apply_mountains(
     linear = fields.c1.linear
     offset = fields.elevation_min_m
     step = (fields.elevation_max_m - offset) / 65535
-    changed = 0
-    for start in range(0, len(pixel), 65536):
-        batch = slice(start, start + 65536)
+    del index, rows, load, side, room, area
+
+    def correct(batch: slice) -> int:
         address = pixel[batch]
         faces, bary = linear.locate(points[batch])
         nodes = linear.faces[faces]
@@ -388,7 +420,9 @@ def apply_mountains(
         original = codes.flat[address]
         result = _encode_dem(original * step + offset + delta, fields)
         codes.flat[address] = result
-        changed += int(np.count_nonzero(original != result))
+        return int(np.count_nonzero(original != result))
+
+    changed = sum(relief_blocks(len(pixel), workers, correct, size=65536))
     return {
         "pixels": changed,
         "sections": len(sources.first),

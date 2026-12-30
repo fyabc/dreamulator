@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from itertools import batched
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from dreamulator.map.sphere_points import fibonacci_sphere
+from dreamulator.utils.resources import worker_budget
 
 from .grid_columns import set_cell_column
 from .models import EulerPole, SurfaceGrid, TectonicPlate
@@ -28,7 +32,7 @@ from .plate_generator import (
 from .plate_outlines import curved_plates
 from .terrane import TerranePartition, triangle_area_sr
 from .terrane_assembly import TerraneSeeds, assemble_terranes, attach_terranes
-from .terrane_atlas import TerraneAtlas, anchored_crust, locate_faces, place_crust
+from .terrane_atlas import TerraneAtlas, anchored_crust, place_crust
 
 if TYPE_CHECKING:
     from .terrane import MaterialMesh
@@ -127,13 +131,14 @@ def core_budgets(config: TerrainPipelineConfig, cores: ContinentalCores) -> np.n
     owner = np.zeros(len(xyz), dtype=np.int32)
     radius = config.crust_nucleus_satellite_radius
     offset = config.crust_nucleus_satellite_offset
-    for group, centre in enumerate(cores.centres):
+
+    def outline(group: int) -> np.ndarray:
         rng, count = _body_draw(config, group)
         field, _ = _compound_nucleus_field(
             config.radius_km,
             xyz,
             rng,
-            centre,
+            cores.centres[group],
             2 * np.sqrt(cores.shares[group]),
             other_centers=np.empty((0, 3)),
             harmonics=config.crust_nucleus_harmonics,
@@ -157,8 +162,24 @@ def core_budgets(config: TerrainPipelineConfig, cores: ContinentalCores) -> np.n
             subcore_count=config.crust_nucleus_subcore_count,
             subcore_radius=config.crust_nucleus_subcore_radius,
         )
+        return field
+
+    def merge(group: int, field: np.ndarray) -> None:
         owner[field > scores] = group
         np.maximum(scores, field, out=scores)
+
+    groups = range(len(cores.centres))
+    workers = (
+        1 if sys.platform == "emscripten" else worker_budget(256 * 2**20, cap=min(3, len(groups)))
+    )
+    if workers == 1:
+        for group in groups:
+            merge(group, outline(group))
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for batch in batched(groups, workers):
+                for group, field in zip(batch, pool.map(outline, batch), strict=True):
+                    merge(group, field)
     land = scores >= np.quantile(scores, 1 - cores.target)
     counts = np.bincount(owner[land], minlength=len(cores.centres))
     return np.asarray(counts / land.sum() * cores.target)
@@ -268,8 +289,7 @@ def _fit_motion(
     config: TerrainPipelineConfig, fine: MaterialMesh, atlas: TerraneAtlas
 ) -> np.ndarray:
     geometry = fine.partition()
-    original = atlas.origin(geometry.centres, before_margin=True)
-    land = atlas.source[locate_faces(atlas.geometry, original)] > 0
+    land = atlas.sources_at(geometry.centres, before_margin=True) > 0
     body = TerranePartition(fine, geometry, np.arange(len(land)), land, land.astype(int))
     axis = coherent_poloidal_axis(config)
     amplitude = 2 * config.plate_speed_mean_cm_yr

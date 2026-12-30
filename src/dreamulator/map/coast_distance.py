@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .grid_columns import cell_column
+from .grid_columns import cell_column, neighbor_reader
 
 if TYPE_CHECKING:
     from .models import SurfaceGrid
@@ -32,29 +32,31 @@ def coast_distance_km(mesh: SurfaceGrid, sea_level_m: float = 0.0) -> np.ndarray
         return np.empty(0, dtype=np.float64)
     xyz = np.asarray(mesh.cell_xyz, dtype=np.float64)
     xyz = xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12)
-    water = np.asarray([cell.water_class == "ocean" for cell in mesh.cells], dtype=bool)
+    water = cell_column(mesh.cells, "water_class", object) == "ocean"
     if not water.any():
-        water = np.asarray([cell.elevation <= sea_level_m for cell in mesh.cells], dtype=bool)
+        water = cell_column(mesh.cells, "elevation") <= sea_level_m
     dist = np.full(n, np.inf, dtype=np.float64)
+    dist[water] = 0.0
+    neighbors = neighbor_reader(mesh.cells)
     heap: list[tuple[float, int]] = []
-    for index in np.flatnonzero(water):
-        dist[index] = 0.0
-        heap.append((0.0, int(index)))
-    heapq.heapify(heap)
     radius_km = mesh_radius_km(mesh)
-    while heap:
-        d, i = heapq.heappop(heap)
-        if d > dist[i]:
-            continue
-        for j in mesh.cells[i].neighbors:
-            if not 0 <= j < n:
+
+    def relax(index: int, distance: float) -> None:
+        for other in neighbors(index):
+            if not 0 <= other < n or dist[other] <= distance:
                 continue
-            dot = float(np.clip(np.dot(xyz[i], xyz[j]), -1.0, 1.0))
-            step = math.acos(dot) * radius_km
-            nd = d + step
-            if nd < dist[j]:
-                dist[j] = nd
-                heapq.heappush(heap, (nd, j))
+            dot = float(np.dot(xyz[index], xyz[other]))
+            candidate = distance + math.acos(max(-1.0, min(1.0, dot))) * radius_km
+            if candidate < dist[other]:
+                dist[other] = candidate
+                heapq.heappush(heap, (candidate, other))
+
+    for origin in np.flatnonzero(water):
+        relax(int(origin), 0.0)
+    while heap:
+        distance, index = heapq.heappop(heap)
+        if distance <= dist[index]:
+            relax(index, distance)
     return dist
 
 

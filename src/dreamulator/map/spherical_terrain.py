@@ -16,6 +16,7 @@ import numpy as np
 from scipy.spatial import ConvexHull, cKDTree
 
 from dreamulator.map.terrain_source import SphericalProjection, SphericalSegmentGeometry
+from dreamulator.map.terrane import triangle_edge_keys
 
 if TYPE_CHECKING:
     from ._spherical_index import TriangleIndex
@@ -123,15 +124,17 @@ class SphericalPointTerrainField:
         points = np.asarray(xyz, dtype=np.float64)
         if points.ndim < 1 or points.shape[-1] != 3 or not np.isfinite(points).all():
             raise ValueError("query points must be finite unit vectors")
-        if not np.allclose(np.linalg.norm(points, axis=-1), 1, rtol=0, atol=1e-7):
-            raise ValueError("query points must be unit vectors")
         shape = points.shape[:-1]
         points = points.reshape(-1, 3)
-        points = points / np.linalg.norm(points, axis=1, keepdims=True)
+        lengths = np.linalg.norm(points, axis=1, keepdims=True)
+        if not np.allclose(lengths, 1, rtol=0, atol=1e-7):
+            raise ValueError("query points must be unit vectors")
+        points = points / lengths
         result_faces = np.empty(len(points), dtype=np.int64)
         result_weights = np.empty((len(points), 3), dtype=np.float64)
-        for start in range(0, len(points), 4096):
-            q = points[start : start + 4096]
+        batch_size = 32768 if self._index is not None else 4096
+        for start in range(0, len(points), batch_size):
+            q = points[start : start + batch_size]
             unresolved = np.arange(len(q))
 
             def resolve(
@@ -181,9 +184,17 @@ class SphericalPointTerrainField:
 
             if self._index is not None:
                 face = self._index.find(q, 1e-9)
-                interior = np.flatnonzero(face >= 0)
-                unresolved = interior
-                resolve(face[interior, None], q, start)
+                if np.all(face >= 0):
+                    batch = slice(start, start + len(q))
+                    weights = np.einsum("nij,nj->ni", self._inverse[face], q)
+                    sums = weights.sum(axis=1, keepdims=True)
+                    if np.all(sums > 0) and np.all(weights >= 0):
+                        barycentric = weights / sums
+                        result_weights[batch] = barycentric / barycentric.sum(axis=1, keepdims=True)
+                        result_faces[batch] = face
+                        continue
+                unresolved = np.flatnonzero(face >= 0)
+                resolve(face[unresolved, None], q, start)
                 unresolved = np.concatenate([unresolved, np.flatnonzero(face < 0)])
             for count in (8,) if self._stable_weights else (8, 32, 128):
                 count = min(count, len(self.faces))
@@ -319,9 +330,9 @@ class SphericalC1Field:
         points, data = self.linear.points, self.linear.values
         flat = data.reshape(len(points), -1)
         faces = self.linear.faces
-        edges = np.unique(
-            np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0
-        )
+        keys, stride = triangle_edge_keys(faces)
+        edges = np.column_stack(np.divmod(np.unique(keys), stride))
+        del keys
         pairs = np.concatenate([edges, edges[:, ::-1]])
         # Orthonormal tangent basis at each vertex.
         helper = np.where(np.abs(points[:, [2]]) < 0.9, [[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])
@@ -382,7 +393,12 @@ class SphericalC1Field:
         not the unbounded interpolant's derivative continuity.
         """
         ids, b = np.asarray(ids).reshape(-1), np.asarray(b).reshape(-1, 3)
-        points, faces = self.linear.points, self.linear.faces[ids]
+        inverse: np.ndarray | slice
+        if len(ids) >= 4096:
+            triangles, inverse = np.unique(ids, return_inverse=True)
+        else:
+            triangles, inverse = ids, slice(None)
+        points, faces = self.linear.points, self.linear.faces[triangles]
         f = self.linear.values.reshape(len(points), -1)[faces]
         grad = self.gradient[faces]
         p = points[faces]
@@ -402,7 +418,7 @@ class SphericalC1Field:
         c2001 = (c2100 + c2010 + c3000) / 3
         c0201 = (c1200 + c0300 + c0210) / 3
         c0021 = (c1020 + c0120 + c0030) / 3
-        g = self.edge_shape[ids][:, :, None]
+        g = self.edge_shape[triangles][:, :, None]
         c0111 = (
             g[:, 0] * (-c0300 + 3 * c0210 - 3 * c0120 + c0030)
             + (-c0300 + 2 * c0210 - c0120 + c0021 + c0201)
@@ -419,6 +435,13 @@ class SphericalC1Field:
         c0102 = (c1101 + c0111 + c0201) / 3
         c0012 = (c1011 + c0111 + c0021) / 3
         c0003 = (c1002 + c0102 + c0012) / 3
+        c3000, c0300, c0030 = c3000[inverse], c0300[inverse], c0030[inverse]
+        c2100, c2010, c1200 = c2100[inverse], c2010[inverse], c1200[inverse]
+        c0210, c1020, c0120 = c0210[inverse], c1020[inverse], c0120[inverse]
+        c2001, c0201, c0021 = c2001[inverse], c0201[inverse], c0021[inverse]
+        c0111, c1011, c1101 = c0111[inverse], c1011[inverse], c1101[inverse]
+        c1002, c0102, c0012 = c1002[inverse], c0102[inverse], c0012[inverse]
+        c0003 = c0003[inverse]
         m = b.min(axis=1, keepdims=True)
         b1, b2, b3 = (b - m).T[:, :, None]
         b4 = 3 * m
@@ -456,7 +479,7 @@ class SphericalC1Field:
                 + b3**3 * c0030
             )
             opposite = np.argmin(b, axis=1)
-            index = np.arange(len(b))
+            index = np.arange(len(b)) if isinstance(inverse, slice) else inverse
             left = f[index, (opposite + 1) % 3]
             right = f[index, (opposite + 2) % 3]
             weight = (b1 + b2 + b3) ** 3

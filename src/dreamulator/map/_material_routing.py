@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import heapq
+import sys
 
 import numpy as np
 
 from ._kernel_runtime import njit
 from .cube_hydrology import _stencil, flood, halo
+
+
+@njit(cache=True)
+def _accumulate(target: np.ndarray, indices: np.ndarray, amounts: np.ndarray) -> None:
+    """Accumulate in input order even when opposite faces share a destination."""
+    for index in range(len(indices)):
+        target[indices[index]] += amounts[index]
+
+
+_add_at = np.add.at if sys.platform == "emscripten" else _accumulate
 
 
 def disperse_outflow(terminal: np.ndarray, ocean: np.ndarray, size: int) -> np.ndarray:
@@ -24,7 +35,7 @@ def disperse_outflow(terminal: np.ndarray, ocean: np.ndarray, size: int) -> np.n
         for down, across in ((0, 1), (1, 0), (2, 1), (1, 2)):
             other = table[face, row + down, col + across]
             sent = np.where(ocean[other], share, 0)
-            np.add.at(load, other, sent)
+            _add_at(load, other, sent)
             load[cells] -= sent
     return load
 
@@ -67,8 +78,8 @@ def spread_deposit(
             )
             / 4
         )
-        np.add.at(volume, left, -transfer)
-        np.add.at(volume, right, transfer)
+        _add_at(volume, left, -transfer)
+        _add_at(volume, right, transfer)
     result = deposit.copy()
     result[cells] = volume / area
     return result

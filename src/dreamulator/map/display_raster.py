@@ -386,6 +386,8 @@ def build_display_fields(
             f"channel values have {values.shape[1]} columns but {len(names)} names were given"
         )
     c1 = SphericalC1Field(xyz, values)
+    if material_surface:
+        c1.linear.index_triangles()
     faces = c1.linear.faces
     face_values = values[faces]
     face_min = face_values.min(axis=1).astype(np.float32)

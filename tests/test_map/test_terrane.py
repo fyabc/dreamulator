@@ -7,7 +7,17 @@ from scipy.spatial.transform import Rotation
 from dreamulator.map.plate_fan import solve_plate_fan
 from dreamulator.map.plate_transport import transport_plates
 from dreamulator.map.sphere_points import fibonacci_sphere
-from dreamulator.map.terrane import MaterialMesh, triangle_area_sr
+from dreamulator.map.terrane import MaterialMesh, _edges, triangle_area_sr
+
+
+@pytest.mark.parametrize("count", [0, 1, 500])
+def test_packed_edge_order_and_inverse_preserve_large_vertex_ids(count):
+    triangles = np.random.default_rng(37).integers(0, 400000, size=(count, 3), dtype=np.int32)
+    ends = triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+    expected, labels = np.unique(np.sort(ends, axis=1), axis=0, return_inverse=True)
+    edges, inverse = _edges(triangles)
+    np.testing.assert_array_equal(edges, expected, strict=True)
+    np.testing.assert_array_equal(inverse, labels.reshape(-1, 3))
 
 
 def octants():

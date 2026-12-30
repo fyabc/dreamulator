@@ -65,6 +65,29 @@ def _config() -> TerrainPipelineConfig:
     return cfg
 
 
+def test_coast_paths_use_all_ocean_cells_and_ignore_isolated_land() -> None:
+    from types import SimpleNamespace
+
+    from dreamulator.map.coast_distance import coast_distance_km
+
+    angles = np.array([0.0, 0.1, 0.4, 0.6, 1.4])
+    points = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(len(angles))))
+    cells = [
+        SimpleNamespace(
+            neighbors=neighbours,
+            water_class="ocean" if index in (0, 3) else "land",
+            elevation=-1 if index == 0 else 1,
+            area_km2=4 * np.pi / len(angles),
+        )
+        for index, neighbours in enumerate(([1], [0, 2], [1, 3], [2], []))
+    ]
+    mesh = SimpleNamespace(cells=cells, num_cells=len(cells), cell_xyz=points)
+    np.testing.assert_allclose(coast_distance_km(mesh), [0, 0.1, 0.2, 0, np.inf])
+    for cell in cells:
+        cell.water_class = "land"
+    np.testing.assert_allclose(coast_distance_km(mesh), [0, 0.1, 0.4, 0.6, np.inf])
+
+
 def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> None:
     coordinates = mesh.cell_xyz.copy()
     first = materialize_truth(

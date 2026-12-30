@@ -26,6 +26,7 @@ from dreamulator.map import (
     volcanic_complexes,
 )
 from dreamulator.map._material_routing import (
+    _accumulate,
     disperse_outflow,
     incision_graph,
     spread_deposit,
@@ -155,6 +156,16 @@ def test_relief_blocks_keep_index_order_and_propagate_failures():
             _material_blocks.relief_blocks(7, workers, lambda block: 1 / (3 - block.start), size=3)
 
 
+@pytest.mark.parametrize("size", [1, 2, 7, 16])
+def test_drainage_neighbour_order_matches_unfolded_halo(size):
+    table = cube_hydrology.halo(size)
+    for cell in range(6 * size**2):
+        face, local = divmod(cell, size**2)
+        row, col = divmod(local, size)
+        expected = np.delete(table[face, row : row + 3, col : col + 3], 4)
+        np.testing.assert_array_equal(material_drainage._neighbours(table, cell), expected)
+
+
 def test_encoded_spill_matches_continuous_flood_across_faces():
     size = 12
     bed = np.random.default_rng(31).integers(0, 65536, 6 * size**2, dtype=np.uint16)
@@ -228,6 +239,28 @@ def test_short_ridge_packets_match_python_at_face_joins(monkeypatch):
     np.testing.assert_allclose(packets.evaluate(nearby), ridges, rtol=1e-6)
 
 
+def test_mountain_moments_match_whole_faces_with_a_partial_last_strip():
+    size = 35
+    height = np.random.default_rng(52).normal(0, 2000, (6, size * 4, size * 4)).astype(np.float32)
+    height[:, :8] = 0
+    area = cube_hydrology.face_areas_km2(size * 4, 6371.0)
+    mass = area * (height > 0)
+    moments = mountain_detail._land_moments(height, area, workers=3)
+    for actual, values in zip(moments, (mass, mass * height, mass * height**2), strict=True):
+        expected = values.reshape(6, size, 4, size, 4).sum(axis=(2, 4))
+        np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
+
+
+def test_mountain_valleys_match_vectorized_single_worker_across_faces(monkeypatch):
+    height = np.random.default_rng(42).normal(800, 1500, (6, 96, 96)).astype(np.float32)
+    area = cube_hydrology.face_areas_km2(96, 560.0)
+    actual = mountain_detail._valleys(height, area, 560.0, 3)
+    monkeypatch.setattr(mountain_detail, "sys", SimpleNamespace(platform="emscripten"))
+    expected = mountain_detail._valleys(height, area, 560.0)
+    assert expected.min() == 0 and expected.max() > 0
+    np.testing.assert_array_equal(actual, expected)
+
+
 def test_exposed_spurs_respect_drains_flat_ground_and_sea(monkeypatch):
     size = 64
     shape = (6, size, size)
@@ -241,15 +274,16 @@ def test_exposed_spurs_respect_drains_flat_ground_and_sea(monkeypatch):
     blank = np.zeros((6, size // 4, size // 4))
     fields = mountain_relief.BeltFields(blank, blank, blank, blank + 1, np.zeros((blank.size, 3)))
     codes = original.copy()
-    assert mountain_detail.delineate(codes, fields, 320, -1000, 1.0, 13, 1) > 0
+    moved = mountain_detail.delineate(codes, fields, 320, -1000, 1.0, 13, 1)
+    assert moved > 0
     assert np.any(codes[0] != original[0])
     np.testing.assert_array_equal(codes[0, 6:-6, 26:30], original[0, 6:-6, 26:30])
     np.testing.assert_array_equal(codes[1], original[1])
     np.testing.assert_array_equal(codes[4, 24:40, 24:40], original[4, 24:40, 24:40])
     np.testing.assert_array_equal(codes > 1000, original > 1000)
     repeated = original.copy()
-    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 1024)
-    mountain_detail.delineate(repeated, fields, 320, -1000, 1.0, 13, 1, workers=3)
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 127)
+    assert mountain_detail.delineate(repeated, fields, 320, -1000, 1.0, 13, 1, workers=3) == moved
     np.testing.assert_array_equal(codes, repeated)
 
 
@@ -305,6 +339,27 @@ def test_inherited_uplift_is_not_applied_to_all_lowlands():
     )
     assert not controls[height <= typical, 0].any()
     assert np.any(controls[height > typical, 0] > 0)
+
+
+def test_sediment_scatter_retains_order_at_repeated_destinations():
+    indices = np.array([1, 1, 2, 1, 2, 1, 1], dtype=np.int32)
+    amounts = np.array([1e16, 1, -4, -1e16, 3, 5, 0.25])
+    expected = np.zeros(4)
+    actual = expected.copy()
+    np.add.at(expected, indices, amounts)
+    _accumulate(actual, indices, amounts)
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_regional_rebound_shares_weights_without_mixing_the_two_budgets():
+    areas, points = cube_hydrology.geometry(40, 6371)
+    cut, settled, channel = np.random.default_rng(58).random((3, len(points)))
+    land = cut > 0.3
+    layers = (settled, channel)
+    together = material_landscape.regional_return(cut, layers, areas, points, 6371, land)
+    for index, layer in enumerate(layers):
+        separate = material_landscape.regional_return(cut, (layer,), areas, points, 6371, land)
+        np.testing.assert_array_equal(together[:, index], separate[:, 0])
 
 
 def test_marine_sediment_crosses_a_wet_edge_but_not_a_land_barrier():
@@ -425,11 +480,12 @@ def test_shallow_deposit_crosses_cube_seams_without_leaking_or_exceeding_capacit
     np.testing.assert_array_equal(deposit[origin], 10)
 
 
-def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water(monkeypatch):
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water(monkeypatch, dtype):
     size = 100
     settings = replace(config(), shelf_break_depth_m=60)
     area = cube_hydrology.face_areas_km2(size, settings.radius_km)
-    initial = np.full((6, size, size), -80.0)
+    initial = np.full((6, size, size), -80.0, dtype=dtype)
     initial[0, :, ::2] = 900
     initial[0, :, 1::2] = 400
     across = cube_hydrology.halo(size)[0, 1:-1, 0]
@@ -438,7 +494,9 @@ def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water(monkeypatc
     relief = material_coast.coastal_relief(initial, initial, axes, 5, settings)
     assert np.any(relief.flat[across]) and np.any(relief[0])
     assert not np.any(relief[initial <= -60])
-    assert abs((relief * area).sum()) < 1e-10 * (abs(relief) * area).sum()
+    assert relief.dtype == dtype
+    tolerance = max(1e-10, np.finfo(dtype).eps)
+    assert abs((relief * area).sum()) < tolerance * (abs(relief) * area).sum()
     monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 151)
     np.testing.assert_array_equal(
         relief, material_coast.coastal_relief(initial, initial, axes, 5, settings, workers=3)

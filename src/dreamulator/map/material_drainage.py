@@ -5,7 +5,29 @@ from __future__ import annotations
 import numpy as np
 
 from ._kernel_runtime import njit
-from .cube_hydrology import _stencil, components, face_areas_km2, halo
+from .cube_hydrology import components, face_areas_km2, halo
+
+
+@njit(cache=True, inline="always")
+def _neighbours(table: np.ndarray, cell: int) -> tuple[int, ...]:
+    """Read neighbours in raster order, using the unfolded halo only at face seams."""
+    size = table.shape[1] - 2
+    face, local = divmod(cell, size**2)
+    row, col = divmod(local, size)
+    if 0 < row < size - 1 and 0 < col < size - 1:
+        above, below = cell - size, cell + size
+        return (above - 1, above, above + 1, cell - 1, cell + 1, below - 1, below, below + 1)
+    halo_face = table[face]
+    return (
+        halo_face[row, col],
+        halo_face[row, col + 1],
+        halo_face[row, col + 2],
+        halo_face[row + 1, col],
+        halo_face[row + 1, col + 2],
+        halo_face[row + 2, col],
+        halo_face[row + 2, col + 1],
+        halo_face[row + 2, col + 2],
+    )
 
 
 @njit(cache=True)
@@ -23,7 +45,7 @@ def _paths(
         if terminals[cell]:
             level[cell] = floor
             continue
-        for other in _stencil(table, cell, False).flat:
+        for other in _neighbours(table, cell):
             if other >= 0 and terminals[other]:
                 parent[cell] = other
                 code = max(floor, int(bed[cell]))
@@ -40,7 +62,7 @@ def _paths(
         while cell >= 0:
             order[cursor] = cell
             cursor += 1
-            for other in _stencil(table, cell, False).flat:
+            for other in _neighbours(table, cell):
                 if other < 0 or terminals[other] or parent[other] >= 0:
                     continue
                 parent[other] = cell

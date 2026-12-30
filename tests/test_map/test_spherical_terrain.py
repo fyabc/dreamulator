@@ -67,6 +67,31 @@ def test_source_contour_is_on_the_same_reconstructed_surface() -> None:
     np.testing.assert_allclose(coast.distance_km(q), 0, atol=1e-7)
 
 
+def test_interior_batches_share_cubics_without_changing_weights_or_edge_limits() -> None:
+    from dreamulator.map.spherical_terrain import SphericalC1Field
+
+    points = globe_points(120)
+    field = SphericalC1Field(points, np.column_stack((points, points[:, 0] ** 2)))
+    generator = np.random.default_rng(14)
+    ids = generator.integers(len(field.linear.faces), size=33001)
+    weights = generator.uniform(0.1, 1, size=(len(ids), 3))
+    query = np.einsum("ni,nij->nj", weights, points[field.linear.faces[ids]])
+    query /= np.linalg.norm(query, axis=1, keepdims=True)
+    original, bary = field.linear.locate(query)
+    field.linear.index_triangles()
+    indexed, fast = field.linear.locate(query)
+    np.testing.assert_array_equal(ids, original)
+    np.testing.assert_array_equal(indexed, original)
+    np.testing.assert_array_equal(fast, bary)
+    for limit in (False, True):
+        result = field.evaluate_located(ids, bary, ids.shape, bound_edge_values=limit)
+        parts = [
+            field.evaluate_located(ids[part], bary[part], part.shape, bound_edge_values=limit)
+            for part in np.array_split(np.arange(len(ids)), 10)
+        ]
+        np.testing.assert_array_equal(result, np.concatenate(parts))
+
+
 def test_basis_reconstructs_inactive_bound_responses_continuously() -> None:
     xyz = globe_points()
     field = SphericalPointTerrainField(xyz, xyz[:, 0] * 3000)

@@ -101,13 +101,12 @@ def coastal_relief(
     radius = config.radius_km
     depth = config.shelf_break_depth_m
     size = initial.shape[1]
-    field = np.zeros_like(initial, order="C")
     if depth <= 0 or not np.any(level > 0) or not np.any(initial <= 0):
-        return field
+        return np.zeros_like(initial, order="C")
     area = cube_hydrology.face_areas_km2(size, radius)
     envelope = _rock_amplitude(initial, area, radius, depth, workers)
     if not envelope.any():
-        return field
+        return np.zeros_like(initial, order="C")
     coast = _shelf_weight(level, radius, depth)
     active = np.flatnonzero(coast > 0)
     shelf = coast.ravel()[active]
@@ -132,6 +131,7 @@ def coastal_relief(
         signal[block][used] = _signal(points, axes, radius, config.seed)
 
     relief_blocks(len(active), workers, evaluate)
+    field = np.zeros_like(initial, order="C")
     weights = field.ravel().astype(area.dtype, copy=False)
     pixel_area = area.ravel()[active % area.size]
     weights[active] = amplitude * pixel_area
@@ -140,7 +140,11 @@ def coastal_relief(
         return field
     weights[active] *= signal
     signal -= weights.sum() / mass
-    weights[active] = amplitude * pixel_area * signal**2
+
+    def variance(block: slice) -> None:
+        weights[active[block]] = amplitude[block] * pixel_area[block] * signal[block] ** 2
+
+    relief_blocks(len(active), workers, variance)
     rms = np.sqrt(weights.sum() / mass)
     if rms <= np.finfo(float).eps:
         field.fill(0)
@@ -149,5 +153,12 @@ def coastal_relief(
     mass = weights.sum()
     weights[active] *= signal
     offset = weights.sum() / mass if mass else 0.0
-    field.ravel()[active] = signal * (amplitude / rms) + (signal - offset) * (addition / rms)
+
+    def combine(block: slice) -> None:
+        phase = signal[block]
+        field.ravel()[active[block]] = phase * (amplitude[block] / rms) + (phase - offset) * (
+            addition[block] / rms
+        )
+
+    relief_blocks(len(active), workers, combine)
     return field

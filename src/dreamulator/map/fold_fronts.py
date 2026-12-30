@@ -2,13 +2,83 @@
 
 from __future__ import annotations
 
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import batched, chain
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import ndtr
+
+from ._kernel_runtime import njit
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+_BLOCK = 32
+
+
+def _bounds(points: np.ndarray) -> np.ndarray:
+    """Combine consecutive points or bounding boxes into lower and upper coordinate pairs."""
+    starts = np.arange(0, len(points), _BLOCK)
+    return np.column_stack(
+        (np.minimum.reduceat(points[:, :2], starts), np.maximum.reduceat(points[:, -2:], starts))
+    )
+
+
+@njit(cache=True, nogil=True)
+def _outside(box: np.ndarray, centre: np.ndarray, radius: float) -> bool:
+    return bool(
+        box[0] - centre[0] > radius
+        or box[1] - centre[1] > radius
+        or centre[0] - box[2] > radius
+        or centre[1] - box[3] > radius
+    )
+
+
+@njit(cache=True, nogil=True)
+def _disk(
+    points: np.ndarray,
+    order: np.ndarray,
+    blocks: np.ndarray,
+    groups: np.ndarray,
+    centre: np.ndarray,
+    radius: float,
+) -> np.ndarray:
+    """Visit contiguous spans in the tree's unsorted query order, without boxing pixel IDs."""
+    candidates = np.empty(len(blocks), dtype=np.intp)
+    count = 0
+    for group in range(len(groups)):
+        if _outside(groups[group], centre, radius):
+            continue
+        for block in range(group * _BLOCK, min((group + 1) * _BLOCK, len(blocks))):
+            if not _outside(blocks[block], centre, radius):
+                candidates[count] = block
+                count += 1
+    slots = np.empty(count * _BLOCK, dtype=np.intp)
+    used = 0
+    for block in candidates[:count]:
+        for index in range(block * _BLOCK, min((block + 1) * _BLOCK, len(points))):
+            horizontal = points[index, 0] - centre[0]
+            vertical = points[index, 1] - centre[1]
+            if horizontal**2 + vertical**2 <= radius**2:
+                slots[used] = order[index]
+                used += 1
+    return slots[:used]
+
+
+def _profile_neighbours(tree: cKDTree) -> Callable[[np.ndarray, float], np.ndarray]:
+    if sys.platform == "emscripten" or tree.n <= _BLOCK:
+        return lambda centre, radius: np.asarray(
+            tree.query_ball_point(centre, radius), dtype=np.intp
+        )
+    order = tree.indices
+    points = tree.data[order]
+    blocks = _bounds(points)
+    groups = _bounds(blocks)
+    return lambda centre, radius: _disk(points, order, blocks, groups, centre, radius)
 
 
 def rank_exchange(volume: np.ndarray, score: np.ndarray) -> np.ndarray:
@@ -97,10 +167,28 @@ def joined_ends(
     return ends
 
 
+def _profiles(
+    lengths: np.ndarray, joined: np.ndarray, pitch_km: float
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Evaluate equal-size front profiles together, retaining each line's own endpoints."""
+    counts = np.ceil(lengths / pitch_km).astype(np.intp)
+    boundaries = [np.empty(0)] * len(counts)
+    tapers = [np.empty(0)] * len(counts)
+    for count in np.unique(counts):
+        indices = np.flatnonzero(counts == count)
+        half = lengths[indices] / 2
+        samples = np.ascontiguousarray(np.linspace(-half, half, count + 1, axis=1))
+        weights = _taper(samples, joined[indices])
+        for index, row, weight in zip(indices, samples, weights, strict=True):
+            boundaries[index] = row
+            tapers[index] = weight
+    return boundaries, tapers
+
+
 def _taper(boundaries: np.ndarray, ends: np.ndarray) -> np.ndarray:
-    phase = (boundaries - boundaries[0]) / (boundaries[-1] - boundaries[0])
+    phase = (boundaries - boundaries[:, :1]) / (boundaries[:, -1:] - boundaries[:, :1])
     integral = phase - np.sin(2 * np.pi * phase) / (2 * np.pi)
-    left, right = ends.astype(float)
+    left, right = np.split(ends.astype(float), 2, axis=1)
     mean = (left + right) / 2
     tilt = (left - right) / 2
     integral = (1 - mean) * integral + mean * phase + tilt * np.sin(np.pi * phase) / np.pi
@@ -168,29 +256,34 @@ def shortening_fronts(
     joined = joined_ends(edges, tangent, keep, scores, resistance)
     sigma = spacing_km / 4
 
-    def project(index: int) -> tuple[np.ndarray, np.ndarray]:
+    selected = np.flatnonzero(keep)
+    if not len(selected):
+        return FoldFronts(keep, scores, polarity, signal)
+    nearby = _profile_neighbours(tree)
+    boundaries, tapers = _profiles(lengths[selected], joined[selected], pitch_km)
+
+    def project(position: int) -> tuple[np.ndarray, np.ndarray]:
+        index = selected[position]
         centre = centres[index]
         length = lengths[index]
-        slots = np.asarray(tree.query_ball_point(centre, length / 2 + 8 * sigma), dtype=np.intp)
+        slots = nearby(centre, length / 2 + 8 * sigma)
         relative = query[slots] - centre
         along = relative @ tangent[index]
         across = relative @ normals[index]
         width = sigma * (1 - np.sign(across) * polarity[index] / 3)
-        count = int(np.ceil(length / pitch_km))
-        boundaries = np.linspace(-length / 2, length / 2, count + 1)
-        ends = boundaries[:, None] - along
+        ends = boundaries[position][:, None] - along
         ends /= sigma
         ndtr(ends, out=ends)
-        profile = _taper(boundaries, joined[index]) @ np.diff(ends, axis=0)
+        profile = tapers[position] @ np.diff(ends, axis=0)
         return slots, profile * np.exp(-0.5 * (across / width) ** 2)
 
-    selected = np.flatnonzero(keep).tolist()
+    positions = range(len(selected))
     if workers <= 1 or len(selected) < 32:
-        for slots, values in map(project, selected):
+        for slots, values in map(project, positions):
             signal[slots] += values
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for batch in batched(selected, 4 * workers):
+            for batch in batched(positions, 8 * workers):
                 for slots, values in pool.map(project, batch):
                     signal[slots] += values
     return FoldFronts(keep, scores, polarity, -0.5 * np.expm1(-signal))

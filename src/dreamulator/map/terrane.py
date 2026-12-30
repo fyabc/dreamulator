@@ -61,9 +61,17 @@ def _split(
 
 
 def _edges(triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    ends = triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
-    edges, inverse = np.unique(np.sort(ends, axis=1), axis=0, return_inverse=True)
+    keys, stride = triangle_edge_keys(triangles)
+    unique, inverse = np.unique(keys, return_inverse=True)
+    edges = np.column_stack(np.divmod(unique, stride)).astype(triangles.dtype, copy=False)
     return edges, inverse.reshape(-1, 3)
+
+
+def triangle_edge_keys(triangles: np.ndarray) -> tuple[np.ndarray, int]:
+    """Encode undirected vertex pairs in lexicographic order for one-dimensional sorting."""
+    stride = int(triangles.max(initial=0)) + 1
+    ends = np.sort(triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+    return ends[:, 0].astype(np.int64) * stride + ends[:, 1], stride
 
 
 def _sides(delta: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

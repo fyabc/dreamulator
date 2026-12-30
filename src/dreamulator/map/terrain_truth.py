@@ -10,6 +10,7 @@ content hashes are over raw little-endian uint16 pixels, independent of compress
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import math
@@ -417,6 +418,7 @@ def materialize_truth(
         from . import material_drainage, mountain_detail, mountain_relief
         from .material_landscape import apply_landscape
 
+        gc.collect()
         folds = fold_fields.get("fold_xyz")
         belts = None
         strength = ridge_surface.config.orogen_relief_strength

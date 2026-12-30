@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -18,46 +19,77 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _valleys(height: np.ndarray, area: np.ndarray, radius: float) -> np.ndarray:
+def _valleys(height: np.ndarray, area: np.ndarray, radius: float, workers: int = 1) -> np.ndarray:
     """Use contributing area on the settled surface, not the later climate water budget."""
     size = height.shape[1] // 2
     areas, directions = cube_hydrology.geometry(size, radius)
-    level = (reduce_cube(height * area, 2) / areas).ravel()
+    if sys.platform == "emscripten":
+        level = (reduce_cube(height * area, 2) / areas).ravel()
+    else:
+        level = material_landscape._drainage_height(height, area, areas).ravel()
     ocean = level <= 0
     if not ocean.any() or ocean.all():
         return np.full((6, size, size), SPACING_KM, np.float32)
-    _, order, receiver = cube_hydrology.flood(level, ocean, cube_hydrology.halo(size), directions)
+    filled, order, receiver = cube_hydrology.flood(
+        level, ocean, cube_hydrology.halo(size), directions
+    )
+    del directions, level, filled
     flux = flow_accumulation(order, receiver, np.tile(areas.ravel(), 6) * ~ocean)
     channels = ((flux >= (SPACING_KM / 2) ** 2) & ~ocean).reshape(6, size, size)
+    del order, receiver, flux, ocean
     pitch = np.sqrt(areas.mean())
     pad = min(size, int(np.ceil(SPACING_KM / pitch)) + 2)
     distance = np.empty_like(channels, dtype=np.float32)
-    for face in range(6):
+
+    def measure(block: slice) -> None:
+        face = block.start
         field = distance_transform_edt(~cube_grid.padded_face(channels, face, pad)) * pitch
         distance[face] = np.minimum(field[pad:-pad, pad:-pad], SPACING_KM)
+
+    relief_blocks(6, min(workers, 3), measure, size=1)
     return distance
 
 
-def _context(
-    height: np.ndarray, area: np.ndarray, fields: BeltFields
+def _land_moments(
+    height: np.ndarray, area: np.ndarray, workers: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    mass = area * (height > 0)
-    pixels = reduce_cube(mass, 4)
-    first = reduce_cube(mass * height, 4)
-    second = reduce_cube(mass * height**2, 4)
+    """Keep fine-grid weights and products local to aligned strips across the six faces."""
+    size = height.shape[1] // 4
+    pixels = np.empty((6, size, size))
+    first = np.empty_like(pixels)
+    second = np.empty_like(pixels)
+
+    def accumulate(block: slice) -> None:
+        rows = slice(4 * block.start, 4 * block.stop)
+        surface = height[:, rows]
+        mass = area[rows] * (surface > 0)
+        pixels[:, block] = reduce_cube(mass, 4)
+        first[:, block] = reduce_cube(mass * surface, 4)
+        second[:, block] = reduce_cube(mass * surface**2, 4)
+
+    relief_blocks(size, workers, accumulate, size=16)
+    return pixels, first, second
+
+
+def _context(
+    height: np.ndarray, area: np.ndarray, fields: BeltFields, workers: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    pixels, first, second = _land_moments(height, area, workers)
     sigma = SPACING_KM / (8 * np.sqrt(area.mean()))
-    support = np.maximum(blur(pixels, sigma), 1e-5)
-    average = blur(first, sigma) / support
-    spread = np.sqrt(np.maximum(blur(second, sigma) / support - average**2, 0))
+    support = np.maximum(blur(pixels, sigma, workers=workers), 1e-5)
+    average = blur(first, sigma, workers=workers) / support
+    spread = np.sqrt(np.maximum(blur(second, sigma, workers=workers) / support - average**2, 0))
     local = first / np.maximum(pixels, 1e-5) - average
-    energy = blur(pixels * local**2, sigma / 2) / np.maximum(blur(pixels, sigma / 2), 1e-5)
+    energy = blur(pixels * local**2, sigma / 2, workers=workers) / np.maximum(
+        blur(pixels, sigma / 2, workers=workers), 1e-5
+    )
     active = 1 - np.exp(-fields.pressure / LIMIT_M - fields.density)
     inherited = (1 + fields.damage - fields.core) / 2
     source = active + (1 - active) * inherited
     presence = smoothstep(spread / LIMIT_M) * np.sqrt(np.maximum(source, 0))
     reserve = LIMIT_M / np.hypot(np.sqrt(energy), LIMIT_M)
     focus = smoothstep(0.5 + local / (2 * LIMIT_M))
-    envelope = blur(energy, 4 * sigma)
+    envelope = blur(energy, 4 * sigma, workers=workers)
     concentration = (energy - envelope) / np.maximum(energy + envelope, 1e-5)
     presence *= 1 + active * concentration
     return average, presence * reserve, focus
@@ -102,12 +134,17 @@ def _pattern(
     count = round(0.4 * 4 * np.pi * frequency**2)
     points = rng.normal(size=(count, 3))
     points /= np.linalg.norm(points, axis=1, keepdims=True)
-    if strike is not None:
-        along = material_landscape.sample_fields(strike, points, size // 4)
-        normal = np.cross(points, along)
-    else:
-        assert surface is not None
-        normal = _contours(points, surface)
+    normal = np.empty_like(points)
+
+    def orient(block: slice) -> None:
+        if strike is not None:
+            along = material_landscape.sample_fields(strike, points[block], size // 4)
+            normal[block] = np.cross(points[block], along)
+        else:
+            assert surface is not None
+            normal[block] = _contours(points[block], surface)
+
+    relief_blocks(count, workers, orient)
     norm = np.linalg.norm(normal, axis=1)
     missing = norm < 1e-8
     normal[missing] = np.cross(points[missing], rng.normal(size=(missing.sum(), 3)))
@@ -157,7 +194,7 @@ def _requests(
     workers: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     size = height.shape[1]
-    average, capacity, focus = _context(height, area, fields)
+    average, capacity, focus = _context(height, area, fields, workers)
     pitch = np.sqrt(area.mean())
 
     def strength(load: np.ndarray, ground: np.ndarray, drains: np.ndarray) -> np.ndarray:
@@ -184,12 +221,14 @@ def _spur_relief(
     size = trend.shape[1]
     phase = _pattern(ids, size, seed, radius, SPACING_KM / 3, surface=trend, workers=workers)
     frequency = min(radius / (SPACING_KM / 4), size / 2)
-    for start in range(0, len(ids), 150000):
-        block = slice(start, start + 150000)
+
+    def roughen(block: slice) -> None:
         points = cube_grid.pixel_directions(ids[block], size)
         first, east, north = (points * frequency).T
         roughness = fbm_on_points(first, east, north, seed + 38, 2, persistence=np.sqrt(0.5))
         phase[block] = 2 * (phase[block] - 0.4) + 6 * roughness
+
+    relief_blocks(len(ids), workers, roughen)
     return phase
 
 
@@ -209,7 +248,7 @@ def delineate(
     area = cube_hydrology.face_areas_km2(codes.shape[1], radius)
     pitch = np.sqrt(area.mean())
     sigma = (SPACING_KM / 5) / pitch
-    distance = expand(_valleys(height, area, radius))
+    distance = expand(_valleys(height, area, radius, workers))
     ground = np.maximum(height, 0)
     trend = blur(ground, sigma, workers=workers)
     rms = np.sqrt(blur((ground - trend) ** 2, sigma, workers=workers))

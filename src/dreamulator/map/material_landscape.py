@@ -210,19 +210,25 @@ def dissection(
 
 def regional_return(
     cut: np.ndarray,
+    deposits: tuple[np.ndarray, ...],
     areas: np.ndarray,
     points: np.ndarray,
     radius_km: float,
     land: np.ndarray,
     workers: int = 1,
 ) -> np.ndarray:
+    """Share the area kernel and sampling stencil across the settled and channel budgets."""
     cells = len(areas)
     size = cells // 5
-    totals = (cut.reshape(6, cells, cells) * areas).reshape(6, size, 5, size, 5).sum(axis=(2, 4))
     broad_area, centres = cube_hydrology.geometry(size, radius_km)
-    mean = (totals / broad_area).reshape(-1, 1)
+    mean = np.empty((6 * size**2, len(deposits)))
+    for index, layer in enumerate(deposits):
+        volume = (cut - layer).reshape(6, cells, cells) * areas
+        totals = volume.reshape(6, size, 5, size, 5).sum(axis=(2, 4))
+        mean[:, index] = (totals / broad_area).ravel()
+        del volume
     smooth = _regional_mean(centres, np.tile(broad_area.ravel(), 6), mean, radius_km, workers)
-    return sample_fields(smooth, points[land], size).ravel()
+    return sample_fields(smooth, points[land], size)
 
 
 @njit(cache=True)
@@ -350,16 +356,19 @@ def _land_delta(
     )
     del erodibility
 
-    def displacement(layer: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        regional = regional_return(cut - layer, area, points, radius, land, workers)
+    layers = (deposit,) if np.array_equal(channel, deposit) else (deposit, channel)
+    regional = regional_return(cut, layers, area, points, radius, land, workers)
+
+    def displacement(index: int) -> tuple[np.ndarray, np.ndarray]:
+        layer = layers[index]
         delta = np.asarray(seeds - cut + layer - base)
-        rebound = regional * exposure * (_RHO_CRUST / _RHO_MANTLE)
+        rebound = regional[:, index] * exposure * (_RHO_CRUST / _RHO_MANTLE)
         delta[land] += rebound
         return delta, rebound
 
-    delta, rebound = displacement(deposit)
+    delta, rebound = displacement(0)
     sediment["compensation_km3"] = float(rebound @ land_area / 1000)
-    return delta, displacement(channel)[0] if not np.array_equal(channel, deposit) else delta
+    return delta, displacement(1)[0] if len(layers) > 1 else delta
 
 
 def _apply_delta(height: np.ndarray, delta: np.ndarray) -> None:

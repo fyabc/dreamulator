@@ -265,8 +265,8 @@ class TerraneAtlas:
         samples = _unit(first[row] + (last[row] - first[row]) * part[:, None])
         return np.asarray(self.margin.apply(self.joints.apply(samples)) @ self.rotation.T)
 
-    def sources_at(self, points: np.ndarray) -> np.ndarray:
-        return np.take(self.source, self._locate(self.origin(points)))
+    def sources_at(self, points: np.ndarray, *, before_margin: bool = False) -> np.ndarray:
+        return np.take(self.source, self._locate(self.origin(points, before_margin=before_margin)))
 
     def origin(self, points: np.ndarray, *, before_margin: bool = False) -> np.ndarray:
         local = points @ self.rotation

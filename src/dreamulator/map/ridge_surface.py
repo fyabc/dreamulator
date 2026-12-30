@@ -408,20 +408,30 @@ class RidgeSurface:
     catalog: IslandCatalog | None = None
 
     def _cool(
-        self, age: np.ndarray, chain: np.ndarray, source: np.ndarray, pairs: np.ndarray
+        self,
+        age: np.ndarray,
+        chain: np.ndarray,
+        source: np.ndarray,
+        pairs: np.ndarray,
+        workers: int,
     ) -> None:
         active = np.flatnonzero(chain >= 0)
         _, lookup = np.unique(pairs, axis=0, return_inverse=True)
         group = lookup.ravel()[chain.flat[active]]
         ordered = active[np.argsort(group, kind="stable")]
-        for pixel in np.split(ordered, np.cumsum(np.bincount(group))[:-1]):
+        regions = np.split(ordered, np.cumsum(np.bincount(group))[:-1])
+
+        def cool_pair(block: slice) -> None:
+            pixel = regions[block.start]
             if not len(pixel):
-                continue
+                return
             effective = age.flat[pixel].astype(float)
             floor = ocean_floor_m(effective, self.config)
             source.flat[pixel] += _exchange(
                 pixel, age.shape, self.config.radius_km, effective, floor
             )
+
+        relief_blocks(len(regions), min(workers, 2), cool_pair, size=1)
 
     def _arrival(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         age = np.full(shape, np.inf, dtype=np.float32)
@@ -485,8 +495,11 @@ class RidgeSurface:
         marine = np.isfinite(cell_column(mesh.cells, "crust_age_myr"))
         valid = marine[faces].all(axis=1)
         source = np.zeros(shape, dtype=float)
-        for start in range(0, len(active), 65536):
-            pixel = active[start : start + 65536]
+
+        def recover_floor(
+            block: slice, pixels: np.ndarray = active, target: np.ndarray = source
+        ) -> None:
+            pixel = pixels[block]
             local, bary = locator.locate(_positions(pixel, shape))
             keep = valid[local]
             hosts = self.state.codes[faces[local]]
@@ -495,14 +508,17 @@ class RidgeSurface:
             chain.flat[pixel[~keep]] = -1
             pixel = pixel[keep]
             if not len(pixel):
-                continue
+                return
             local = local[keep]
             values = self.seafloor.base_m[faces[local]]
             original = base.evaluate_located(local, bary[keep], local.shape)
             original = np.clip(original, values.min(axis=1), values.max(axis=1))
-            source.flat[pixel] = -original
-        self._cool(age, chain, source, pairs)
-        del age, active
+            target.flat[pixel] = -original
+
+        relief_blocks(len(active), workers, recover_floor, size=65536)
+        del recover_floor, active
+        self._cool(age, chain, source, pairs, workers)
+        del age
         change = join_gradients(source, chain, config.radius_km, self.contacts.probe_km[-1])
         del source
         if codes.ndim == 3:

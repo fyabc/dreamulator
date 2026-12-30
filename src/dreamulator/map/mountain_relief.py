@@ -22,8 +22,10 @@ LIMIT_M = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG)) * _REFERENCE_CRUST_KM
 
 
 def reduce_cube(values: np.ndarray, factor: int) -> np.ndarray:
-    size = values.shape[1] // factor
-    return np.asarray(values.reshape(6, size, factor, size, factor).sum(axis=(2, 4)))
+    """Sum aligned rows of any face batch in the original pixel order."""
+    faces, rows, cols = values.shape
+    blocks = values.reshape(faces, rows // factor, factor, cols // factor, factor)
+    return np.asarray(blocks.sum(axis=(2, 4)))
 
 
 @njit(cache=True)

@@ -10,10 +10,17 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.map.fault_surface import fault_bands, shear_response
-from dreamulator.map.fold_fronts import fold_exchange, joined_ends, shortening_fronts
+from dreamulator.map.fold_fronts import (
+    _profile_neighbours,
+    _profiles,
+    fold_exchange,
+    joined_ends,
+    shortening_fronts,
+)
 from dreamulator.map.geography import GeographyFeature, GeographySpec
 from dreamulator.map.layout import PlanetLayout
 from dreamulator.map.mountain_raster import (
@@ -117,6 +124,24 @@ def test_continental_budget_samples_radius_and_preserves_total_area():
     radii = np.exp(rng.uniform(-0.3, 0.3, 4))
     np.testing.assert_allclose(ordinary.shares / ordinary.shares[0], (radii / radii[0]) ** 2)
     assert ordinary.shares.sum() == pytest.approx(ordinary.target)
+
+
+def test_concurrent_core_budgets_let_the_first_group_keep_ties(monkeypatch):
+    from dreamulator.map import tectonic_initialization as initialization
+
+    config = TerrainPipelineConfig(seed=31, continent_count=5)
+    cores = continental_cores(config)
+
+    def tied_fields(radius, points, rng, centre, *args, **kwargs):
+        return points[:, 0], None
+
+    monkeypatch.setattr(initialization, "_compound_nucleus_field", tied_fields)
+    for workers in (1, 3):
+        monkeypatch.setattr(
+            initialization, "worker_budget", lambda *args, count=workers, **kwargs: count
+        )
+        actual = initialization.core_budgets(config, cores)
+        np.testing.assert_array_equal(actual, [cores.target, 0, 0, 0, 0])
 
 
 def test_material_anchor_defaults_follow_solver_and_cache_explicit_weights():
@@ -459,6 +484,10 @@ def test_mountain_sections_stop_at_kind_changes_and_wrap_longitude():
     assert sources.toe_km[0] < 0 < sources.toe_km[1]
     assert np.all(sources.retained_km > 0)
     receipts = _receipts(sources, config.radius_km, shape)
+    parallel = _receipts(sources, config.radius_km, shape, workers=2)
+    for field in ("pixel", "section", "height_m", "side"):
+        assert getattr(parallel, field).tobytes() == getattr(receipts, field).tobytes()
+    assert np.all(np.diff(receipts.section) >= 0)
     columns = receipts.pixel[receipts.section == 0] % shape[1]
     assert 0 in columns and shape[1] - 1 in columns and shape[1] // 2 not in columns
     config.initial_boundary_age_my = 0
@@ -485,7 +514,31 @@ def test_fold_candidates_check_all_points_in_adjacent_bins_in_draw_order():
         np.testing.assert_array_equal(select(cover, order, points, 1.0), expected)
 
 
-def test_parallel_fold_profiles_accumulate_overlaps_in_serial_order():
+@pytest.mark.parametrize("count", [16, 33, 1024, 2051])
+def test_fold_neighbours_preserve_tree_order_at_disk_and_block_boundaries(count: int) -> None:
+    points = np.random.default_rng(42).uniform(-10, 10, size=(count, 2))
+    points[:4] = [[0, 0], [3, 4], [0, 0], [-5, 0]]
+    tree = cKDTree(points)
+    nearby = _profile_neighbours(tree)
+    for centre in (np.zeros(2), points[-1], np.full(2, 25.0)):
+        for radius in (0.0, 5.0, 100.0):
+            expected = tree.query_ball_point(centre, radius, return_sorted=False)
+            np.testing.assert_array_equal(nearby(centre, radius), expected)
+
+
+def test_fold_profile_groups_keep_individual_lengths_and_contiguous_weights() -> None:
+    lengths = np.array([10.01, 3.5, 10.22, 12.75, 10.99])
+    joined = np.array([[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]], dtype=bool)
+    boundaries, weights = _profiles(lengths, joined, 1.0)
+    for index, length in enumerate(lengths):
+        expected = np.linspace(-length / 2, length / 2, int(np.ceil(length)) + 1)
+        np.testing.assert_array_equal(boundaries[index], expected)
+        _, single = _profiles(lengths[[index]], joined[[index]], 1.0)
+        assert weights[index].flags.c_contiguous
+        np.testing.assert_array_equal(weights[index], single[0])
+
+
+def test_parallel_fold_profiles_accumulate_overlaps_in_serial_order(monkeypatch):
     count = 1031
     centres = np.column_stack((3.0 * np.arange(count), np.zeros(count)))
     vertices = (centres[:, None, :] + np.array([[-1.0, 0.0], [1.0, 0.0]])).reshape(-1, 2)
@@ -503,9 +556,12 @@ def test_parallel_fold_profiles_accumulate_overlaps_in_serial_order():
     )
     serial = shortening_fronts(**inputs)
     parallel = shortening_fronts(**inputs, workers=3)
+    monkeypatch.setattr("dreamulator.map.fold_fronts.sys", SimpleNamespace(platform="emscripten"))
+    interpreted = shortening_fronts(**inputs)
     assert serial.selected.all() and np.all(serial.factor > 0)
     for field in ("selected", "pressure", "polarity", "factor"):
         assert getattr(serial, field).tobytes() == getattr(parallel, field).tobytes()
+        assert getattr(serial, field).tobytes() == getattr(interpreted, field).tobytes()
 
 
 def test_fold_exchange_is_bounded_and_joins_only_mutual_continuations():
