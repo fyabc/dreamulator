@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798626907102,
+  "lastUpdate": 1798662984856,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2632,6 +2632,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.00004344362834133259",
             "extra": "mean: 13.636825000000385 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "a7b1706463a0cc6b25491fa3053d53ced2d2b9d7",
+          "message": "refactor(map): 迁移高度图、观测导入与板块反演并退役生产用 CVT 生成器",
+          "timestamp": "2026-12-31T02:05:59+08:00",
+          "tree_id": "121b3b7c508effeb95a81907b9b011c295b9d9da",
+          "url": "https://github.com/fyabc/dreamulator/commit/a7b1706463a0cc6b25491fa3053d53ced2d2b9d7"
+        },
+        "date": 1798662984097,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 2.450363450097493,
+            "unit": "iter/sec",
+            "range": "stddev: 0.4219636827683804",
+            "extra": "mean: 408.1027244999973 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.4971752993504674,
+            "unit": "iter/sec",
+            "range": "stddev: 0.623057189379298",
+            "extra": "mean: 400.4524633333138 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 405.4512104351191,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00012931680426145063",
+            "extra": "mean: 2.466387999993458 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 73.29114440987473,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000319834877825777",
+            "extra": "mean: 13.644213199995647 msec\nrounds: 5"
           }
         ]
       }
