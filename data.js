@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798624291568,
+  "lastUpdate": 1798626907102,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2580,6 +2580,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0003730659099150532",
             "extra": "mean: 11.28579480000056 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "bb8c763477576d20b5e5babba1dcbeb1a95a95da",
+          "message": "fix(map): 让 Node 直接加载六面网格定义与投影模块",
+          "timestamp": "2026-12-30T18:29:33+08:00",
+          "tree_id": "95e43ffaf0ada6f9720402ef8eb97fcc0dd4b9e0",
+          "url": "https://github.com/fyabc/dreamulator/commit/bb8c763477576d20b5e5babba1dcbeb1a95a95da"
+        },
+        "date": 1798626906258,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cvt_mesh.py::test_cvt_mesh_4096",
+            "value": 3.2615038798630014,
+            "unit": "iter/sec",
+            "range": "stddev: 0.22240593879767678",
+            "extra": "mean: 306.60702449999985 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 1.6874925066895239,
+            "unit": "iter/sec",
+            "range": "stddev: 0.9323627066179165",
+            "extra": "mean: 592.5952240000001 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 376.87495289065845,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00016428281850150298",
+            "extra": "mean: 2.653399999999806 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 73.33085230616157,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00004344362834133259",
+            "extra": "mean: 13.636825000000385 msec\nrounds: 5"
           }
         ]
       }
