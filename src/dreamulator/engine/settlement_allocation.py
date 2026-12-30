@@ -601,6 +601,7 @@ def build_settlement_document(
     maps: MapManager | None = None,
     products: dict[str, Any] | None = None,
     network_dir: Path | None = None,
+    gravity_m_s2: float = 9.81,
 ) -> SettlementDocument:
     """Build the deterministic settlement document for one simulation grid."""
     grid_id = mesh.grid_id if isinstance(mesh, CubeSurfaceGrid) else None
@@ -817,13 +818,20 @@ def build_settlement_document(
             radius = round(1000 * max(order.service_range_km for order in cfg.center_place.orders))
             key = hashlib.sha256(
                 json.dumps(
-                    ["civilization-network-v8", grid.fingerprint, grid.level, radius, sites],
+                    [
+                        "civilization-network-v12",
+                        grid.fingerprint,
+                        grid.level,
+                        radius,
+                        gravity_m_s2,
+                        sites,
+                    ],
                     separators=(",", ":"),
                 ).encode()
             ).hexdigest()
             network = _cached_geometry(network_dir, key)
             if network is None:
-                network = spatial.solve(sites=sites, radiusM=radius)
+                network = spatial.solve(sites=sites, radiusM=radius, gravity=gravity_m_s2)
             names = {r.id: r.name for r in records}
             for district in network["districts"]["districts"]:
                 district["name"] = names[district["center"]]

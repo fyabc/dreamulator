@@ -1,9 +1,9 @@
 import { shipping } from './shipping.mjs'
-import { demandRanks, traffic } from './traffic.mjs'
-import { RAD, arc, parentOf, triangles, traverse, workspace } from './grid.mjs'
+import { boundaries, localAccess, territory } from './districts.mjs'
+import { competingRoads, demandRanks, traffic } from './traffic.mjs'
+import { RAD, degrees, edgeCost, measureLine, parentOf, refinePasses, workspace } from './grid.mjs'
 
 function connections(t, w) {
-  const { xy } = t
   const pairs = new Map()
   const count = t.g.meta.records.length
   // Candidate sites are neighbors of the terrain-weighted Voronoi diagram.
@@ -15,21 +15,14 @@ function connections(t, w) {
       k = w.owner[b]
     if (i === k || i < 0 || k < 0) continue
     const key = Math.min(i, k) * count + Math.max(i, k)
-    const via = t.bends.get(j)
-    const x = xy[2 * a],
-      y = xy[2 * a + 1],
-      u = xy[2 * b],
-      v = xy[2 * b + 1]
-    const climb = via
-      ? traverse(t.g, x, y, via.m, via.n, true) + traverse(t.g, via.m, via.n, u, v, true)
-      : traverse(t.g, x, y, u, v, true)
-    const cost = w.d[a] + w.d[b] + (t.length[j] & 0x3fffffff) + 5 * climb
+    const cost = w.d[a] + w.d[b] + edgeCost(t, j)
+    if (!Number.isFinite(cost)) continue
     if (cost < (pairs.get(key)?.cost ?? Infinity)) pairs.set(key, { i, k, a, b, cost })
   }
   return [...pairs.values()].sort((a, b) => a.cost - b.cost || a.i - b.i || a.k - b.k)
 }
 
-export function backbone(count, candidates) {
+function components(count) {
   const roots = Int32Array.from({ length: count }, (_, i) => i)
   function root(i) {
     while (i !== roots[i]) {
@@ -38,17 +31,24 @@ export function backbone(count, candidates) {
     }
     return i
   }
+  return (i, k) => {
+    const a = root(i), b = root(k)
+    if (a === b) return false
+    roots[b] = a
+    return true
+  }
+}
+
+export function backbone(count, candidates) {
+  const join = components(count)
   const graph = Array.from({ length: count }, () => new Set())
   const links = []
   // Minimum spanning forest plus relative-neighborhood edges. A route
   // with a cheaper two-edge alternative through a common neighbor is redundant.
   for (const edge of candidates) {
     const { i, k } = edge
-    const a = root(i),
-      b = root(k)
-    if (a !== b) {
+    if (join(i, k)) {
       edge.tree = true
-      roots[b] = a
       links.push(edge)
     } else if (![...graph[i]].some((x) => graph[k].has(x))) links.push(edge)
     graph[i].add(k)
@@ -62,13 +62,7 @@ function edge(t, i, k) {
   return -1
 }
 
-function routesFor(t, w, trail, sites, links) {
-  const nodes = [],
-    segments = [],
-    routes = [],
-    index = new Map(),
-    shared = new Map(),
-    roads = new Map()
+function measureRoads(t, w, trail, sites, links) {
   function vertex(i, k) {
     const bend = t.bends.get(edge(t, i, k))
     return bend ? [bend.m, bend.n] : null
@@ -78,22 +72,9 @@ function routesFor(t, w, trail, sites, links) {
     for (; i >= 0; i = prev[i]) out.push(i)
     return out
   }
-  function node(p) {
-    const key = p.join(',')
-    if (index.has(key)) return index.get(key)
-    index.set(key, nodes.length)
-    nodes.push(p.map((x) => x / RAD))
-    return nodes.length - 1
-  }
-  for (const { a, b, i, k } of links) {
+  for (const link of links) {
+    const { a, b, i, k } = link
     const cells = branch(a, trail).reverse().concat(branch(b, trail))
-    for (let j = 1; j < cells.length; j++) {
-      const f = edge(t, cells[j - 1], cells[j]),
-        r = edge(t, cells[j], cells[j - 1])
-      if (f < 0 || r < 0 || !t.length[f]) throw Error('Road left its connected landmass')
-      roads.set(f, 0)
-      roads.set(r, 0)
-    }
     const path = branch(a, w.prev).reverse().concat(branch(b, w.prev))
     if (path[0] !== sites[i].node) path.unshift(sites[i].node)
     if (path.at(-1) !== sites[k].node) path.push(sites[k].node)
@@ -104,29 +85,38 @@ function routesFor(t, w, trail, sites, links) {
       if (mid) points.push(mid)
       points.push([t.xy[2 * v], t.xy[2 * v + 1]])
     }
-    // Keep the adjacent corridor as evidence. Final linework can bypass a
-    // bend only when its whole arc is dry and costs no more than the detour.
-    const line = []
-    const weight = (p, q) => {
-      const rise = traverse(t.g, ...p, ...q, true)
-      return rise < 0 ? Infinity : t.g.r * arc(...p, ...q) + 5 * rise
-    }
-    for (const p of points) {
-      while (line.length > 1) {
-        const x = line.at(-2),
-          y = line.at(-1)
-        if (weight(x, p) > weight(x, y) + weight(y, p)) break
-        line.pop()
-      }
-      line.push(p)
+    const measured = measureLine(t.g, points)
+    if (!Number.isFinite(measured.cost)) throw Error('Road crossed an impassable pixel')
+    Object.assign(link, { cells, ...measured })
+  }
+}
+
+// Create geometry and road discounts only after the competition is settled.
+function routesFor(t, sites, links) {
+  const nodes = [],
+    segments = [],
+    routes = [],
+    index = new Map(),
+    shared = new Map(),
+    roads = new Map()
+  function node(p) {
+    const key = p.join(',')
+    if (index.has(key)) return index.get(key)
+    index.set(key, nodes.length)
+    nodes.push(p.map(degrees))
+    return nodes.length - 1
+  }
+  function addPath({ i, k, cells = [], line, length }) {
+    for (let j = 1; j < cells.length; j++) {
+      const f = edge(t, cells[j - 1], cells[j]),
+        r = edge(t, cells[j], cells[j - 1])
+      if (f < 0 || r < 0 || !t.length[f]) throw Error('Road left its connected landmass')
+      roads.set(f, 0)
+      roads.set(r, 0)
     }
     const ids = []
-    let length = 0
     for (let j = 1; j < line.length; j++) {
-      const p = line[j - 1],
-        q = line[j]
-      if (!Number.isFinite(weight(p, q))) throw Error('Road crossed a water pixel')
-      length += arc(...p, ...q) * t.g.meta.radius
+      const p = line[j - 1], q = line[j]
       const u = node(p),
         v = node(q),
         key = Math.min(u, v) + ':' + Math.max(u, v)
@@ -140,11 +130,13 @@ function routesFor(t, w, trail, sites, links) {
       from: sites[i].id,
       to: sites[k].id,
       length_km: Math.round(length * 1000) / 1000,
+      rank: 0,
       corridor: cells,
       segments: ids,
     })
   }
-  return { nodes, segments, routes, roads }
+  links.forEach(addPath)
+  return { nodes, segments, routes, roads, addPath }
 }
 
 function centersFor(t, w, sites, roads) {
@@ -152,7 +144,8 @@ function centersFor(t, w, sites, roads) {
     .map((s, i) => i)
     .sort(
       (a, b) =>
-        Number(sites[b].admin) - Number(sites[a].admin) || sites[b].population - sites[a].population || a - b,
+        Number(sites[b].admin) - Number(sites[a].admin) ||
+        sites[b].population - sites[a].population || a - b,
     )
   const served = new Uint8Array(t.n)
   const centers = []
@@ -173,23 +166,6 @@ function centersFor(t, w, sites, roads) {
   }
   t.g.meta.records = centers.map((i) => t.g.meta.records[i])
   return centers
-}
-
-function boundary(t, a, b) {
-  function face(i) {
-    let corners
-    triangles(t.g, parentOf(t, i), t.l, (j, p, q, r) => {
-      if (i === j) corners = [p.slice(), q.slice(), r.slice()]
-    })
-    return corners
-  }
-  const other = face(b)
-  const ends = face(a).filter((p) => other.some((q) => p.every((v, i) => q[i] === v)))
-  if (ends.length !== 2) throw Error('District edge does not have two vertices')
-  // Round only serialized vertices. 1e-8 degree is about a millimetre
-  // on Earth, well below the precision of the input vertex buffer.
-  const degrees = (angle) => Math.round((angle / RAD) * 1e8) / 1e8
-  return ends.map((p) => [degrees(Math.atan2(p[2], p[0])), degrees(Math.asin(p[1]))])
 }
 
 // Relative speeds for a hypothetical pre-industrial network (off-road = 1).
@@ -227,7 +203,7 @@ export function islandService(sites, links, voyages, w, centers, radius) {
   return choices
 }
 
-function districtsFor(t, w, sites, roads, centers, links, voyages) {
+function districtsFor(t, w, sites, roads, centers, links, voyages, addPath) {
   const seeds = centers.map((i) => [[sites[i].node, 0]])
   const options = { terrain: true, free: false, roads, roadSpeeds }
   w.solve(t, seeds, options)
@@ -262,53 +238,43 @@ function districtsFor(t, w, sites, roads, centers, links, voyages) {
     area_km2: 0,
   }))
   const crossings = islandService(sites, links, voyages, w, centers, t.g.meta.radiusM)
+  // Save the actual walk to each mainland settlement before territory()
+  // reuses the search buffers. A seat's competition delay isn't travel.
+  const walk = sites.map(({ node }) => {
+    const seat = w.owner[node]
+    return crossings.has(seat) ? Infinity : w.d[node] - delays[seat]
+  })
   for (let v = 0; v < t.n; v++) {
     const join = crossings.get(w.owner[v])
     if (join) w.owner[v] = join.host
   }
+  const reasons = territory(t, w, districts)
+  localAccess(t, sites, links, w.owner, centers, walk, addPath)
   sites.forEach((s) => districts[w.owner[s.node]].members.push(s.id))
-  const edges = [],
-    nodes = [],
-    indices = new Map()
-  function node(pt) {
-    const key = pt.join(',')
-    if (!indices.has(key)) {
-      indices.set(key, nodes.length)
-      nodes.push(pt)
-    }
-    return indices.get(key)
-  }
-  let unclaimed = 0
+  const { edges, nodes } = boundaries(t, w.owner)
+  for (const d of districts) d.lake_area_km2 = 0
   for (let i = 0; i < t.n; i++) {
     const a = w.owner[i]
-    if (a < 0) {
-      if (t.z[i] >= 2) unclaimed++
-      continue
-    }
-    districts[a].area_km2 += t.areas[i]
-    for (let j = 3 * i; j < 3 * i + 3; j++) {
-      const k = t.adj[j],
-        b = w.owner[k]
-      if (k <= i || !t.length[j] || b < 0 || a === b) continue
-      const [p, q] = boundary(t, i, k)
-      edges.push([node(p), node(q), a, b])
-    }
+    if (!t.z[i]) continue
+    if (a >= 0 && t.z[i] >= 2) districts[a].area_km2 += t.areas[i]
+    if (a >= 0 && t.z[i] === 1) districts[a].lake_area_km2 += t.areas[i]
   }
   const retained = districts.filter((d) => d.members.length)
   const index = new Map(retained.map((d, i) => [d, i]))
   for (const edge of edges) {
-    edge[2] = index.get(districts[edge[2]])
-    edge[3] = index.get(districts[edge[3]])
+    for (const side of [2, 3]) if (edge[side] >= 0) edge[side] = index.get(districts[edge[side]])
   }
   for (const d of retained) {
     if (!d.members.includes(d.center)) throw Error('Unowned district center')
     d.area_km2 = Math.round(d.area_km2 * 100) / 100
+    d.lake_area_km2 = Math.round(d.lake_area_km2 * 100) / 100
   }
   return {
     districts: retained,
     edges,
     nodes,
-    unclaimed,
+    unclaimed: reasons.isolated + reasons.unresolved + reasons.no_seat,
+    unclaimed_reasons: reasons,
     crossings: [...crossings].map(([old, trip]) => ({
       island: districts[old].center,
       center: districts[trip.host].center,
@@ -320,10 +286,10 @@ function districtsFor(t, w, sites, roads, centers, links, voyages) {
 
 // Connect hubs on a minimum spanning forest, then prune non-hub leaves.
 // This preserves continuous routes through intervening small towns.
-function connectHubs(branches, sites, links, hubs, ranks, grade) {
+function connectHubs(branches, sites, links, tree, hubs, ranks, grade) {
   branches.forEach((set) => set.clear())
-  links.forEach(({ tree, i, k }, index) => {
-    if (!tree) return
+  links.forEach(({ i, k }, index) => {
+    if (!tree[index]) return
     branches[i].add(index)
     branches[k].add(index)
   })
@@ -340,21 +306,38 @@ function connectHubs(branches, sites, links, hubs, ranks, grade) {
       check(leaf === i ? k : i)
     }
   }
-  links.forEach(({ i, k }, index) => {
-    if (branches[i].has(index) || (hubs.has(sites[i].id) && hubs.has(sites[k].id))) {
-      ranks[index] = Math.max(grade, ranks[index])
-    }
+  links.forEach(({ i }, index) => {
+    if (!branches[i].has(index) || index >= ranks.length) return
+    ranks[index] = Math.max(grade, ranks[index])
   })
 }
 
-function gradeRoads(t, sites, links, hubs, routes, segments, roads, voyages) {
-  const load = traffic(sites, links.concat(voyages), t.g.meta.radiusM)
+export function transportRanks(sites, links, voyages, hubs, radiusM) {
+  const all = links.concat(voyages)
+  const load = traffic(sites, all, radiusM)
   const ranks = demandRanks(load.subarray(0, links.length))
   const demand = demandRanks(load.subarray(links.length))
   const majors = new Set(sites.filter((s) => s.major || s.admin).map((s) => s.id))
   const branches = sites.map(() => new Set())
-  connectHubs(branches, sites, links, hubs, ranks, 1)
-  connectHubs(branches, sites, links, majors, ranks, 2)
+  // Rebuild the forest on used routes of both modes. A sea leg can join
+  // two hubs without forcing a long parallel road into the trunk class.
+  const join = components(sites.length)
+  const tree = new Uint8Array(all.length)
+  const active = all.map((_, i) => i).filter(i => load[i] > 0 && all[i].cost <= 2 * radiusM)
+  active.sort((a, b) => all[a].cost - all[b].cost || a - b)
+  for (const id of active) {
+    if (join(all[id].i, all[id].k)) tree[id] = 1
+  }
+  const byDemand = ranks.slice()
+  connectHubs(branches, sites, all, tree, hubs, ranks, 1)
+  connectHubs(branches, sites, all, tree, majors, ranks, 2)
+  for (let i = 0; i < ranks.length; i++) {
+    if (!byDemand[i] && ranks[i] === 2) ranks[i] = 1
+  }
+  return { ranks, demand }
+}
+
+function gradeRoads(t, links, routes, segments, roads, ranks) {
   links.forEach((_, index) => {
     const rank = ranks[index]
     const route = routes[index]
@@ -369,10 +352,10 @@ function gradeRoads(t, sites, links, hubs, routes, segments, roads, voyages) {
       roads.set(r, best)
     }
   })
-  return demand
 }
 
 export function network(t, sites) {
+  refinePasses(t)
   const work = workspace(t.n, true)
   const trail = new Int32Array(t.n)
   t.g.meta.records = sites.map(({ node }) => [
@@ -387,18 +370,22 @@ export function network(t, sites) {
     sites.map((s) => [[s.node, 0]]),
     { terrain: true, trail },
   )
-  const links = backbone(sites.length, connections(t, work))
-  const { nodes, segments, routes, roads } = routesFor(t, work, trail, sites, links)
+  const candidates = backbone(sites.length, connections(t, work))
+  measureRoads(t, work, trail, sites, candidates)
+  const { layer, links: voyages } = shipping(t.g, sites, backbone)
+  const links = competingRoads(sites.length, candidates, voyages, t.g.meta.radiusM)
+  const { nodes, segments, routes, roads, addPath } = routesFor(t, sites, links)
   // Choose seats before classifying roads, then allocate land once the
   // corridor grades are known. Boundaries cannot feed back into demand.
   const centers = centersFor(t, work, sites, roads)
   const hubs = new Set(centers.map((i) => sites[i].id))
-  const { layer, links: voyages } = shipping(t.g, sites, backbone)
-  const seaDemand = gradeRoads(t, sites, links, hubs, routes, segments, roads, voyages)
+  const { ranks, demand } = transportRanks(sites, links, voyages, hubs, t.g.meta.radiusM)
+  gradeRoads(t, links, routes, segments, roads, ranks)
   layer.routes.forEach((route, i) => {
-    if (seaDemand[i] === 2 && !route.rank) route.rank = 1
+    if (demand[i] === 2 && !route.rank) route.rank = 1
   })
-  const districts = districtsFor(t, work, sites, roads, centers, links, voyages)
+  // An unbuilt road does not turn a mainland seat into an island.
+  const districts = districtsFor(t, work, sites, roads, centers, candidates, voyages, addPath)
   const connected = new Set()
   for (const r of routes) {
     connected.add(r.from)

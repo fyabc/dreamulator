@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -100,6 +101,7 @@ def test_closed_sphere(level: int, tmp_path: Path) -> None:
     edges = districts["edges"]
     assert edges and all(a != b and i != j for a, b, i, j in edges)
     assert len({tuple(sorted((a, b))) for a, b, _, _ in edges}) == len(edges)
+    assert min(Counter(v for a, b, _, _ in edges for v in (a, b)).values()) >= 2
     if level == 2:
         return
     for kind, data in products.items():
@@ -133,6 +135,39 @@ def test_closed_sphere(level: int, tmp_path: Path) -> None:
         build_settlement_document(mesh, "test", "Test", cfg, override)
     first.site.child_slot = 9999
     assert any("own child claim" in e for e in validate_settlement_document(doc, mesh, cfg))
+
+
+@pytest.mark.parametrize(("size", "level"), [(32, 1), (48, 2)])
+def test_model_districts_only_end_at_the_sea(size: int, level: int) -> None:
+    """A rootless cube with islands, lakes and coasts across face boundaries."""
+    from dreamulator.engine.civilization_grid import prepare
+    from dreamulator.engine.civilization_water import SEA
+    from dreamulator.map.material_grid import material_grid
+
+    mesh = material_grid(TerrainPipelineConfig(seed=43), size)
+    x, y = np.deg2rad(mesh.cell_lon), np.deg2rad(mesh.cell_lat)
+    noise = np.random.default_rng(43).normal(size=mesh.num_cells)
+    h = 2000 * (np.cos(3 * x) * np.cos(2 * y) + np.sin(4 * y) - 0.4 + 0.08 * noise)
+    lake = (h > 0) & (noise > 1.4)
+    mesh.cells.column("water_class")[:] = np.where(lake, "lake", np.where(h > 0, "land", "ocean"))
+    mesh.cells.column("is_lake")[:] = lake
+    mesh.cells.column("elevation")[:] = h
+    data = prepare(mesh, "test", None, np.zeros(mesh.num_cells), level)
+    stride = 4**level
+    sites = [
+        {"id": f"civ/settlement/s{i}", "node": i, "population": 10000, "major": True}
+        for i in range(0, stride * len(data.keep), 17)
+        if h[data.keep[i // stride]] > 0 and not lake[data.keep[i // stride]]
+    ]
+    layer = data.solve(sites=sites, radiusM=300000)["districts"]
+    edges = layer["edges"]
+    degree = Counter(v for a, b, _, _ in edges for v in (a, b))
+    assert len({tuple(sorted((a, b))) for a, b, _, _ in edges}) == len(edges)
+    ends = np.array([layer["nodes"][v] for v, n in degree.items() if n == 1])
+    assert len(ends) > 0
+    assert np.all(data.water.sample(*np.deg2rad(ends.T)) == SEA)
+    assert sum(layer["unclaimed_reasons"].values()) == layer["unclaimed"]
+    assert any(d["lake_area_km2"] > 0 for d in layer["districts"])
 
 
 def test_native_grid_requires_explicit_cell_override_version() -> None:

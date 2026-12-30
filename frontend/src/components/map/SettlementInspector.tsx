@@ -113,7 +113,11 @@ export default function SettlementInspector({
           onClick={() => onLocate?.(r)}>{centerName(r.id)}</button>)}
       </div>}
       {district && <button className="text-xs text-left text-fuchsia-200 hover:underline" onClick={() => locate(district.center)}>
-        {t('settlement.district', { name: centerName(district.center), count: district.members.length, area: formatNumber(district.area_km2, 0) })}
+        {t('settlement.district', { name: centerName(district.center), count: district.members.length })}
+        <span className="block">{t('settlement.districtLand', { area: formatNumber(district.area_km2, 0) })}</span>
+        {(district.lake_area_km2 ?? 0) > 0 && <span className="block text-space-muted">
+          {t('settlement.districtLake', { area: formatNumber(district.lake_area_km2, 0) })}
+        </span>}
       </button>}
       {crossing && <button className="text-xs text-left text-sky-200 hover:underline" onClick={() => locate(crossing.from)}>
         {t('settlement.ferry', { name: centerName(crossing.from) })}
@@ -133,7 +137,7 @@ export default function SettlementInspector({
           return <button key={to} className={['text-amber-50', 'text-amber-200', 'text-orange-300'][rank] + ' hover:underline'} onClick={() => locate(to)}>
             {centerName(to)} · {r.rank != null && t(`settlement.roadRank.${rank}`)} {r.length_km.toFixed(1)} km
           </button>
-        }) : t('settlement.noRoad')}
+        }) : voyages?.length ? t('settlement.seaOnly') : t('settlement.noRoad')}
       </div>}
       {(region || record.name_basis) && <div data-testid="name-origin" className="space-y-1 rounded bg-space-bg/60 px-2 py-1.5 text-[11px] leading-relaxed text-space-muted">
         {region && <>

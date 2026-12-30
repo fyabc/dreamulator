@@ -451,6 +451,7 @@ class CivilizationEngine(BaseEngine):
                 maps=MapManager(self.world_dir, branch),
                 products=products,
                 network_dir=self.output_path("settlements.json").parent,
+                gravity_m_s2=config.gravity_m_s2,
             )
         except ValueError as exc:
             return EngineResult(

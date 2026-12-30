@@ -3,6 +3,12 @@ export const PI = Math.PI,
   RAD = PI / 180,
   INF = 0xffffffff,
   MIB = 1048576
+
+// Serialize angles at 1e-8 degree (about a millimetre on Earth). Snap
+// half-way cases within a few floating-point units of a half-turn so
+// differences in atan2 across runtimes cannot flip exact chart midpoints.
+export const degrees = angle => Math.round((angle / RAD + 8 * Number.EPSILON * 180) * 1e8) / 1e8
+
 export function decode(meta, mesh, raster) {
   let k = 0
   const read = (Type, len) => {
@@ -66,7 +72,7 @@ export function pixel(g, x, y) {
 }
 // The face axes come from the same cube grid that produced the file.
 // Strict greater-than retains the first face for ties, as in cube_grid.inverse.
-export function waterIndexAt(spec, lon, lat) {
+export function waterIndexAt(spec, lon, lat, tolerance = 0) {
   const { width, height, frames } = spec
   if (!frames) {
     const col = (Math.floor((0.5 + lon / (2 * PI)) * width) + width) % width
@@ -77,18 +83,18 @@ export function waterIndexAt(spec, lon, lat) {
   let face = 0, best = -Infinity
   for (let i = 0; i < frames.length; i++) {
     const d = dot(frames[i][0], vec)
-    if (d > best) { face = i; best = d }
+    if (d > best + tolerance) { face = i; best = d }
   }
   const address = axis => Math.min(width - 1, Math.max(0,
-    Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI)) * width)))
+    Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI) + tolerance) * width)))
   return (face * width + address(frames[face][2])) * width + address(frames[face][1])
 }
-export function sample(g, lon, lat) {
+export function sample(g, lon, lat, tolerance = 0) {
   const value = g.meta.cube
-    ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat)]]
+    ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat, tolerance)]]
     : pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
   if (!g.native) return value
-  const i = waterIndexAt(g.meta.native, lon, lat)
+  const i = waterIndexAt(g.meta.native, lon, lat, tolerance)
   const water = (g.native[i >> 2] >> (2 * (i & 3))) & 3
   // A dry native cell may share its exchange pixel with water. Keep
   // ambiguous footprints out of both the site set and shipping paths.
@@ -167,15 +173,79 @@ export function wet(g, x, y, u, v, d) {
   }
   return 0
 }
+// Two-way travel in flat-ground equivalent metres. Use the slope dependence
+// of Tobler's uphill time relative to level walking. Beyond the grade that
+// minimizes time per metre climbed, allow switchbacks (the tangent at 1/3.5).
+function roadProfile(g, freight) {
+  const key = freight ? 'freightProfile' : 'footProfile'
+  if (g[key]) return g[key]
+  const span = g.meta.cube
+    ? g.r * Math.sqrt(4 * PI / 6) / g.meta.cube.width
+    : g.r * PI / g.meta.height
+  // Reference dry-air column at 288.15 K, with the world's surface gravity.
+  const scale = (287.05 * 288.15) / (g.meta.gravity ?? 9.81)
+  // Scenario: routine freight needs half the lowland capacity for the
+  // carrier itself. Unladen access to a district has no such restriction.
+  const effort = Float64Array.from(g.heights, z => {
+    const pressure = Math.exp(-Math.max(0, z - 2) / scale)
+    return 1 / (freight ? Math.max(0, 2 * pressure - 1) : pressure)
+  })
+  const grade = new Float64Array(256 * 256)
+  for (let a = 2; a < effort.length; a++) {
+    for (let b = 2; b < a; b++) {
+      const x = 3.5 * Math.abs(g.heights[b] - g.heights[a]) / span
+      const extra = span * (x <= 1 ? Math.expm1(x) : Math.E * x - 1)
+      grade[a * 256 + b] = grade[b * 256 + a] = extra
+    }
+  }
+  return (g[key] = { effort, grade })
+}
+
+export function travelCost(g, x, y, u, v, freight = true) {
+  if (x === u && y === v) return sample(g, x, y) >= 2 ? 0 : Infinity
+  const cost = traverse(g, x, y, u, v, false, false, roadProfile(g, freight))
+  return cost < 0 ? Infinity : cost
+}
+
+// Keep only shortcuts that stay on land and never increase travel cost.
+// Use the same profile for simplifying, verifying and pricing the final line.
+export function measureLine(g, points, freight = true) {
+  const weight = (p, q) => travelCost(g, ...p, ...q, freight)
+  const line = []
+  for (const p of points) {
+    if (line.length && line.at(-1)[0] === p[0] && line.at(-1)[1] === p[1]) continue
+    while (line.length > 1) {
+      const a = line.at(-2), b = line.at(-1)
+      const direct = weight(a, p)
+      if (!Number.isFinite(direct) || direct > weight(a, b) + weight(b, p)) break
+      line.pop()
+    }
+    line.push(p)
+  }
+  let cost = 0, length = 0
+  for (let j = 1; j < line.length; j++) {
+    const a = line[j - 1], b = line[j]
+    cost += weight(a, b)
+    length += arc(...a, ...b) * g.meta.radius
+  }
+  return { line, cost, length }
+}
+
+// The two-pixel case of the same walking profile as traverse().
+export function footStep(g, a, b, metres) {
+  const { effort, grade } = roadProfile(g, false)
+  return Math.max(1, Math.round(metres * (effort[a] + effort[b]) / 2 + grade[a * 256 + b]))
+}
+
 // The short arc projects to a straight line on each cube face. Clip the chord
 // at face boundaries, then walk the non-uniform tangent grid in crossing order.
-function cubeTraverse(g, x, y, u, v, terrain, marine) {
+function cubeTraverse(g, x, y, u, v, terrain, marine, profile) {
   const { frames, width: n } = g.meta.cube
   const a = [Math.cos(x) * Math.cos(y), Math.sin(x) * Math.cos(y), Math.sin(y)]
   const b = [Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v)]
   if (dot(a, b) <= -1 + 1e-14) return -1
   const cell = t => Math.max(0, Math.min(n - 1, Math.floor((0.5 + Math.atan(t) * (2 / PI)) * n)))
-  let old = 0, rise = 0, start = 0
+  let old = 0, rise = 0, start = 0, effort = 0, samples = 0
   for (let part = 0; part < frames.length; part++) {
     // At a shared edge choose the face containing the outgoing segment.
     let face = 0, best = -Infinity, slope = -Infinity
@@ -209,7 +279,12 @@ function cubeTraverse(g, x, y, u, v, terrain, marine) {
     for (;;) {
       const code = g.pixels[(face * n + row) * n + col]
       if (marine ? code !== 0 : code < 2) return -1 - code
-      if (terrain) {
+      if (profile) {
+        effort += profile.effort[code]
+        samples++
+        rise += profile.grade[old * 256 + code]
+        old = code
+      } else if (terrain) {
         const h = g.heights[code]
         if (old) rise += Math.abs(h - old)
         old = h
@@ -217,10 +292,14 @@ function cubeTraverse(g, x, y, u, v, terrain, marine) {
       if (col === lastX && row === lastY) break
       const tx = col === lastX ? Infinity : (g.cuts[col + (sx > 0 ? 1 : 0)] - x0) / (x1 - x0)
       const ty = row === lastY ? Infinity : (g.cuts[row + (sy > 0 ? 1 : 0)] - y0) / (y1 - y0)
+      if (profile && Math.abs(tx - ty) < 1e-12) {
+        const index = (face * n + row) * n + col
+        if (g.pixels[index + sx] < 2 || g.pixels[index + n * sy] < 2) return -1
+      }
       if (tx <= ty) col += sx
       if (ty <= tx) row += sy
     }
-    if (end === 1) return rise
+    if (end === 1) return samples ? g.r * arc(x, y, u, v) * effort / samples + rise : rise
     start = end
   }
   return -1
@@ -230,9 +309,9 @@ function cubeTraverse(g, x, y, u, v, terrain, marine) {
 // In a meridian plane tan(latitude) = A*cos(deltaLon) + B*sin(deltaLon).
 // Split at the latitude extremum, so a high-latitude arc cannot skip a row.
 // Reject every non-ocean pixel in marine mode. A negative result means
-// blocked in either mode, otherwise return cumulative relief in metres.
-export function traverse(g, x, y, u, v, terrain = false, marine = false) {
-  if (g.meta.cube) return cubeTraverse(g, x, y, u, v, terrain, marine)
+// blocked. A boolean requests relief in metres, a road profile requests cost.
+export function traverse(g, x, y, u, v, terrain = false, marine = false, profile = null) {
+  if (g.meta.cube) return cubeTraverse(g, x, y, u, v, terrain, marine, profile)
   let span = u - x
   if (span > PI) span -= 2 * PI
   if (span < -PI) span += 2 * PI
@@ -252,7 +331,7 @@ export function traverse(g, x, y, u, v, terrain = false, marine = false) {
   let col = Math.floor(start),
     row = Math.min(h - 1, Math.max(0, Math.floor((0.5 - y / PI) * h)))
   const end = Math.min(h - 1, Math.max(0, Math.floor((0.5 - v / PI) * h)))
-  let rise = 0,
+  let rise = 0, effort = 0, samples = 0,
     old = 0
   const a = Math.tan(y)
   const b = span > 0 ? (Math.tan(v) - a * Math.cos(span)) / Math.sin(span) : 0
@@ -285,7 +364,12 @@ export function traverse(g, x, y, u, v, terrain = false, marine = false) {
         const base = g.tile[(row >> 4) * (w >> 4) + (cx >> 4)]
         const code = base < 0 ? 0 : g.pixels[base * 256 + (row & 15) * 16 + (cx & 15)]
         if (marine ? code !== 0 : code < 2) return -1 - code
-        if (terrain) {
+        if (profile) {
+          effort += profile.effort[code]
+          samples++
+          rise += profile.grade[old * 256 + code]
+          old = code
+        } else if (terrain) {
           const z = g.heights[code]
           if (old) rise += Math.abs(z - old)
           old = z
@@ -300,7 +384,7 @@ export function traverse(g, x, y, u, v, terrain = false, marine = false) {
     slope = slope * ct - tan * st
     tan = next
   }
-  return rise
+  return samples ? g.r * arc(x, y, u, v) * effort / samples + rise : rise
 }
 export function range(g, l, p) {
   return l ? [g.off[p] * (l === 2 ? 4 : 1), g.off[p + 1] * (l === 2 ? 4 : 1)] : [p, p + 1]
@@ -393,9 +477,21 @@ export function dry(t, x, y, u, v, d) {
   return counts[e * stride + b] - counts[e * stride + a] === counts[c * stride + b] - counts[c * stride + a]
 }
 const BEND = 0x40000000
+
+// The same two legs must be charged when a search crosses a bay via a
+// shared-side portal, meets another search, or follows an existing road.
+export function edgeCost(t, j, freight = true) {
+  const { xy, g } = t
+  const a = 2 * Math.floor(j / 3), b = 2 * t.adj[j]
+  const x = xy[a], y = xy[a + 1], u = xy[b], v = xy[b + 1]
+  if (!(t.length[j] & BEND)) return Math.round(travelCost(g, x, y, u, v, freight))
+  const { m, n } = t.bends.get(j)
+  return Math.round(travelCost(g, x, y, m, n, freight)) + Math.round(travelCost(g, m, n, u, v, freight))
+}
+
 // A center-to-center segment may clip a bay even when a dry point on
 // their shared side exists. Keep only successful two-leg crossings.
-function portal(t, i, k) {
+function portal(t, i, k, maxCost = null) {
   const { g, xy, l } = t
   function face(id) {
     let vertices
@@ -416,16 +512,50 @@ function portal(t, i, k) {
     v = xy[2 * k + 1]
   const steps = Math.max(2, Math.ceil((2 * arc(lon(a), lat(a), lon(b), lat(b)) * g.meta.height) / PI))
   let best = null
+  let bestCost = maxCost ?? Infinity
   for (let j = 1; j < steps; j++) {
     const f = j / steps
     set(p, a[0] * (1 - f) + b[0] * f, a[1] * (1 - f) + b[1] * f, a[2] * (1 - f) + b[2] * f)
     const m = lon(p),
       n = lat(p)
-    if (traverse(g, x, y, m, n) < 0 || traverse(g, m, n, u, v) < 0) continue
     const length = Math.round(g.r * (arc(x, y, m, n) + arc(m, n, u, v)))
-    if (!best || length < best.length) best = { m, n, length }
+    if (length >= bestCost) continue
+    let cost = length
+    if (maxCost !== null)
+      cost = Math.round(travelCost(g, x, y, m, n)) + Math.round(travelCost(g, m, n, u, v))
+    else if (traverse(g, x, y, m, n) < 0 || traverse(g, m, n, u, v) < 0) continue
+    if (cost < bestCost) {
+      bestCost = cost
+      best = { m, n, length }
+    }
   }
   return best
+}
+
+// Only refine links where relief costs at least as much as level travel.
+// Search the common side at half-pixel spacing. Reusing the same portal
+// in both directions keeps the detour inside the original two cells.
+export function refinePasses(t) {
+  const { adj, length, bends, g } = t
+  if (!g.meta.cube || g.meta.cube.width <= Math.sqrt(g.meta.parents / 6)) return
+  const { effort } = roadProfile(g, true)
+  for (let j = 0; j < adj.length; j++) {
+    const i = Math.floor(j / 3), k = adj[j]
+    if (k <= i || !length[j]) continue
+    const cost = edgeCost(t, j)
+    if (cost < 2 * (length[j] & 0x3fffffff)) continue
+    if (!Number.isFinite(cost)) {
+      const code = id => g.pixels[waterIndexAt(g.meta.cube, t.xy[2 * id], t.xy[2 * id + 1])]
+      if (!Number.isFinite(effort[code(i)] + effort[code(k)])) continue
+    }
+    const via = portal(t, i, k, cost)
+    if (!via) continue
+    const reverse = adj.indexOf(i, 3 * k)
+    if (reverse < 0 || reverse >= 3 * k + 3) throw Error('Missing reverse edge at mountain pass')
+    bends.set(j, via)
+    bends.set(reverse, via)
+    length[j] = length[reverse] = BEND + via.length
+  }
 }
 export function build(g, l) {
   const n = count(g, l),
@@ -452,6 +582,9 @@ export function build(g, l) {
     adj,
     length,
     off,
+    // Preserve the evidence pixel before Float32 rounding can place a
+    // coastal anchor on the other side of a pixel boundary.
+    anchor: l && g.meta.sites ? new Uint32Array(n) : null,
     areas: g.meta.level ? new Float32Array(n) : null,
     water: l && !g.meta.cube ? waterIndex(g) : null,
     bends: new Map(),
@@ -491,6 +624,8 @@ export function build(g, l) {
     if (Math.abs(w) < 1e-16) stats.flat++
     total += Math.abs(w)
     z[i] = !g.meta.cube && !g.native && g.type[p] === 1 ? 1 : sample(g, x, y)
+    if (t.anchor) t.anchor[i] = waterIndexAt(g.meta.cube ?? g.meta, x, y)
+    if (t.areas) t.areas[i] = Math.abs(w)
     if (z[i] >= 2 && Math.abs(w) >= 1e-16) {
       weights[i - start] = Math.abs(w)
       usable += Math.abs(w)
@@ -534,6 +669,7 @@ export function build(g, l) {
           xy[2 * i] = x
           xy[2 * i + 1] = y
           z[i] = value
+          if (t.anchor) t.anchor[i] = waterIndexAt(g.meta.cube ?? g.meta, x, y)
           weights[i - start] = 1
         }
       })
@@ -549,7 +685,9 @@ export function build(g, l) {
     // spherical fractions but cannot replace the authoritative parent area.
     const squareKmPerSteradian = g.area[p] / total
     stats.area += usable * squareKmPerSteradian
-    if (t.areas) for (let i = start; i < end; i++) t.areas[i] = weights[i - start] * squareKmPerSteradian
+    if (t.areas) {
+      for (let i = start; i < end; i++) t.areas[i] *= squareKmPerSteradian
+    }
     let left = g.budget[p]
     if (!left) continue
     if (!usable) {
@@ -706,7 +844,7 @@ export function workspace(n, trace = false) {
     lastSingle = single
     touched.length = 0
     len = 0
-    const { g, xy } = t,
+    const { g, xy, access } = t,
       sites = g.meta.records
     const relief = terrain && t.l
     function segment(k, u, v) {
@@ -721,10 +859,10 @@ export function workspace(n, trace = false) {
         y = xy[k * 2 + 1]
         base = d[k]
       }
+      if (relief) return base + Math.round(travelCost(g, x, y, u, v, !roads))
       const angle = arc(x, y, u, v)
-      const climb = !relief && dry(t, x, y, u, v, angle) ? 0 : traverse(g, x, y, u, v, relief)
-      if (climb < 0) return INF
-      return base + Math.round(g.r * angle) + 5 * climb
+      if (!dry(t, x, y, u, v, angle) && traverse(g, x, y, u, v) < 0) return INF
+      return base + Math.round(g.r * angle)
     }
     for (let s = 0; s < points.length; s++) {
       const list = points[s],
@@ -767,6 +905,20 @@ export function workspace(n, trace = false) {
             via = from
           }
         }
+      // A local pixel search generates its neighbors lazily within the same budget.
+      if (access) {
+        const links = access(x, d[x])
+        if (links) for (const { to, cost } of links) {
+          const score = d[x] + cost
+          if (pos[to] === -2 || score > limit || score >= INF) continue
+          if (score > d[to] || (score === d[to] && owner[x] >= owner[to])) continue
+          if (single && pos[to] === -1) touched.push(to)
+          d[to] = score
+          owner[to] = owner[x]
+          if (prev) prev[to] = x
+          add(to)
+        }
+      }
       for (let j = edgeStart(t, x), end = edgeEnd(t, x); j < end; j++) {
         const w = t.length[j]
         if (!w || (checked && w >= 0x80000000)) continue
@@ -774,18 +926,11 @@ export function workspace(n, trace = false) {
         if (pos[y] === -2) continue
         let from = x,
           score = d[x] + (w & 0x3fffffff)
-        if (roadSpeeds && roads?.has(j)) {
-          score = d[x] + Math.max(1, Math.round((w & 0x3fffffff) / roadSpeeds[roads.get(j)]))
-        } else if (relief && !roads?.has(j)) {
-          if (w & BEND) {
-            const { m, n } = t.bends.get(j)
-            score +=
-              5 *
-              (traverse(g, xy[x * 2], xy[x * 2 + 1], m, n, true) +
-                traverse(g, m, n, xy[y * 2], xy[y * 2 + 1], true))
-          } else score = segment(x, xy[2 * y], xy[2 * y + 1])
-        } else if (terrain && !t.l) score += 5 * Math.abs(t.z[x] - t.z[y])
-        if (score >= INF) throw Error('路径距离溢出')
+        if (relief) {
+          const speed = roadSpeeds && roads?.has(j) ? roadSpeeds[roads.get(j)] : 1
+          score = d[x] + Math.max(1, Math.round(edgeCost(t, j, !roads) / speed))
+        } else if (terrain) score += 5 * Math.abs(t.z[x] - t.z[y])
+        if (score >= INF) continue
         // Theta-style relaxation. Propagate the previous bend only through
         // an open neighbor, and only if the complete arc is dry and cheaper.
         if (free) {
@@ -847,7 +992,7 @@ export function route(t, w, points, a, b, { terrain = false, free = !!t.l, limit
   }
   line.push(loc(a))
   line.reverse()
-  let high = 0,
+  let check = 0, high = 0,
     water = 0,
     dist = 0,
     climb = 0
@@ -856,6 +1001,7 @@ export function route(t, w, points, a, b, { terrain = false, free = !!t.l, limit
       [u, v] = line[i],
       d = arc(x, y, u, v)
     dist += d * t.g.r
+    if (terrain) check += Math.round(travelCost(t.g, x, y, u, v))
     const rise = traverse(t.g, x, y, u, v, true)
     if (rise < 0) water = Math.max(water, -rise)
     else climb += rise
@@ -878,7 +1024,7 @@ export function route(t, w, points, a, b, { terrain = false, free = !!t.l, limit
       )
     }
   }
-  if (t.l && (water || Math.abs(dist + (terrain ? 5 * climb : 0) - best) > line.length))
+  if (t.l && (water || Math.abs((terrain ? check : dist) - best) > line.length))
     throw Error('线路与搜索代价不符')
   return {
     line: line.map((p) => p.map((v) => v / RAD)),

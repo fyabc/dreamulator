@@ -176,7 +176,7 @@
     "roads": {
         "label": "Intercity roads",
         "desc": "Orange lines show trunk routes. Zoom in for gold regional roads and pale local roads.",
-        "detail": "Potential demand depends on population and travel cost. Trunk routes connect metropolises and administrative centres. Select a settlement to see the road class, destination and distance. Curves affect display only."
+        "detail": "Long trips weigh mountain crossings and detours against travel via ports. Cheaper shipping can replace a long road while local access is retained. Demand and hub connections determine road class. Enable sea routes and settlements, then select a site to see direct connections, classes and distances."
       },
       "shipping": {
         "label": "Sea routes",
@@ -185,8 +185,8 @@
       },
       "districts": {
         "label": "District boundaries",
-        "desc": "Lilac lines separate administrative districts.",
-        "detail": "Larger seats have more influence locally. Higher road classes lower travel costs. Select a settlement for the seat, member count and approximate area. Authored territories are separate."
+        "desc": "Lilac lines separate districts. Pale orange marks the edge of unassigned territory.",
+        "detail": "Seat population and road costs influence boundaries. Borders can cross lakes and end at the coast. Pale orange marks unassigned territory where access may be blocked or unconfirmed. Select a settlement for its seat, member count and estimated land and lake areas. Authored territories are separate."
       },
     "settlements": {
       "label": "Settlements",
