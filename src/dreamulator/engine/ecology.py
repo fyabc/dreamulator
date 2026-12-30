@@ -1,6 +1,6 @@
 """Ecology engine — Whittaker biome classification, Miami NPP, domestication tags.
 
-Reads the CVT mesh with climate data (temperature, precipitation, elevation)
+Reads the simulation grid with climate data (temperature, precipitation, elevation)
 already populated, and computes per-cell ecology properties.
 
 Output files (written to ``layers/ecology/derived/``):
@@ -9,7 +9,6 @@ Output files (written to ``layers/ecology/derived/``):
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -17,7 +16,7 @@ import numpy as np
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import CubeSurfaceGrid, SurfaceGrid
 
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.ecology_physics import (
@@ -33,14 +32,12 @@ from dreamulator.map.grid_columns import cell_column, set_cell_column
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.layers import Layer
 
-logger = logging.getLogger(__name__)
-
 
 class EcologyEngine(BaseEngine):
     """Compute per-cell ecology: biome, NPP, domestication, soil, province.
 
     Requires climate data (temperature, precipitation) already computed on the
-    CVT mesh by the ClimateEngine.
+    simulation grid by the ClimateEngine.
     """
 
     name = "ecology"
@@ -61,10 +58,10 @@ class EcologyEngine(BaseEngine):
     def run(
         self, parameters: dict[str, object] | None = None, *, force: bool = False
     ) -> EngineResult:  # noqa: ARG002
-        """Run ecology classification on the CVT mesh.
+        """Run ecology classification on the simulation grid.
 
         Steps:
-            1. Load CVT mesh from geological derived data.
+            1. Load simulation grid from geological derived data.
             2. Verify climate fields (temperature_C, precipitation_mm) exist.
             3. Resolve planet + PAR ratio from stellar forcing.
             4. Per cell: biome / NPP / domesticable tags + soil order/fertility.
@@ -77,15 +74,25 @@ class EcologyEngine(BaseEngine):
         """
         warnings: list[str] = []
 
-        # ---- 1. Load CVT mesh ----
         self.report_step("read_ecology")
-        mesh, mwarnings = _load_cvt_mesh(self)
-        warnings.extend(mwarnings)
-        if mesh is None:
+        planet, pwarnings = load_planet_for_engine(self)
+        warnings.extend(pwarnings)
+        planet_id = planet.id if planet is not None else None
+        from dreamulator.map.export import load_surface_grid, save_surface_grid
+        from dreamulator.map.layout import PlanetLayout
+        from dreamulator.map.models import CubeSurfaceGrid
+
+        try:
+            source = _ecology_source(self, planet_id)
+            mesh = load_surface_grid(source)
+            provenance = (
+                _verify_native_climate(self, mesh, source)
+                if isinstance(mesh, CubeSurfaceGrid)
+                else {}
+            )
+        except (ValueError, OSError, KeyError) as error:
             return EngineResult(
-                engine_name=self.name,
-                success=False,
-                warnings=warnings + ["No CVT mesh found"],
+                engine_name=self.name, success=False, warnings=[*warnings, str(error)]
             )
 
         # ---- 2. Verify climate data present ----
@@ -105,9 +112,6 @@ class EcologyEngine(BaseEngine):
             )
 
         # ---- 3. Resolve planet + PAR ratio (needed before classification) ----
-        planet, pwarnings = load_planet_for_engine(self)
-        warnings.extend(pwarnings)
-        planet_id = planet.id if planet is not None else None
         par_ratio = 1.0  # Earth-normal default
         if planet is not None:
             luminosity, distance, _, swarnings = resolve_stellar_forcing(self, planet)
@@ -158,14 +162,17 @@ class EcologyEngine(BaseEngine):
             mesh.cells, "biogeographic_province", np.asarray(province_ids, dtype=object)
         )
 
-        # ---- 6. Write ecology data back to source mesh ----
+        # ---- 6. Write the combined mesh only to the active build scope ----
         self.report_step("save_ecology")
-        _write_mesh_with_ecology(mesh, self.maps_output_dir, planet_id)
+        name = _planet_dir(source).name
+        layout = PlanetLayout.for_planet(self.maps_output_dir / name, name)
+        save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
 
         # ---- 7. Write summary YAML ----
         summary = _build_ecology_summary(
             mesh, biome_counts, planet_id, planet.name if planet else None, province_meta
         )
+        summary.update(provenance)
         import yaml
 
         # Write to this build's layer output (root or branch scope), matching
@@ -196,47 +203,81 @@ class EcologyEngine(BaseEngine):
 # ---------------------------------------------------------------------------
 
 
-def _write_mesh_with_ecology(mesh: CVTMesh, maps_output_dir: Path, planet_id: str | None) -> None:
-    """Write the ecology-populated mesh back to the canonical mesh file.
-
-    Overwrites the existing mesh file in place so the frontend and downstream
-    engines see the ecology fields. Targets the specific planet directory
-    (matching the climate engine's ``_update_source_mesh``), falling back to a
-    glob only when the planet id is unknown.
-    """
-    from ..map.export import iter_mesh_files, save_cvt_mesh
-    from ..map.layout import PlanetLayout, planet_root_for
-
-    if planet_id is not None:
-        layout = PlanetLayout.for_planet(maps_output_dir / planet_id, planet_id)
-        target = layout.path("mesh_combined", for_write=True)
-        legacy = layout.root / "cvt_mesh.json"
-        if target.exists() or legacy.exists():
-            save_cvt_mesh(target, mesh)  # also removes the legacy twin
-            logger.info("Updated mesh with ecology data: %s", target)
-            return
-
-    for mesh_path in iter_mesh_files(maps_output_dir):
-        layout = PlanetLayout.for_planet(planet_root_for(mesh_path))
-        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
-        logger.info("Updated mesh with ecology data: %s", layout.path("mesh_combined"))
+def _planet_dir(path: Path) -> Path:
+    return path.parent.parent if path.parent.name == "mesh" else path.parent
 
 
-def _load_cvt_mesh(engine: EcologyEngine) -> tuple[CVTMesh | None, list[str]]:
-    """Load the CVT mesh, reusing the same logic as the climate engine."""
-    from dreamulator.engine.climate import _load_cvt_mesh_from_geological
+def _ecology_source(engine: EcologyEngine, planet_id: str | None) -> Path:
+    """Resolve branch precedence before selecting exactly one planet."""
+    from dreamulator.engine.climate import geological_mesh_candidates
 
-    mesh, _source, warnings = _load_cvt_mesh_from_geological(
+    candidates, _ = geological_mesh_candidates(
         engine.layer_derived_dirs,
         engine.layer_input_dirs,
-        maps_dir=engine.maps_output_dir,
+        engine.maps_output_dir,
+        planet_id=planet_id,
         world_dir=engine.world_dir,
     )
-    return mesh, warnings
+    if not planet_id and len({_planet_dir(path).name for path in candidates}) > 1:
+        raise ValueError("Ambiguous ecology grid: select a planet in planets.yaml")
+    for path in candidates:
+        if not planet_id or _planet_dir(path).name == planet_id:
+            return path
+    raise FileNotFoundError(f"No simulation grid found for {planet_id or 'ecology'}")
+
+
+def _verify_native_climate(
+    engine: EcologyEngine, mesh: CubeSurfaceGrid, source: Path
+) -> dict[str, str]:
+    """Reject stale climate columns even when both builds have identical dimensions."""
+    import hashlib
+
+    from dreamulator.map.export import load_climate_monthly
+    from dreamulator.map.layout import PlanetLayout
+    from dreamulator.map.truth_sampling import truth_mesh_sha256
+
+    planet = _planet_dir(source)
+    layout = PlanetLayout.for_planet(planet)
+    # An ecology-only branch materializes a local mesh, but inherits both climate
+    # products. Never combine a partial local pair with a parent's other file.
+    path = layout.read_path("climate_monthly_msgpack")
+    scientific = layout.read_path("climate_monthly_npz")
+    if (
+        path is None
+        and scientific is None
+        and planet.parent == engine.maps_output_dir
+        and planet.parent != engine.world_dir / "maps"
+        and not (planet / "climate").exists()
+    ):
+        planet = engine.world_dir / "maps" / planet.name
+        layout = PlanetLayout.for_planet(planet)
+        path = layout.read_path("climate_monthly_msgpack")
+        scientific = layout.read_path("climate_monthly_npz")
+    if path is None or scientific is None:
+        raise ValueError(
+            "Native ecology requires scientific monthly climate. Rebuild climate first."
+        )
+    t, p = load_climate_monthly(planet, grid=mesh)
+    if not np.isfinite(t).all() or not np.isfinite(p).all() or (p < 0).any():
+        raise ValueError("Invalid monthly climate values for ecology")
+    # Match the fast core's float32 reductions before comparing to the saved annual fields.
+    for column, annual in (
+        ("temperature_C", t.astype(np.float32).mean(axis=1)),
+        ("precipitation_mm", p.astype(np.float32).sum(axis=1)),
+    ):
+        if not np.array_equal(annual, cell_column(mesh.cells, column)):
+            raise ValueError(f"Stale annual climate field {column}. Rebuild climate first.")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {
+        "grid_id": mesh.grid_id,
+        "grid_terrain_sha256": truth_mesh_sha256(mesh),
+        "source_monthly_sha256": digest,
+    }
 
 
 def _build_ecology_summary(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     biome_counts: dict[str, int],
     planet_id: str | None,
     planet_name: str | None,
@@ -250,17 +291,25 @@ def _build_ecology_summary(
     # broken out), not crust_type — crust_type is the plate split and can
     # disagree with the surface water split (a lake sits on continental crust).
     is_land_arr = resolve_land_mask(mesh.cells)
-    lake_cells = [c for c in mesh.cells if c.is_lake]
-    land_cells = [c for i, c in enumerate(mesh.cells) if is_land_arr[i] and not c.is_lake]
-    ocean_cells = [c for i, c in enumerate(mesh.cells) if not is_land_arr[i] and not c.is_lake]
+    lakes = cell_column(mesh.cells, "is_lake", bool)
+    land = is_land_arr & ~lakes
+    ocean = ~is_land_arr & ~lakes
+    npp = cell_column(mesh.cells, "npp_gc_m2_yr")
+    valid_land = land & np.isfinite(npp)
+    land_npp = npp[valid_land]
+    areas = cell_column(mesh.cells, "area_km2")[valid_land]
+    weighted_mean = (
+        float(np.average(land_npp, weights=areas))
+        if areas.size and np.isfinite(areas).all() and (areas > 0).all()
+        else None
+    )
+    ocean_npp = npp[ocean & np.isfinite(npp)]
 
-    # Land NPP stats
-    land_npp = [c.npp_gc_m2_yr for c in land_cells if c.npp_gc_m2_yr is not None]
-    ocean_npp = [c.npp_gc_m2_yr for c in ocean_cells if c.npp_gc_m2_yr is not None]
+    def counts(key: str) -> dict[str, int]:
+        return dict(Counter(v for v in cell_column(mesh.cells, key, object)[land] if v is not None))
 
-    # Soil + biogeography stats
-    soil_orders = Counter(c.soil_type for c in land_cells if c.soil_type is not None)
-    soil_fertility = Counter(c.soil_fertility for c in land_cells if c.soil_fertility is not None)
+    soil_orders = counts("soil_type")
+    tags = cell_column(mesh.cells, "domesticable_tags", object)[land]
     realms = {p["realm"] for p in province_meta.values()}
 
     return {
@@ -269,37 +318,33 @@ def _build_ecology_summary(
             "name": planet_name or "unknown",
         },
         "n_cells": n_cells,
-        "n_land": len(land_cells),
-        "n_ocean": len(ocean_cells),
-        "n_lake": len(lake_cells),
+        "n_land": int(land.sum()),
+        "n_ocean": int(ocean.sum()),
+        "n_lake": int(lakes.sum()),
         "biome_counts": biome_counts,
         "npp_gc_m2_yr": {
             "land": {
-                "mean": sum(land_npp) / len(land_npp) if land_npp else None,
-                "min": min(land_npp) if land_npp else None,
-                "max": max(land_npp) if land_npp else None,
+                "area_weighted_mean": weighted_mean,
+                "mean": float(land_npp.mean()) if land_npp.size else None,
+                "min": float(land_npp.min()) if land_npp.size else None,
+                "max": float(land_npp.max()) if land_npp.size else None,
             },
             "ocean": {
-                "mean": sum(ocean_npp) / len(ocean_npp) if ocean_npp else None,
+                "mean": float(ocean_npp.mean()) if ocean_npp.size else None,
             },
         },
         "soil": {
-            "orders": dict(soil_orders),
-            "fertility": dict(soil_fertility),
+            "orders": soil_orders,
+            "unclassified_land_cells": int(land.sum()) - sum(soil_orders.values()),
+            "fertility": counts("soil_fertility"),
         },
         "biogeography": {
             "n_realms": len(realms),
             "n_provinces": len(province_meta),
         },
         "domesticable_highlights": {
-            "high_large_herbivores": sum(
-                1 for c in land_cells if "large_herbivores_high" in c.domesticable_tags
-            ),
-            "high_staple_crops": sum(
-                1 for c in land_cells if "staple_crops_high" in c.domesticable_tags
-            ),
-            "high_draft_animals": sum(
-                1 for c in land_cells if "draft_animals_high" in c.domesticable_tags
-            ),
+            "high_large_herbivores": sum(1 for row in tags if "large_herbivores_high" in row),
+            "high_staple_crops": sum(1 for row in tags if "staple_crops_high" in row),
+            "high_draft_animals": sum(1 for row in tags if "draft_animals_high" in row),
         },
     }

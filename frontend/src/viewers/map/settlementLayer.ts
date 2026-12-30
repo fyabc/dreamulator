@@ -1,5 +1,25 @@
 import type { SettlementDocument, SettlementFunction, SettlementRecord, SettlementTier } from '../../api/settlements'
 
+import { cubeCellId, type CubeSimulationGrid } from './cubeProjection'
+
+/** A settlement's persisted cell ID only addresses its source mesh. */
+export function settlementCell(record: SettlementRecord, grid?: CubeSimulationGrid) {
+  return grid ? cubeCellId(grid, record.lon, record.lat) : record.cell_id
+}
+
+export function settlementsByCell(doc: SettlementDocument | null, planet: string | undefined, grid?: CubeSimulationGrid) {
+  const groups = new Map<number, SettlementRecord[]>()
+  if (!doc || doc.planet.id !== planet) return groups
+  for (const record of doc.settlements) {
+    const id = settlementCell(record, grid)
+    if (id < 0) continue
+    const group = groups.get(id)
+    if (group) group.push(record)
+    else groups.set(id, [record])
+  }
+  return groups
+}
+
 export const SETTLEMENT_MARKER_LIMIT = 1800
 export const SETTLEMENT_LABEL_LIMIT = 80
 

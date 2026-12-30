@@ -159,6 +159,35 @@ def destination(
     return np.asarray(targets)
 
 
+def geographic_overlaps(size: int, height: int) -> csr_matrix:
+    """Reuse the native remapper's analytical wedge integrals for a sparse global operator."""
+    width = 2 * height
+    half, rows = size // 2, height // 2
+    if size < 2 or size % 2 or height < 4 or height % 4:
+        raise ValueError("Overlaps require even faces and a raster height divisible by four")
+    areas, indices, indptr = weights(half, rows)
+    sector = wedge(half)
+    source_row, source_col = divmod(indices, width // 8)
+    targets, sources = [], []
+    for face in range(4):
+        for side in (-1, 1):
+            col = (
+                width // 2 + face * width // 4 + (source_col if side > 0 else -source_col - 1)
+            ) % width
+            for north in (True, False):
+                ids = destination(half, *sector, face, side, north)
+                row = rows - 1 - source_row if north else rows + source_row
+                sources.append(row * width + col)
+                targets.append(np.repeat(ids, np.diff(indptr)))
+    result = csr_matrix(
+        (np.tile(areas, len(targets)), (np.concatenate(targets), np.concatenate(sources))),
+        shape=(6 * size**2, width * height),
+    )
+    if result.nnz == 0 or not (result.sum(axis=0).min() > 0 and result.sum(axis=1).min() > 0):
+        raise ValueError("Incomplete climate coverage")
+    return result
+
+
 def transfer(
     truth: TruthRaster, size: int, *, half_shift: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, list[float]]:

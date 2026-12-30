@@ -287,10 +287,14 @@ export type SurfaceCell = Pick<VoronoiCell,
   'id' | 'elevation' | 'water_class' | 'is_lake' | 'ice_thickness_m' | 'biome' | 'temperature_C' | 'precipitation_mm'
 > & ({ x: number; y: number; z: number } | Pick<VoronoiCell, 'x' | 'y' | 'z' | 'lon' | 'lat'>)
 
-export interface SurfaceMesh { cells: SurfaceCell[] }
+export interface SurfaceMesh {
+  grid?: import('./cubeProjection').CubeSimulationGrid
+  cells: SurfaceCell[]
+}
 
 /** Complete CVT mesh output from the backend. */
 export interface CVTMesh {
+  grid?: SurfaceMesh['grid']
   seed: number
   num_cells: number
   jitter_sigma?: number

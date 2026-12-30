@@ -10,6 +10,7 @@
  *
  * mapCenter.lon wraps modulo 360° so it never overflows.
  */
+import { cubeCellId } from '../../viewers/map/cubeProjection'
 import RiverOverlay from './RiverOverlay'
 import { lakeUniforms, type GlobalWater } from '../../viewers/map/globalWater'
 import NetworkOverlay, { type NetworkScene } from './NetworkOverlay'
@@ -22,7 +23,7 @@ import { meshTextureDimensions, type ElevationRaster, type TerrainSource } from 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { WebGLRenderer } from 'three'
-import useCellIdMap from '../../viewers/map/useCellIdMap'
+import type { CellIdMap } from '../../viewers/map/useCellIdMap'
 import useGPUTerrain from '../../viewers/map/useGPUTerrain'
 import { useTranslation } from 'react-i18next'
 import type { TrialTerrain } from '../../playground/temperaturePreview'
@@ -74,6 +75,9 @@ interface MapViewerProps {
   windGridColumns?: number
   fixedWindScale?: boolean
   cvtMesh?: CVTMesh | null
+  cellIdMap?: CellIdMap | null
+  yearlyData?: import('../../api/yearlyClimate').YearlyClimateData | null
+  textureSize?: { width: number; height: number }
   layers?: Record<ColorMode, number>
   onZoomChange?: (zoom: number) => void
   onViewStateChange?: (state: {
@@ -187,7 +191,7 @@ export default function MapViewer({
   voronoiCells,
   migration, candidatePlates,
   platePoles,
-  cvtMesh,
+  cvtMesh, cellIdMap = null, yearlyData, textureSize,
   layers,
   windCells,
   windGridColumns,
@@ -320,16 +324,16 @@ export default function MapViewer({
   // (same cap as usePlanetViewState) so the base textures, overlay textures and
   // cell-ID map share one memory budget instead of exceeding the GPU.
   const meshSize = useMemo(() => {
+    if (textureSize) return textureSize
     const size = meshTextureDimensions(metadata)
     if (!lowMemory || size.width <= 2048 || size.width <= 0) return size
     return { width: 2048, height: Math.max(1, Math.round(size.height * 2048 / size.width)) }
-  }, [metadata, lowMemory])
-  const cellIdMap = useCellIdMap({ cvtMesh, ...meshSize })
+  }, [textureSize, metadata, lowMemory])
+  const canPickCell = !!(cvtMesh?.grid || cellIdMap)
 
-  /** Nearest cell for a geographic point, sampled from the same cell-ID map
-   *  that colours the texture.  This replaces the KD-tree: it picks exactly the
-   *  cell drawn under the cursor and avoids a ~600 ms idle tree build. */
+  /** Pick cube cells directly. Legacy sites use the rendered ID texture. */
   const cellAtLonLat = useCallback((lon: number, lat: number): number => {
+    if (cvtMesh?.grid) return cubeCellId(cvtMesh.grid, lon, lat)
     if (cellIdMap && meshSize.width > 0 && meshSize.height > 1) {
       const px = Math.max(0, Math.min(meshSize.width - 1,
         Math.round(((lon + 180) / 360) * (meshSize.width - 1))))
@@ -339,7 +343,7 @@ export default function MapViewer({
       return id === 0xffffffff ? -1 : id
     }
     return -1
-  }, [cellIdMap, meshSize.width, meshSize.height])
+  }, [cvtMesh, cellIdMap, meshSize.width, meshSize.height])
 
   const { t } = useTranslation('map')
   // First-frame signal for the page's loading gate.  Re-armed whenever the
@@ -394,7 +398,7 @@ export default function MapViewer({
     elevation, width: mapW, height: mapH, seaLevel,
     terrainSource, meshWidth: meshSize.width, meshHeight: meshSize.height,
     elevMinM: elevMin, elevMaxM: elevMax,
-    layers: renderLayers, cvtMesh, cellIdMap,
+    layers: renderLayers, cvtMesh, cellIdMap, yearlyData,
     namingRegions: settlements?.naming?.regions,
     sitingWater: settlements?.sitingWater,
     scalarThematic, koppenTexture,
@@ -700,8 +704,8 @@ export default function MapViewer({
         const elev = cube ? cube.at(ll.lon, ll.lat) : ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
 
         // Cell lookup (KD-tree on desktop, cell-ID map on phones)
-        const cellId = cellIdMap ? cellAtLonLat(ll.lon, ll.lat) : -1
-        if (cellIdMap) onCellHover?.(cellId >= 0 ? cellId : null)
+        const cellId = canPickCell ? cellAtLonLat(ll.lon, ll.lat) : -1
+        if (canPickCell) onCellHover?.(cellId >= 0 ? cellId : null)
         // The truth picture is read per pixel; the cell mean stands in for the bakes.
         const meshElev = !cube && !readout && terrainSource === 'mesh' && cellId >= 0 ? voronoiCells[cellId]?.elevation : undefined
         onCursorMove?.({
@@ -715,7 +719,7 @@ export default function MapViewer({
       })
     },
     [readoutData, readW, readH, readMin, readMax, cube, readout, isDragging, zoom, mapCenter, vp,
-     onCursorMove, onCellHover, cellIdMap, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers],
+     onCursorMove, onCellHover, canPickCell, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers],
   )
 
   // --- Touch: single-finger pan + two-finger pinch zoom ---
@@ -917,7 +921,7 @@ export default function MapViewer({
       // Plain click pans (desktop); a tap selects the cell on touch devices.
       if (!ctrl && !isTouch) return
       const canReadRaster = inspectTerrainOnTap || Boolean(trialTemperature)
-      if (!cellIdMap && !canReadRaster) return
+      if (!canPickCell && !canReadRaster) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0 || canReadRaster) {
         if (cellId >= 0) onCellClick?.(cellId, ctrl)
@@ -936,13 +940,13 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [cellIdMap, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
+    [canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (touchActiveRef.current) return
-      if (!cellIdMap || !onCellClick) return
+      if (!canPickCell || !onCellClick) return
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
       const x = e.clientX - rect.left
@@ -953,7 +957,7 @@ export default function MapViewer({
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey)
     },
-    [cellIdMap, cellAtLonLat, unproject, onCellClick, settlementMarkers],
+    [canPickCell, cellAtLonLat, unproject, onCellClick, settlementMarkers],
   )
 
   /** Right-click clears the selection.  The browser menu is suppressed only

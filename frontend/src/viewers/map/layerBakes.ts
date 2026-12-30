@@ -356,7 +356,7 @@ export function makeTexture(
   return tex
 }
 
-function oceanCell(cell: VoronoiCell, seaLevel: number): boolean {
+export function oceanCell(cell: VoronoiCell, seaLevel: number): boolean {
   return cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < seaLevel
 }
 
@@ -383,12 +383,16 @@ function domesticableColor(cell: VoronoiCell, seaLevel: number): RGB | undefined
 
 function overlayColors(name: OverlayName, mesh: CVTMesh, seaLevel: number): CellColors {
   const colors: CellColors = new Map()
+  paintOverlay(name, mesh, seaLevel, (id, rgb) => colors.set(id, rgb))
+  return colors
+}
+
+export function paintOverlay(name: OverlayName, mesh: CVTMesh, seaLevel: number, write: (id: number, rgb: RGB) => void) {
   const paint = (color: (cell: VoronoiCell) => RGB | undefined) => {
     for (const cell of mesh.cells) {
       const rgb = color(cell)
-      if (rgb) colors.set(cell.id, rgb)
+      if (rgb) write(cell.id, rgb)
     }
-    return colors
   }
   switch (name) {
     case 'plates': {
@@ -513,12 +517,15 @@ export function bakeUccLayer(
   height: number,
   flipHorizontal: boolean,
 ): THREE.DataTexture {
+  const colors: CellColors = new Map()
+  paintUcc(yearly, cvtMesh, (id, rgb) => colors.set(id, rgb))
+  const buf = bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal)
+  return makeTexture(buf, width, height, { nearestMag: true })
+}
+
+export function paintUcc(yearly: YearlyClimateData, cvtMesh: CVTMesh, write: (id: number, rgb: RGB) => void) {
   const { uccThermal, uccSupply, thermalBands, supplyBands } = yearly
-  if (!uccThermal || !uccSupply || !thermalBands || !supplyBands) {
-    const empty = new Uint8Array(width * height * 4)
-    return makeTexture(empty, width, height)
-  }
-  const colors = new Map<number, [number, number, number]>()
+  if (!uccThermal || !uccSupply || !thermalBands || !supplyBands) return
   for (let i = 0; i < cvtMesh.cells.length && i < uccThermal.length; i++) {
     const thermal = thermalBands[uccThermal[i]]
     const supplyCode = uccSupply[i]
@@ -531,10 +538,8 @@ export function bakeUccLayer(
     const isOcean = cell.water_class != null ? cell.water_class === 'ocean' : cell.elevation < 0
     const hex = uccClassColor(thermal, supply, isOcean)
     if (hex == null) continue
-    colors.set(cell.id, hexRgb(hex))
+    write(cell.id, hexRgb(hex))
   }
-  const buf = bakeCellLayer(colors, width, height, cellIdMap, flipHorizontal)
-  return makeTexture(buf, width, height, { nearestMag: true })
 }
 
 /** Pack only terrain fields. Sending the object mesh would clone every

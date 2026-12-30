@@ -15,17 +15,18 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
   outputWidth = Math.min(meshWidth, 4096), outputHeight = Math.min(meshHeight, 2048)) {
   const ucc = useMemo(() => kind === 'ucc' && monthly ? uccDownscaleSettings(monthly, yearly) : null,
     [kind, monthly, yearly])
+  const available = useMemo(() => !!(kind && mesh && monthly && hasKoppenMonths(monthly, mesh.cells.length) &&
+    (kind === 'ucc' ? ucc : mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C)))),
+    [kind, mesh, monthly, ucc])
   const input = useMemo<ClimateClassWorkerInput | null>(() => {
-    if (!kind || !mesh || !cellIds || !monthly || !hasKoppenMonths(monthly, mesh.cells.length)) return null
-    if (kind === 'ucc' && !ucc) return null
-    if (kind === 'koppen' && !mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C))) return null
+    if (!available || !enabled || !mesh || !cellIds || !monthly) return null
     const common = {
       cells: mesh.cells.map(({ id, elevation, water_class, is_lake, koppen_class }) => ({ id, elevation, water_class, is_lake, koppen_class })),
       cellIds, meshWidth, meshHeight, width: Math.min(outputWidth, 4096), height: Math.min(outputHeight, 2048),
       seaLevelM, native, tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
     }
     return ucc ? { ...common, kind: 'ucc', ...ucc } : { ...common, kind: 'koppen' }
-  }, [kind, ucc, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, outputWidth, outputHeight])
+  }, [available, enabled, ucc, mesh, cellIds, monthly, meshWidth, meshHeight, seaLevelM, native, outputWidth, outputHeight])
   const [cachedResult, setResult] = useState<{ input: ClimateClassWorkerInput; pixels: Uint8Array | null } | null>(null)
   const result = cachedResult?.input === input ? cachedResult : null
 
@@ -46,6 +47,6 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
     ? makeTexture(result.pixels, result.input.width, result.input.height, { nearestMag: true, rasterCoast: !!result.input.native, showLakes: true }) : null, [result])
   useEffect(() => () => texture?.dispose(), [texture])
 
-  return { texture: enabled ? texture : null, available: Boolean(input && (!result || result.pixels)),
+  return { texture: enabled ? texture : null, available: Boolean(available && (!result || result.pixels)),
     pending: Boolean(input && enabled && !result) }
 }

@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
@@ -20,17 +21,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 
-FRAMES = np.array(
-    [
-        [(1, 0, 0), (0, 1, 0), (0, 0, -1)],
-        [(0, 1, 0), (-1, 0, 0), (0, 0, -1)],
-        [(-1, 0, 0), (0, -1, 0), (0, 0, -1)],
-        [(0, -1, 0), (1, 0, 0), (0, 0, -1)],
-        [(0, 0, 1), (0, 1, 0), (1, 0, 0)],
-        [(0, 0, -1), (0, 1, 0), (-1, 0, 0)],
-    ],
-    dtype=np.int64,
-)
+_GEOMETRY = json.loads(Path(__file__).with_name("cube_geometry.json").read_text(encoding="utf-8"))
+SIMULATION_GRID = _GEOMETRY["simulation"]
+GEOMETRY_DIGEST = hashlib.sha256(
+    json.dumps(_GEOMETRY, sort_keys=True, separators=(",", ":")).encode("utf-8")
+).hexdigest()
+FRAMES = np.array(_GEOMETRY["frames"], dtype=np.int64)
 FRAMES.flags.writeable = False
 DEFAULT_FACE_PIXELS = 2560
 TARGETS_KM = ((0.720, 80), (0.090, 20), (0.030, 5), (0.010, 5 / 3))
@@ -59,15 +55,36 @@ def direction(face: int, col: float | np.ndarray, row: float | np.ndarray) -> np
     return np.asarray(vector / np.linalg.norm(vector, axis=-1, keepdims=True))
 
 
-def inverse(vector: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def inverse(vector: np.ndarray, *, snap_faces: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Return face IDs and normalized column/row pairs; lowest face wins exact ties."""
     vector = np.asarray(vector, dtype=np.float64)
     if vector.shape[-1:] != (3,) or not np.isfinite(vector).all() or not vector.any(axis=-1).all():
         raise ValueError("Expected finite, nonzero directions of length three")
-    face = np.asarray(np.argmax(vector @ FRAMES[:, 0].T, axis=-1))
+    scores = vector @ FRAMES[:, 0].T
+    if snap_faces:
+        # Longitude/latitude round trips can separate mathematically equal face scores.
+        maximum = scores.max(axis=-1, keepdims=True)
+        scores = maximum - scores <= maximum * _ANGULAR_ROUNDOFF
+    face = np.asarray(np.argmax(scores, axis=-1))
     local = np.einsum("...ij,...j->...i", FRAMES[face], vector)
     coord = 0.5 + np.arctan(local[..., 1:] / local[..., :1]) * (2 / np.pi)
     return face, np.clip(coord, 0, 1)
+
+
+# Roundoff budget for a unit-vector trigonometric round trip, in float64 ulps at 1.
+_ANGULAR_ROUNDOFF = _GEOMETRY["roundoff_ulps"] * np.finfo(np.float64).eps
+
+
+def cell_index(vector: np.ndarray, size: int) -> np.ndarray:
+    """Return face-major, row-major cell IDs for cube-frame vectors, including edges."""
+    if type(size) is not int or size < 2:
+        raise ValueError("Invalid simulation face size")
+    face, uv = inverse(vector, snap_faces=True)
+    scaled = uv * size
+    nearest = np.rint(scaled)
+    scaled = np.where(abs(scaled - nearest) <= size * _ANGULAR_ROUNDOFF, nearest, scaled)
+    xy = np.minimum(scaled.astype(np.int64), size - 1)
+    return np.asarray((face * size + xy[..., 1]) * size + xy[..., 0])
 
 
 def _dot(first: np.ndarray, second: np.ndarray) -> np.ndarray:

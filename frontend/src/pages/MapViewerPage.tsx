@@ -29,11 +29,11 @@ import NamingLegend from '../components/map/NamingLegend'
 import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
-import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { settlementCell, settlementsByCell, settlementRankForTier } from '../viewers/map/settlementLayer'
 import { useGlobalWater } from '../viewers/map/globalWater'
 import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
-import type { SettlementFunction, SettlementRecord } from '../api/settlements'
+import type { SettlementFunction } from '../api/settlements'
 import { GlobalMapInspector } from '../components/map/MapInspectorFields'
 import MapLegend from '../components/map/MapLegend'
 import ClimateLegend from '../components/map/ClimateLegend'
@@ -103,17 +103,10 @@ export default function MapViewerPage() {
   const settlementMinTierRank = settlementRankForTier(settlementMinTier)
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
   const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
-  const settlementByCell = useMemo(() => {
-    const map = new Map<number, SettlementRecord[]>()
-    for (const record of settlementDoc?.settlements ?? []) {
-      const group = map.get(record.cell_id) ?? []
-      group.push(record)
-      map.set(record.cell_id, group)
-    }
-    return map
-  }, [settlementDoc])
+  const settlementByCell = useMemo(() => settlementsByCell(settlementDoc, selectedPlanet, cvtMesh?.grid),
+    [settlementDoc, selectedPlanet, cvtMesh?.grid])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
+    vs.hasUcc, Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
     Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
     Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet),
     Boolean(!trial.ebm && meta?.water_overview && meta.radius_km))
@@ -143,7 +136,7 @@ export default function MapViewerPage() {
     : undefined
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
   const cube = vs.cubeTerrain.cube
-  const elevationReady = Boolean(cube || (elevation && elevationDims.w > 0))
+  const elevationReady = !vs.awaitingNativePicture && Boolean(cube || (elevation && elevationDims.w > 0))
   const desktopLayout = useIsDesktop()
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
@@ -262,7 +255,7 @@ export default function MapViewerPage() {
       <SettlementInspector
         record={selectedSettlement}
         network={network}
-        neighbors={settlementByCell.get(selectedSettlement.cell_id)}
+        neighbors={settlementByCell.get(settlementCell(selectedSettlement, cvtMesh?.grid))}
         onLocate={record => selectSettlement(record, true)}
         document={settlementDoc}
         onClose={() => selectSettlement(null)}
@@ -423,7 +416,7 @@ export default function MapViewerPage() {
                     readout={readout} cube={cube}
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
-                    cvtMesh={cvtMesh}
+                    cvtMesh={cvtMesh} cellIdMap={vs.cellIdMap} textureSize={vs.meshTextureSize} yearlyData={yearlyData}
                     layers={effectiveLayers}
                     platePoles={visiblePoles}
 
@@ -551,7 +544,7 @@ export default function MapViewerPage() {
                     readout={readout} cube={cube}
                     hillshade={hillshade}
                     voronoiCells={voronoiCells}
-                    cvtMesh={cvtMesh}
+                    cvtMesh={cvtMesh} cellIdMap={vs.cellIdMap} textureSize={vs.meshTextureSize} yearlyData={yearlyData}
                     layers={effectiveLayers}
                     platePoles={visiblePoles}
 

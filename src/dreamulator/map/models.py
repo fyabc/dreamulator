@@ -801,10 +801,22 @@ class CVTMesh(SurfaceGrid):
         return adjacency.materialize() if isinstance(adjacency, SharedAdjacency) else adjacency
 
 
-class CubeWorkGrid(SurfaceGrid):
+class CubeSurfaceGrid(SurfaceGrid):
+    """Equiangular simulation grid in native face, row and column order."""
+
+    face_size: int = Field(ge=2, strict=True)
+    radius_km: float = Field(gt=0, allow_inf_nan=False)
+
+    @property
+    def grid_id(self) -> str:
+        from .cube_grid import SIMULATION_GRID
+
+        return f"{SIMULATION_GRID}:{self.face_size}"
+
+
+class CubeWorkGrid(CubeSurfaceGrid):
     """Geological solver sites in native face, row and column order."""
 
-    face_size: int = Field(ge=2)
     cells: InstanceOf[GridColumns]
     vertices: np.ndarray
     regions: np.ndarray

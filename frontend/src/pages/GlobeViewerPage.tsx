@@ -9,6 +9,7 @@
  * wind/current arrow overlays.  Layout mirrors MapViewerPage:
  *   left panel (layers) · centre (globe) · right panel (inspector)
  */
+import { cubeCellId } from '../viewers/map/cubeProjection'
 import { usePlateTrial } from '../components/map/usePlateTrial'
 import { useMigration } from '../components/map/useMigration'
 import RiverOverlay from '../components/map/RiverOverlay'
@@ -31,11 +32,11 @@ import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import GlobeSettlementOverlay from '../components/map/GlobeSettlementOverlay'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
-import { settlementRankForTier } from '../viewers/map/settlementLayer'
+import { settlementCell, settlementsByCell, settlementRankForTier } from '../viewers/map/settlementLayer'
 import { useGlobalWater } from '../viewers/map/globalWater'
 import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
-import type { SettlementFunction, SettlementRecord } from '../api/settlements'
+import type { SettlementFunction } from '../api/settlements'
 import { GlobalMapInspector } from '../components/map/MapInspectorFields'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
@@ -122,17 +123,10 @@ export default function GlobeViewerPage() {
   const settlementMinTierRank = settlementRankForTier(settlementMinTier)
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
   const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
-  const settlementByCell = useMemo(() => {
-    const map = new Map<number, SettlementRecord[]>()
-    for (const record of settlementDoc?.settlements ?? []) {
-      const group = map.get(record.cell_id) ?? []
-      group.push(record)
-      map.set(record.cell_id, group)
-    }
-    return map
-  }, [settlementDoc])
+  const settlementByCell = useMemo(() => settlementsByCell(settlementDoc, selectedPlanet, cvtMesh?.grid),
+    [settlementDoc, selectedPlanet, cvtMesh?.grid])
   const display = useMapDisplayLayers(trial, layerState, setLayerState, cvtMesh, monthlyData,
-    Boolean(uccTexture), Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
+    vs.hasUcc, Boolean(vs.satelliteAvailable && !trial.ebm), settlementCount > 0, trial.ebm ? undefined : vs.meta?.static_layers,
     Boolean(settlementDoc?.naming?.regions?.length), Boolean(settlementDoc?.grid?.network_key && settlementDoc.planet.id === selectedPlanet),
     Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet),
     Boolean(!trial.ebm && meta?.water_overview && meta.radius_km))
@@ -242,13 +236,13 @@ export default function GlobeViewerPage() {
 
   const cube = vs.cubeTerrain.cube
   const { texture: terrainTexture, renderComposite, directCube } = useGPUTerrain({
-    elevation,
+    elevation: vs.awaitingNativePicture ? null : elevation,
     width: elevationDims.w, height: elevationDims.h,
     terrainSource, meshWidth: meshTextureSize.width, meshHeight: meshTextureSize.height,
     seaLevel, elevMinM: elevMin, elevMaxM: elevMax,
     layers: renderLayers,
     cvtMesh,
-    cellIdMap,
+    cellIdMap, yearlyData,
     scalarThematic: epsDemo ? epsMap.thematic : scalarThematic,
     namingRegions: settlementDoc?.naming?.regions,
     sitingWater: settlementDoc?.planet.id === selectedPlanet ? settlementDoc.sitingWater : undefined,
@@ -295,9 +289,9 @@ export default function GlobeViewerPage() {
   const globeRegions = useMemo<GlobeRegion[] | undefined>(() => cvtMesh?.regions, [cvtMesh])
   // --- Handlers ---
 
-  /** Cell under a geographic point, sampled from the same cell-ID map that
-   *  colours the globe texture (replaces the idle KD-tree build). */
+  /** Pick cube cells directly. Legacy sites use the rendered ID texture. */
   const cellAtLonLat = useCallback((lon: number, lat: number): number => {
+    if (cvtMesh?.grid) return cubeCellId(cvtMesh.grid, lon, lat)
     if (!cellIdMap || meshTextureSize.width < 2 || meshTextureSize.height < 2) return -1
     const px = Math.max(0, Math.min(meshTextureSize.width - 1,
       Math.round(((lon + 180) / 360) * (meshTextureSize.width - 1))))
@@ -305,7 +299,7 @@ export default function GlobeViewerPage() {
       Math.round(((90 - lat) / 180) * (meshTextureSize.height - 1))))
     const id = cellIdMap[py * meshTextureSize.width + px]
     return id === 0xffffffff ? -1 : id
-  }, [cellIdMap, meshTextureSize.width, meshTextureSize.height])
+  }, [cvtMesh, cellIdMap, meshTextureSize.width, meshTextureSize.height])
 
   const handleCellHoverLonLat = useCallback((lon: number, lat: number) => {
     // Readouts sample the elevation truth while it is the terrain source.
@@ -320,7 +314,7 @@ export default function GlobeViewerPage() {
       ? (source[Math.max(0, Math.min(mapH - 1, py)) * mapW + Math.max(0, Math.min(mapW - 1, px))] ?? 0)
       : 0
 
-    const cellId = cellIdMap ? cellAtLonLat(lon, lat) : -1
+    const cellId = cellAtLonLat(lon, lat)
     if (cellId >= 0) {
       handleCellHover(cellId)
       // The truth picture is read per pixel; the cell mean stands in for the bakes.
@@ -344,17 +338,17 @@ export default function GlobeViewerPage() {
         pixelY: py,
       })
     }
-  }, [elevation, elevationDims, elevMin, elevMax, cube, readout, cellIdMap, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
+  }, [elevation, elevationDims, elevMin, elevMax, cube, readout, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
 
   const handleCellClickLonLat = useCallback((lon: number, lat: number, ctrlKey: boolean) => {
-    if (!cellIdMap) {
+    if (!cvtMesh?.grid && !cellIdMap) {
       if (epsDemo) handleCellHoverLonLat(lon, lat)
       return
     }
     const cellId = cellAtLonLat(lon, lat)
     if (cellId < 0) return
     selectCell(cellId, ctrlKey)
-  }, [cellIdMap, cellAtLonLat, selectCell, epsDemo, handleCellHoverLonLat])
+  }, [cvtMesh?.grid, cellIdMap, cellAtLonLat, selectCell, epsDemo, handleCellHoverLonLat])
 
   // --- URLs ---
   const branchQS = selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''
@@ -414,7 +408,7 @@ export default function GlobeViewerPage() {
       <SettlementInspector
         record={selectedSettlement}
         network={network}
-        neighbors={settlementByCell.get(selectedSettlement.cell_id)}
+        neighbors={settlementByCell.get(settlementCell(selectedSettlement, cvtMesh?.grid))}
         onLocate={record => selectSettlement(record, true)}
         document={settlementDoc}
         onClose={() => selectSettlement(null)}

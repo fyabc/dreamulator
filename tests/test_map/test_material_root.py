@@ -729,3 +729,61 @@ def test_uncached_root_ignores_simulation_phase_and_order(tmp_path, monkeypatch)
             assert set(baseline.files) == set(candidate.files)
             for key in set(baseline.files) - {"cell_plate", "cell_source", "cell_reworked"}:
                 np.testing.assert_array_equal(baseline[key], candidate[key], err_msg=key)
+
+
+def test_native_simulation_reuses_root_without_cvt_or_tiff(tmp_path, monkeypatch):
+    import yaml
+
+    from dreamulator.map import material_projection, truth_sampling
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
+    from dreamulator.map.terrain_cache import CacheConfig
+
+    monkeypatch.setenv("DREAMULATOR_MESH_CACHE", "")
+    monkeypatch.setattr(material_grid, "WORK_FACE_SIZE", 12)
+    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected CVT, TIFF, or regeneration of the native root")
+
+    monkeypatch.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+    monkeypatch.setattr(terrain_truth, "read_truth", forbidden)
+    monkeypatch.setattr(material_projection, "read_truth", forbidden)
+    monkeypatch.setattr(truth_sampling, "sample_truth_to_mesh", forbidden)
+    monkeypatch.setattr(material_projection, "sample_truth_to_mesh", forbidden)
+    hashes = set()
+    for size in (8, 12):
+        result = terrain_pipeline.run_terrain_pipeline(
+            config(), tmp_path, cache=CacheConfig(enabled=True), simulation_face_size=size
+        )
+        mesh = load_surface_grid(find_mesh_file(tmp_path))
+        assert mesh.num_cells == 6 * size**2
+        assert mesh.face_size == size
+        assert len(result.initial_tectonics.codes) == mesh.num_cells
+        assert {c.plate_id for c in mesh.cells} == {p.id for p in result.plates}
+        assert result.elevation_grid.shape == (64, 128)
+        meta = yaml.safe_load((tmp_path / "map.yaml").read_text(encoding="utf-8"))
+        assert meta["simulation_grid"]["id"] == mesh.grid_id
+        archive = json.loads((tmp_path / "geology/tectonics.json").read_text(encoding="utf-8"))
+        assert archive["cell_grid"] == mesh.grid_id
+        truth = json.loads((tmp_path / "terrain/truth.json").read_text(encoding="utf-8"))
+        hashes.add(truth["cube"]["sha256"])
+        assert truth["derived"]["simulation_grid"]["id"] == mesh.grid_id
+        monkeypatch.setattr(terrain_truth, "materialize_truth", forbidden)
+    assert len(hashes) == 1
+
+
+def test_native_simulation_rejects_legacy_world_and_incompatible_modes(tmp_path, monkeypatch):
+    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    target = tmp_path / "map.yaml"
+    target.write_text("pipeline_version: 2.0-cvt", encoding="utf-8")
+    for options, match in (
+        ({}, "separate directory"),
+        ({"root_only": True}, "complete automatic"),
+        ({"simulation_face_size": 1}, "face size"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            terrain_pipeline.run_terrain_pipeline(
+                config(), tmp_path, **{"simulation_face_size": 8, **options}
+            )
+    assert target.read_text(encoding="utf-8") == "pipeline_version: 2.0-cvt"
+    assert list(tmp_path.iterdir()) == [target]

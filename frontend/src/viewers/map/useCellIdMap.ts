@@ -1,7 +1,7 @@
 /**
  * useCellIdMap — pre-computes a cell-ID texture for fast palette-based rendering.
  *
- * For each pixel of the equirectangular grid, stores the ID of the nearest CVT
+ * Each pixel stores its containing EAC cell ID or the nearest CVT
  * cell. A worker rasterizes nearby candidates by latitude
  * band and resolves gaps and ties with a KD-tree.
  *
@@ -71,6 +71,8 @@ function cellArrays(cvtMesh: SurfaceMesh): CellArrays {
 function deriveFromCachedCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): CellIdMap | null {
   if (!cellIdCache || cellIdCache.mesh !== cvtMesh) return null
   if (cellIdCache.width === width && cellIdCache.height === height) return cellIdCache.map
+  // A resampled pixel can fall on the opposite side of an exact cube boundary.
+  if (cvtMesh.grid) return null
   if (cellIdCache.width < width || cellIdCache.height < height || width < 2 || height < 2) return null
   const src = cellIdCache.map
   const sw = cellIdCache.width
@@ -99,7 +101,7 @@ function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Pro
   const existing = sizes.get(key)
   if (existing) return existing
   pending.set(cvtMesh, sizes)
-  const arrays = cellArrays(cvtMesh)
+  const arrays = cvtMesh.grid ?? cellArrays(cvtMesh)
   let promise: Promise<CellIdMap>
   if (typeof Worker === 'undefined') {
     promise = Promise.resolve().then(() => fillCellIdMap(arrays, width, height))
@@ -123,13 +125,13 @@ function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Pro
       worker.onerror = (event) => {
         worker.terminate()
         try {
-          resolve(fillCellIdMap(cellArrays(cvtMesh), width, height))
+          resolve(fillCellIdMap(cvtMesh.grid ?? cellArrays(cvtMesh), width, height))
         } catch {
           reject(event)
         }
       }
       worker.postMessage({ ...arrays, width, height },
-        [arrays.ids.buffer, arrays.x.buffer, arrays.y.buffer, arrays.z.buffer])
+        'ids' in arrays ? [arrays.ids.buffer, arrays.x.buffer, arrays.y.buffer, arrays.z.buffer] : [])
     })
   }
   sizes.set(key, promise)

@@ -64,7 +64,7 @@ export function packTopoUrl(pack: string, original = false): string {
 
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
 import type { ReportBytes } from './download'
-import { composeColumnarMesh, composeColumnarMeshAsync, isColumnarMesh } from './meshColumns'
+import { composeColumnarMesh, composeColumnarMeshAsync, isColumnarMesh, readSimulationGrid } from './meshColumns'
 import { mark } from '../utils/perf'
 
 /** Fetch CVT mesh as MessagePack, decoded in a Web Worker (non-blocking). */
@@ -154,6 +154,7 @@ function adaptCvtMesh(raw: any): CVTMesh | null {
   // adjacency is intentionally dropped: no frontend consumer reads it and
   // cloning the 200k-key dict cost ~0.4 s per load (2026-09-29 profile).
   return {
+    ...(raw.grid !== undefined && { grid: readSimulationGrid(raw.grid, raw.cells.length) }),
     seed: raw.seed ?? 0,
     num_cells: raw.num_cells ?? 0,
     jitter_sigma: raw.jitter_sigma,

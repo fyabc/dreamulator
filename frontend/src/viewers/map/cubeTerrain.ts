@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as THREE from 'three'
+import { cubeBytes } from './cubeTextures'
 import { cubeUV } from './cubeProjection'
 import { api } from '../../api/client'
 import type { MapMetadata } from './types'
@@ -58,10 +59,7 @@ export function sampleCube(codes: Uint16Array, size: number, frames: number[][][
 function textures({ codes, size }: { codes: Uint16Array<ArrayBuffer>; size: number }, spec: Spec, sea: number) {
   const minM = spec.offset_m, maxM = minM + spec.scale_m * 65535
   // RG8 carries both bytes without floating point texture extensions. Reconstruction is linear.
-  const tex = new THREE.DataArrayTexture(new Uint8Array(codes.buffer), size + 2, size + 2, 6)
-  tex.format = THREE.RGFormat
-  tex.minFilter = tex.magFilter = THREE.NearestFilter
-  tex.needsUpdate = true
+  const tex = cubeBytes(new Uint8Array(codes.buffer), size + 2, THREE.RGFormat)
   const lut = new Uint8Array(65536 * 4)
   const paint = makeTerrainColor(minM, maxM, sea, DEFAULT_WATER_DEPTH_FACTOR)
   for (let i = 0; i < 65536; i++) {

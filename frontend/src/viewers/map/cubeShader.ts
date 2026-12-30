@@ -1,8 +1,10 @@
 import { cubeProjectionGLSL } from './cubeProjection'
+import { sitingGLSL, sitingUniforms, type waterTexture } from './sitingWater'
 import * as THREE from 'three'
+import type { CubeCategories } from './cubeCategories'
 import type { CubeTerrain } from './cubeTerrain'
 
-export type CubeLayer = { cube: CubeTerrain; coast: boolean; relief: boolean; landsea: boolean }
+export type CubeLayer = { cube: CubeTerrain | null; categories?: CubeCategories | null; water?: ReturnType<typeof waterTexture> | null; coast: boolean; relief: boolean; landsea: boolean }
 
 export function cubeUniforms(layer?: CubeLayer | null) {
   const data = layer?.cube
@@ -71,8 +73,65 @@ vec3 cubeColor(vec2 uv) {
 }
 `
 
+// Sample the same native fields in the plane display shader and the globe material.
+// A geographic offset crosses a face edge through cubeUV rather than clamping
+// the adjacent sample to the last row of the current face.
+export const categoryGLSL = `
+${sitingGLSL}
+uniform highp sampler2DArray uCategoryTex;
+uniform vec3 uCategoryAxes[18], uCategoryOpacity;
+uniform int uCategoryCount;
+uniform bool uCategoryBase, uCategoryCoast;
+ivec3 categoryCell(vec2 p) {
+  int f;
+  vec2 uv = cubeUV(p, uCategoryAxes, f);
+  ivec2 size = textureSize(uCategoryTex, 0).xy;
+  return ivec3(min(ivec2(uv * vec2(size)), size - 1), f);
+}
+float categoryLand(vec2 p) {
+  return step(.5, texelFetch(uCategoryTex, categoryCell(p), 0).a);
+}
+vec3 categoryColor(vec2 uv, vec3 background) {
+  if (uCategoryCount == 0) return u_waterSize.z > 0. ? sitingColor(uv,background) : background;
+  vec2 p = (uv-.5)*vec2(6.28318530718,3.14159265359);
+  ivec3 cell = categoryCell(p);
+  vec3 color = uCategoryBase ? vec3(.12,.16,.22) : background;
+  for (int i = 0; i < 3; i++) {
+    if (i >= uCategoryCount) break;
+    vec4 value = texelFetch(uCategoryTex, cell + ivec3(0,0,6*i), 0);
+    float valid = mod(floor(value.a*3.+.5),2.);
+    color = mix(color, value.rgb, valid * uCategoryOpacity[i]);
+  }
+  if (uCategoryBase && uCategoryCoast) {
+    vec2 dx = .68*dFdx(p), dy = .68*dFdy(p);
+    float land = categoryLand(p);
+    float edge = abs(land-categoryLand(p+dx)) + abs(land-categoryLand(p-dx))
+               + abs(land-categoryLand(p+dy)) + abs(land-categoryLand(p-dy));
+    color = mix(color, vec3(.007), min(1.,edge*.78));
+  }
+  return u_waterSize.z > 0. ? sitingColor(uv,color) : color;
+}
+`
+
+export function categoryUniforms(layer?: CubeLayer | null) {
+  const data = layer?.categories
+  return {
+    ...(layer?.water ? {
+      u_water: { value: layer.water.texture },
+      u_waterSize: { value: layer.water.size },
+      u_waterBasis: { value: layer.water.basis },
+    } : sitingUniforms()),
+    uCategoryTex: { value: data?.tex ?? null },
+    uCategoryAxes: { value: data?.axes ?? new Float32Array(54) },
+    uCategoryCount: { value: data?.fields.length ?? 0 },
+    uCategoryOpacity: { value: data?.opacity ?? new THREE.Vector3() },
+    uCategoryBase: { value: !!data?.standalone },
+    uCategoryCoast: { value: !!layer?.coast },
+  }
+}
+
 export function tintCubeGlobe(shader: THREE.WebGLProgramParametersWithUniforms, layer: CubeLayer) {
-  Object.assign(shader.uniforms, cubeUniforms(layer))
-  shader.fragmentShader = cubeGLSL + shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\n diffuseColor.rgb = cubeColor(vMapUv);')
+  Object.assign(shader.uniforms, cubeUniforms(layer), categoryUniforms(layer))
+  shader.fragmentShader = cubeGLSL + categoryGLSL + shader.fragmentShader.replace('#include <map_fragment>',
+    '#include <map_fragment>\n if (uCubeSize > 0.) diffuseColor.rgb = cubeColor(vMapUv); diffuseColor.rgb = categoryColor(vMapUv,diffuseColor.rgb);')
 }

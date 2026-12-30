@@ -1,7 +1,14 @@
 import { it, expect, vi } from 'vitest'
 import { gzipSync } from 'fflate'
+import { categoryTexture } from './cubeCategories'
+import type { CVTMesh } from './types'
+import * as THREE from 'three'
 import { cubeSources, sampleCube, unpackCube } from './cubeTerrain'
-import { cubeUV } from './cubeProjection'
+import { cubeCellId, cubeUV } from './cubeProjection'
+import { fillCellIdMap } from './cellIdRaster'
+import { readSimulationGrid, composeColumnarMesh } from '../../api/meshColumns'
+import { settlementsByCell } from './settlementLayer'
+import type { SettlementDocument } from '../../api/settlements'
 import { layerSourcePlan } from './layerSource'
 
 vi.mock('../../api/client', () => ({ api: {} }))
@@ -49,4 +56,63 @@ it('reads all six face centres, poles, seams, and both sides of the date line', 
     codes[16+4*row] = 0
   }
   for (const lon of [45-1e-7,45,45+1e-7]) expect(sampleCube(codes,2,frames,lon,0)*65535).toBeCloseTo(50)
+})
+
+const grid = { id: 'eac-v1:face-row-column:8', face_size: 8, radius_km: 6300, frames }
+
+it('uses the lowest face on seams and the positive half-open cell at interior boundaries', () => {
+  expect(cubeCellId(grid, 0, 0)).toBe(36)
+  expect(cubeCellId(grid, -1e-7, 0)).toBe(35)
+  expect(cubeCellId(grid, 45, 0)).toBe(39)
+  expect(cubeCellId(grid, 45 + 1e-7, 0)).toBe(96)
+  expect(cubeCellId(grid, 45, Math.atan(1 / Math.sqrt(2)) * 180 / Math.PI)).toBe(7)
+  expect(cubeCellId(grid, 180, 0)).toBe(cubeCellId(grid, -180, 0))
+  expect(cubeCellId(grid, 70, 90)).toBe(292)
+  expect(cubeCellId(grid, 0, 91)).toBe(-1)
+  const raster = fillCellIdMap(grid, 9, 3)
+  expect(Array.from(raster.slice(9, 18), x => Math.floor(x / 64))).toEqual([2,2,3,0,0,0,1,1,2])
+  expect(raster[13]).toBe(36)
+})
+
+it('packs discrete colours in native face order and keeps missing data distinct from water', () => {
+  const cells = Array.from({ length: 384 }, (_, id) => ({
+    id, water_class: id === 0 ? 'ocean' : 'land',
+    domesticable_tags: id === 39 ? ['large_herbivores_high'] : ['staple_crops_high'],
+    biogeographic_province: id > 1 ? '1.1' : null,
+  }))
+  const mesh = { cells, grid } as unknown as CVTMesh
+  const data = categoryTexture(mesh, ['provinces', 'domesticable'], 0)
+  expect(data.tex.image).toMatchObject({ width: 8, height: 8, depth: 12 })
+  expect(data.tex.minFilter).toBe(THREE.NearestFilter)
+  expect(data.tex.generateMipmaps).toBe(false)
+  const pixels = data.tex.image.data as Uint8Array
+  expect([pixels[3], pixels[7], pixels[11]]).toEqual([0, 170, 255])
+  const sample = (lon: number) => {
+    const i = (384 + cubeCellId(grid, lon, 0)) * 4
+    return [...pixels.slice(i, i + 4)]
+  }
+  expect(sample(45)).toEqual([255, 138, 101, 85])
+  expect(sample(45.001)).toEqual([129, 199, 132, 85])
+  expect(sample(180)).toEqual(sample(-180))
+  expect(() => categoryTexture({ ...mesh, cells: mesh.cells.slice(1) }, ['soil'], 0)).toThrow('dimensions')
+  data.tex.dispose()
+})
+
+it('rejects incompatible cube versions, axis order and cell counts before decoding arrays', () => {
+  expect(readSimulationGrid(grid, 384)).toEqual(grid)
+  for (const invalid of [undefined, { ...grid, face_size: 16 }, { ...grid, radius_km: -1 },
+    { ...grid, id: 'eac-v2:face-row-column:8' }, { ...grid, frames: [...frames].reverse() }]) {
+    expect(() => composeColumnarMesh({ format: 'mesh-columns-v2', grid: invalid, num_cells: 384 }))
+      .toThrow('Invalid simulation grid identity')
+  }
+})
+
+it('resolves settlements by coordinates when a different mesh reuses a cell number', () => {
+  const records = [{ cell_id: 7, lon: 0, lat: 0 }, { cell_id: 9, lon: 1, lat: -1 }]
+  const doc = { planet: { id: 'p' }, settlements: records } as SettlementDocument
+  expect(settlementsByCell(doc, 'p').get(7)).toEqual([records[0]])
+  const groups = settlementsByCell(doc, 'p', grid)
+  expect(groups.has(7)).toBe(false)
+  expect(groups.get(36)).toEqual(records)
+  expect(settlementsByCell(doc, 'other', grid).size).toBe(0)
 })

@@ -94,7 +94,7 @@ export function useSurfacePicture(opts: SurfacePictureOptions): THREE.DataTextur
   const channels = useMemo(() => mesh && surfaceChannelReader(mesh.cells, seaLevelM), [mesh, seaLevelM])
   const cw = coarseOnly ? 1024 : 512
   const ch = cw / 2
-  const coarseIds = useCellIdMap({ cvtMesh: mesh ?? null, width: cw, height: ch })
+  const coarseIds = useCellIdMap({ cvtMesh: enabled ? mesh ?? null : null, width: cw, height: ch })
   const tables = usePaletteStore(s => s.tables)
   const baseTables = usePaletteStore(s => s.baseTables)
   const overrideActive = usePaletteStore(s => Object.keys(s.overrides).length > 0)

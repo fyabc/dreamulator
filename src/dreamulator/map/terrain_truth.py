@@ -20,6 +20,7 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import RLock
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -129,8 +130,22 @@ def project_codes(codes: np.ndarray, height: int) -> np.ndarray:
     return np.asarray(np.rint(back_project(codes, height)), dtype=np.uint16)
 
 
+# Concurrent requests can both miss the same cache and try to replace an open
+# file on Windows. Bound lock storage even when worlds are opened transiently.
+_EXCHANGE_LOCKS = tuple(RLock() for _ in range(32))
+
+
+def _exchange_lock(planet_dir: Path) -> RLock:
+    return _EXCHANGE_LOCKS[hash(planet_dir.absolute()) % len(_EXCHANGE_LOCKS)]
+
+
 def read_truth(planet_dir: Path) -> TruthRaster | None:
     """Load the exchange grid or restore it from registered, verified native faces."""
+    with _exchange_lock(planet_dir):
+        return _read_truth(planet_dir)
+
+
+def _read_truth(planet_dir: Path) -> TruthRaster | None:
     layout = PlanetLayout.for_planet(planet_dir)
     tiff = layout.read_path("truth_tif")
     meta_path = layout.read_path("truth_json")
@@ -182,6 +197,11 @@ def ensure_truth_png(planet_dir: Path, truth: TruthRaster | None = None) -> Path
     without a truth raster return None, and so do imports that only record
     the retained source image instead of a uint16 raster.
     """
+    with _exchange_lock(planet_dir):
+        return _ensure_truth_png(planet_dir, truth)
+
+
+def _ensure_truth_png(planet_dir: Path, truth: TruthRaster | None) -> Path | None:
     layout = PlanetLayout.for_planet(planet_dir)
     tiff = layout.read_path("truth_tif")
     if tiff is None:

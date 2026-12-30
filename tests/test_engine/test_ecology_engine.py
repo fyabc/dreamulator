@@ -72,6 +72,11 @@ def _write_world(tmp_path):
     mesh = _build_mesh_with_climate()
     (planet_dir / "cvt_mesh.json").write_bytes(TypeAdapter(CVTMesh).dump_json(mesh))
 
+    _write_planet(tmp_path)
+    return tmp_path
+
+
+def _write_planet(tmp_path):
     geo_input = tmp_path / "layers" / "geological" / "input"
     geo_input.mkdir(parents=True)
     (geo_input / "planets.yaml").write_text(
@@ -83,7 +88,6 @@ def _write_world(tmp_path):
         "    radius: 1.0\n",
         encoding="utf-8",
     )
-    return tmp_path
 
 
 def test_ecology_engine_populates_p1_fields(tmp_path) -> None:
@@ -145,3 +149,104 @@ def test_ecology_engine_populates_p1_fields(tmp_path) -> None:
     assert summary["n_ocean"] == 1
     assert summary["n_lake"] == 1
     assert summary["biome_counts"].get("lake") == 1
+
+
+def _native_world(world, *, stale=False):
+    import numpy as np
+
+    from dreamulator.map.export import export_climate_layers, save_surface_grid
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    _write_planet(world)
+    config = TerrainPipelineConfig(radius_km=6300.0, seed=42)
+    mesh = material_grid(config, 8)
+    n = mesh.num_cells
+    for name, value in (
+        ("temperature_C", 12.0),
+        ("precipitation_mm", 1200.0),
+        ("elevation", 100.0),
+    ):
+        set_cell_column(mesh.cells, name, np.full(n, value))
+    set_cell_column(mesh.cells, "water_class", np.where(np.arange(n) == 0, "ocean", "land"))
+    set_cell_column(mesh.cells, "crust_type", np.where(np.arange(n) == 2, "oceanic", "continental"))
+    set_cell_column(mesh.cells, "is_lake", np.arange(n) == 1)
+    object.__setattr__(mesh, "_t_monthly_c", np.full((n, 12), 12.0, dtype=np.float32))
+    object.__setattr__(mesh, "_p_monthly_mm", np.full((n, 12), 100.0, dtype=np.float32))
+    planet = world / "maps/satellite_demo"
+    (planet / "climate").mkdir(parents=True)
+    export_climate_layers(mesh, planet / "climate", config, diagnostic_pngs=False)
+    if stale:
+        mesh.cells[4].temperature_C = 14.0
+    path = planet / "mesh/cvt_mesh.msgpack.gz"
+    path.parent.mkdir()
+    save_surface_grid(path, mesh)
+    branch = world / "branches/test"
+    engine = EcologyEngine(
+        world,
+        seed=42,
+        layer_input_dirs={"geological": world / "layers/geological/input"},
+        maps_output_dir=branch / "maps",
+        layer_output_dir=branch / "layers/ecology/derived",
+    )
+    return engine, path
+
+
+def test_native_ecology_branch_uses_inherited_climate_and_shared_edges(tmp_path):
+    import yaml
+
+    from dreamulator.map.export import load_surface_grid
+    from dreamulator.map.models import CubeSurfaceGrid
+
+    engine, source = _native_world(tmp_path)
+    original = source.read_bytes()
+    for _ in range(2):
+        result = engine.run()
+        assert result.success, result.warnings
+    assert source.read_bytes() == original
+    grid = load_surface_grid(engine.maps_output_dir / "satellite_demo/mesh/cvt_mesh.msgpack.gz")
+    assert isinstance(grid, CubeSurfaceGrid)
+    assert grid.cells[0].biome == "ocean"
+    assert grid.cells[1].biome == "lake"
+    assert grid.cells[2].soil_type is None
+    assert grid.cells[2].npp_gc_m2_yr > 0
+    assert grid.cells[3].soil_type is not None and grid.cells[3].domesticable_tags
+    assert grid.cells[2].biogeographic_province is not None
+    assert len({c.biogeographic_province for c in grid.cells if c.id >= 2}) == 1
+    summary = yaml.safe_load(engine.output_path("ecology_summary.yaml").read_text(encoding="utf-8"))
+    assert summary["grid_id"] == grid.grid_id
+    assert len(summary["source_monthly_sha256"]) == 64
+    assert summary["soil"]["unclassified_land_cells"] == 1
+    assert summary["npp_gc_m2_yr"]["land"]["area_weighted_mean"] == pytest.approx(
+        grid.cells[2].npp_gc_m2_yr
+    )
+
+
+def test_native_ecology_rejects_stale_annual_climate(tmp_path):
+    engine, _ = _native_world(tmp_path, stale=True)
+    result = engine.run()
+    assert not result.success and "Stale annual climate" in result.warnings[-1]
+    assert not engine.output_path("ecology_summary.yaml").exists()
+
+
+def test_native_ecology_rejects_partial_branch_climate(tmp_path):
+    engine, _ = _native_world(tmp_path)
+    assert engine.run().success
+    climate = engine.maps_output_dir / "satellite_demo/climate"
+    climate.mkdir()
+    (climate / "climate_monthly.msgpack").write_bytes(b"incomplete")
+    result = engine.run()
+    assert not result.success and "monthly climate" in result.warnings[-1]
+
+
+def test_ecology_never_updates_another_planet(tmp_path):
+    world = _write_world(tmp_path)
+    geo = world / "layers/geological/input"
+    planets = geo / "planets.yaml"
+    planets.write_text(
+        planets.read_text(encoding="utf-8").replace("satellite_demo", "other"), encoding="utf-8"
+    )
+    result = EcologyEngine(world, seed=42, layer_input_dirs={"geological": geo}).run()
+    assert not result.success and "other" in result.warnings[-1]
+    assert not (world / "maps/satellite_demo/mesh").exists()

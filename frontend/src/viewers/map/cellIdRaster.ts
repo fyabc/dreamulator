@@ -1,3 +1,4 @@
+import { cubeCellId, type CubeSimulationGrid } from './cubeProjection'
 import { KDTree3D } from '../../components/map/utils/kdtree'
 
 export interface CellArrays {
@@ -12,7 +13,18 @@ const DEG2RAD = Math.PI / 180
 /** Exact nearest-cell raster. Search a ball of one typical cell spacing
  * around each unit sample. The radius affects the hit rate only: if there
  * is no hit, or a tie, the original double-precision tree decides. */
-export function fillCellIdMap({ ids, x, y, z }: CellArrays, width: number, height: number): Uint32Array {
+export function fillCellIdMap(data: CellArrays | CubeSimulationGrid, width: number, height: number): Uint32Array {
+  if ('face_size' in data) {
+    const pixels = new Uint32Array(width * height)
+    for (let row = 0; row < height; row++) {
+      const lat = 90 - 180 * row / Math.max(height - 1, 1)
+      for (let col = 0; col < width; col++) {
+        pixels[row * width + col] = cubeCellId(data, 360 * col / Math.max(width - 1, 1) - 180, lat)
+      }
+    }
+    return pixels
+  }
+  const { ids, x, y, z } = data
   const map = new Uint32Array(width * height)
   if (width < 2 || height < 2 || !ids.length) return map.fill(0xffffffff)
   const radius = Math.min(1, Math.sqrt(4 * Math.PI / ids.length))

@@ -20,6 +20,7 @@ from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
 from .export import build_export_tree
 from .grid_columns import cell_column, set_cell_column
+from .models import CubeSurfaceGrid, CVTMesh
 from .node_runtime import node_ts_runtime
 from .water_bodies import graph_distance_to_coast, resolve_land_mask
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
     from dreamulator.models.planet import Planet
 
-    from .models import CVTMesh
+    from .models import SurfaceGrid
     from .pipeline_types import TerrainPipelineConfig
 
 _COLUMNS = 360
@@ -54,7 +55,16 @@ def _core_path() -> Path:
     raise ValueError("The shared TypeScript climate module is missing from this installation")
 
 
-def _footprints(mesh: CVTMesh) -> csr_matrix:
+def _footprints(mesh: SurfaceGrid) -> csr_matrix:
+    """Both projections use the same footprint areas, including split polar cells."""
+    if isinstance(mesh, CubeSurfaceGrid):
+        from .cube_remap import geographic_overlaps
+
+        return geographic_overlaps(mesh.face_size, _ROWS)
+    return _sampled_footprints(mesh)
+
+
+def _sampled_footprints(mesh: SurfaceGrid) -> csr_matrix:
     """Estimate spherical CVT–climate overlaps with a 3 × 3 footprint per climate grid cell."""
     step = 3
     width, height = step * _COLUMNS, step * _ROWS
@@ -97,22 +107,26 @@ def _monthly_mesh_fields(
     monthly: np.ndarray,
     annual: np.ndarray,
     footprints: csr_matrix,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     equinox_month: float,
 ) -> tuple[list[np.ndarray], np.ndarray]:
-    """Map monthly means to CVT footprints and start the exported year at spring equinox."""
+    """Map monthly means to surface cells and start the exported year at spring equinox."""
     areas = np.asarray(footprints.sum(axis=1)).ravel()
     empty = areas == 0
-    lat = mesh.cell_lat
-    lon = mesh.cell_lon
-    rows = np.minimum(_ROWS - 1, ((90 - lat) * _ROWS / 180).astype(int))
-    columns = (((lon + 180) % 360) * _COLUMNS / 360).astype(int)
-    nearest = rows * _COLUMNS + columns
+    # Only the sampled legacy operator can leave cells uncovered.
+    nearest = np.empty(0, dtype=int)
+    if empty.any():
+        lat = mesh.cell_lat[empty]
+        lon = mesh.cell_lon[empty]
+        rows = np.minimum(_ROWS - 1, ((90 - lat) * _ROWS / 180).astype(int))
+        columns = (((lon + 180) % 360) * _COLUMNS / 360).astype(int)
+        nearest = rows * _COLUMNS + columns
     divisor = np.where(empty, 1.0, areas)[:, None]
 
     def project(values: np.ndarray) -> np.ndarray:
         mapped = np.asarray(footprints @ values.T) / divisor
-        mapped[empty] = values[:, nearest[empty]].T
+        if nearest.size:
+            mapped[empty] = values[:, nearest].T
         return mapped.astype(np.float32)
 
     if equinox_month == 0:
@@ -127,7 +141,7 @@ def _monthly_mesh_fields(
 
 
 def solve_fast_climate(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     planet: Planet | None,
     seed: int,
@@ -138,7 +152,7 @@ def solve_fast_climate(
     climate_input: ClimateInput | None = None,
     mesh_path: Path | None = None,
 ) -> dict[str, float]:
-    """Prepare the spherical overlaps and write the solver's result back to the CVT mesh."""
+    """Prepare the spherical overlaps and write the solver's result back to the simulation grid."""
     if mesh.num_cells == 0:
         raise ValueError("Quick climate requires a nonempty terrain mesh")
     start = time.perf_counter()
@@ -193,7 +207,7 @@ def solve_fast_climate(
     )
     t, p, slp, we, wn, oe, on, dp = monthly
     local_height, ocean_anomaly = static.T
-    if mesh_path is not None and mesh.land_mean_elevation_m is None:
+    if isinstance(mesh, CVTMesh) and mesh_path is not None and mesh.land_mean_elevation_m is None:
         from .elevation_input import legacy_elevation_image, sample_legacy_land_elevation
 
         sample_legacy_land_elevation(mesh, legacy_elevation_image(mesh_path))
@@ -250,7 +264,7 @@ def node_grid_solver(node: str) -> FastGridSolver:
 
 
 def simulate_fast_climate(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     planet: Planet,
     seed: int,
@@ -283,7 +297,7 @@ def simulate_fast_climate(
 
 
 def _write_mesh_fields(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
     is_land: np.ndarray,
     t: np.ndarray,

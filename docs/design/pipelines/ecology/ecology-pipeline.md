@@ -14,14 +14,17 @@
 
 ## 1. 在 DAG 中的位置与数据流
 
-EcologyEngine 声明 `requires = ["climate", "geological"]`：地质层提供 CVT 网格
-（`maps/<planet>/cvt_mesh.msgpack.gz`），气候层把 `temperature_C`、
-`precipitation_mm` 等字段写回同一网格。生态引擎加载该网格，逐格计算生态字段后
-写回已有网格，并输出 `layers/ecology/derived/ecology_summary.yaml`。群系保存后，
-浏览器卫星合成器读取这些群系与高程 truth 就地出图（见[地表核心](../map/display-raster.md)）。
+地质层提供模拟格，气候层将年均温 `temperature_C` 和年降水量
+`precipitation_mm` 写入同一网格。生态引擎只更新目标天体在当前构建范围内的
+网格，并输出 `layers/ecology/derived/ecology_summary.yaml`。浏览器卫星合成器
+读取群系和高程生成影像（见[地表核心](../map/display-raster.md)）。
 
-引擎运行前校验气候数据在场（任一格有温度与降水），否则返回失败并提示先跑
-气候引擎。恒星辐照经 `resolve_stellar_forcing` 解析为 PAR 比
+六面网格沿用列式存储，生态计算直接读取各面的格子和跨面邻接关系。引擎校验
+逐月科学数据与显示数据的网格标识、地形指纹和数值一致性，并核对年均温及年降水量
+是否来自同一组月值。仅在生态层分叉的分支可继承父世界完整的气候文件。
+CVT 网格沿用气候字段存在性检查。
+
+恒星辐照经 `resolve_stellar_forcing` 解析为 PAR 比
 （`par_ratio` = 光度 / 距离²，地球默认 1.0），供 Miami NPP 修正非太阳恒星。
 
 ## 2. 海陆判据（权威口径）
@@ -53,24 +56,22 @@ EcologyEngine 声明 `requires = ["climate", "geological"]`：地质层提供 CV
    时无论降水多少均为冰原。Miami 模型（Lieth 1975）取温度限制与降水限制的
   较小者，得到干物质产量，再乘干物质碳分数 `MIAMI_DRY_MATTER_TO_CARBON`（0.475）折成 NPP（gC/m²/yr），最后乘 `par_ratio`。
 
-下游消费不变式：`water_class=land` 且非湖的格子必须得到陆地群系与非空的
-NPP/土壤值（测试 `tests/test_engine/test_inland_water_semantics.py` 钉死）。
+非湖陆地格应得到陆地群系和有效的净初级生产力。湖泊与海洋不计入陆地统计。
 
 ## 4. 土壤分类（classify_soil）
 
-土壤同样按湖泊/海洋短路（返回 `(None, None)`），且只有 `crust_type ==
-"continental"` 的格子才发育土壤——这里用地壳类型是物理正确的：土壤需要风化的
-母岩，大洋地壳上是深海沉积而非土壤。气候驱动的土纲查表（`ecology_physics.py`
+湖泊与海洋没有陆地土壤分类。当前模型只对大陆地壳上的陆地格进行分类。
+露出海面的海洋地壳也可能发育土壤，这些格子的空值表示模型尚未分类。
+气候驱动的土纲查表（`ecology_physics.py`
 的 `classify_soil`）按年均温与年降水定 USDA 12 土纲中的 9 个（entisol/histosol/
 andisol 需要坡度/湿地/火山活动标志，留待后续），并给出肥力分级
 （high/medium/low）。查表细节见 [soil_orders.md](../../../knowledge/ecology/soil_orders.md)。
 
 ## 5. 生物地理分区（partition_biogeographic_provinces）
 
-分区只用陆地格（`resolve_land_mask` 为真**且** `is_lake=False`——湖是被陆地
-包围的盆地，排除湖面不会断开大陆连通性，湖两岸的陆地仍属同一个 realm）。
-realm = 连通陆地分量（对应 Wallace 的界），province = realm 内连通同群系区域
-（对应 Udvardy 的省），过碎的省向同 realm 邻省合并、孤岛小省并入最近大省。
+分区只使用非湖陆格。六面网格以共边判定相邻，跨面边与面内边同等参与连通性计算。
+每片连通陆地构成一个界。算法先按相连的同类群系划分省，再在界内合并，
+默认目标为每界一个省。面积较小的孤岛按格数筛选，可并入邻近大省。
 算法细节见 [biogeographic_provinces.md](../../../knowledge/ecology/biogeographic_provinces.md)。
 
 ## 6. 可驯化标签
@@ -82,10 +83,14 @@ high/moderate/low）。温带草原三项全高（文明摇篮群系），热带
 
 ## 7. 输出
 
-- **网格字段**（写回 cvt_mesh，经 `DYNAMIC_CELL_FIELDS` 导出给前端）：
+- **网格字段**（写回当前模拟网格，经 `DYNAMIC_CELL_FIELDS` 导出给前端）：
   `biome`、`npp_gc_m2_yr`、`domesticable_tags`、`soil_type`、`soil_fertility`、
   `biogeographic_province`。
 - **ecology_summary.yaml**：水陆口径统计按 `resolve_land_mask`（非
   `crust_type`）——`n_land`（非湖陆地格）、`n_ocean`（非湖海洋格）、`n_lake`
   （湖泊格单列）、`biome_counts`（含 lake 条目）、陆地 NPP 统计、土纲分布、
   realm/province 计数、可驯化亮点计数。
+
+陆地净初级生产力的 `mean` 是格均值，`area_weighted_mean` 是按陆格实际面积加权的
+均值。缺少有效格面积时后者为空。`soil.unclassified_land_cells` 统计没有土纲的非湖陆格。
+六面网格摘要还记录网格标识、地形指纹与逐月显示文件的 SHA-256 摘要。

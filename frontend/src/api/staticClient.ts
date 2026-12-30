@@ -1201,13 +1201,14 @@ export const staticApi = {
 
   getVoronoi: async (name: string, planetId: string, branch?: string | null) => {
     if (await browserProject(name)) return null
-    // Prefer the CVT mesh (current format, same as backend API)
+    // Preserve grid identity when projecting the shared archive into the legacy network view.
     const raw = await fetchBranchAwareMesh(name, branch, planetId)
     const { composeColumnarMesh, isColumnarMesh } = await import('./meshColumns')
     const cvtData = isColumnarMesh(raw) ? composeColumnarMesh(raw) : raw
     if (cvtData !== null) {
       // Convert CVT mesh cells to VoronoiNetwork format
       return {
+        ...(cvtData.grid && { grid: cvtData.grid }),
         seed: cvtData.seed ?? 0,
         num_cells: cvtData.num_cells ?? 0,
         relaxation_iterations: cvtData.lloyd_iterations ?? 0,

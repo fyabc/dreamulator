@@ -45,6 +45,7 @@ import { DEFAULT_WATER_DEPTH_FACTOR, makeTerrainColor } from './utils/terrainCol
 import { decodeTruthBase, useTruthTexture } from './useTruthBase'
 import { truthTierWidth } from './truthBaseImage'
 import { solarDeclinationDeg } from '../utils/solar'
+import { cubeTheme } from './cubeCategories'
 import useCellIdMap from './useCellIdMap'
 import { useSurfacePicture } from './useSurfacePicture'
 import { usePaletteStore } from '../../stores/paletteStore'
@@ -140,6 +141,7 @@ export interface PlanetViewState {
   mapPlanets: string[] | undefined
   meta: MapMetadata | undefined
   meshLoading: boolean
+  awaitingNativePicture: boolean
   bodyByName: Map<string, any>
   /** Planet radius in metres (from the catalog; Earth radius when unknown). */
   planetRadiusM: number
@@ -194,6 +196,7 @@ export interface PlanetViewState {
   monthlyMonth: number
   yearlyData: ReturnType<typeof useYearlyClimate>
   uccTexture: ReturnType<typeof useUccLayer>
+  hasUcc: boolean
 
   // --- Cursor + cell selection (panel state machine) ---
   cursor: { lon: number; lat: number; elevation: number; elevationM: number; pixelX: number; pixelY: number } | null
@@ -554,8 +557,37 @@ export function usePlanetViewState(
     () => climateTextureDimensions(meshTextureSize, desktopLayout, maxTextureSize()),
     [meshTextureSize, desktopLayout],
   )
-  const cellIdMap = useCellIdMap({ cvtMesh: cvtMesh ?? null, ...meshTextureSize })
   const hasMesh = Boolean(cvtMesh?.cells.length)
+  const seaLevelM = meta?.sea_level_m ?? 0
+  // --- Terrain picture source (?terrain=) ---
+  // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
+  // its picture), so it is offered on the desktop layout only.
+  const truthMeta = useOfficialMap ? truthRasterMeta(formalMeta) : null
+  const awaitingSatellite = !layerParamPresent.current && !explicitLayerChoice.current &&
+    loadOfficialMesh && !hasMesh && meshPending && truthMeta !== null
+  const cubeMeta = useOfficialMap && !awaitingSatellite && (activeMainLayer === 'terrain' || activeMainLayer === 'landsea')
+    ? meta?.cube_terrain : undefined
+  const choices = cubeSources(cubeMeta, maxTextureSize()).filter(id => desktopLayout || id !== 'auto')
+  const baseSourceOptions = choices.length ? choices
+    : terrainSourceOptions(meta, hasMesh, !!elevation, desktopLayout && truthMeta !== null)
+  const baseSourceDefault = choices[0] ?? terrainSourceFor(baseSourceOptions, meta, null)
+  const requested = searchParams.get('terrain')
+  const preferred = requested === 'truth' ? 'native' : requested as BaseSource
+  const baseSource = choices.length ? (choices.includes(preferred) ? preferred : baseSourceDefault)
+    : terrainSourceFor(baseSourceOptions, meta, requested)
+  const cubeTerrain = useCubeTerrain(worldName ?? '', selectedPlanet ?? '', selectedBranch,
+    choices.length ? cubeMeta : undefined, seaLevelM,
+    baseSource === 'native' || (baseSource === 'auto' && desktopLayout && closeView))
+  const terrainSource = terrainBaseFor(baseSource, meta, hasMesh)
+  const nativeTheme = cubeTheme(layerState.layers)
+  const needsRasterClass = (nativeTheme === 'koppen' || nativeTheme === 'ucc') && (downscale || observedDetail)
+  const waitingForCube = !!choices.length && !cubeTerrain.cube && !cubeTerrain.failed
+  // Avoid baking a temporary elevation-only picture before the native layers arrive.
+  const awaitingNativePicture = !ebm && loadOfficialMesh && meshPending && (!!nativeTheme || waitingForCube)
+  const nativePicture = cvtMesh?.grid && (nativeTheme ? !needsRasterClass : !!cubeTerrain.cube || waitingForCube)
+  // Currents still use the ID raster for their ocean-only particle mask.
+  const skipIds = nativePicture && !layerState.layers.currents
+  const cellIdMap = useCellIdMap({ cvtMesh: skipIds ? null : cvtMesh ?? null, ...meshTextureSize })
   // The satellite layer is the client-composed surface picture. It is available
   // whenever the world has a mesh and an elevation truth the composer can read;
   // no server-rendered display product is involved.
@@ -589,7 +621,6 @@ export function usePlanetViewState(
     }, { replace: true })
   }, [officialMainLayer, defaultMainLayer, overlays, setSearchParams])
   const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
-  const seaLevelM = meta?.sea_level_m ?? 0
   // Fine terrain for climate lapse correction: any decoded elevation raster
   // (imported heightmap or the generated exchange raster), not only imports.
   const native = useMemo(() => elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
@@ -607,7 +638,7 @@ export function usePlanetViewState(
     // truth.png codes encode the truth's own range, not the mesh elevation range.
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
-    enabled: loadOfficialMap && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable && !meta?.cube_terrain)),
+    enabled: loadOfficialMap && !nativeTheme && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable && !meta?.cube_terrain)),
     coarseElevation: native,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
@@ -640,26 +671,6 @@ export function usePlanetViewState(
     return tex
   }, [paletteOverrideActive, surfaceTexture, elevation, elevationDims.w, elevationDims.h, meta])
   const surfaceBase = surfaceTexture ?? coarseHyps ?? (paletteOverrideActive ? PLACEHOLDER_BASE : null)
-  // --- Terrain picture source (?terrain=) ---
-  // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
-  // its picture), so it is offered on the desktop layout only.
-  const truthMeta = useOfficialMap ? truthRasterMeta(formalMeta) : null
-  const awaitingSatellite = !layerParamPresent.current && !explicitLayerChoice.current &&
-    loadOfficialMesh && !hasMesh && meshPending && truthMeta !== null
-  const cubeMeta = useOfficialMap && !awaitingSatellite && (activeMainLayer === 'terrain' || activeMainLayer === 'landsea')
-    ? meta?.cube_terrain : undefined
-  const choices = cubeSources(cubeMeta, maxTextureSize()).filter(id => desktopLayout || id !== 'auto')
-  const baseSourceOptions = choices.length ? choices
-    : terrainSourceOptions(meta, hasMesh, !!elevation, desktopLayout && truthMeta !== null)
-  const baseSourceDefault = choices[0] ?? terrainSourceFor(baseSourceOptions, meta, null)
-  const requested = searchParams.get('terrain')
-  const preferred = requested === 'truth' ? 'native' : requested as BaseSource
-  const baseSource = choices.length ? (choices.includes(preferred) ? preferred : baseSourceDefault)
-    : terrainSourceFor(baseSourceOptions, meta, requested)
-  const cubeTerrain = useCubeTerrain(worldName ?? '', selectedPlanet ?? '', selectedBranch,
-    choices.length ? cubeMeta : undefined, seaLevelM,
-    baseSource === 'native' || (baseSource === 'auto' && desktopLayout && closeView))
-  const terrainSource = terrainBaseFor(baseSource, meta, hasMesh)
   const setBaseSource = useCallback((source: BaseSource) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -740,7 +751,7 @@ export function usePlanetViewState(
   const smoothAvailable = koppenActive || uccActive ? climateClass.available
     : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
   const uccGrid = useUccLayer(
-    experimental ? yearlyData : null, cvtMesh ?? null, cellIdMap,
+    experimental && !cvtMesh?.grid ? yearlyData : null, cvtMesh ?? null, cellIdMap,
     meshTextureSize.width, meshTextureSize.height, false,
   )
   const uccTexture = (uccActive ? climateClass.texture : null) ?? uccGrid
@@ -921,6 +932,7 @@ export function usePlanetViewState(
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld, monthlyFailed, retryMap,
+    awaitingNativePicture,
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
@@ -932,6 +944,7 @@ export function usePlanetViewState(
     meshTextureSize, climateTextureSize,
     cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture, loadSettlements,
+    hasUcc: !!uccTexture || !!(experimental && cvtMesh?.grid && yearlyData?.uccThermal && yearlyData.uccSupply),
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,
     selectCell, clearSelection,
     selectedCellData, hoveredCellData, inspectorCell, selectedCellObjects,

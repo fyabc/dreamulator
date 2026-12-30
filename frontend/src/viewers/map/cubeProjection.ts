@@ -1,5 +1,7 @@
+import geometry from '../../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
+
 /** Continuous EAC face coordinates in [0,1]. Row zero is along -down. */
-export function cubeUV(frames: number[][][], lon: number, lat: number) {
+export function cubeUV(frames: number[][][], lon: number, lat: number, snapFaces = false) {
   const rad = Math.PI / 180, c = Math.cos(lat * rad)
   const x = c * Math.cos(lon * rad), y = c * Math.sin(lon * rad), z = Math.sin(lat * rad)
   const dot = (v: number[]) => v[0]*x + v[1]*y + v[2]*z
@@ -8,8 +10,37 @@ export function cubeUV(frames: number[][][], lon: number, lat: number) {
     const d = dot(frames[i][0])
     if (d > normal) { face = i; normal = d }
   }
+  if (snapFaces) {
+    for (let i = 0; i < face; i++) {
+      const d = dot(frames[i][0])
+      if (normal - d <= normal * roundoff) { face = i; normal = d; break }
+    }
+  }
   const axis = (v: number[]) => .5 + 2 * Math.atan(dot(v) / normal) / Math.PI
   return { face, u: axis(frames[face][1]), v: axis(frames[face][2]) }
+}
+
+// Match the float64 round-trip budget in cube_grid.cell_index.
+const roundoff = geometry.roundoff_ulps * Number.EPSILON
+
+export interface CubeSimulationGrid {
+  id: string
+  face_size: number
+  radius_km: number
+  frames: number[][][]
+}
+
+function cellAxis(uv: number, size: number) {
+  const scaled = uv * size, line = Math.round(scaled)
+  const index = Math.abs(scaled - line) <= roundoff * size ? line : Math.floor(scaled)
+  return Math.max(0, Math.min(index, size - 1))
+}
+
+export function cubeCellId(grid: CubeSimulationGrid, lon: number, lat: number) {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90) return -1
+  const { face, u, v } = cubeUV(grid.frames, lon, lat, true)
+  const n = grid.face_size
+  return (face * n + cellAxis(v, n)) * n + cellAxis(u, n)
 }
 
 // The two overlays may be compiled separately or into a single fragment program.

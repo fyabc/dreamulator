@@ -253,6 +253,7 @@ def run_terrain_pipeline(
     on_tectonic_step: Callable[[int, int], None] | None = None,
     on_truth_block: Callable[[int, int], None] | None = None,
     root_only: bool = False,
+    simulation_face_size: int | None = None,
 ) -> TerrainPipelineResult:
     """Run the terrain generation pipeline.
 
@@ -279,6 +280,7 @@ def run_terrain_pipeline(
         on_progress: Observe the start of each computed stage, excluding cache hits.
         on_tectonic_step: Observe completed tectonic iterations and their total.
         on_truth_block: Observe completed truth blocks and their total.
+        simulation_face_size: Opt into native EAC simulation in an isolated Material build.
         root_only: Generate a standalone material root without the downstream simulation grid.
 
     Returns:
@@ -298,13 +300,33 @@ def run_terrain_pipeline(
         uses_material_plates(config)
         and config.terrain_algorithm == "cortial2019_asymmetric"
         and config.truth_enabled
-        and (root_only or config.num_nodes >= config.truth_min_nodes)
+        and (
+            root_only
+            or simulation_face_size is not None
+            or config.num_nodes >= config.truth_min_nodes
+        )
         and config.elevation_source == "generated"
         and output_dir is not None
         and tuple(ordered) == TERRAIN_STAGES
         and tectonic_state is None
         and native_face_pixels(config.truth_width, config.truth_height) is not None
     )
+    if simulation_face_size is not None:
+        if root_only or not independent or output_dir is None:
+            raise ValueError("Native simulation requires a complete automatic Material cube build")
+        from .material_grid import WORK_FACE_SIZE
+
+        if (
+            not isinstance(simulation_face_size, int)
+            or not 2 <= simulation_face_size <= WORK_FACE_SIZE
+        ):
+            raise ValueError("Invalid Material simulation face size")
+        if (output_dir / "map.yaml").exists():
+            import yaml
+
+            existing = yaml.safe_load((output_dir / "map.yaml").read_text(encoding="utf-8"))
+            if not isinstance(existing, dict) or existing.get("pipeline_version") != "3.0-eac":
+                raise ValueError("Use a separate directory for native Material simulation")
     if root_only and not independent:
         raise ValueError("Standalone roots require a complete automatic material cube build")
     if root_only and output_dir is not None and (output_dir / "map.yaml").exists():
@@ -923,6 +945,7 @@ def run_terrain_pipeline(
         _stage_end(result.stage_timings["ice"])
 
     # ---- Pre-export truth: High-resolution elevation truth (generated worlds) ----
+    native_codes: np.ndarray | None = None
     truth_meta: dict[str, object] | None = None
     fold_fields: dict[str, np.ndarray] = {}
     if (
@@ -951,7 +974,21 @@ def run_terrain_pipeline(
         t = time.time()
         cube_size = native_face_pixels(config.truth_width, config.truth_height)
         truth_fp = build_stage_fingerprint("truth", config, upstream_fingerprints=upstream_fps)
-        if tc is not None and tc.has_valid("truth", truth_fp):
+        if simulation_face_size is not None:
+            # Only the immutable root and its fold fields are shared between resolutions.
+            # Never use cached CVT elevations, coast reports or the TIFF as simulation input.
+            if tc is not None and (
+                tc.has_valid("truth", truth_fp + "-native") or tc.has_valid("truth", truth_fp)
+            ):
+                cached = tc.load("truth")
+                if isinstance(cached, tuple) and len(cached) in (2, 7):
+                    try:
+                        native_codes = read_cube_codes(output_dir, cached[0])
+                    except (OSError, ValueError, KeyError):
+                        pass
+                    else:
+                        truth_meta, fold_fields = cached[0], cached[-1]
+        elif tc is not None and tc.has_valid("truth", truth_fp):
             _console.print("  [dim]truth: cache hit, loading…[/dim]")
             cached = tc.load("truth")
             if cached is not None:
@@ -1058,6 +1095,12 @@ def run_terrain_pipeline(
                 progress.update(task_id, description="  Truth: complete", completed=truth_blocks)
             finally:
                 progress.stop()
+            if simulation_face_size is not None:
+                native_codes = read_cube_codes(output_dir, meta)
+                truth_meta = meta
+                if tc is not None:
+                    tc.save("truth", (meta, fold_fields), truth_fp + "-native")
+        if truth_meta is None:
             truth = read_truth(output_dir)
             if truth is None:  # pragma: no cover - materialize just wrote it
                 raise RuntimeError("truth raster was not written")
@@ -1072,7 +1115,9 @@ def run_terrain_pipeline(
                     f"  [yellow]truth coast check: {report['flipped_cells']} cells "
                     f"({float(report['flipped_fraction']):.2%}) changed land/sea class[/yellow]"
                 )
-            meta["derived"]["mesh"] = truth_mesh_sha256(result.mesh)
+            meta["derived"]["mesh"] = truth_mesh_sha256(
+                result.mesh, source=meta.get("cube", {}).get("sha256", meta["sha256"])
+            )
             meta["derived"]["exchange"] = {
                 "width": config.export_width,
                 "height": config.export_height,
@@ -1100,7 +1145,7 @@ def run_terrain_pipeline(
                     ),
                     truth_fp,
                 )
-        if trace is not None:
+        if trace is not None and simulation_face_size is None:
             capture_source_field(trace, "writeback_m", stats.elevation)
             capture_source_field(trace, "writeback_water_fraction", stats.water_fraction)
         result.stages_completed.append("truth")
@@ -1114,7 +1159,24 @@ def run_terrain_pipeline(
             raise RuntimeError("Material root is incomplete")
         t = time.time()
         config = downstream
-        project_to_simulation(result, generate_cvt_mesh(config), config, output_dir, truth_meta)
+        if simulation_face_size is None:
+            project_to_simulation(result, generate_cvt_mesh(config), config, output_dir, truth_meta)
+        else:
+            from .material_grid import material_grid
+
+            if native_codes is None:
+                raise RuntimeError("Missing native Material elevations")
+            config = replace(
+                config, num_nodes=6 * simulation_face_size**2, jitter_sigma=0, lloyd_iterations=0
+            )
+            project_to_simulation(
+                result,
+                material_grid(config, simulation_face_size),
+                config,
+                output_dir,
+                truth_meta,
+                codes=native_codes,
+            )
         result.stage_timings["simulation_grid"] = time.time() - t
 
     # Canonical plate ids, last chance: downstream stages (terrain/ice) may
@@ -1162,9 +1224,9 @@ def run_terrain_pipeline(
 
     # ---- Stage 7: Export ----
     if "export" in ordered:
-        from .models import CVTMesh
+        from .models import CubeSurfaceGrid, CVTMesh
 
-        if not root_only and not isinstance(result.mesh, CVTMesh):
+        if not root_only and not isinstance(result.mesh, (CVTMesh, CubeSurfaceGrid)):
             raise RuntimeError("Map export requires the downstream simulation mesh")
         _stage_begin("export", on_progress)
         t = time.time()
@@ -1211,7 +1273,7 @@ def run_terrain_pipeline(
                 ),
                 encoding="utf-8",
             )
-            if isinstance(result.mesh, CVTMesh):
+            if not root_only and isinstance(result.mesh, (CVTMesh, CubeSurfaceGrid)):
                 save_outputs(
                     result.mesh,
                     result.plates,
@@ -1239,7 +1301,11 @@ def run_terrain_pipeline(
                     result.seafloor.mountains if result.seafloor is not None else None,
                     fold_fields,
                     truth_hash,
-                    cell_grid="material-eac-v1" if root_only else "simulation-cvt",
+                    cell_grid="material-eac-v1"
+                    if root_only
+                    else result.mesh.grid_id
+                    if isinstance(result.mesh, CubeSurfaceGrid)
+                    else "simulation-cvt",
                 )
             else:
                 layout.path("tectonics_npz").unlink(missing_ok=True)

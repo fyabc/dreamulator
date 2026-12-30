@@ -1,22 +1,18 @@
-"""Re-derive CVT cell statistics from the high-resolution elevation truth.
-
-Each CVT cell is the spherical Voronoi region of its centre, so assigning every
-truth pixel to the nearest centre is exact cell membership.  Pixel rows carry a
-constant ``cos(lat)`` solid-angle weight; accumulating weighted first and second
-moments gives the true spherical area mean and standard deviation.
-"""
+"""Aggregate native EAC terrain by exact cell overlap and legacy CVT terrain by pixel centres."""
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from .grid_columns import cell_column, set_cell_column
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .models import SurfaceGrid
     from .terrain_truth import TruthRaster
 
@@ -83,6 +79,79 @@ def _cell_xyz(mesh: SurfaceGrid) -> np.ndarray:
     return np.asarray(xyz / np.maximum(np.linalg.norm(xyz, axis=1, keepdims=True), 1e-12))
 
 
+@dataclass(frozen=True)
+class _OverlapStrip:
+    rows: slice
+    pixels: tuple[np.ndarray, np.ndarray]
+    offsets_x: np.ndarray
+    offsets_y: np.ndarray
+    weight: np.ndarray
+
+    def reduce(self, data: np.ndarray, op: np.ufunc = np.add) -> np.ndarray:
+        strip = op.reduceat(data, self.offsets_x, axis=1)
+        return np.asarray(op.reduceat(strip, self.offsets_y, axis=0))
+
+
+def _cube_overlaps(n: int, size: int) -> Iterator[_OverlapStrip]:
+    """Split the sphere at both sets of cell edges, reusing each strip across all six faces."""
+    from . import cube_grid
+
+    if not 2 <= size <= n:
+        raise ValueError("The target grid must be no finer than the source")
+    edges = np.union1d(np.arange(n + 1) * size, np.arange(size + 1) * n)
+    starts = np.searchsorted(edges, np.arange(size + 1) * n)
+    source = edges[:-1] // size
+    coords = edges / (size * n)
+    step = max(1, min(8, 128 * size // n))
+    for row in range(0, size, step):
+        end = min(size, row + step)
+        a, b = starts[row], starts[end]
+        nodes = cube_grid.direction(0, coords, coords[a : b + 1, None])
+        w = cube_grid._quadrilateral(nodes[:-1, :-1], nodes[:-1, 1:], nodes[1:, :-1], nodes[1:, 1:])
+
+        yield _OverlapStrip(
+            slice(row, end),
+            (source[a:b, None], source[None, :]),
+            starts[:-1],
+            starts[row:end] - a,
+            w,
+        )
+
+
+def cube_area_mean(values: np.ndarray, size: int) -> np.ndarray:
+    """Conserve the integral of a piecewise constant field across EAC resolution changes."""
+    if values.ndim != 3 or values.shape[0] != 6 or values.shape[1] != values.shape[2]:
+        raise ValueError("Expected six square faces")
+    out = np.empty((6, size, size))
+    for strip in _cube_overlaps(values.shape[1], size):
+        area = strip.reduce(strip.weight)
+        for face in range(6):
+            out[face, strip.rows] = strip.reduce(values[face][strip.pixels] * strip.weight) / area
+    return out
+
+
+def sample_cube_to_grid(codes: np.ndarray, meta: dict[str, Any], size: int) -> TruthMeshStats:
+    """Aggregate the native cube without an intermediate geographic raster."""
+    from . import terrain_truth
+
+    if codes.ndim != 3 or codes.shape[0] != 6 or codes.shape[1] != codes.shape[2]:
+        raise ValueError("Expected six square faces")
+    out = np.empty((5, 6, size, size))
+    for strip in _cube_overlaps(codes.shape[1], size):
+        w = strip.weight
+        area = strip.reduce(w)
+        for face in range(6):
+            z = terrain_truth.decode_metres(codes[face][strip.pixels], meta)
+            mean = strip.reduce(z * w) / area
+            dest = out[:, face, strip.rows]
+            dest[0] = mean
+            dest[1] = np.sqrt(np.maximum(0, strip.reduce(z * z * w) / area - mean**2))
+            dest[2] = strip.reduce(z, np.maximum)
+            dest[3] = strip.reduce((z <= meta["sea_level_m"]) * w) / area
+            dest[4] = area
+    return TruthMeshStats(*out.reshape(5, -1))
+
+
 def sample_truth_to_mesh(
     mesh: SurfaceGrid,
     truth: TruthRaster,
@@ -140,9 +209,16 @@ def sample_truth_to_mesh(
     )
 
 
-def truth_mesh_sha256(mesh: SurfaceGrid) -> str:
+def truth_mesh_sha256(mesh: SurfaceGrid, *, source: str = "") -> str:
     """Hash the elevation/relief/peak columns the truth derivation changed."""
+    from .models import CubeSurfaceGrid
+
     digest = hashlib.sha256()
+    if isinstance(mesh, CubeSurfaceGrid):
+        from .cube_grid import GEOMETRY_DIGEST
+
+        digest.update(f"{mesh.grid_id}:{mesh.radius_km.hex()}:{mesh.seed}:{source}".encode())
+        digest.update(GEOMETRY_DIGEST.encode("ascii"))
     for name in ("elevation", "relief_std_m", "peak_elevation_m"):
         values = cell_column(mesh.cells, name)
         digest.update(np.where(np.isfinite(values), values, np.nan).tobytes())

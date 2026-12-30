@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from dreamulator.map.grid_columns import cell_column
+from dreamulator.map.grid_columns import cell_column, cell_neighbors
+from dreamulator.map.models import CubeSurfaceGrid
 from dreamulator.map.query import mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
 
 def partition_biogeographic_provinces(
-    mesh: CVTMesh,
+    mesh: CVTMesh | CubeSurfaceGrid,
     target_provinces_per_realm: int = 1,
     min_province_cells: int = 20,
 ) -> tuple[list[str | None], dict[str, dict[str, object]]]:
@@ -32,7 +33,7 @@ def partition_biogeographic_provinces(
     Parameters
     ----------
     mesh:
-        CVT mesh with per-cell ``elevation``, ``biome`` and ``neighbors``
+        Simulation grid with per-cell ``elevation``, ``biome`` and ``neighbors``
         already populated.
     target_provinces_per_realm:
         Desired province count per realm.  Same-biome connected components are
@@ -64,7 +65,11 @@ def partition_biogeographic_provinces(
     is_land = (is_land_mask & ~cell_column(cells, "is_lake", bool)).tolist()
 
     # ---- adjacency (id → index, keep only in-range) ----
-    adj, _ = mesh_adjacency(mesh)
+    if isinstance(mesh, CubeSurfaceGrid):
+        # Cube archives validate that cell IDs are dense and in face-row-column order.
+        adj = cell_neighbors(cells)
+    else:
+        adj, _ = mesh_adjacency(mesh)
 
     # ---- realm = connected land components ----
     realm = [-1] * n

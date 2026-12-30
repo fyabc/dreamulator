@@ -21,10 +21,12 @@ from PIL import Image
 from .grid_columns import IndexRows, cell_column
 from .layout import LAYOUT_VERSION, PlanetLayout
 from .mesh_columns import (
+    CUBE_FORMAT,
     MESH_FORMAT,
     MeshColumns,
     SharedAdjacency,
     column_mesh,
+    column_surface,
     pack_mesh,
     unpack_mesh,
 )
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
 
     from scipy.spatial import cKDTree
 
-    from .models import CVTMesh, SurfaceGrid, TectonicPlate
+    from .models import CubeSurfaceGrid, CVTMesh, SurfaceGrid, TectonicPlate
 
 logger = logging.getLogger(__name__)
 
@@ -71,13 +73,17 @@ def export_cell_index_grid(
     *,
     pixel_centers: bool = False,
 ) -> np.ndarray:
-    """Map each equirectangular pixel to the index of its nearest CVT cell.
+    """Map each pixel to its containing cube cell or nearest CVT site.
 
     Returns a 2D integer array of shape ``(height, width)``.  This is the
     shared rasterization primitive for numeric fields (see
     ``export_equirectangular``) and coloured/categorical layer export.
     """
-    if tree is None:
+    from .cube_grid import cell_index, from_engine_xyz
+    from .models import CubeSurfaceGrid
+
+    cube = isinstance(mesh, CubeSurfaceGrid)
+    if not cube and tree is None:
         tree = build_export_tree(mesh)
 
     # Bound memory at high resolutions while retaining the same raster coordinates.
@@ -101,7 +107,11 @@ def export_cell_index_grid(
         coordinates[..., 0] = cos_lat * cos_lon
         coordinates[..., 1] = np.sin(latitude)
         coordinates[..., 2] = cos_lat * sin_lon
-        index_grid[rows] = tree.query(coordinates)[1]
+        if isinstance(mesh, CubeSurfaceGrid):
+            index_grid[rows] = cell_index(from_engine_xyz(coordinates), mesh.face_size)
+        else:
+            assert tree is not None
+            index_grid[rows] = tree.query(coordinates)[1]
     return index_grid
 
 
@@ -716,6 +726,32 @@ def save_cvt_mesh(
         meshes[path] = model
 
 
+def save_surface_grid(path: Path, mesh: CVTMesh | CubeSurfaceGrid) -> None:
+    """Save a simulation archive, preserving the geometry-specific format."""
+    import msgpack
+
+    from .models import CVTMesh
+
+    if isinstance(mesh, CVTMesh):
+        save_cvt_mesh(path, mesh)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_compressed_mesh(
+        path, msgpack.packb(pack_mesh(mesh), use_bin_type=True), compression_level=_MESH_GZIP_LEVEL
+    )
+
+
+def load_surface_grid(path: Path, *, reset_dynamic: bool = False) -> CVTMesh | CubeSurfaceGrid:
+    """Read either layout as columns. Keep old record archives readable."""
+    meshes = _BUILD_MESHES.get()
+    if meshes is not None and path in meshes:
+        return load_cvt_mesh_model(path, reset_dynamic=reset_dynamic, columnar=True)
+    payload = decode_mesh_payload(path.read_bytes())
+    if payload.get("format") in (MESH_FORMAT, CUBE_FORMAT):
+        return column_surface(payload, DYNAMIC_CELL_FIELDS if reset_dynamic else ())
+    return load_cvt_mesh_model(path, reset_dynamic=reset_dynamic, columnar=True)
+
+
 def decode_mesh_payload(raw: bytes) -> dict[str, Any]:
     """Decode the file envelope, retaining columns when present."""
     import gzip
@@ -735,7 +771,9 @@ def decode_mesh_payload(raw: bytes) -> dict[str, Any]:
 def decode_mesh_bytes(raw: bytes) -> dict[str, Any]:
     """Decode a mesh file and expand its typed columns into cell records."""
     payload = decode_mesh_payload(raw)
-    return unpack_mesh(payload) if payload.get("format") == MESH_FORMAT else payload
+    if payload.get("format") == CUBE_FORMAT:
+        column_surface(payload)
+    return unpack_mesh(payload) if payload.get("format") in (MESH_FORMAT, CUBE_FORMAT) else payload
 
 
 def load_cvt_mesh(path: Path) -> dict[str, Any]:
@@ -798,6 +836,8 @@ def load_cvt_mesh_model(
         payload = pack_mesh(model) if isinstance(model.cells, MeshColumns) else model.model_dump()
     else:
         payload = decode_mesh_payload(path.read_bytes())
+    if payload.get("format") == CUBE_FORMAT:
+        raise ValueError("A cube grid requires load_surface_grid")
     if payload.get("format") == MESH_FORMAT:
         if meshes is not None or columnar:
             return column_mesh(payload, DYNAMIC_CELL_FIELDS if reset_dynamic else ())
@@ -829,7 +869,7 @@ def iter_mesh_files(base: Path) -> list[Path]:
 
 
 def save_outputs(
-    mesh: CVTMesh,
+    mesh: CVTMesh | CubeSurfaceGrid,
     plates: list[TectonicPlate],
     elevation_grid: np.ndarray,
     output_dir: Path,
@@ -842,12 +882,12 @@ def save_outputs(
 
     Output files:
         - elevation.png (16-bit PNG)
-        - cvt_mesh.msgpack.gz (full CVT mesh, gzip-framed MessagePack)
+        - cvt_mesh.msgpack.gz (simulation grid, gzip-framed MessagePack)
         - plates.json (tectonic plates)
         - metadata.json (generation parameters)
 
     Args:
-        mesh: The CVT mesh.
+        mesh: The simulation grid.
         plates: List of TectonicPlate.
         elevation_grid: 2D elevation grid.
         output_dir: Output directory.
@@ -867,14 +907,14 @@ def save_outputs(
     exchange_path = layout.path("exchange_png", for_write=True)
     export_elevation_png(elevation_grid, exchange_path, png_min, png_max)
 
-    # 2. CVT Mesh — gzip-framed MessagePack via the canonical serializer
-    #    (float truncation + non-finite→null semantics preserved through the
-    #    JSON intermediate inside save_cvt_mesh).  Terrain export runs once
-    #    per generation/import (not per climate build), so the 1-generation
-    #    backup is cheap insurance for real-data root re-imports.
+    from .models import CVTMesh
+
     mesh_path = layout.path("mesh_combined", for_write=True)
-    save_cvt_mesh(mesh_path, mesh, backup_existing=True, normalize_initial=True)
-    logger.info("  Saved CVT mesh: %s", mesh_path)
+    if isinstance(mesh, CVTMesh):
+        save_cvt_mesh(mesh_path, mesh, backup_existing=True, normalize_initial=True)
+    else:
+        save_surface_grid(mesh_path, mesh)
+    logger.info("  Saved simulation grid: %s", mesh_path)
 
     # 3. Plates JSON
     plates_path = layout.path("plates_json", for_write=True)
@@ -903,8 +943,18 @@ def save_outputs(
     map_data["height"] = config.export_height
     map_data["voronoi_seed"] = config.seed
     map_data["voronoi_num_cells"] = config.num_nodes
-    map_data["cvt_jitter_sigma"] = config.jitter_sigma
-    map_data["cvt_lloyd_iterations"] = config.lloyd_iterations
+    if isinstance(mesh, CVTMesh):
+        map_data["cvt_jitter_sigma"] = config.jitter_sigma
+        map_data["cvt_lloyd_iterations"] = config.lloyd_iterations
+        map_data.pop("simulation_grid", None)
+    else:
+        map_data["simulation_grid"] = {
+            "id": mesh.grid_id,
+            "face_size": mesh.face_size,
+            "num_cells": mesh.num_cells,
+        }
+        map_data.pop("cvt_jitter_sigma", None)
+        map_data.pop("cvt_lloyd_iterations", None)
     # Sync PNG encoding range (frontend uses these to decode elevation.png)
     map_data["elevation_min_m"] = png_min
     map_data["elevation_max_m"] = png_max
@@ -915,7 +965,7 @@ def save_outputs(
     map_data["num_plates"] = len(plates)
     map_data["radius_km"] = config.radius_km
     map_data["elevation_range_m"] = [round(elev_min, 1), round(elev_max, 1)]
-    map_data["pipeline_version"] = "2.0-cvt"
+    map_data["pipeline_version"] = "2.0-cvt" if isinstance(mesh, CVTMesh) else "3.0-eac"
     data_model = map_data.get("data_model")
     if not isinstance(data_model, dict):
         data_model = {}
@@ -939,7 +989,7 @@ def save_outputs(
         layout.remove_legacy(key)
 
     # 5. Climate layers (if available)
-    if _climate_data_available(mesh):
+    if isinstance(mesh, CVTMesh) and _climate_data_available(mesh):
         export_climate_layers(mesh, layout.path("temperature_png").parent, config)
 
 
@@ -966,7 +1016,7 @@ ENGINE_LAPSE_RATE_C_PER_KM = 6.5
 
 
 def write_engine_climate_yearly(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     output_dir: Path,
     *,
     t_monthly: np.ndarray | None = None,
@@ -1062,10 +1112,20 @@ def write_engine_climate_yearly(
         **{k: v.tobytes() for k, v in arrays.items()},
         "p_total_ref365_mm": arrays["p_total_mm"].tobytes(),
     }
+    payload.update(_climate_grid_identity(mesh))
     yearly_path = output_dir / "climate_yearly.msgpack"
     with yearly_path.open("wb") as _f:
         _f.write(msgpack.packb(payload))
     logger.info("  Exported climate_yearly.msgpack (%d cells)", mesh.num_cells)
+
+
+def _climate_grid_identity(mesh: SurfaceGrid) -> dict[str, str]:
+    from .models import CubeSurfaceGrid
+    from .truth_sampling import truth_mesh_sha256
+
+    if not isinstance(mesh, CubeSurfaceGrid):
+        return {}
+    return {"grid_id": mesh.grid_id, "grid_terrain_sha256": truth_mesh_sha256(mesh)}
 
 
 def write_climate_monthly_scientific(
@@ -1084,14 +1144,17 @@ def write_climate_monthly_scientific(
     )
 
 
-def load_climate_monthly(map_dir: Path) -> tuple[np.ndarray, np.ndarray]:
+def load_climate_monthly(
+    map_dir: Path, *, grid: SurfaceGrid | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Read float32 scientific months, or dequantize a legacy monthly file.
 
     Returns ``(t_monthly_c, p_monthly_mm)``: per-cell monthly-mean temperature
     in °C and monthly precipitation in mm per month, both float64 of shape
     (num_cells, 12) in mesh-cell order. The scientific companion is tied to
     its display file by SHA-256; legacy files use int16 scale/offset. Raises
-    FileNotFoundError naming the path when the file is missing.
+    FileNotFoundError naming the path when the file is missing. Pass grid
+    to check the monthly dimensions and native grid and terrain identity.
     """
     import hashlib
 
@@ -1101,21 +1164,30 @@ def load_climate_monthly(map_dir: Path) -> tuple[np.ndarray, np.ndarray]:
     monthly_path = layout.read_path("climate_monthly_msgpack")
     if monthly_path is None:
         raise FileNotFoundError(f"monthly climate series missing under {map_dir}")
-    path = monthly_path
+    raw = monthly_path.read_bytes()
     scientific = layout.read_path("climate_monthly_npz")
+    if grid is not None or scientific is None:
+        d = msgpack.unpackb(raw)
+        if grid is not None:
+            expected = _climate_grid_identity(grid)
+            if (
+                d.get("grid_id") != expected.get("grid_id")
+                or d.get("num_cells") != grid.num_cells
+                or d.get("months") != 12
+                or any(d.get(key) != value for key, value in expected.items())
+            ):
+                raise ValueError("Monthly climate does not match the simulation grid or terrain")
     if scientific is not None:
         with np.load(scientific, allow_pickle=False) as arrays:
             if (
                 str(arrays["format"]) != "climate-monthly-f32-v1"
-                or str(arrays["source_monthly_sha256"])
-                != hashlib.sha256(path.read_bytes()).hexdigest()
+                or str(arrays["source_monthly_sha256"]) != hashlib.sha256(raw).hexdigest()
             ):
                 raise ValueError("scientific monthly climate does not match its display file")
-            return arrays["t_monthly_c"].astype(np.float64), arrays["p_monthly_mm"].astype(
-                np.float64
-            )
-    with path.open("rb") as f:
-        d = msgpack.unpackb(f.read())
+            t, p = arrays["t_monthly_c"], arrays["p_monthly_mm"]
+            if grid is not None and (t.shape != (grid.num_cells, 12) or p.shape != t.shape):
+                raise ValueError("Invalid monthly series dimensions for this simulation grid")
+            return t.astype(np.float64), p.astype(np.float64)
     if d.get("time_kind") in ("steady", "solar-day-phase"):
         raise FileNotFoundError(f"orbital-month climate series missing under {map_dir}")
     n, m = int(d["num_cells"]), int(d["months"])
@@ -1128,7 +1200,7 @@ def load_climate_monthly(map_dir: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _export_climate_diagnostic_rasters(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     output_dir: Path,
     width: int,
     height: int,
@@ -1160,7 +1232,7 @@ def _export_climate_diagnostic_rasters(
 
 
 def export_climate_layers(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     output_dir: Path,
     config: TerrainPipelineConfig,
     *,
@@ -1196,7 +1268,9 @@ def export_climate_layers(
 
     koppen_counter = Counter(koppen_by_cell.values())
 
+    identity = _climate_grid_identity(mesh)
     koppen_data = {
+        **identity,
         "cells": koppen_by_cell,
         "summary": dict(koppen_counter),
         "num_cells": mesh.num_cells,
@@ -1208,6 +1282,7 @@ def export_climate_layers(
 
     # 4. Climate metadata
     climate_meta = {
+        **identity,
         **raster_meta,
         "koppen_source": "model",
         "koppen_classes": sorted(koppen_counter.keys()),
@@ -1267,6 +1342,7 @@ def export_climate_layers(
         _t_q, _t_scale, _t_offset = _quantize_int16(t_monthly)
         _p_q, _p_scale, _p_offset = _quantize_int16(p_monthly)
         monthly = {
+            **identity,
             "num_cells": mesh.num_cells,
             "months": 12,
             "dtype": "int16",

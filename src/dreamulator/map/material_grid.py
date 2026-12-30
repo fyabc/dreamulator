@@ -69,6 +69,7 @@ def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> 
         seed=config.seed,
         num_cells=len(cells),
         face_size=size,
+        radius_km=config.radius_km,
         cells=cells,
         vertices=vertices,
         regions=regions,

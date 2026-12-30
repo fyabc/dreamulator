@@ -1,7 +1,7 @@
 """Build world climate from the shared fast core or a pinned GCM result.
 
 Reads planet parameters from the geological layer and stellar parameters from the
-astronomy layer, then computes gridded climate data using the spherical CVT mesh.
+astronomy layer, then computes gridded climate data on a spherical simulation grid.
 
 Output files (written to ``layers/climate/derived/``):
     - climate_summary.yaml  — per-cell temperature, precipitation, Köppen codes
@@ -46,10 +46,11 @@ from dreamulator.models.layers import Layer
 from dreamulator.models.planet import Planet  # noqa: TCH001 — used at runtime
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from dreamulator.map.fast_climate import FastGridSolver
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import CubeSurfaceGrid, CVTMesh
 
 logger = logging.getLogger(__name__)
 _console = Console()
@@ -80,7 +81,7 @@ class ClimateEngine(BaseEngine):
     """Compute temperature, precipitation, wind, and ocean currents.
 
     Requires astronomy-derived stellar parameters and geological terrain
-    data (elevation raster + CVT mesh) as inputs.
+    data (elevation and simulation grid) as inputs.
     """
 
     name = "climate"
@@ -134,7 +135,7 @@ class ClimateEngine(BaseEngine):
         Steps:
             1. Load planet parameters (planets.yaml).
             2. Load stellar parameters (stellar_derived.yaml or stellar.yaml).
-            3. Load CVT mesh + elevation from geological derived directory.
+            3. Load simulation grid and elevation from geological derived directory.
             4. Compute temperature, precipitation, Köppen classes.
             5. Export raster + JSON outputs.
             6. Write climate_summary.yaml.
@@ -218,13 +219,21 @@ class ClimateEngine(BaseEngine):
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
             )
 
-        # ---- 4. Load CVT mesh with elevation ----
-        mesh, mesh_source, mwarnings = _load_cvt_mesh_from_geological(
+        # Until the downstream layers accept native grids, only standalone
+        # fast solvers (no global hydrology) may load both archive versions.
+        from dreamulator.map.export import load_cvt_mesh_model, load_surface_grid
+        from dreamulator.map.models import CubeSurfaceGrid
+
+        isolated_fast = (
+            self.fast_grid_solver is not None and climate_source is not ClimateSource.GCM
+        )
+        mesh, mesh_source, mwarnings = _load_geological_grid(
             self.layer_derived_dirs,
             self.layer_input_dirs,
             maps_dir=self.maps_output_dir,
             planet_id=planet.id,
             world_dir=self.world_dir,
+            loader=load_surface_grid if isolated_fast else load_cvt_mesh_model,
         )
         warnings.extend(mwarnings)
         if mesh is None:
@@ -232,7 +241,8 @@ class ClimateEngine(BaseEngine):
             return EngineResult(
                 engine_name=self.name,
                 success=False,
-                warnings=warnings + ["No CVT mesh found in geological derived data", recovery],
+                warnings=warnings
+                + ["No simulation grid found in geological derived data", recovery],
             )
 
         # ---- 5. Climate: pinned GCM result, or simulate ----
@@ -246,6 +256,7 @@ class ClimateEngine(BaseEngine):
             self.report_step(
                 "pinned_climate", plan=("reading", "pinned_climate", *self._output_steps)
             )
+            assert not isinstance(mesh, CubeSurfaceGrid)
             pinned = self._apply_pinned_gcm_climate(mesh)
             if isinstance(pinned, str):
                 return EngineResult(
@@ -590,7 +601,7 @@ class ClimateEngine(BaseEngine):
         with path.open("w", encoding="utf-8") as f:
             yaml.dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
 
-    def _update_source_mesh(self, mesh: CVTMesh, target: Path) -> None:
+    def _update_source_mesh(self, mesh: CVTMesh | CubeSurfaceGrid, target: Path) -> None:
         """Write climate-populated mesh back to the canonical mesh file.
 
         ``target`` is the mesh's writable location — for branch builds this is
@@ -604,8 +615,12 @@ class ClimateEngine(BaseEngine):
         semantics through its JSON intermediate, and removes any legacy
         ``cvt_mesh.json`` twin so the planet carries a single mesh.
         """
-        from ..map.export import save_cvt_mesh
+        from ..map.export import save_cvt_mesh, save_surface_grid
+        from ..map.models import CubeSurfaceGrid
 
+        if isinstance(mesh, CubeSurfaceGrid):
+            save_surface_grid(target, mesh)
+            return
         try:
             save_cvt_mesh(target, mesh)
             logger.info("Updated source mesh with climate data: %s", target)
@@ -899,6 +914,25 @@ def _load_cvt_mesh_from_geological(
     """Load the CVT mesh, planet-scoped, with parent-world inheritance."""
     from ..map.export import load_cvt_mesh_model
 
+    return _load_geological_grid(
+        layer_derived_dirs,
+        layer_input_dirs,
+        maps_dir,
+        planet_id=planet_id,
+        world_dir=world_dir,
+        loader=load_cvt_mesh_model,
+    )
+
+
+def _load_geological_grid[T](
+    layer_derived_dirs: dict[str, Path],
+    layer_input_dirs: dict[str, Path] | None,
+    maps_dir: Path | None,
+    *,
+    planet_id: str | None,
+    world_dir: Path | None,
+    loader: Callable[[Path], T],
+) -> tuple[T | None, Path | None, list[str]]:
     candidates, legacy_dirs = geological_mesh_candidates(
         layer_derived_dirs, layer_input_dirs, maps_dir, planet_id=planet_id, world_dir=world_dir
     )
@@ -915,22 +949,22 @@ def _load_cvt_mesh_from_geological(
         try:
             # Sniffing loader: legacy JSON keeps the pydantic-core fast path,
             # msgpack unpacks via the C extension then validates.
-            return load_cvt_mesh_model(mesh_path), mesh_path, []
+            return loader(mesh_path), mesh_path, []
         except Exception as e:
-            return None, None, [f"Failed to load CVT mesh from {mesh_path}: {e}"]
+            return None, None, [f"Failed to load simulation grid from {mesh_path}: {e}"]
 
     return None, None, ["No loadable mesh file found"]
 
 
 def climate_summary(
-    mesh: CVTMesh,
+    mesh: CVTMesh | CubeSurfaceGrid,
     planet: Planet,
     config: TerrainPipelineConfig,
 ) -> dict[str, object]:
     """Build a structured summary of the climate simulation.
 
     Args:
-        mesh: CVTMesh with populated climate fields.
+        mesh: Simulation grid with populated climate fields.
         planet: Planet object.
         config: TerrainPipelineConfig used for the simulation.
 

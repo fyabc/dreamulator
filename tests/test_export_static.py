@@ -1446,3 +1446,24 @@ def test_export_cities_writes_catalog_and_plans(export_static: Any, tmp_path: Pa
     assert (out / "cities" / "050088.json").is_file()
     assert not (out / "cities" / "050089.json").exists()
     assert not (out / "cities" / "stale.json").exists()
+
+
+def test_native_mesh_and_explore_surface_share_geometry(export_static: Any, tmp_path: Path) -> None:
+    from dreamulator.map.export import decode_mesh_payload, save_surface_grid
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    mesh = material_grid(TerrainPipelineConfig(radius_km=6300, seed=42), 8)
+    world = tmp_path / "test-world"
+    _build_world(world)
+    directory = world / "maps" / "planet_x"
+    _write_yaml(directory / "map.yaml", {"planet_id": "planet_x"})
+    (directory / "elevation.png").write_bytes(b"png")
+    path = directory / MESH_FILENAME
+    save_surface_grid(path, mesh)
+    out = tmp_path / "out" / "maps"
+    export_static._export_map_data(world, out, branch=None)
+    planet = out / "planet_x"
+    assert (planet / MESH_FILENAME).read_bytes() == path.read_bytes()
+    surface = decode_mesh_payload((planet / export_static.SURFACE_FILENAME).read_bytes())
+    assert surface["grid"] == decode_mesh_payload(path.read_bytes())["grid"]

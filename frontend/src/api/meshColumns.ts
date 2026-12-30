@@ -1,5 +1,22 @@
 import type { CVTMesh, CVTVertex, SurfaceCell, SurfaceMesh, VoronoiCell } from '../viewers/map/types'
 
+import geometry from '../../../src/dreamulator/map/cube_geometry.json'
+import type { CubeSimulationGrid } from '../viewers/map/cubeProjection'
+import { cubeCellId } from '../viewers/map/cubeProjection'
+
+/** The version fixes the axis order as well as the numbering of rows and columns. */
+export function readSimulationGrid(value: unknown, count: number): CubeSimulationGrid {
+  const grid = value as CubeSimulationGrid
+  const size = grid?.face_size
+  if (!Number.isSafeInteger(size) || size < 2 || 6 * size ** 2 !== count ||
+      grid.id !== `${geometry.simulation}:${size}` ||
+      !Number.isFinite(grid.radius_km) || grid.radius_km <= 0 ||
+      JSON.stringify(grid.frames) !== JSON.stringify(geometry.frames)) {
+    throw new Error('Invalid simulation grid identity')
+  }
+  return grid
+}
+
 const NULL_IDX = 0xffffffff
 
 interface ColumnPack {
@@ -67,7 +84,8 @@ function readAt(v: ColumnView, i: number): number | boolean | string | string[] 
 
 /** A complete mesh with aligned binary columns from the decoder worker. */
 export function isColumnarMesh(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && (value as Record<string, unknown>).format === 'mesh-columns-v1'
+  const format = (value as Record<string, unknown> | null)?.format
+  return format === 'mesh-columns-v1' || format === 'mesh-columns-v2'
 }
 
 /** Materialize a short index list without a typed-array view and iterator per cell. */
@@ -114,11 +132,12 @@ export function composeExploreSurface(value: unknown): Promise<SurfaceMesh> {
 }
 
 function* surfaceBatches(value: unknown): Generator<void, SurfaceMesh> {
-  const raw = value as { format: string; num_cells: number; columns: Record<string, ColumnPack> }
+  const raw = value as { grid?: unknown; format: string; num_cells: number; columns: Record<string, ColumnPack> }
   const n = raw?.num_cells
   if (raw?.format !== 'explore-surface-v1' || !Number.isSafeInteger(n) || n <= 0) {
     throw new Error('Invalid explorer surface')
   }
+  const grid = raw.grid === undefined ? undefined : readSimulationGrid(raw.grid, n)
   const views = surfaceKeys.map(key => viewOf(raw.columns[key]))
   checkLengths(views, n)
   const cells = new Array<SurfaceCell>(n)
@@ -128,9 +147,10 @@ function* surfaceBatches(value: unknown): Generator<void, SurfaceMesh> {
     for (let k = 0; k < surfaceKeys.length; k++) cell[surfaceKeys[k]] = readAt(views[k], i)
     if (!Number.isInteger(cell.id) || !Number.isFinite(cell.x) || !Number.isFinite(cell.y) ||
         !Number.isFinite(cell.z) || !Number.isFinite(cell.elevation)) throw new Error('Invalid surface coordinates')
+    if (grid && cell.id !== i) throw new Error('Invalid cube surface row order')
     cells[i] = cell as SurfaceCell
   }
-  return { cells }
+  return grid ? { cells, grid } : { cells }
 }
 
 function checkLengths(views: ColumnView[], count: number) {
@@ -145,6 +165,7 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
   const n = (geo.num_cells as number) ?? 0
   if (!Number.isSafeInteger(n) || n <= 0) return null
 
+  const grid = geo.format === 'mesh-columns-v2' ? readSimulationGrid(geo.grid, n) : undefined
   const neighborsFlat = flatIndex(geo.neighbors as Record<string, Uint8Array>)
   if (neighborsFlat.off.length !== n + 1) throw new Error('Invalid mesh cell count')
   const columns = Object.entries((geo.columns as Record<string, ColumnPack>) ?? {}).map(
@@ -155,6 +176,7 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
   // Vertices: flat f64 blob → {id, lon, lat} (same math as the combined path).
   const vbytes = alignedBytes(geo.vertices as Uint8Array, 8)
   const vflat = new Float64Array(vbytes.buffer, vbytes.byteOffset, vbytes.byteLength / 8)
+  if (grid && vflat.length !== (n + 2) * 3) throw new Error('Invalid cube vertex count')
   const vertices: CVTVertex[] = new Array(vflat.length / 3)
   for (let i = 0; i < vertices.length; i++) {
     if (i && i % 16384 === 0) yield
@@ -171,6 +193,14 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
 
   const regionsFlat = flatIndex(geo.regions as Record<string, Uint8Array>)
 
+  if (grid) {
+    for (const [rows, limit] of [[neighborsFlat, n], [regionsFlat, n + 2]] as const) {
+      if (rows.off.length !== n + 1 || rows.idx.length !== 4 * n ||
+          rows.off.some((offset, i) => offset !== 4 * i) ||
+          rows.idx.some(index => index < 0 || index >= limit)) throw new Error('Invalid cube topology')
+    }
+  }
+
   // Clone a stable row shape instead of adding dozens of keys to each cell.
   const template = Object.fromEntries([...columns.map(([name]) => [name, null]), ['neighbors', null]])
   const cells: VoronoiCell[] = new Array(n)
@@ -178,6 +208,9 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
     if (i % 2048 === 0) yield
     const c: Record<string, unknown> = { ...template }
     for (const [name, v] of columns) c[name] = readAt(v, i)
+    if (grid && (c.id !== i || cubeCellId(grid, c.lon as number, c.lat as number) !== i)) {
+      throw new Error('Invalid cube cell order')
+    }
     c.neighbors = indexList(neighborsFlat, i)
     cells[i] = c as unknown as VoronoiCell
   }
@@ -194,6 +227,7 @@ function* meshBatches(value: unknown): Generator<void, CVTMesh | null> {
   }
 
   return {
+    ...(grid && { grid }),
     seed: (geo.seed as number) ?? 0,
     num_cells: n,
     jitter_sigma: geo.jitter_sigma as number | undefined,

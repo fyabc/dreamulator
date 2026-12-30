@@ -82,7 +82,7 @@ from dreamulator.map.koppen_product import (  # noqa: E402
     resolve_koppen_product,
 )
 from dreamulator.map.manager import MapManager  # noqa: E402
-from dreamulator.map.mesh_columns import MESH_FORMAT  # noqa: E402
+from dreamulator.map.mesh_columns import CUBE_FORMAT, MESH_FORMAT, column_surface  # noqa: E402
 from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # noqa: E402
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
 from dreamulator.map.plate_io import encode_plates, read_plate_records  # noqa: E402
@@ -652,8 +652,10 @@ def _mesh_export_fingerprint(mesh_src: Path) -> str:
     import dreamulator.map.export as mesh_export
     import dreamulator.map.mesh_columns as mesh_columns
     import dreamulator.map.models as mesh_models
+    from dreamulator.map.cube_grid import GEOMETRY_DIGEST
 
-    return f"{_file_identity(mesh_src)}:{_module_digest(mesh_export, mesh_columns, mesh_models)}"
+    encoder = _module_digest(mesh_export, mesh_columns, mesh_models)
+    return f"{_file_identity(mesh_src)}:{encoder}:{GEOMETRY_DIGEST}"
 
 
 def _td_fingerprint(inputs: TerrainInputs) -> str:
@@ -754,9 +756,12 @@ def _export_explore_surface(
     if count and elevation:
         source = decode_mesh_payload((planet_out / MESH_FILENAME).read_bytes())
         columns = source.get("columns", {})
-        if source.get("format") == MESH_FORMAT and all(k in columns for k in SURFACE_COLUMNS):
+        if source.get("format") in (MESH_FORMAT, CUBE_FORMAT) and all(
+            k in columns for k in SURFACE_COLUMNS
+        ):
             projected = {
                 "format": "explore-surface-v1",
+                **({"grid": source["grid"]} if source["format"] == CUBE_FORMAT else {}),
                 "num_cells": count,
                 "columns": {k: columns[k] for k in SURFACE_COLUMNS},
             }
@@ -1088,7 +1093,9 @@ def _export_map_data(
                 try:
                     payload = decode_mesh_payload(mesh_src.read_bytes())
                     cells = int(payload["num_cells"])
-                    if payload.get("format") == MESH_FORMAT:
+                    if payload.get("format") == CUBE_FORMAT:
+                        column_surface(payload)
+                    if payload.get("format") in (MESH_FORMAT, CUBE_FORMAT):
                         shutil.copy2(mesh_src, target)
                     else:
                         save_cvt_mesh(target, payload)

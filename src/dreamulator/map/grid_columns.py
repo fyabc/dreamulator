@@ -184,6 +184,10 @@ class GridColumns(CellColumns):
     def neighbors_at(self, index: int) -> list[int]:
         return cast("list[int]", self.neighbors[index].tolist())
 
+    def has_column(self, name: str) -> bool:
+        """Whether reading a field can avoid allocating its default values."""
+        return name in self._columns or name in ("x", "y", "z", "id", "neighbors")
+
     def column(self, name: str) -> np.ndarray:
         """Return the live column. Missing optional floats use NaN, not infinity."""
         if name in self._columns:

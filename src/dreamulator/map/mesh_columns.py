@@ -1,4 +1,4 @@
-"""Complete columnar representation of a CVT mesh, shared with the map viewer."""
+"""Complete columnar representation of a surface grid, shared with the map viewer."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING, Any, get_args
 import numpy as np
 from pydantic import TypeAdapter
 
-from .grid_columns import CellColumns, IndexRows
+from .grid_columns import CellColumns, GridColumns, IndexRows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
 
-    from .models import CVTMesh, VoronoiCell
+    from .models import CubeSurfaceGrid, CVTMesh, VoronoiCell
 
+CUBE_FORMAT = "mesh-columns-v2"
 MESH_FORMAT = "mesh-columns-v1"
 _NULL_INDEX = 0xFFFFFFFF
 _METADATA = ("seed", "num_cells", "jitter_sigma", "lloyd_iterations")
@@ -65,6 +66,14 @@ def _pack_field(kind: str, values: list[Any] | np.ndarray) -> dict[str, Any]:
     index[None] = _NULL_INDEX
     codes = np.fromiter(map(index.__getitem__, keys), dtype="<u4", count=len(keys))
     return {"t": kind, "table": list(table), "idx": codes.tobytes()}
+
+
+def _default_column(field: Any, count: int) -> dict[str, Any]:
+    # Encode an untouched field once, including fields with per-cell list factories.
+    default = field.get_default(call_default_factory=True)
+    column = _pack_field(_cell_kind(field.annotation), [default])
+    column["idx" if "idx" in column else "data"] *= count
+    return column
 
 
 def _pack_cells(
@@ -216,8 +225,73 @@ def _pack_adjacency(mesh: CVTMesh, rows: IndexRows) -> bool | dict[str, list[int
     return adjacency
 
 
-def pack_mesh(mesh: CVTMesh) -> dict[str, Any]:
+def _fixed_rows(rows: np.ndarray, count: int) -> IndexRows:
+    if rows.shape != (count, 4):
+        raise ValueError("Expected four entries per cube cell")
+    return IndexRows(
+        (np.arange(count + 1, dtype="<u4") * 4).tobytes(), rows.astype("<i4", copy=False).tobytes()
+    )
+
+
+def _pack_cube(mesh: CubeSurfaceGrid) -> dict[str, Any]:
+    from .cube_grid import FRAMES
+    from .models import VoronoiCell
+
+    cells = mesh.cells
+    if (
+        not isinstance(cells, CellColumns)
+        or len(cells) != mesh.num_cells
+        or len(cells) != 6 * mesh.face_size**2
+    ):
+        raise ValueError("Invalid cube mesh columns")
+    if isinstance(cells, MeshColumns):
+        columns = cells.packed()
+    else:
+        columns = {}
+        for name, field in VoronoiCell.model_fields.items():
+            if name == "neighbors":
+                continue
+            if isinstance(cells, GridColumns) and not cells.has_column(name):
+                columns[name] = _default_column(field, mesh.num_cells)
+            else:
+                columns[name] = _pack_field(_cell_kind(field.annotation), cells.column(name))
+    neighbors = cells.neighbors
+    regions = mesh.regions
+    return {
+        "format": CUBE_FORMAT,
+        "seed": mesh.seed,
+        "num_cells": mesh.num_cells,
+        "grid": {
+            "id": mesh.grid_id,
+            "face_size": mesh.face_size,
+            "radius_km": mesh.radius_km,
+            "frames": FRAMES.tolist(),
+        },
+        "vertices": _pack_floats(mesh.vertices).reshape(-1, 3).tobytes(),
+        "neighbors": (
+            neighbors.compact()
+            if isinstance(neighbors, IndexRows)
+            else _fixed_rows(neighbors, mesh.num_cells)
+        ).packed(),
+        "regions": (
+            regions.compact()
+            if isinstance(regions, IndexRows)
+            else _fixed_rows(np.asarray(regions), mesh.num_cells)
+        ).packed(),
+        "adjacency": True,
+        "columns": columns,
+        "land_mean_elevation_m": None
+        if mesh.land_mean_elevation_m is None
+        else _pack_floats(mesh.land_mean_elevation_m).tobytes(),
+    }
+
+
+def pack_mesh(mesh: CVTMesh | CubeSurfaceGrid) -> dict[str, Any]:
     """Pack each model field once. Missing numeric values use the NaN sentinel."""
+    from .models import CubeSurfaceGrid
+
+    if isinstance(mesh, CubeSurfaceGrid):
+        return _pack_cube(mesh)
     cells = mesh.cells
     neighbor_rows = (
         cells.neighbors.compact()
@@ -285,9 +359,25 @@ def _validate_column(name: str, column: dict[str, Any], count: int) -> None:
 
 
 def column_mesh(payload: dict[str, Any], reset: Collection[str] = ()) -> CVTMesh:
+    """Keep callers that require Voronoi geometry from misreading a different grid."""
+    from .models import CVTMesh
+
+    if payload.get("format") != MESH_FORMAT:
+        raise ValueError("Expected a CVT mesh")
+    result = column_surface(payload, reset)
+    assert isinstance(result, CVTMesh)
+    return result
+
+
+def column_surface(
+    payload: dict[str, Any], reset: Collection[str] = ()
+) -> CVTMesh | CubeSurfaceGrid:
     """Validate a current archive without creating per-cell dictionaries or models."""
     from .models import CVTMesh, VoronoiCell
 
+    if payload.get("format") not in (CUBE_FORMAT, MESH_FORMAT):
+        raise ValueError("Unsupported surface mesh format")
+    cube = payload["format"] == CUBE_FORMAT
     neighbors = _index_rows(payload["neighbors"])
     count = len(neighbors)
     if count != payload["num_cells"]:
@@ -297,15 +387,12 @@ def column_mesh(payload: dict[str, Any], reset: Collection[str] = ()) -> CVTMesh
         if name == "neighbors":
             continue
         if name in reset:
-            default = field.get_default(call_default_factory=True)
-            column = _pack_field(_cell_kind(field.annotation), [default])
-            column["idx" if "idx" in column else "data"] *= count
-            columns[name] = column
+            columns[name] = _default_column(field, count)
         elif name in payload["columns"]:
             column = payload["columns"][name]
             _validate_column(name, column, count)
             columns[name] = column
-        elif field.is_required():
+        elif cube or field.is_required():
             raise ValueError(f"Missing mesh column {name}")
         else:
             legacy = unpack_mesh(payload)
@@ -319,6 +406,8 @@ def column_mesh(payload: dict[str, Any], reset: Collection[str] = ()) -> CVTMesh
         raise ValueError("Non-finite mesh vertex")
     adjacency = payload["adjacency"]
     land_mean = payload["land_mean_elevation_m"]
+    if cube:
+        return _cube_surface(payload, cells, vertices, land_mean)
     return CVTMesh.model_validate(
         {
             **{key: payload[key] for key in _METADATA},
@@ -329,6 +418,52 @@ def column_mesh(payload: dict[str, Any], reset: Collection[str] = ()) -> CVTMesh
             "land_mean_elevation_m": None if land_mean is None else _read_floats(land_mean),
         }
     )
+
+
+def _cube_surface(
+    payload: dict[str, Any], cells: MeshColumns, vertices: np.ndarray, land: bytes | None
+) -> CubeSurfaceGrid:
+    from .cube_grid import FRAMES, cell_index, from_engine_xyz
+    from .models import CubeSurfaceGrid
+
+    spec = payload.get("grid")
+    n = len(cells)
+    if not isinstance(spec, dict) or spec.get("frames") != FRAMES.tolist():
+        raise ValueError("Unknown cube orientation")
+    size = spec.get("face_size")
+    if type(size) is not int or size < 2 or n != 6 * size**2 or len(vertices) != n + 2:
+        raise ValueError("Inconsistent cube dimensions")
+    if payload["adjacency"] is not True or (land is not None and len(land) != n * 8):
+        raise ValueError("Invalid cube geometry")
+    regions = _index_rows(payload["regions"])
+    for rows, limit in ((cells.neighbors, n), (regions, n + 2)):
+        if (
+            len(rows) != n
+            or not np.all(np.diff(rows.offsets) == 4)
+            or np.any((rows.indices < 0) | (rows.indices >= limit))
+        ):
+            raise ValueError("Invalid cube topology")
+    mesh = CubeSurfaceGrid(
+        seed=payload["seed"],
+        num_cells=n,
+        face_size=size,
+        radius_km=spec["radius_km"],
+        cells=cells,
+        vertices=vertices,
+        regions=regions,
+        adjacency=SharedAdjacency(cells),
+        land_mean_elevation_m=None if land is None else _read_floats(land),
+    )
+    ids = np.arange(n)
+    if mesh.grid_id != spec.get("id") or not np.array_equal(cells.column("id"), ids):
+        raise ValueError("Invalid cube identity or row order")
+    if not np.array_equal(cell_index(from_engine_xyz(mesh.cell_xyz), size), ids):
+        raise ValueError("Cube centers do not match row order")
+    if not math.isclose(
+        float(cells.column("area_km2").sum()), 4 * math.pi * mesh.radius_km**2, rel_tol=1e-9
+    ):
+        raise ValueError("Inconsistent cube radius")
+    return mesh
 
 
 def _unpack_field(column: dict[str, Any]) -> list[Any]:
@@ -363,7 +498,11 @@ def unpack_mesh(payload: dict[str, Any]) -> dict[str, Any]:
     vertices = [list(row) for row in zip(*[iter(raw_vertices)] * 3, strict=True)]
     land_mean_elevation = payload["land_mean_elevation_m"]
     return {
-        **{key: payload[key] for key in _METADATA},
+        **(
+            {"grid": payload["grid"], "seed": payload["seed"], "num_cells": payload["num_cells"]}
+            if payload.get("format") == CUBE_FORMAT
+            else {key: payload[key] for key in _METADATA}
+        ),
         "cells": cells,
         "vertices": vertices,
         "regions": _unpack_indices(payload["regions"]),
