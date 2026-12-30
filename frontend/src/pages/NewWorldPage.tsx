@@ -26,7 +26,7 @@ import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, h
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { namingStyles, type NamingStyle, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
-  defaultHeightmapCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
+  defaultHeightmapCells, gridRules, materialCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
 import { projectIds, projectsKey, storageIssue, worldOverviewPath } from '../projects/projectStore'
 import sampleUrl from '../tutorial/bay-height.png'
 import outlineUrl from '../tutorial/bay-outline.png'
@@ -64,7 +64,8 @@ function WorldForm() {
   const [name, setName] = useState('')
   const desktop = useIsDesktop()
   // Rotating the device must not reset a draft or silently change its resolution.
-  const [mobileDefaults] = useState(() => isStaticMode() && !desktop)
+  const [smallDevice] = useState(() => !desktop)
+  const mobileDefaults = isStaticMode() && smallDevice
   const [fallbackId] = useState(() => `world-${randomSeed().toString(16).padStart(8, '0')}`)
   const [idOverride, setIdOverride] = useState<string>()
   const id = idOverride ?? suggestCreationId(name, fallbackId)
@@ -73,10 +74,18 @@ function WorldForm() {
   const [seed, setSeed] = useState(randomSeed)
   const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
   const gridKey = starter ? 'template/' + templates.selected?.id : 'heightmap'
-  const defaultCells = initialGrid(starter ? templates.selected?.num_nodes : defaultHeightmapCells, mobileDefaults)
-  const grid = gridEdits[gridKey] ?? String(defaultCells ?? '')
+  const native = starter && templates.algorithm === 'material'
+    && !!templates.selected?.precision?.material_face_pixels
+  const precisionKey = native ? gridKey + '/cube' : gridKey
+  const legacyDefault = templates.selected?.precision?.material_face_pixels
+    ? gridRules.presets.standard : templates.selected?.num_nodes
+  const defaultCells = native ? materialCells(smallDevice ? 'draft' : 'standard')
+    : initialGrid(starter ? legacyDefault : defaultHeightmapCells, mobileDefaults)
+  const grid = gridEdits[precisionKey] ?? String(defaultCells ?? '')
   const cells = Number(grid)
-  const precision = starter ? templates.selected?.precision : undefined
+  const profile = starter ? templates.selected?.precision : undefined
+  const precision = profile?.material_face_pixels && !native
+    ? { ...profile, material_face_pixels: null } : profile
   const [planetEdits, setPlanetEdits] = useState<Record<string, ParameterDraft>>({})
   const defaults = starter ? templates.selected?.parameter_defaults ?? {} : heightmapDefaults
   const fields = creationFields(defaults, !starter, templates.selected?.co2_budget)
@@ -181,7 +190,7 @@ function WorldForm() {
     return outline ? advice.filter(item => item.code === 'range_all_sea' || item.code === 'range_all_land') : advice
   }, [preview, mapping, mappingValid, outline, calibrated])
   const valid = !!(isCreationTitle(name) && isCreationWorldId(id) &&
-    changes && isCreationSeed(seed) && validCells(cells) && !precisionError(precision, cells, isStaticMode()) &&
+    changes && isCreationSeed(seed) && validCells(cells, native) && !precisionError(precision, cells, isStaticMode()) &&
     (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid)) && !busy
   const canSave = valid && !storage.isError
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
@@ -224,7 +233,7 @@ function WorldForm() {
       {level === 2 && <span className="text-xs text-amber-200">{t('creation.gridBudget')}</span>}
     </label>
     {defaultCells !== undefined && <CreationGridFields value={grid} className={field}
-      onChange={value => setGridEdits(previous => ({ ...previous, [gridKey]: value }))}
+      onChange={value => setGridEdits(previous => ({ ...previous, [precisionKey]: value }))}
       seed={seed} setSeed={setSeed} profile={precision} imported={!starter} />}
   </>
 

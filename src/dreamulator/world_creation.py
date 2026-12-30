@@ -20,10 +20,14 @@ SEED_MAX: int = _rules["seedMax"]
 HEIGHTMAP_TAG: str = _rules["heightmapTag"]
 MIN_BUILD_CELLS: int = _rules["grid"]["min"]
 MAX_BUILD_CELLS: int = _rules["grid"]["max"]
+MATERIAL_FACES: dict[str, int] = _rules["grid"]["materialFaces"]
+MATERIAL_CELLS = {quality: 6 * face**2 for quality, face in MATERIAL_FACES.items()}
+MAX_LOCAL_CELLS = max(MAX_BUILD_CELLS, *MATERIAL_CELLS.values())
+MAX_TRIAL_CELLS = MAX_LOCAL_CELLS
 GRID_PRESETS: dict[str, int] = _rules["grid"]["presets"]
 HEIGHTMAP_CELLS = GRID_PRESETS[_rules["grid"]["heightmapDefault"]]
-GridCells = Annotated[int, Field(ge=MIN_BUILD_CELLS, le=MAX_BUILD_CELLS, strict=True)]
-GridPreset = Literal["draft", "standard"]
+GridCells = Annotated[int, Field(ge=MIN_BUILD_CELLS, le=MAX_LOCAL_CELLS, strict=True)]
+GridPreset = Literal["draft", "standard", "fine"]
 PlateAlgorithm = Literal["cortial2019", "material"]
 
 
@@ -70,7 +74,17 @@ class WorldCreateRequest(BaseModel):
             raise ValueError("Choose either a grid preset or a custom cell count")
         return self
 
-    def resolve_cells(self, default: int) -> int:
+    def resolve_cells(self, default: int, *, material: bool = False) -> int:
+        if material:
+            if self.num_cells is not None:
+                if self.num_cells not in MATERIAL_CELLS.values():
+                    raise ValueError(
+                        "Material requires a preset. Use --quality draft, standard or fine."
+                    )
+                return self.num_cells
+            return MATERIAL_CELLS[self.quality or "standard"]
+        if self.quality == "fine":
+            raise ValueError("Fine quality requires native Material terrain")
         if self.quality is not None:
             return GRID_PRESETS[self.quality]
         return default if self.num_cells is None else self.num_cells

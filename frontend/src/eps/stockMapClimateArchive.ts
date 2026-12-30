@@ -5,7 +5,7 @@ import type { EpsMapSurface, EpsRasterVersion } from './mapSurface'
 import { stockMapMonthAt } from './stockMapCalendar'
 import type { StockSpectralResolution } from './stockSpectralGrid'
 
-/** Match the CVT map's float32 source geometry on browsers and the branch importer. */
+/** Match the simulation grid's float32 source geometry on browsers and the branch importer. */
 export async function epsMeshSourceSha256(surface: EpsMapSurface) {
   if (surface.kind !== 'mesh') return null
   const bytes = new DataView(new ArrayBuffer(surface.samples.length * Float32Array.BYTES_PER_ELEMENT))

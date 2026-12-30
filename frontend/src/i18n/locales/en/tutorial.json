@@ -24,8 +24,8 @@
   "hint": {
     "source": "Try Islands and Bays, or upload a heightmap or a black-and-white outline.",
     "upload": "Choose “Use Islands and Bays” or upload your own heightmap or black-and-white outline.",
-    "configure": "Name your world, check the grid and save. Try 50,000 cells first.",
-    "configureBrowser": "Name your world, check the grid and save in this browser. Try 50,000 cells first.",
+    "configure": "Name your world, check the grid and save. Start with the smallest grid.",
+    "configureBrowser": "Name your world, check the grid and save in this browser. Start with the smallest grid.",
     "build": "Check the cell count and choose Build to simulate climate, ecology and settlements.",
     "browserBuild": "Choose Build to simulate climate, ecology and settlements. Keep this page open.",
     "building": "Building your world. Wait for all layers to finish before opening the map.",

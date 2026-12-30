@@ -64,6 +64,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
     elevation, width, height, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM: meta.sea_level_m,
   } : null, [elevation, meta, width, height])
   const originalTerrain = hasOriginalTerrain(meta)
+  const grid = view.cvtMesh?.grid
   const readers = useMemo<EpsMapSource['readers']>(() => {
     if (!register || !meta || !environment) return {}
     const seaLevelM = meta.sea_level_m
@@ -75,7 +76,7 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
         const land = cell.water_class ? cell.water_class !== 'ocean' : Boolean(cell.is_lake || aboveSeaM > 0)
         samples.set([cell.lat, cell.lon, cell.area_km2 ?? 1, Number(land), aboveSeaM], i * 5)
       }
-      return { ...environment, surface: { kind: 'mesh', samples } }
+      return { ...environment, surface: { kind: 'mesh', samples, grid } }
     } : undefined
     const readRaster: EpsInputReader | undefined = elevationBlob ? async () => {
       const [decoded, digest] = await Promise.all([
@@ -88,11 +89,11 @@ export function useEpsMapSource(register: ((source: EpsMapSource | null) => void
       return { ...environment, surface: { kind: 'raster', ...version, elevation: decoded.values, version } }
     } : undefined
     return { mesh, raster: readRaster }
-  }, [register, meta, environment, voronoiCells, elevationBlob, raster, originalTerrain])
+  }, [register, meta, environment, voronoiCells, elevationBlob, raster, originalTerrain, grid])
   const legacyRaster = useMemo<EpsInputReader | undefined>(() => environment && raster
     ? () => ({ ...environment, surface: { kind: 'raster', ...raster } }) : undefined, [environment, raster])
   const legacyRead = (terrainSource === 'mesh' ? readers.mesh : undefined) ?? legacyRaster
-  const source = (originalTerrain ? readers.raster ?? readers.mesh
+  const source = (grid || meta?.simulation_grid ? readers.mesh : originalTerrain ? readers.raster ?? readers.mesh
     : readers.mesh ?? (meshLoading ? undefined : readers.raster)) ?? null
 
   useLayoutEffect(() => {

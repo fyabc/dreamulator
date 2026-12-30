@@ -5,7 +5,7 @@ planet:
   use_world_seed: true
 
 terrain:
-  num_nodes: 200000
+  num_nodes: 153600
   jitter_sigma: 0.3
   lloyd_iterations: 8
   continental_elevation_m: 350.0

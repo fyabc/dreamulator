@@ -1,3 +1,4 @@
+import { simulationCells } from './resultContract'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
 import type { ClimateSummary } from './climateSummary'
 import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
@@ -453,7 +454,7 @@ export const staticApi = {
       if (project.creationSnapshot && !branch) {
         const parameters = await projectInputs(id, project.creationSnapshot, project.updatedAt)
         const map = parameters.planet && project.build?.maps[parameters.planet.id]
-        return { ...parameters, built_cells: map ? map.voronoi_num_cells : null }
+        return { ...parameters, built_cells: simulationCells(map) ?? null }
       }
       const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       return { ...defaults, num_cells: null, built_cells: null, source: null, revision: null,
@@ -624,9 +625,9 @@ export const staticApi = {
     return saveBrowserEbm(id, { world, planet, branch }, async () => {
       const [meta, elevation] = await Promise.all([staticApi.getMapMeta(world, planet, branch), staticApi.getElevationBlob(world, planet, branch)])
       const { planet_id, projection, width, height, elevation_min_m, elevation_max_m, sea_level_m,
-        voronoi_seed, voronoi_num_cells, pipeline_version, elevation_import, browser_heightmap } = meta
+        voronoi_seed, voronoi_num_cells, simulation_grid, pipeline_version, elevation_import, browser_heightmap } = meta
       return [{ planet_id, projection, width, height, elevation_min_m, elevation_max_m, sea_level_m,
-        voronoi_seed, voronoi_num_cells, pipeline_version, elevation_import, browser_heightmap }, elevation]
+        voronoi_seed, voronoi_num_cells, simulation_grid, pipeline_version, elevation_import, browser_heightmap }, elevation]
     })
   },
   saveClimateTrialBranch: async (): Promise<never> => notAvailable('saveClimateTrialBranch'),

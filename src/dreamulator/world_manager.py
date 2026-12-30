@@ -211,6 +211,7 @@ class WorldManager:
     ) -> Iterator[Path]:
         """Prepare inputs privately, including an optional heightmap, then publish once."""
         from dreamulator.resolver import LayerResolver
+        from dreamulator.world_creation import GRID_PRESETS
         from dreamulator.world_parameters import configure_creation_grid, write_starter_values
 
         name = request.name
@@ -250,7 +251,12 @@ class WorldManager:
             )
             yield staged
             configure_creation_grid(
-                LayerResolver(staged), config.seed.seed, request, info.num_nodes
+                LayerResolver(staged),
+                config.seed.seed,
+                request,
+                GRID_PRESETS["standard"]
+                if request.plate_algorithm == "cortial2019" and info.precision.material_face_pixels
+                else info.num_nodes,
             )
             publish_staged_world(staged, world_dir)
 

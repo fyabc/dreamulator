@@ -1,3 +1,4 @@
+import { simulationCells } from '../../api/resultContract'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useWorkflowTutorial } from '../../tutorial/tutorialProgress'
@@ -742,7 +743,7 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           notes={{
             elevationTier: t(elevationSource.truth ? 'source.truth' : 'source.raster', {
               tier: rasterTier(elevationSource.truth ? meta.data?.truth?.width ?? 0 : shown?.sourceWidth ?? 0) }),
-            meshCells: meta.data?.voronoi_num_cells,
+            meshCells: simulationCells(meta.data),
             gridSize: conditions.raster?.width ?? (spanKm ? terrainConditionSide(spanKm) : null),
             // Before a result exists the inputs cannot be previewed, but they
             // exist in the world and refinement will read them.

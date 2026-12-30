@@ -44,7 +44,7 @@ def locate_faces(geometry: SphericalPartition, points: np.ndarray) -> np.ndarray
 
 
 @njit(cache=True, nogil=True)
-def _inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarray:
+def _compiled_inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarray:
     selected = np.empty(len(points), dtype=np.int64)
     count = 0
     for index, point in enumerate(points):
@@ -52,6 +52,15 @@ def _inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarra
             selected[count] = index
             count += 1
     return selected[:count]
+
+
+def _inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarray:
+    if sys.platform != "emscripten":
+        return _compiled_inside_cap(points, pole, bound)
+    # Pyodide has no LLVM JIT. Preserve the scalar operation order and strict
+    # comparison while evaluating a complete column in native NumPy code.
+    dot = points[:, 0] * pole[0] + points[:, 1] * pole[1] + points[:, 2] * pole[2]
+    return np.flatnonzero(dot > bound)
 
 
 @dataclass(frozen=True)

@@ -409,7 +409,8 @@ def _export_browser_trial(
     from dreamulator.map.export import (
         MESH_FILENAME,
         load_cvt_mesh,
-        load_cvt_mesh_model,
+        load_surface_grid,
+        read_cvt_mesh_cell_count,
         save_cvt_mesh,
     )
 
@@ -419,13 +420,17 @@ def _export_browser_trial(
         manifest["climateInput"] = source.physical_input().model_dump(by_alias=True)
         manifest["worldParameters"] = source.world_parameters().model_dump(mode="json")
         same_mesh = source.mesh_path == displayed_mesh and displayed_cells is not None
-        cells = displayed_cells if same_mesh else load_cvt_mesh(source.mesh_path)["num_cells"]
+        cells = displayed_cells if same_mesh else read_cvt_mesh_cell_count(source.mesh_path)
+        if cells is None:
+            cells = load_cvt_mesh(source.mesh_path)["num_cells"]
         if cells > BROWSER_TRIAL_MAX_CELLS:
             raise TrialUnavailableError("browser_grid_limit")
         prepared = None
         if terrain := legacy_elevation_image(source.mesh_path):
-            trial_mesh = load_cvt_mesh_model(source.mesh_path)
-            if trial_mesh.land_mean_elevation_m is None:
+            from dreamulator.map.models import CVTMesh
+
+            trial_mesh = load_surface_grid(source.mesh_path)
+            if isinstance(trial_mesh, CVTMesh) and trial_mesh.land_mean_elevation_m is None:
                 sample_legacy_land_elevation(trial_mesh, terrain)
                 prepared = trial_mesh
         mesh_name = MESH_FILENAME if same_mesh and prepared is None else "climate_trial_mesh.bin"

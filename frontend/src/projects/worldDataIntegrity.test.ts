@@ -103,3 +103,17 @@ describe('declared civilization products, including old archives without checksu
     await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'version' })
   })
 })
+
+it('checks the six-face identity against the backed up map before restoring', async () => {
+  const data = build()
+  const grid = { id: 'eac-v1:face-row-column:96', face_size: 96, num_cells: 55296 }
+  const path = 'maps/' + planet + '/map.yaml'
+  data.maps[planet].simulation_grid = grid
+  data.maps[planet].voronoi_num_cells = grid.num_cells
+  data.files.set(path, jsonBlob({ simulation_grid: grid }))
+  await checkBuild(project.id, data)
+  data.files.set(path, jsonBlob({ simulation_grid: { ...grid, id: grid.id + '-other' } }))
+  await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'mismatch', path })
+  grid.face_size = 160
+  await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'invalid', path: 'build.json' })
+})

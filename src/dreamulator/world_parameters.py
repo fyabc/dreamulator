@@ -26,7 +26,7 @@ from dreamulator.parameter_registry import (
     storage_values,
     validate_parameter_value,
 )
-from dreamulator.world_creation import MAX_BUILD_CELLS, MIN_BUILD_CELLS, GridCells
+from dreamulator.world_creation import MATERIAL_CELLS, MAX_BUILD_CELLS, MIN_BUILD_CELLS, GridCells
 
 if TYPE_CHECKING:
     from ruamel.yaml import YAML
@@ -116,7 +116,10 @@ def _built_grid(engine: GeologicalEngine) -> int | None:
     if find_mesh_file(map_dir) is None or not metadata.is_file():
         return None
     data = yaml.safe_load(metadata.read_text(encoding="utf-8"))
-    value = data.get("voronoi_num_cells") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    grid = data.get("simulation_grid")
+    value = grid.get("num_cells") if isinstance(grid, dict) else data.get("voronoi_num_cells")
     return value if type(value) is int and value > 0 else None
 
 
@@ -155,7 +158,7 @@ def validate_build_grid(
     if grid_inherited(resolver):
         return
     engine = grid_engine(resolver, seed)
-    cells, fixed = engine.preview_mesh_cells()
+    cells, fixed = engine.preview_mesh_cells(allow_truth=allow_truth and not browser)
     if not fixed and cells is not None:
         grid_precision(engine, browser=browser).validate_grid(cells, allow_truth=allow_truth)
 
@@ -246,12 +249,13 @@ def configure_creation_grid(
     if precision is None or settings.num_cells is None:
         raise ValueError("A new world needs a reproducible grid")
     cells = request.resolve_cells(
-        HEIGHTMAP_CELLS if precision.mode == "imported" else default_cells
+        HEIGHTMAP_CELLS if precision.mode == "imported" else default_cells,
+        material=bool(precision.material_face_pixels),
     )
-    if type(cells) is not int or not MIN_BUILD_CELLS <= cells <= MAX_BUILD_CELLS:
+    if type(cells) is not int or not settings.min_cells <= cells <= settings.max_cells:
         raise ValueError("Template grid is outside the supported range")
     precision.validate_grid(cells)
-    if cells != settings.num_cells:
+    if cells != engine.preview_mesh_cells(allow_truth=False)[0]:
         write_world_grid(resolver, settings, cells)
         if engine.preview_mesh_cells()[0] != cells:
             raise ValueError("Grid override did not reach the active terrain configuration")
@@ -313,7 +317,11 @@ def _read_world_grid(
     revision = None
     if reason is None and path is not None and source is not None:
         revision = sha256(f"{source}\0{cells}\0".encode() + path.read_bytes()).hexdigest()
+    precision = None if reuses_mesh or reference else grid_precision(engine)
+    native = precision is not None and precision.material_face_pixels is not None
     return WorldGrid(
+        min_cells=min(MATERIAL_CELLS.values()) if native else MIN_BUILD_CELLS,
+        max_cells=max(MATERIAL_CELLS.values()) if native else MAX_BUILD_CELLS,
         num_cells=cells if not reference else built,
         built_cells=built,
         reuses_mesh=reuses_mesh,
@@ -323,7 +331,7 @@ def _read_world_grid(
         else None,
         read_only=reason,
         revision=revision,
-        precision=None if reuses_mesh or reference else grid_precision(engine),
+        precision=precision,
     )
 
 
@@ -404,7 +412,7 @@ def _input_editor(
 
 
 def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -> None:
-    if type(cells) is not int or not MIN_BUILD_CELLS <= cells <= MAX_BUILD_CELLS:
+    if type(cells) is not int or not settings.min_cells <= cells <= settings.max_cells:
         raise ValueError("Invalid grid size")
     if settings.precision:
         settings.precision.validate_grid(cells)

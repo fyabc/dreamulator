@@ -81,7 +81,7 @@ def test_creation_contract(case: dict[str, Any], creation: tuple[TestClient, Pat
 def test_default_template_uses_material_and_offers_fast_plates() -> None:
     by_id = {item.id: item for item in WorldManager.list_templates(starters_only=True)}
     assert by_id[DEFAULT_TEMPLATE].plate_algorithm == "material"
-    assert by_id[DEFAULT_TEMPLATE].num_nodes == 200_000
+    assert by_id[DEFAULT_TEMPLATE].num_nodes == 153_600
     assert by_id[DEFAULT_TEMPLATE].material_section is not None
     assert by_id["minimal"].material_section is None
 
@@ -116,11 +116,14 @@ def test_title_length_in_unicode_code_points() -> None:
 @pytest.mark.parametrize(
     ("opts", "cells"),
     [
-        ({"quality": "draft"}, 50000),
-        ({"quality": "standard"}, 200000),
-        ({"num_cells": 100}, 100),
-        ({"num_cells": 12345}, 12345),
-        ({"num_cells": 200000}, 200000),
+        ({}, 153600),
+        ({"quality": "draft"}, 55296),
+        ({"quality": "standard"}, 153600),
+        ({"quality": "fine"}, 221184),
+        ({"num_cells": 221184}, 221184),
+        ({"plate_algorithm": "cortial2019", "num_cells": 100}, 100),
+        ({"plate_algorithm": "cortial2019", "num_cells": 12345}, 12345),
+        ({"plate_algorithm": "cortial2019"}, 200000),
         ({"template": "minimal"}, 100000),
         ({"template": "minimal", "quality": "draft"}, 50000),
     ],
@@ -136,10 +139,15 @@ def test_grid_selection(
     assert response.status_code == 201, response.text
     args = ["init", "grid", "--seed", "0"]
     for key, value in opts.items():
-        args.extend(["--cells" if key == "num_cells" else "--" + key, str(value)])
+        args.extend(["--cells" if key == "num_cells" else "--" + key.replace("_", "-"), str(value)])
     cli = CliRunner().invoke(app, args)
     assert cli.exit_code == 0, cli.output
-    assert ("8192x4096" if cells >= 100000 else "exchange raster only") in cli.output
+    if cells in (55296, 153600, 221184):
+        assert "2560 px per terrain face" in cli.output
+        terrain = root / "api/grid/layers/geological/input/terrain_config.yaml"
+        assert yaml.safe_load(terrain.read_text(encoding="utf-8"))["terrain"]["num_nodes"] == cells
+    else:
+        assert ("8192x4096" if cells >= 100000 else "exchange raster only") in cli.output
     assert grid_engine(LayerResolver(root / "cli/grid"), 0).preview_mesh_cells() == (cells, False)
     status = client.get("/api/worlds/grid/world-parameters").json()
     assert status["num_cells"] == cells
@@ -152,6 +160,9 @@ def test_grid_selection(
     [
         {"num_cells": 99},
         {"num_cells": 200001},
+        {"num_cells": 200000},
+        {"plate_algorithm": "cortial2019", "quality": "fine"},
+        {"plate_algorithm": "cortial2019", "num_cells": 221184},
         {"num_cells": True},
         {"num_cells": 123.5},
         {"quality": "high"},
@@ -254,7 +265,7 @@ def test_starter_overrides_survive_grid_write_and_preserve_unexposed_inputs(
             "name": "custom",
             "seed": 0,
             "preset": "ocean",
-            "num_cells": 1024,
+            "num_cells": 55296,
             "parameters": opts,
         },
     )
@@ -271,7 +282,7 @@ def test_starter_overrides_survive_grid_write_and_preserve_unexposed_inputs(
             "--parameters",
             json.dumps(opts),
             "--cells",
-            "1024",
+            "55296",
         ],
     )
     assert cli.exit_code == 0, cli.output

@@ -1,3 +1,4 @@
+import { cubeCellId, type CubeSimulationGrid } from '../viewers/map/cubeProjection'
 import type { createT21SpectralTables } from './spectralTransform'
 import type { EpsMapForcing } from './mapForcing'
 
@@ -7,7 +8,7 @@ export type EpsRasterVersion = {
 }
 
 export type EpsMapSurface =
-  | { kind: 'mesh'; samples: Float64Array }
+  | { kind: 'mesh'; samples: Float64Array; grid?: CubeSimulationGrid }
   | { kind: 'raster'; elevation: Float32Array; width: number; height: number; minM: number; maxM: number; seaLevelM: number;
     version?: EpsRasterVersion }
 
@@ -35,7 +36,7 @@ function gridBox(grid: T21Grid, lat: number, lon: number): number {
   return row * columns + column
 }
 
-/** Use the nearest surface class and area-weighted land height, as in the native boundary exporter. */
+/** Use the containing cube cell or nearest legacy site, and area-weighted land height, as in the native boundary exporter. */
 export function regridEpsSurface(input: EpsMapSurface, grid: T21Grid) {
   const mask = new Uint8Array(grid.points)
   const fallbackM = new Float64Array(grid.points)
@@ -73,19 +74,22 @@ export function regridEpsSurface(input: EpsMapSurface, grid: T21Grid) {
       mask[point] = Number(fallbackM[point] > 0)
     }
   } else {
-    const { samples } = input
+    const { samples, grid: cube } = input
     const stride = 5 // latitude, longitude, area, land flag and elevation above sea level
     if (!samples.length || samples.length % stride) throw new RangeError('Invalid EPS surface mesh')
-    const xyz = new Float64Array(samples.length / stride * 3)
+    if (cube && 6 * cube.face_size ** 2 * stride !== samples.length) throw new RangeError('Invalid EPS cube size')
+    const xyz = cube ? null : new Float64Array(samples.length / stride * 3)
     for (let i = 0; i < samples.length; i += stride) {
       const [lat, lon, weight, land, elevationM] = samples.subarray(i, i + stride)
       if (![lat, lon, weight, land, elevationM].every(Number.isFinite) || Math.abs(lat) > 90 || weight <= 0
         || (land !== 0 && land !== 1)) throw new RangeError('Invalid EPS mesh sample')
-      const p = i / stride * 3
-      const cosLat = Math.cos(lat / degrees)
-      xyz[p] = cosLat * Math.cos(lon / degrees)
-      xyz[p + 1] = cosLat * Math.sin(lon / degrees)
-      xyz[p + 2] = Math.sin(lat / degrees)
+      if (xyz) {
+        const p = i / stride * 3
+        const cosLat = Math.cos(lat / degrees)
+        xyz[p] = cosLat * Math.cos(lon / degrees)
+        xyz[p + 1] = cosLat * Math.sin(lon / degrees)
+        xyz[p + 2] = Math.sin(lat / degrees)
+      }
       if (!land) continue
       const point = gridBox(grid, lat, lon)
       area[point] += weight
@@ -94,6 +98,12 @@ export function regridEpsSurface(input: EpsMapSurface, grid: T21Grid) {
     for (let point = 0; point < grid.points; point++) {
       const lat = grid.latitudesRad[Math.floor(point / columns)]
       const lon = grid.longitudesRad[point % columns]
+      if (cube) {
+        const i = stride * cubeCellId(cube, lon * degrees, lat * degrees)
+        mask[point] = samples[i + 3]
+        fallbackM[point] = samples[i + 4]
+        continue
+      }
       const x = Math.cos(lat) * Math.cos(lon)
       const y = Math.cos(lat) * Math.sin(lon)
       const z = Math.sin(lat)
@@ -101,7 +111,7 @@ export function regridEpsSurface(input: EpsMapSurface, grid: T21Grid) {
       let nearestLand = -Infinity
       for (let i = 0; i < samples.length; i += stride) {
         const p = i / stride * 3
-        const similarity = x * xyz[p] + y * xyz[p + 1] + z * xyz[p + 2]
+        const similarity = x * xyz![p] + y * xyz![p + 1] + z * xyz![p + 2]
         if (similarity > nearest) {
           nearest = similarity
           mask[point] = samples[i + 3]

@@ -116,19 +116,16 @@ def export_cell_index_grid(
 
 
 def export_equirectangular(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     width: int = 4096,
     height: int = 2048,
     field: str = "elevation",
     tree: cKDTree | None = None,
 ) -> np.ndarray:
-    """Interpolate CVT cell data onto a regular equirectangular grid.
-
-    Uses scipy's nearest-neighbor interpolation on the sphere (via
-    SphericalVoronoi-based lookup or angular distance).
+    """Rasterize cell data using the grid's native pixel lookup.
 
     Args:
-        mesh: The CVT mesh.
+        mesh: The simulation grid.
         width: Output grid width in pixels.
         height: Output grid height in pixels.
         field: Cell attribute to export (e.g. "elevation", "temperature_C").

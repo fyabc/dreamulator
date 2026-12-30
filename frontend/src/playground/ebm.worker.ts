@@ -2,7 +2,7 @@ import { decode } from '@msgpack/msgpack'
 import type { ClimateTrialForcing, ClimateTrialJob, SavedClimateTrial } from '../api/climateTrials'
 import { installBrowserGridSolver, loadBrowserSolver } from './browserSolverRuntime'
 import type { ClimateInput } from '../climate-core/climateInput'
-import { maxWorldGridCells } from '../api/worldParameters'
+import { gridRules, trialCellLimit } from '../projects/worldCreation'
 
 export type BrowserHeightmapMapping =
   | { mode: 'range'; min_m: number; max_m: number; sea_level_m: number }
@@ -56,7 +56,8 @@ function aligned(value: unknown, buffers: Transferable[]): unknown {
 self.onmessage = async ({ data: request }: MessageEvent<BrowserEbmRequest>) => {
   let error = 'browser_runtime'
   try {
-    if (!Number.isSafeInteger(request.cells) || request.cells < 1 || request.cells > maxWorldGridCells) {
+    const limit = typeof request.mesh !== 'string' && 'image' in request.mesh ? gridRules.max : trialCellLimit
+    if (!Number.isSafeInteger(request.cells) || request.cells < 1 || request.cells > limit) {
       error = 'browser_grid_limit'
       throw new RangeError('Invalid browser climate grid size')
     }

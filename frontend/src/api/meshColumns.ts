@@ -1,14 +1,13 @@
 import type { CVTMesh, CVTVertex, SurfaceCell, SurfaceMesh, VoronoiCell } from '../viewers/map/types'
 
 import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
-import { cubeCellId, type CubeSimulationGrid } from '../viewers/map/cubeProjection.ts'
+import { cubeCellId, validCubeGridSize, type CubeSimulationGrid } from '../viewers/map/cubeProjection.ts'
 
 /** The version fixes the axis order as well as the numbering of rows and columns. */
 export function readSimulationGrid(value: unknown, count: number): CubeSimulationGrid {
   const grid = value as CubeSimulationGrid
   const size = grid?.face_size
-  if (!Number.isSafeInteger(size) || size < 2 || 6 * size ** 2 !== count ||
-      grid.id !== `${geometry.simulation}:${size}` ||
+  if (!validCubeGridSize(grid?.id, size, count) ||
       !Number.isFinite(grid.radius_km) || grid.radius_km <= 0 ||
       JSON.stringify(grid.frames) !== JSON.stringify(geometry.frames)) {
     throw new Error('Invalid simulation grid identity')

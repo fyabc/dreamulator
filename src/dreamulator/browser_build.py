@@ -24,7 +24,7 @@ from dreamulator.map.export import defer_cvt_mesh_packing
 from dreamulator.map.manager import MapManager
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_creation import MIN_BUILD_CELLS
-from dreamulator.world_parameters import grid_engine, validate_build_grid
+from dreamulator.world_parameters import grid_engine, grid_precision, validate_build_grid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,11 +42,18 @@ def write_browser_trial(world: Path, planet: str, map_metadata: dict[str, object
         source = resolve_trial_source(world, planet, None)
         manifest["climateInput"] = source.physical_input().model_dump(by_alias=True)
         manifest["worldParameters"] = source.world_parameters().model_dump(mode="json")
-        cells = map_metadata.get("voronoi_num_cells")
+        grid = map_metadata.get("simulation_grid")
+        cells = (
+            grid.get("num_cells")
+            if isinstance(grid, dict)
+            else map_metadata.get("voronoi_num_cells")
+        )
         if not isinstance(cells, int) or isinstance(cells, bool) or cells < 1:
-            from dreamulator.map.export import load_cvt_mesh
+            from dreamulator.map.export import load_cvt_mesh, read_cvt_mesh_cell_count
 
-            cells = int(load_cvt_mesh(source.mesh_path)["num_cells"])
+            cells = read_cvt_mesh_cell_count(source.mesh_path) or int(
+                load_cvt_mesh(source.mesh_path)["num_cells"]
+            )
         if cells > BROWSER_TRIAL_MAX_CELLS:
             raise TrialUnavailableError("browser_grid_limit")
         try:
@@ -74,7 +81,13 @@ def build_world(
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
-    cells, reuses_mesh = grid_engine(LayerResolver(world), config.seed.seed).preview_mesh_cells()
+    engine = grid_engine(LayerResolver(world), config.seed.seed)
+    cells, reuses_mesh = engine.preview_mesh_cells()
+    native = bool(grid_precision(engine).material_face_pixels)
+    if not native:
+        from dreamulator.world_creation import MAX_BUILD_CELLS
+
+        max_cells = min(max_cells, MAX_BUILD_CELLS)
     if cells is None or not MIN_BUILD_CELLS <= cells <= max_cells or reuses_mesh:
         raise ValueError(
             f"Browser builds require a reproducible grid of at most {max_cells:,} cells"
@@ -99,7 +112,7 @@ def build_world(
             config.seed.seed,
             force=True,
             on_progress=progress,
-            engine_parameters={"geological": {"truth_enabled": False}},
+            engine_parameters={"geological": {"truth_enabled": False, "direct_simulation": native}},
         )
         for result in results:
             if not result.success:

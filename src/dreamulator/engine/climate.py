@@ -219,8 +219,7 @@ class ClimateEngine(BaseEngine):
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
             )
 
-        from dreamulator.map.export import load_cvt_mesh_model, load_surface_grid
-        from dreamulator.map.models import CubeSurfaceGrid
+        from dreamulator.map.export import load_surface_grid
 
         mesh, mesh_source, mwarnings = _load_geological_grid(
             self.layer_derived_dirs,
@@ -228,9 +227,7 @@ class ClimateEngine(BaseEngine):
             maps_dir=self.maps_output_dir,
             planet_id=planet.id,
             world_dir=self.world_dir,
-            loader=load_cvt_mesh_model
-            if climate_source is ClimateSource.GCM
-            else load_surface_grid,
+            loader=load_surface_grid,
         )
         warnings.extend(mwarnings)
         if mesh is None:
@@ -253,7 +250,6 @@ class ClimateEngine(BaseEngine):
             self.report_step(
                 "pinned_climate", plan=("reading", "pinned_climate", *self._output_steps)
             )
-            assert not isinstance(mesh, CubeSurfaceGrid)
             pinned = self._apply_pinned_gcm_climate(mesh)
             if isinstance(pinned, str):
                 return EngineResult(
@@ -357,7 +353,13 @@ class ClimateEngine(BaseEngine):
             phase_timings["export_products"] = time.perf_counter() - export_start
 
         water_files: list[str] = []
-        if self._needs_global_water(layout.read_path("truth_json")):
+        # EPS adoption stages the terrain manifest for provenance, not the
+        # global root. As with fast trials, only publish climate products here.
+        staging = (
+            climate_source is ClimateSource.GCM
+            and (parameters or {}).get("stage_climate_only") is True
+        )
+        if not staging and self._needs_global_water(layout.read_path("truth_json")):
             from dreamulator.map.published_terrain import pyramid_root
             from dreamulator.map.terrain_pyramid import build_world_hydrology
 
@@ -704,7 +706,7 @@ class ClimateEngine(BaseEngine):
             )
         return super().find_input(relative_path)
 
-    def _apply_pinned_gcm_climate(self, mesh: CVTMesh) -> dict[str, object] | str:
+    def _apply_pinned_gcm_climate(self, mesh: CVTMesh | CubeSurfaceGrid) -> dict[str, object] | str:
         """Write the branch's pinned GCM field set onto ``mesh``.
 
         Returns the field set's provenance, or an error message when the field

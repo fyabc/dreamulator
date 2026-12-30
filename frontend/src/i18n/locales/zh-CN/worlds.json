@@ -320,7 +320,7 @@
       "fastPlates": "快速 · Cortial 2019",
       "materialPlates": "板块与陆壳联合生成 · Material",
       "fastHint": "适合先看完整世界。网格精度可在下方单独调整。",
-      "materialHint": "联合生成板块与陆壳，计算时间较长。想先看大致布局，可选快速模式。切换算法会改变相同种子的海陆布局。",
+      "materialHint": "联合生成板块与陆壳，计算时间较长。想更快生成地形，可选 Cortial。切换算法会改变相同种子的海陆布局。",
       "defaults": "板块算法 {{algorithm}} · 默认网格 {{cells}} 格",
       "seed": "随机种子",
       "seedHelp": "这个数字用于让同一组设定生成可复现的结果。可以保留默认值。",
@@ -885,11 +885,18 @@
     "grid": "网格单元数",
     "quality": "构建精度",
     "precision": {
+      "cube": "六面共 {{cells}} 个模拟格。各档地形均为每面 {{pixels}} × {{pixels}} 像素。更多模拟格能细分气候、生态和聚落分布，也需要更多内存和计算时间。",
       "invalid": "无法构建地形，请检查栅格设置。{{error}}",
+      "browserCube": "六面共 {{cells}} 个模拟格。浏览器直接在这套网格上生成地形。精度会影响海陆轮廓、气候和聚落。需要高分辨率地形时，可在本机恢复备份并重新构建。",
       "browser": "浏览器按所选网格构建，最多支持 {{max}} 格，跳过全球 8K 高程。可将备份恢复到本机生成高精度地形。",
       "imported": "保留高度图的像素尺寸。网格数量影响地形采样和后续推演。",
       "truth": "本机构建将生成 {{width}} × {{height}} 像素的全球高程，耗时和内存占用较高。",
       "exchange": "本机输出 {{width}} × {{height}} 像素的交换栅格，跳过独立的高精度高程。"
+    },
+    "cubePresets": {
+      "draft": "快速 · 每面 {{face}}²",
+      "standard": "标准 · 每面 {{face}}²",
+      "fine": "精细 · 每面 {{face}}²"
     },
     "gridPresets": {
       "draft": "草稿 · {{cells}} 格",
@@ -1030,7 +1037,7 @@
     "savedGrid": "{{cells}} 个单元",
     "referenceRoot": "参照世界的根版本只读。请选择一个分支进行构建。",
     "gridLoading": "正在读取构建网格…",
-    "gridConfigured": "配置的地形网格：{{cells}} 个单元。网格越细，耗时和内存需求通常越高。",
+    "gridConfigured": "配置的模拟网格：{{cells}} 个单元。网格越细，耗时和内存需求通常越高。",
     "gridReused": "沿用已有地形网格：{{cells}} 个单元。",
     "gridReusedUnknown": "此构建需要已有的地形网格，但当前无法读取其单元总数。",
     "gridUnknown": "无法读取配置的地形网格数量。",

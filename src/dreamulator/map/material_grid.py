@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from .cube_grid import FRAMES, direction, to_engine_xyz
-from .cube_hydrology import components, geometry, halo
+from .cube_topology import components, geometry, halo
 from .grid_columns import GridColumns
 from .models import CubeWorkGrid
 from .pipeline_types import TerrainPipelineConfig, xyz_to_lonlat

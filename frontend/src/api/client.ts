@@ -1,3 +1,4 @@
+import { validTrialGrid } from './climateTrials'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
 import type { ClimateSummary } from './climateSummary'
 import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
@@ -1237,7 +1238,7 @@ async function getClimateProducts(path: string): Promise<ClimateTrialProducts> {
   const mesh = composeColumnarMesh(meshPayload)
   const monthly = decodeMonthlyClimate(await monthlyBlob.arrayBuffer())
   const yearly = yearlyBlob ? decodeYearlyClimate(yearlyBlob) : null
-  if (!mesh || monthly.numCells !== mesh.cells.length || (yearly && yearly.numCells !== mesh.cells.length)) {
+  if (!validTrialGrid(mesh, monthly, yearly)) {
     throw new Error('Invalid climate trial grid')
   }
   return { mesh, monthly, yearly }
@@ -1388,7 +1389,7 @@ export const api = {
   },
 
   async saveStarterWorld(input: StarterInput) {
-    const settings = resolveStarter(input)
+    const settings = resolveStarter(input, input.plate_algorithm === 'material')
     if (isStaticMode()) return staticApi.saveStarterWorld(settings)
     await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm, settings.naming, settings.civilization_level)
     return { id: settings.id }

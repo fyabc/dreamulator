@@ -4,7 +4,7 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
 import { carbonBudget, carbonId, inParameterRange, parameterRegistry } from '../api/parameterRegistry'
 import type { ParameterLabState } from '../api/parameterLab'
-import { validCells } from './worldCreation'
+import { gridRules, materialCells, trialCellLimit, validCells } from './worldCreation'
 import { validPlanetValues, type PlanetValues, type WorldParameters, type WorldParameterUpdate } from '../api/worldParameters'
 import { jsonBlob, readCreationSnapshot, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 import { heightmapCreationPath } from './heightmapWorld'
@@ -32,7 +32,9 @@ async function gridInput(snapshot: Pick<CreationSnapshot, 'files'>) {
   const key = source === planetsPath ? ['planets', 0, 'terrain', 'num_nodes'] :
     ['voronoi_num_cells', 'num_cells', 'num_nodes'].flatMap(name => [[name], ...sections.map(section => [section, name])])
       .find(path => document.hasIn(path)) ?? ['num_nodes']
-  return { document, source, key }
+  const algorithm = document.get('plate_algorithm') ?? document.getIn(['plates', 'plate_algorithm'])
+  const native = source === terrainPath && algorithm === 'material'
+  return { document, source, key, native }
 }
 
 const planetSpecs = parameterRegistry.filter(spec => spec.type === 'number' &&
@@ -97,11 +99,15 @@ async function planetInput(snapshot: CreationSnapshot, defaults: PlanetValues) {
 
 export async function readBrowserParameters(archive: Blob, defaults: ParameterDefaults, revision: string): Promise<WorldParameters> {
   const snapshot = await readCreationSnapshot(archive)
-  const { document, source, key } = await gridInput(snapshot)
+  const { document, source, key, native } = await gridInput(snapshot)
   const value = document.getIn(key) ?? defaults.num_cells
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid grid size')
   const input = snapshot.files.has(planetsPath) ? await planetInput(snapshot, defaults.planet) : null
-  return { ...defaults, num_cells: value, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
+  const cube = native && !snapshot.files.has(heightmapCreationPath)
+  const cells = cube && !validCells(value, true) && validCells(value)
+    ? materialCells(value <= gridRules.presets.draft ? 'draft' : 'standard') : value
+  return { ...defaults, ...(cube && { direct_material_grid: true, min_cells: materialCells('draft'), max_cells: trialCellLimit }),
+    num_cells: cells, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
     imported: snapshot.files.has(heightmapCreationPath),
     planet: input ? { ...input.values, source: planetsPath, read_only: null, revision, needs_rebuild: false } : null }
 }
@@ -174,7 +180,7 @@ export async function writeBrowserParameters(archive: Blob, settings: WorldParam
     return writeCreationSnapshot(snapshot.id, snapshot.files)
   }
   const cells = settings.num_cells
-  if (!Number.isSafeInteger(cells) || cells < defaults.min_cells || cells > defaults.max_cells) throw new Error('Invalid grid size')
+  if (!Number.isSafeInteger(cells) || cells < defaults.min_cells || cells > trialCellLimit) throw new Error('Invalid grid size')
   await updateTerrainGrid(snapshot.files, cells)
   if (snapshot.files.has(heightmapCreationPath)) {
     const creation = await snapshot.parse(heightmapCreationPath)
@@ -184,8 +190,8 @@ export async function writeBrowserParameters(archive: Blob, settings: WorldParam
 }
 
 export async function updateTerrainGrid(files: Map<string, Blob>, cells: number) {
-  if (!validCells(cells)) throw new Error('Invalid grid size')
-  const { document, source, key } = await gridInput({ files })
+  const { document, source, key, native } = await gridInput({ files })
+  if (!validCells(cells, native && !files.has(heightmapCreationPath))) throw new Error('Invalid grid size')
   const node = document.getIn(key, true)
   const original = await files.get(source)!.text()
   // Preserve author formatting, including comments and JSON-formatted heightmap inputs.

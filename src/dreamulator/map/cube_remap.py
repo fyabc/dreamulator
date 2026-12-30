@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
+import sys
 from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import njit
 from scipy.sparse import csr_matrix
 
 from .cube_grid import FRAMES, solid_angle
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from .terrain_truth import TruthRaster
 
 
-@njit(cache=True)
 def ordinate(kind: int, tangent: float, angle: float) -> float:
     axis = math.sin(angle) if kind == 2 else math.cos(angle)
     if kind == 0:
@@ -26,7 +25,6 @@ def ordinate(kind: int, tangent: float, angle: float) -> float:
     return axis / math.sqrt(tangent**2 + axis**2)
 
 
-@njit(cache=True)
 def clipped_integral(
     kind: int, tangent: float, left: float, right: float, bottom: float, top: float
 ) -> float:
@@ -66,7 +64,6 @@ def clipped_integral(
     return full + integral - (high - low) * bottom
 
 
-@njit(cache=True)
 def weights(
     half: int, rows: int, subdivisions: int = 1
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -129,6 +126,15 @@ def weights(
                 left = right
     pointers[count] = filled
     return areas[:filled].copy(), columns[:filled].copy(), pointers
+
+
+# Pyodide runs the same small symmetry sector without a native JIT.
+if sys.platform != "emscripten":
+    from numba import njit
+
+    ordinate = njit(cache=True)(ordinate)
+    clipped_integral = njit(cache=True)(clipped_integral)
+    weights = njit(cache=True)(weights)
 
 
 def wedge(half: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

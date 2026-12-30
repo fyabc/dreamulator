@@ -16,7 +16,7 @@ from rich.table import Table
 from dreamulator import __version__
 from dreamulator.world_creation import (
     DEFAULT_TEMPLATE,
-    MAX_BUILD_CELLS,
+    MAX_LOCAL_CELLS,
     MIN_BUILD_CELLS,
     GridPreset,
     NamingStyle,
@@ -418,12 +418,14 @@ def init(
     plate_algorithm: PlateAlgorithm | None = typer.Option(
         None, help="Plate generator (earthlike defaults to material, cortial2019 is faster)"
     ),
-    quality: GridPreset | None = typer.Option(None, help="Grid preset instead of --cells"),
+    quality: GridPreset | None = typer.Option(
+        None, help="Grid preset instead of --cells (fine requires native Material terrain)"
+    ),
     cells: int | None = typer.Option(
         None,
         "--cells",
         min=MIN_BUILD_CELLS,
-        max=MAX_BUILD_CELLS,
+        max=MAX_LOCAL_CELLS,
         help="Custom grid size instead of --quality",
     ),
     heightmap: Path | None = typer.Option(

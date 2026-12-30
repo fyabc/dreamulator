@@ -86,15 +86,25 @@ def write_sra(
 
 def _mesh_arrays(mesh_path: str | Path) -> dict[str, np.ndarray]:
     """Per-cell lat/lon (deg), area (km²), elevation (m) and land flag of a mesh."""
-    from dreamulator.map.export import load_cvt_mesh_model  # noqa: PLC0415
+    from dreamulator.map.export import load_surface_grid
+    from dreamulator.map.grid_columns import cell_column, cell_labels
+    from dreamulator.map.models import CubeSurfaceGrid
 
-    mesh = load_cvt_mesh_model(Path(mesh_path))
+    mesh = load_surface_grid(Path(mesh_path))
+    water = cell_labels(mesh.cells, "water_class")
+    elevation = cell_column(mesh.cells, "elevation")
+    land = water != "ocean"
+    if isinstance(mesh, CubeSurfaceGrid):
+        land = np.where(
+            water != "", land, cell_column(mesh.cells, "is_lake", bool) | (elevation > 0)
+        )
     return {
-        "lat": np.array([c.lat for c in mesh.cells], dtype=float),
-        "lon": np.array([c.lon for c in mesh.cells], dtype=float),
-        "area": np.array([c.area_km2 for c in mesh.cells], dtype=float),
-        "elevation": np.array([c.elevation for c in mesh.cells], dtype=float),
-        "is_land": np.asarray([str(c.water_class) != "ocean" for c in mesh.cells]),
+        "lat": cell_column(mesh.cells, "lat"),
+        "lon": cell_column(mesh.cells, "lon"),
+        "area": cell_column(mesh.cells, "area_km2"),
+        "elevation": elevation,
+        "is_land": land,
+        **({"face_size": np.asarray(mesh.face_size)} if isinstance(mesh, CubeSurfaceGrid) else {}),
     }
 
 
@@ -106,22 +116,13 @@ def _unit_vectors(lat_deg: np.ndarray, lon_deg: np.ndarray) -> np.ndarray:
 
 
 def land_mask_from_mesh(mesh_path: str | Path, nlat: int, nlon: int) -> tuple[np.ndarray, float]:
-    """Nearest-cell regrid of a dreamulator CVT mesh land mask to the Gaussian grid.
+    """Select the containing cube cell or nearest CVT site at Gaussian grid points."""
+    from scipy.spatial import cKDTree
 
-    Returns ``(mask, land_fraction)`` where ``mask`` is ``(nlat, nlon)`` of
-    0.0/1.0 with ascending latitudes.  Nearest-neighbour on the sphere is exact
-    enough for T21 smoke runs; area-weighted fractions are a later refinement.
-    """
-    from scipy.spatial import cKDTree  # noqa: PLC0415
+    from dreamulator.map.cube_grid import cell_index
 
     cells = _mesh_arrays(mesh_path)
-    # NOTE: mesh.cell_xyz is NOT aligned with mesh.cells ordering (verified
-    # 2026-10-06: 97.8% of directions disagree) — build the tree from the
-    # cells' own lat/lon instead.
-    xyz = _unit_vectors(cells["lat"], cells["lon"])
     is_land = cells["is_land"]
-    tree = cKDTree(xyz)
-
     lat = gaussian_latitudes(nlat)
     lon = uniform_longitudes(nlon)
     lon_r = np.radians(lon)
@@ -130,7 +131,12 @@ def land_mask_from_mesh(mesh_path: str | Path, nlat: int, nlon: int) -> tuple[np
     gx = np.cos(lat_r)[:, None] * np.cos(lon_r)[None, :]
     gy = np.cos(lat_r)[:, None] * np.sin(lon_r)[None, :]
     gz = np.sin(lat_r)[:, None] * np.ones_like(lon_r)[None, :]
-    _, idx = tree.query(np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=1))
+    points = np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=1)
+    if "face_size" in cells:
+        idx = cell_index(points, int(cells["face_size"]))
+    else:
+        tree = cKDTree(_unit_vectors(cells["lat"], cells["lon"]))
+        _, idx = tree.query(points)
     mask = is_land[idx].astype(float).reshape(nlat, nlon)
     return mask, float(is_land.mean())
 
@@ -150,6 +156,8 @@ def grid_land_elevation(
     elevation: np.ndarray,
     is_land: np.ndarray,
     mask: np.ndarray,
+    *,
+    face_size: int | None = None,
 ) -> np.ndarray:
     """Area-weighted mean land elevation (m) per Gaussian grid box (pure function).
 
@@ -157,9 +165,9 @@ def grid_land_elevation(
     the uniform longitude spacing centred on each grid longitude.  Only land
     cells contribute, so coastal boxes are not dragged down by sea level;
     negative land elevations (depressions) count as 0.  Boxes the ``mask``
-    marks as land but that contain no land cell (the nearest-cell mask and the
-    box average can disagree at coasts) take the nearest land cell's
-    elevation.  Ocean boxes are 0.  Returns ``(nlat, nlon)`` with ascending
+    marks as land but that contain no land centre take the height of the
+    containing cube cell or, for legacy sites, the nearest land cell.  Ocean boxes are 0.
+    Returns ``(nlat, nlon)`` with ascending
     latitudes, the same layout as ``mask``.
     """
     from scipy.spatial import cKDTree  # noqa: PLC0415
@@ -180,11 +188,17 @@ def grid_land_elevation(
 
     empty = (mask > 0.5) & (weight.reshape(nlat, nlon) == 0)
     if empty.any() and land_elev.size:
-        tree = cKDTree(_unit_vectors(land_lat, land_lon))
         glon = uniform_longitudes(nlon)
         jlat, jlon = np.nonzero(empty)
-        _, idx = tree.query(_unit_vectors(glat[jlat], glon[jlon]))
-        out[jlat, jlon] = land_elev[idx]
+        points = _unit_vectors(glat[jlat], glon[jlon])
+        if face_size is not None:
+            from dreamulator.map.cube_grid import cell_index
+
+            out[jlat, jlon] = np.maximum(elevation[cell_index(points, face_size)], 0.0)
+        else:
+            tree = cKDTree(_unit_vectors(land_lat, land_lon))
+            _, idx = tree.query(points)
+            out[jlat, jlon] = land_elev[idx]
     return np.where(mask > 0.5, out, 0.0)
 
 
@@ -206,7 +220,13 @@ def make_topomap(
     mask, _ = land_mask_from_mesh(mesh_path, nlat, nlon)
     cells = _mesh_arrays(mesh_path)
     elev = grid_land_elevation(
-        cells["lat"], cells["lon"], cells["area"], cells["elevation"], cells["is_land"], mask
+        cells["lat"],
+        cells["lon"],
+        cells["area"],
+        cells["elevation"],
+        cells["is_land"],
+        mask,
+        face_size=int(cells["face_size"]) if "face_size" in cells else None,
     )
     land = mask > 0.5
     w = np.cos(np.radians(gaussian_latitudes(nlat)))[:, None] * np.ones((1, nlon))

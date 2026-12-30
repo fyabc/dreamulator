@@ -1,3 +1,4 @@
+import { validTrialGrid } from '../api/climateTrials'
 import type { ClimateTrialForcing, ClimateTrialJob, ClimateTrialProducts, SavedBrowserEbm } from '../api/climateTrials'
 import type { MapMetadata } from '../viewers/map/types'
 import { composeColumnarMesh } from '../api/meshColumns'
@@ -62,7 +63,7 @@ export function startBrowserEbm(request: BrowserEbmRequest, signal: AbortSignal,
         const mesh = composeColumnarMesh(meshPayload)
         const months = decodeMonthlyClimate(monthly)
         const years = decodeYearlyClimate(yearly)
-        if (!mesh || [mesh.cells.length, months.numCells, years.numCells].some(cells => cells !== request.cells)) {
+        if (!validTrialGrid(mesh, months, years, request.cells)) {
           throw new Error('Invalid climate trial grid')
         }
         entry.products = { mesh, monthly: months, yearly: years }

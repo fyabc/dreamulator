@@ -12,6 +12,7 @@ import { decode } from '@msgpack/msgpack'
 
 export interface MonthlyClimateData {
   gridId?: string
+  gridTerrainSha256?: string
   numCells: number
   months: number
   month0?: string
@@ -66,6 +67,7 @@ export function decodeMonthlyClimate(raw: ArrayBuffer): MonthlyClimateData {
 
   const out: MonthlyClimateData = {
     ...(typeof obj.grid_id === 'string' ? { gridId: obj.grid_id } : {}),
+    ...(typeof obj.grid_terrain_sha256 === 'string' ? { gridTerrainSha256: obj.grid_terrain_sha256 } : {}),
     numCells,
     months,
     month0: typeof obj.month_0 === 'string' ? obj.month_0 : undefined,

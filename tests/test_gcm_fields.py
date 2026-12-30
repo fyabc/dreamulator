@@ -23,7 +23,7 @@ from dreamulator.gcm.fields import (
     provenance_path,
     save_field_set,
 )
-from dreamulator.map.models import CVTMesh, VoronoiCell
+from dreamulator.map.models import CVTMesh, SurfaceGrid, VoronoiCell
 from dreamulator.models.branch import BranchMetadata, ClimateSource
 from dreamulator.models.layers import Layer
 
@@ -42,7 +42,7 @@ def _mesh(elev0: float = 100.0) -> CVTMesh:
     return CVTMesh(seed=1, num_cells=3, cells=cells, adjacency={"0": [], "1": [], "2": []})
 
 
-def _field_set(mesh: CVTMesh) -> GcmFieldSet:
+def _field_set(mesh: SurfaceGrid) -> GcmFieldSet:
     n = mesh.num_cells
     return GcmFieldSet(
         num_cells=n,
@@ -56,6 +56,29 @@ def _field_set(mesh: CVTMesh) -> GcmFieldSet:
         slp_reduction_unreliable=np.array([False, False, True]),
         provenance={"source_nc": "MOST.00000.nc", "pco2_ppm": 712},
     )
+
+
+def test_cube_fields_bind_grid_and_survive_column_exchange(tmp_path) -> None:
+    from dreamulator.map.export import load_surface_grid, save_surface_grid
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    mesh = material_grid(TerrainPipelineConfig(seed=1), 4)
+    fs = _field_set(mesh)
+    fs.koppen = ["Cfb", None, "BSk"] * (mesh.num_cells // 3)
+    fs.slp_reduction_unreliable = np.zeros(mesh.num_cells, dtype=bool)
+    fs.provenance["grid_id"] = "other"
+    with pytest.raises(StaleFieldSetError, match="simulation grid"):
+        apply_field_set(mesh, fs)
+    fs.provenance["grid_id"] = mesh.grid_id
+    apply_field_set(mesh, fs)
+    path = tmp_path / "mesh.msgpack.gz"
+    save_surface_grid(path, mesh)
+    restored = load_surface_grid(path)
+    assert restored.grid_id == mesh.grid_id
+    assert restored.cells[0].koppen_class == "Cfb"
+    assert restored.cells[1].koppen_class is None
+    assert mesh_fingerprint(restored) == fs.mesh_fingerprint
 
 
 def test_fingerprint_ignores_climate_fields_but_tracks_terrain() -> None:

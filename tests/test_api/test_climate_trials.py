@@ -188,7 +188,9 @@ def test_fast_trial_capture_uses_canonical_elevation_artifact(trial_world, tmp_p
     _, world, mesh_path = trial_world
     layout = PlanetLayout.for_planet(mesh_path.parent, "planet_gaia")
     layout.path("map_yaml", for_write=True).write_text(
-        "planet_id: planet_gaia\nwidth: 128\nheight: 64\n", encoding="utf-8"
+        "planet_id: planet_gaia\nwidth: 128\nheight: 64\n"
+        "simulation_grid: {id: 'eac-v1:face-row-column:160', face_size: 160, num_cells: 153600}\n",
+        encoding="utf-8",
     )
     layout.path("exchange_png", for_write=True).write_bytes(b"canonical heightmap")
     layout.path("truth_json", for_write=True).write_text('{"sha256": "truth"}', encoding="utf-8")
@@ -197,7 +199,9 @@ def test_fast_trial_capture_uses_canonical_elevation_artifact(trial_world, tmp_p
     _capture_surface(world, "planet_gaia", "pinned", output)
 
     assert (output / "elevation.png").read_bytes() == b"canonical heightmap"
-    assert json.loads((output / "surface.json").read_text(encoding="utf-8"))["width"] == 128
+    saved = json.loads((output / "surface.json").read_text(encoding="utf-8"))
+    assert saved["width"] == 128
+    assert saved["simulation_grid"]["id"] == "eac-v1:face-row-column:160"
     assert (output / "source-truth.json").is_file()
 
 

@@ -194,7 +194,7 @@ class GeologicalEngine(BaseEngine):
             self.report_step("prepare_terrain", plan=("prepare_terrain", *stage_list))
         # ---- Run pipeline ----
         logger.info(
-            "Running terrain pipeline: %d nodes, %d plates, seed=%d",
+            "Running terrain pipeline: configured budget %d nodes, %d plates, seed=%d",
             config.num_nodes,
             config.num_plates,
             config.seed,
@@ -232,6 +232,7 @@ class GeologicalEngine(BaseEngine):
                 config,
                 output_dir,
                 stages=stage_list,
+                direct_simulation=bool(pars.get("direct_simulation")),
                 geography_raster=raster,
                 cache=cache,
                 geography_hash=geography_hash,
@@ -290,7 +291,7 @@ class GeologicalEngine(BaseEngine):
             warnings=warnings,
             metadata={
                 "planet_id": planet_id,
-                "num_nodes": config.num_nodes,
+                "num_nodes": result.mesh.num_cells if result.mesh is not None else config.num_nodes,
                 "num_plates": config.num_plates,
                 "seed": config.seed,
                 "stages_completed": result.stages_completed,
@@ -346,7 +347,16 @@ class GeologicalEngine(BaseEngine):
         ]
         if config.terrain_algorithm == "cortial2019_asymmetric":
             required.extend(["island_catalog_json", "terrain_sources_json", "terrain_sources_npz"])
-        if config.truth_enabled and config.num_nodes >= config.truth_min_nodes:
+        from dreamulator.build_precision import material_face_size, material_profile
+
+        native = material_profile(config)
+        if native:
+            from dreamulator.map.cube_grid import SIMULATION_GRID
+
+            expected = f"{SIMULATION_GRID}:{material_face_size(config.num_nodes)}"
+            if metadata.get("cell_grid") != expected:
+                return False
+        if native or (config.truth_enabled and config.num_nodes >= config.truth_min_nodes):
             required.extend(["truth_json", "truth_tif"])
             truth_meta = layout.read_path("truth_json")
             if truth_meta is not None:
@@ -485,7 +495,9 @@ class GeologicalEngine(BaseEngine):
 
         return iter_mesh_files(self.maps_output_dir)
 
-    def preview_mesh_cells(self, *, inherited: bool = False) -> tuple[int | None, bool]:
+    def preview_mesh_cells(
+        self, *, inherited: bool = False, allow_truth: bool = True
+    ) -> tuple[int | None, bool]:
         """Return the mesh size and whether the build reuses an existing mesh."""
         import yaml
 
@@ -507,6 +519,10 @@ class GeologicalEngine(BaseEngine):
             cfg, _ = self._load_terrain_config()
             sources = load_elevation_sources(self.find_input(SOURCE_MANIFEST))
             if cfg.elevation_source != "imported" or planet_id in sources:
+                from dreamulator.build_precision import material_face_size, material_profile
+
+                if allow_truth and planet_id not in sources and material_profile(cfg):
+                    return 6 * material_face_size(cfg.num_nodes) ** 2, False
                 return cfg.num_nodes, False
             mesh_path = self._find_imported_mesh(planet_id)
 
@@ -526,8 +542,12 @@ class GeologicalEngine(BaseEngine):
             if metadata_path.is_file():
                 with metadata_path.open(encoding="utf-8") as stream:
                     metadata = yaml.safe_load(stream)
-                if isinstance(metadata, dict) and "voronoi_num_cells" in metadata:
-                    return metadata["voronoi_num_cells"], True
+                if isinstance(metadata, dict):
+                    grid = metadata.get("simulation_grid")
+                    if isinstance(grid, dict):
+                        return grid["num_cells"], True
+                    if "voronoi_num_cells" in metadata:
+                        return metadata["voronoi_num_cells"], True
         return None, True
 
     def _load_terrain_config(self) -> tuple[TerrainPipelineConfig, bool]:

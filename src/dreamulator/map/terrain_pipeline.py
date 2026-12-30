@@ -37,7 +37,7 @@ from .cvt_mesh import generate_cvt_mesh
 from .export import export_equirectangular, save_outputs
 from .geography import sample_raster_at_cells
 from .grid_columns import GridColumns, cell_column, set_cell_column
-from .plate_generator import generate_plate_state, uses_material_plates
+from .plate_generator import generate_plate_state
 from .terrain_cache import (
     CacheConfig,
     TerrainCache,
@@ -254,6 +254,7 @@ def run_terrain_pipeline(
     on_truth_block: Callable[[int, int], None] | None = None,
     root_only: bool = False,
     simulation_face_size: int | None = None,
+    direct_simulation: bool = False,
 ) -> TerrainPipelineResult:
     """Run the terrain generation pipeline.
 
@@ -280,7 +281,8 @@ def run_terrain_pipeline(
         on_progress: Observe the start of each computed stage, excluding cache hits.
         on_tectonic_step: Observe completed tectonic iterations and their total.
         on_truth_block: Observe completed truth blocks and their total.
-        simulation_face_size: Opt into native EAC simulation in an isolated Material build.
+        direct_simulation: Run Material directly on the simulation grid without a terrain root.
+        simulation_face_size: Override the native simulation size in an isolated Material build.
         root_only: Generate a standalone material root without the downstream simulation grid.
 
     Returns:
@@ -294,23 +296,19 @@ def run_terrain_pipeline(
         trace.tables.clear()
 
     ordered = resolve_terrain_stages(stages)
+    from dreamulator.build_precision import material_face_size, material_profile
+
     from .terrain_truth import native_face_pixels
 
     independent = (
-        uses_material_plates(config)
-        and config.terrain_algorithm == "cortial2019_asymmetric"
-        and config.truth_enabled
-        and (
-            root_only
-            or simulation_face_size is not None
-            or config.num_nodes >= config.truth_min_nodes
-        )
-        and config.elevation_source == "generated"
-        and output_dir is not None
+        output_dir is not None
         and tuple(ordered) == TERRAIN_STAGES
         and tectonic_state is None
-        and native_face_pixels(config.truth_width, config.truth_height) is not None
+        and material_profile(config)
     )
+    automatic_grid = independent and not root_only and simulation_face_size is None
+    if automatic_grid:
+        simulation_face_size = material_face_size(config.num_nodes)
     if simulation_face_size is not None:
         if root_only or not independent or output_dir is None:
             raise ValueError("Native simulation requires a complete automatic Material cube build")
@@ -321,7 +319,7 @@ def run_terrain_pipeline(
             or not 2 <= simulation_face_size <= WORK_FACE_SIZE
         ):
             raise ValueError("Invalid Material simulation face size")
-        if (output_dir / "map.yaml").exists():
+        if not automatic_grid and (output_dir / "map.yaml").exists():
             import yaml
 
             existing = yaml.safe_load((output_dir / "map.yaml").read_text(encoding="utf-8"))
@@ -332,11 +330,23 @@ def run_terrain_pipeline(
     if root_only and output_dir is not None and (output_dir / "map.yaml").exists():
         raise ValueError("Use a separate directory for a standalone root")
     downstream = config
-    if independent:
+    work_face_size = None
+    if independent or direct_simulation:
         from .material_grid import WORK_FACE_SIZE
 
+        if direct_simulation and (
+            config.truth_enabled
+            or root_only
+            or tectonic_state is not None
+            or tuple(ordered) != TERRAIN_STAGES
+            or not material_profile(config, direct=True)
+        ):
+            raise ValueError("Direct simulation requires a complete Material build without a root")
+        work_face_size = (
+            material_face_size(config.num_nodes) if direct_simulation else WORK_FACE_SIZE
+        )
         config = replace(
-            config, num_nodes=6 * WORK_FACE_SIZE**2, jitter_sigma=0, lloyd_iterations=0
+            config, num_nodes=6 * work_face_size**2, jitter_sigma=0, lloyd_iterations=0
         )
     frozen_fingerprint = ""
     if tectonic_state is not None:
@@ -391,10 +401,10 @@ def run_terrain_pipeline(
 
     if "mesh" in ordered:
         mesh_fp = build_stage_fingerprint(
-            "mesh", config, geography_hash="material-eac-v1" if independent else ""
+            "mesh", config, geography_hash="material-eac-v1" if work_face_size else ""
         )
         upstream_fps["mesh"] = mesh_fp
-        mesh_cache_key = f"{mesh_fp}-columns-v1" if independent else mesh_fp
+        mesh_cache_key = f"{mesh_fp}-columns-v1" if work_face_size else mesh_fp
         if tc is not None and tc.has_valid("mesh", mesh_cache_key):
             _console.print("  [dim]mesh: cache hit, loading…[/dim]")
             t = time.time()
@@ -406,10 +416,10 @@ def run_terrain_pipeline(
         if result.mesh is None:
             _stage_begin("mesh", on_progress)
             t = time.time()
-            if independent:
+            if work_face_size is not None:
                 from .material_grid import material_grid
 
-                result.mesh = material_grid(config, WORK_FACE_SIZE)
+                result.mesh = material_grid(config, work_face_size)
             else:
                 result.mesh = generate_cvt_mesh(config)
             result.stages_completed.append("mesh")
@@ -1159,24 +1169,21 @@ def run_terrain_pipeline(
             raise RuntimeError("Material root is incomplete")
         t = time.time()
         config = downstream
-        if simulation_face_size is None:
-            project_to_simulation(result, generate_cvt_mesh(config), config, output_dir, truth_meta)
-        else:
-            from .material_grid import material_grid
+        from .material_grid import material_grid
 
-            if native_codes is None:
-                raise RuntimeError("Missing native Material elevations")
-            config = replace(
-                config, num_nodes=6 * simulation_face_size**2, jitter_sigma=0, lloyd_iterations=0
-            )
-            project_to_simulation(
-                result,
-                material_grid(config, simulation_face_size),
-                config,
-                output_dir,
-                truth_meta,
-                codes=native_codes,
-            )
+        if simulation_face_size is None or native_codes is None:
+            raise RuntimeError("Missing native Material grid or elevations")
+        config = replace(
+            config, num_nodes=6 * simulation_face_size**2, jitter_sigma=0, lloyd_iterations=0
+        )
+        project_to_simulation(
+            result,
+            material_grid(config, simulation_face_size),
+            config,
+            output_dir,
+            truth_meta,
+            codes=native_codes,
+        )
         result.stage_timings["simulation_grid"] = time.time() - t
 
     # Canonical plate ids, last chance: downstream stages (terrain/ice) may
@@ -1243,7 +1250,7 @@ def run_terrain_pipeline(
             _console.print(f"  [dim]large endorheic lakes → ocean-like: {_n_upgraded} cells[/dim]")
 
         if result.elevation_grid is None:
-            if not isinstance(result.mesh, CVTMesh):
+            if root_only or result.mesh is None:
                 raise RuntimeError("A standalone root requires an elevation product")
             result.elevation_grid = export_equirectangular(
                 result.mesh,
@@ -1284,6 +1291,11 @@ def run_terrain_pipeline(
                     truth_meta=truth_meta,
                 )
             truth_hash = str(truth_meta["sha256"]) if truth_meta is not None else None
+            simulation_id = (
+                result.mesh.grid_id
+                if isinstance(result.mesh, CubeSurfaceGrid)
+                else "simulation-cvt"
+            )
             tectonics_hash = None
             if (
                 result.initial_tectonics is not None
@@ -1301,11 +1313,7 @@ def run_terrain_pipeline(
                     result.seafloor.mountains if result.seafloor is not None else None,
                     fold_fields,
                     truth_hash,
-                    cell_grid="material-eac-v1"
-                    if root_only
-                    else result.mesh.grid_id
-                    if isinstance(result.mesh, CubeSurfaceGrid)
-                    else "simulation-cvt",
+                    cell_grid="material-eac-v1" if root_only else simulation_id,
                 )
             else:
                 layout.path("tectonics_npz").unlink(missing_ok=True)
@@ -1340,7 +1348,7 @@ def run_terrain_pipeline(
                     radius_km=config.radius_km,
                     source={
                         "terrain_fingerprint": upstream_fps.get("terrain"),
-                        "grid": "material-eac-v1" if independent else "simulation-cvt",
+                        "grid": "material-eac-v1" if independent else simulation_id,
                         "tectonics_sha256": tectonics_hash,
                         "truth_sha256": truth_hash,
                         "plate_renames": plate_renames,

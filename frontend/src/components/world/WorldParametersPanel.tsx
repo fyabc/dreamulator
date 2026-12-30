@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import { GridPresetSelect, PrecisionHint } from './WorldGridFields'
-import { precisionError } from '../../projects/worldCreation'
+import { materialGrids, precisionError } from '../../projects/worldCreation'
 import { isStaticMode } from '../../api/mode'
 import { worldParametersKey, type WorldParameters, type WorldParameterUpdate } from '../../api/worldParameters'
 import { projectKey } from '../../projects/projectStore'
@@ -99,7 +99,8 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
   useEffect(() => { reportDraft('grid', value !== String(settings.num_cells ?? '') ? 1 : 0) },
     [reportDraft, settings.num_cells, value])
   const cells = Number(value)
-  const validCells = (count: number) => Number.isSafeInteger(count) && count >= settings.min_cells && count <= settings.max_cells &&
+  const native = !!(settings.direct_material_grid || settings.precision?.material_face_pixels)
+  const validCells = (count: number) => (!native || materialGrids.some(grid => grid.cells === count)) && Number.isSafeInteger(count) && count >= settings.min_cells && count <= settings.max_cells &&
     !precisionError(settings.precision, count, isStaticMode())
   const valid = value.trim() !== '' && validCells(cells)
   const changed = value !== String(settings.num_cells ?? '') && (value.trim() === '' || cells !== settings.num_cells)
@@ -149,18 +150,18 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
       <div className="atlas-parameter-group atlas-grid-settings">
         <label className="atlas-parameter-row">
           <span className="shrink-0">{t('parameters.quality')}</span>
-          <GridPresetSelect value={value} disabled={locked || editor.save.isPending}
+          <GridPresetSelect native={native} value={value} disabled={locked || editor.save.isPending}
             onChange={next => editor.change('cells', next)} className="atlas-field w-full" />
         </label>
-        <ParameterRow id={id} label={label} help={help} modified={changed}
+        {!native && <ParameterRow id={id} label={label} help={help} modified={changed}
           hint={t('parameters.range', { min: format(settings.min_cells), max: format(settings.max_cells) })}>
           <input id={id} type="number" required step={1} min={settings.min_cells} max={settings.max_cells}
             value={value} disabled={locked || editor.save.isPending} aria-describedby={`${id}-hint ${id}-help`}
             aria-invalid={editor.draft !== null && !valid}
             data-parameter-modified={changed || undefined}
             onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
-        </ParameterRow>
-        <PrecisionHint cells={cells} profile={settings.precision} imported={settings.imported} />
+        </ParameterRow>}
+        <PrecisionHint native={native} cells={cells} profile={settings.precision} imported={settings.imported} />
       </div>
       {editor.draft !== null && value.trim() === '' && <p role="alert" className="text-sm text-amber-200">
         {t('parameters.emptyValue')}

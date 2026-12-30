@@ -1,3 +1,4 @@
+import { simulationCells } from '../api/resultContract'
 import { parse } from 'yaml'
 import { readCreationSnapshot, sha256 } from './creationSnapshot'
 import { readWorldBackup } from './worldDataArchive'
@@ -143,7 +144,7 @@ export async function openMap(files: ReadOnlyFiles, planet: string, branch: stri
   requireValid(header.byteLength === 24 && header.getUint32(0) === 0x89504e47 &&
     header.getUint32(16) === width && header.getUint32(20) === height)
   return { png, base, planet, width: Number(width), height: Number(height), min: Number(min),
-    max: Number(max), sea: Number(sea), radius: Number(radius), cells: Number(map.voronoi_num_cells) || 0 }
+    max: Number(max), sea: Number(sea), radius: Number(radius), cells: Number(simulationCells(map)) || 0 }
 }
 
 export type ProjectMap = Awaited<ReturnType<typeof openMap>>

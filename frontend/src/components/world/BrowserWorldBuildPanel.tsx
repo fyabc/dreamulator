@@ -1,3 +1,4 @@
+import { simulationCells } from '../../api/resultContract'
 import { readBuildCheckpoint } from '../../projects/buildCheckpoint'
 import { missingWorldFeatures } from '../../projects/browserBuildSupport'
 import BuildCompatibility from './BuildCompatibility'
@@ -84,11 +85,12 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     if (savedAt) tutorialMilestone({ type: 'built', world: id, id: savedAt })
   }, [savedAt, id])
   const map = Object.values(project.build?.maps ?? {})[0]
-  const beyondLimit = (grid.data?.num_cells ?? 0) > maxWorldGridCells
+  const cells = simulationCells(map)
+  const beyondLimit = (grid.data?.num_cells ?? 0) > (grid.data?.max_cells ?? maxWorldGridCells)
 
   return <WorldBuildCard branch={null} visible={visible}
-    summary={archive && !missing.length && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} builtCells={map?.voronoi_num_cells ?? undefined} />}
-    savedMap={map?.voronoi_num_cells && project.build ? { cells: map.voronoi_num_cells, savedAt: project.build.savedAt } : undefined}
+    summary={archive && !missing.length && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} builtCells={cells} />}
+    savedMap={cells && project.build ? { cells, savedAt: project.build.savedAt } : undefined}
     checkSettings={checkSettings} checkHelp={t('browserBuild.checkHelp')}
     backup={visible && <BrowserBackupButton project={project} disabled={pending} />}
     actions={<>

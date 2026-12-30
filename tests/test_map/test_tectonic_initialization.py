@@ -400,8 +400,11 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
     for invalid in ("{", json.dumps({"version": ARCHIVE_VERSION - 1})):
         manifest.write_text(invalid, encoding="utf-8")
         assert not engine.outputs_exist()
-    manifest.write_text(json.dumps({"version": ARCHIVE_VERSION}), encoding="utf-8")
-    assert engine.outputs_exist()
+    for grid in (None, "eac-v1:face-row-column:96", "eac-v1:face-row-column:160"):
+        manifest.write_text(
+            json.dumps({"version": ARCHIVE_VERSION, "cell_grid": grid}), encoding="utf-8"
+        )
+        assert engine.outputs_exist() == (grid == "eac-v1:face-row-column:160")
     for name in required:
         path = layout.path(name)
         contents = path.read_bytes()
@@ -410,8 +413,15 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
         path.write_bytes(contents)
     layout.path("truth_json").unlink()
     config, authored = engine._load_terrain_config()
-    config.num_nodes = config.truth_min_nodes - 1
+    # Even the quick native preset needs the original six terrain faces.
+    config.num_nodes = 55_296
     monkeypatch.setattr(engine, "_load_terrain_config", lambda: (config, authored))
+    manifest.write_text(
+        json.dumps({"version": ARCHIVE_VERSION, "cell_grid": "eac-v1:face-row-column:96"}),
+        encoding="utf-8",
+    )
+    assert not engine.outputs_exist()
+    config.truth_enabled = False
     assert engine.outputs_exist()
 
 

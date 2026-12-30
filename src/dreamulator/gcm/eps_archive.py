@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from dreamulator.climate_trial import TrialSource
     from dreamulator.engine.progress import PipelineEvent
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 EPS_ARCHIVE_MAX_BYTES = 32 * 1024**2
 
@@ -143,13 +143,19 @@ class EpsClimateArchive(_ArchiveModel):
         return cls.model_validate_json(content)
 
 
-def _mesh_source_hash(mesh: CVTMesh, sea_level_m: float) -> str:
+def _mesh_source_hash(mesh: SurfaceGrid, sea_level_m: float) -> str:
     """Hash the source columns and precision used by the split browser mesh."""
     samples = np.empty((mesh.num_cells, 5), dtype="<f4")
-    for index, cell in enumerate(mesh.cells):
-        above_sea = float(np.float32(cell.elevation)) - sea_level_m
-        land = cell.water_class != "ocean" if cell.water_class else cell.is_lake or above_sea > 0
-        samples[index] = (cell.lat, cell.lon, cell.area_km2, int(land), above_sea)
+    from dreamulator.map.grid_columns import cell_column, cell_labels
+
+    for i, name in enumerate(("lat", "lon", "area_km2")):
+        samples[:, i] = cell_column(mesh.cells, name)
+    above_sea = cell_column(mesh.cells, "elevation", np.float32).astype(float) - sea_level_m
+    water = cell_labels(mesh.cells, "water_class")
+    samples[:, 3] = np.where(
+        water != "", water != "ocean", cell_column(mesh.cells, "is_lake", bool) | (above_sea > 0)
+    )
+    samples[:, 4] = above_sea
     return hashlib.sha256(samples.tobytes()).hexdigest()
 
 
@@ -278,7 +284,7 @@ def adopt_eps_climate(
     from dreamulator.engine import get_all_engines
     from dreamulator.engine.pipeline import run_pipeline
     from dreamulator.io.loader import load_world
-    from dreamulator.map.export import load_cvt_mesh_model
+    from dreamulator.map.export import load_surface_grid
     from dreamulator.map.layout import PlanetLayout, planet_root_for
     from dreamulator.resolver import LayerResolver
 
@@ -344,7 +350,7 @@ def adopt_eps_climate(
             )
         del png
     mesh_stat = source.mesh_path.stat()
-    mesh = load_cvt_mesh_model(source.mesh_path)
+    mesh = load_surface_grid(source.mesh_path)
     if mesh_digest is not None and mesh_digest != _mesh_source_hash(
         mesh, source.config.sea_level_offset_m
     ):
@@ -463,6 +469,7 @@ def adopt_eps_climate(
             start_layer=Layer.CLIMATE,
             force=True,
             on_progress=on_progress,
+            engine_parameters={"climate": {"stage_climate_only": True}},
         )
         if not results or any(not result.success for result in results):
             raise ValueError(

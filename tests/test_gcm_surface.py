@@ -90,6 +90,35 @@ def test_shared_eps_boundary_preserves_native_order_and_values(tmp_path: Path) -
         write_eps_boundary(browser, mesh, native_mask, native_mask, 9.8)
 
 
+def test_cube_uses_containing_cell_at_sparse_gaussian_points(tmp_path: Path) -> None:
+    from dreamulator.map.export import save_surface_grid
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+
+    mesh = material_grid(TerrainPipelineConfig(seed=42), 4)
+    lat = np.asarray([c.lat for c in mesh.cells])
+    elevation = np.where(lat > 0, 100.0, -10.0)
+    set_cell_column(mesh.cells, "elevation", elevation)
+    set_cell_column(mesh.cells, "water_class", np.where(lat > 0, "land", "ocean"))
+    path = tmp_path / "cube.msgpack.gz"
+    save_surface_grid(path, mesh)
+    mask, fraction = land_mask_from_mesh(path, 32, 64)
+    assert fraction == 0.5
+    assert not mask[:16].any()
+    assert mask[16:].all()
+    surface = grid_land_elevation(
+        lat,
+        np.asarray([c.lon for c in mesh.cells]),
+        np.ones_like(lat),
+        elevation,
+        lat > 0,
+        mask,
+        face_size=4,
+    )
+    np.testing.assert_allclose(surface, 100 * mask)
+
+
 def test_land_mask_from_earth_mesh() -> None:
     import pathlib
 

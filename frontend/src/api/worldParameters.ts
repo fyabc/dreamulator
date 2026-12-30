@@ -1,8 +1,8 @@
-import { gridRules } from '../projects/worldCreation'
+import { trialCellLimit } from '../projects/worldCreation'
 
 type ReadOnly = 'reference' | 'inherited' | 'fixed' | 'published' | 'unavailable'
 
-export const maxWorldGridCells = gridRules.max
+export const maxWorldGridCells = trialCellLimit
 
 export interface TerrainPrecision {
   mode: 'generated' | 'imported' | 'fixed'
@@ -11,6 +11,7 @@ export interface TerrainPrecision {
   truth_width: number
   truth_height: number
   truth_min_cells: number | null
+  material_face_pixels?: number | null
   exchange_error: string | null
   truth_error: string | null
 }
@@ -42,6 +43,7 @@ export interface WorldParameters {
   revision: string | null
   min_cells: number
   max_cells: number
+  direct_material_grid?: boolean
   precision?: TerrainPrecision | null
   imported?: boolean
   planet: WorldPlanet | null

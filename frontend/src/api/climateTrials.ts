@@ -4,6 +4,18 @@ import type { MonthlyClimateData } from './monthlyClimate'
 import type { YearlyClimateData } from './yearlyClimate'
 import type { ClimateInput } from '../climate-core/climateInput'
 
+/** The same row count alone cannot identify a cube grid or a terrain revision. */
+export function validTrialGrid(
+  mesh: CVTMesh | null, monthly: MonthlyClimateData, yearly: YearlyClimateData | null,
+  expected = mesh?.cells.length,
+): mesh is CVTMesh {
+  if (!mesh || mesh.cells.length !== expected) return false
+  const id = mesh.grid?.id
+  if (id && !/^[a-f0-9]{64}$/.test(monthly.gridTerrainSha256 ?? '')) return false
+  return [monthly, yearly].every(data => !data || (data.numCells === expected &&
+    data.gridId === id && data.gridTerrainSha256 === monthly.gridTerrainSha256))
+}
+
 export type ClimateTrialForcing = {
   axial_tilt_deg: number
   rotation_period_days: number

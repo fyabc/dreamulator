@@ -1,8 +1,8 @@
-import { browserClimateAssets, type ClimateTrialResult, type SavedBrowserEbm } from '../api/climateTrials'
+import { browserClimateAssets, validTrialGrid, type ClimateTrialResult, type SavedBrowserEbm } from '../api/climateTrials'
 import { composeColumnarMesh } from '../api/meshColumns'
 import { decodeMonthlyClimate } from '../api/monthlyClimate'
 import { decodeYearlyClimate } from '../api/yearlyClimate'
-import { maxWorldGridCells } from '../api/worldParameters'
+import { trialCellLimit } from '../projects/worldCreation'
 import { decodeMsgpackUrl } from '../workers/msgpackClient'
 
 const identifier = /^[\w-][\w.-]{0,99}$/
@@ -17,7 +17,7 @@ export function restoreBrowserEbm(id: string, value: unknown, assets: SavedBrows
       typeof metadata.planet !== 'string' || !identifier.test(metadata.planet) ||
       !(metadata.branch === null || (typeof metadata.branch === 'string' && identifier.test(metadata.branch))) ||
       !Number.isFinite(Date.parse(metadata.saved_at)) || !Number.isSafeInteger(metadata.cells) ||
-      metadata.cells < 1 || metadata.cells > maxWorldGridCells ||
+      metadata.cells < 1 || metadata.cells > trialCellLimit ||
       !Number.isFinite(metadata.elapsed_seconds) || metadata.elapsed_seconds < 0 ||
       !metadata.inputs || !fingerprint.test(metadata.inputs.mesh_sha256) || !fingerprint.test(metadata.inputs.config_sha256) ||
       !Number.isFinite(metadata.inputs.radius_km) || metadata.inputs.radius_km <= 0 ||
@@ -43,7 +43,7 @@ export async function loadSavedBrowserEbm({ metadata, assets }: SavedBrowserEbm)
     const mesh = composeColumnarMesh(payload)
     const monthly = decodeMonthlyClimate(monthlyBytes)
     const yearly = decodeYearlyClimate(yearlyBytes)
-    if (!mesh || [mesh.cells.length, monthly.numCells, yearly.numCells].some(cells => cells !== metadata.cells)) throw new Error('Invalid climate trial grid')
+    if (!validTrialGrid(mesh, monthly, yearly, metadata.cells)) throw new Error('Invalid climate trial grid')
     return { mesh, monthly, yearly, forcing: metadata.inputs.forcing, saved: { metadata, elevation: assets.elevation } }
   } finally {
     URL.revokeObjectURL(meshUrl)

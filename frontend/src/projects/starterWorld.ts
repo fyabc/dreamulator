@@ -69,7 +69,9 @@ async function applyPlanetValues(files: Map<string, Blob>, info: TemplateInfo | 
 }
 
 export async function exportStarterWorld(settings: StarterSettings, template: StarterFiles, created: string) {
-  const { id, title, seed, num_cells } = resolveStarter(settings)
+  const native = !!template.info?.precision?.material_face_pixels &&
+    (settings.plate_algorithm ?? template.info.plate_algorithm) === 'material'
+  const { id, title, seed, num_cells } = resolveStarter(settings, native)
   if (template.info) {
     const error = precisionError(template.info.precision, num_cells ?? template.info.num_nodes, true)
     if (error) throw new Error(error)

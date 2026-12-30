@@ -1,3 +1,4 @@
+import { simulationCells } from '../../api/resultContract'
 /**
  * usePlanetViewState — the shared view state of the 2D map page and the 3D
  * globe page.
@@ -464,8 +465,8 @@ export function usePlanetViewState(
     return () => { cancelled = true }
   }, [elevationBlob])
 
-  // CVT mesh data for polygon rendering + cell lookups
-  const noGridDeclared = formalMeta?.voronoi_num_cells === 0
+  // Simulation grid for polygon rendering + cell lookups
+  const noGridDeclared = simulationCells(formalMeta) === 0
   const loadOfficialMesh = loadOfficialMap && !!formalMeta && !noGridDeclared
   // On static hosts the large mesh competes with the exchange raster. Start
   // it during PNG decoding, so the first terrain preview has the line to itself.

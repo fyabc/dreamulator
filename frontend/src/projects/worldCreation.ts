@@ -3,9 +3,16 @@ import rules from '../../../src/dreamulator/world_creation.json'
 
 export const creationRules = rules
 export const gridRules = rules.grid
+export const materialGrids = Object.entries(gridRules.materialFaces).map(([key, face]) =>
+  ({ key, face, cells: 6 * face ** 2 }))
+export const trialCellLimit = Math.max(...materialGrids.map(grid => grid.cells))
+export function materialCells(quality: keyof typeof gridRules.materialFaces) {
+  return 6 * gridRules.materialFaces[quality] ** 2
+}
 export const defaultHeightmapCells = gridRules.presets[gridRules.heightmapDefault as keyof typeof gridRules.presets]
 
-export function validCells(cells: number) {
+export function validCells(cells: number, material = false) {
+  if (material) return materialGrids.some(grid => grid.cells === cells)
   return Number.isSafeInteger(cells) && cells >= gridRules.min && cells <= gridRules.max
 }
 
@@ -13,7 +20,7 @@ export function precisionError(profile: TerrainPrecision | null | undefined,
   cells: number, browser: boolean) {
   if (profile?.mode !== 'generated') return null
   if (profile.exchange_error) return profile.exchange_error
-  return !browser && profile.truth_min_cells !== null && cells >= profile.truth_min_cells ? profile.truth_error : null
+  return !browser && profile.truth_min_cells !== null && (profile.material_face_pixels || cells >= profile.truth_min_cells) ? profile.truth_error : null
 }
 
 export function creationMetadata(id: string, title: string, created: string, tags: string[], tag: string) {
@@ -64,9 +71,9 @@ export const namingPath = 'layers/civilization/input/settlement_config.yaml'
 export type PlateAlgorithm = 'cortial2019' | 'material'
 export type StarterSettings = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
 export type StarterInput = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
-  num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.presets }
+  num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.materialFaces }
 
-export function resolveStarter(input: StarterInput): StarterSettings {
+export function resolveStarter(input: StarterInput, native = false): StarterSettings {
   const { id, template = rules.defaultTemplate } = input
   const title = input.title ?? id
   const seed = input.seed ?? randomSeed()
@@ -76,8 +83,9 @@ export function resolveStarter(input: StarterInput): StarterSettings {
   if (input.plate_algorithm !== undefined && !['material', 'cortial2019'].includes(input.plate_algorithm)) {
     throw new Error('Invalid plate algorithm')
   }
-  const cells = input.quality === undefined ? input.num_cells : gridRules.presets[input.quality]
-  if ((input.quality !== undefined && cells === undefined) || (cells !== undefined && !validCells(cells))) throw new Error('Invalid grid size')
+  const cells = input.quality === undefined ? input.num_cells
+    : native ? materialCells(input.quality) : input.quality === 'fine' ? undefined : gridRules.presets[input.quality]
+  if ((input.quality !== undefined && cells === undefined) || (cells !== undefined && !validCells(cells, native))) throw new Error('Invalid grid size')
   if (!isCreationWorldId(id) || !isCreationTitle(title) || !isCreationSeed(seed) ||
       typeof template !== 'string' || !template) throw new Error('Invalid starter settings')
   return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: cells }),

@@ -170,6 +170,14 @@ class ElevationImportSource(BaseModel):
         return f"elevation_sources/{self.sha256}.bin"
 
 
+class SimulationGridMetadata(BaseModel):
+    """Addressing used by climate products in the simulation grid."""
+
+    id: str
+    face_size: int = Field(ge=2)
+    num_cells: int = Field(gt=0)
+
+
 class MapMetadata(BaseModel):
     """Map metadata — stored in maps/<planet_id>/map.yaml."""
 
@@ -195,6 +203,9 @@ class MapMetadata(BaseModel):
     voronoi_seed: int | None = Field(
         default=None,
         description="RNG seed for Voronoi network generation (None = use world seed)",
+    )
+    simulation_grid: SimulationGridMetadata | None = Field(
+        default=None, exclude_if=lambda v: v is None
     )
     voronoi_num_cells: int = Field(
         default=100_000,

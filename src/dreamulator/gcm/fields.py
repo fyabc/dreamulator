@@ -32,8 +32,10 @@ from typing import TYPE_CHECKING, Any
 import msgpack
 import numpy as np
 
+from dreamulator.map.grid_columns import cell_column, set_cell_column
+
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 GCM_FIELDS_FILENAME = "gcm_fields.msgpack.gz"
 PROVENANCE_SUFFIX = ".provenance.json"
@@ -142,35 +144,37 @@ class MeshMatch:
         )
 
 
-def mesh_fingerprint(mesh: CVTMesh) -> str:
+def mesh_fingerprint(mesh: SurfaceGrid) -> str:
     """SHA-256 of the cell ids, positions (1e-4°), elevation (1 m) and land mask (pure).
 
     Climate fields are excluded, so the fingerprint is the same before and after
     a climate build and changes only when the terrain does.
     """
     cells = mesh.cells
-    ids = np.array([c.id for c in cells], dtype=np.int64)
-    pos = np.round(np.array([(c.lat, c.lon) for c in cells], dtype=np.float64), 4)
-    elev = np.round(np.array([c.elevation for c in cells], dtype=np.float64))
+    ids = cell_column(cells, "id", np.int64)
+    pos = np.round(np.column_stack((cell_column(cells, "lat"), cell_column(cells, "lon"))), 4)
+    elev = np.round(cell_column(cells, "elevation"))
     h = hashlib.sha256()
+    if grid_id := getattr(mesh, "grid_id", None):
+        h.update(grid_id.encode("utf-8"))
     for arr in (ids, pos, elev, elev >= 0.0):
         h.update(np.ascontiguousarray(arr).tobytes())
     return h.hexdigest()
 
 
-def mesh_reference_geometry(mesh: CVTMesh) -> dict[str, np.ndarray]:
+def mesh_reference_geometry(mesh: SurfaceGrid) -> dict[str, np.ndarray]:
     """Per-cell lat, lon, elevation and land mask, as stored in a format-2 field set."""
     cells = mesh.cells
-    elev = np.array([c.elevation for c in cells], dtype=np.float64)
+    elev = cell_column(cells, "elevation")
     return {
-        "lat": np.array([c.lat for c in cells], dtype=np.float64),
-        "lon": np.array([c.lon for c in cells], dtype=np.float64),
+        "lat": cell_column(cells, "lat"),
+        "lon": cell_column(cells, "lon"),
         "elevation": elev.astype(np.float32),
         "land": elev >= 0.0,
     }
 
 
-def compare_mesh(mesh: CVTMesh, reference: dict[str, np.ndarray]) -> MeshMatch:
+def compare_mesh(mesh: SurfaceGrid, reference: dict[str, np.ndarray]) -> MeshMatch:
     """Compare ``mesh`` cell by cell against a stored reference geometry."""
     cur = mesh_reference_geometry(mesh)
     dlon = np.abs(cur["lon"] - reference["lon"])
@@ -284,7 +288,7 @@ def load_field_set(path: str | Path, *, verify_provenance: bool = True) -> GcmFi
     )
 
 
-def apply_field_set(mesh: CVTMesh, fs: GcmFieldSet) -> MeshMatch | None:
+def apply_field_set(mesh: SurfaceGrid, fs: GcmFieldSet) -> MeshMatch | None:
     """Write the pinned GCM climate onto ``mesh`` in place.
 
     Returns ``None`` when the mesh fingerprint matches exactly, or the
@@ -301,6 +305,8 @@ def apply_field_set(mesh: CVTMesh, fs: GcmFieldSet) -> MeshMatch | None:
             "terrain changed since the GCM run — rerun the GCM on the new mesh"
         )
     match: MeshMatch | None = None
+    if fs.provenance.get("grid_id") != getattr(mesh, "grid_id", None):
+        raise StaleFieldSetError("The simulation grid differs from the pinned climate grid")
     if mesh_fingerprint(mesh) != fs.mesh_fingerprint:
         if fs.reference_geometry is None:
             raise StaleFieldSetError(
@@ -321,13 +327,12 @@ def apply_field_set(mesh: CVTMesh, fs: GcmFieldSet) -> MeshMatch | None:
         {k: fs.annual[k].astype(np.float64) for k in OPTIONAL_ANNUAL_FIELDS if k in fs.annual}
     )
     unreliable = fs.slp_reduction_unreliable
-    for i, cell in enumerate(mesh.cells):
-        for name, values in annual.items():
-            setattr(cell, name, float(values[i]))
-        cell.koppen_class = fs.koppen[i]
-        cell.slp_reduction_unreliable = bool(unreliable[i])
-        for name in CLEARED_FIELDS:
-            setattr(cell, name, None)
+    for name, values in annual.items():
+        set_cell_column(mesh.cells, name, values)
+    set_cell_column(mesh.cells, "koppen_class", np.asarray(fs.koppen, dtype=object))
+    set_cell_column(mesh.cells, "slp_reduction_unreliable", unreliable.astype(bool))
+    for name in CLEARED_FIELDS:
+        set_cell_column(mesh.cells, name, np.full(mesh.num_cells, None, object))
     for key, attr in MONTHLY_FIELDS.items():
         if key in fs.monthly:
             object.__setattr__(mesh, attr, fs.monthly[key].astype(np.float32))

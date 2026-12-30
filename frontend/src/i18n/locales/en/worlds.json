@@ -320,7 +320,7 @@
       "fastPlates": "Fast · Cortial 2019",
       "materialPlates": "Joint plate and crust generation · Material",
       "fastHint": "A quick first look at the whole world. Choose grid size separately below.",
-      "materialHint": "Generates plates and crust together and takes longer. Choose Fast for a quicker first look. Switching algorithms changes the layout even with the same seed.",
+      "materialHint": "Generates plates and crust together and takes longer. Choose Cortial for faster terrain generation. Switching algorithms changes the layout even with the same seed.",
       "defaults": "Plate algorithm {{algorithm}} · Default grid of {{cells}} cells",
       "seed": "Random seed",
       "seedHelp": "This number lets you reproduce results with the same settings. You can keep the default.",
@@ -885,11 +885,18 @@
     "grid": "Terrain grid cells",
     "quality": "Grid preset",
     "precision": {
+      "cube": "{{cells}} simulation cells across six faces. Terrain stays at {{pixels}} × {{pixels}} pixels per face. More simulation cells add detail to climate, ecology and settlement patterns at a higher time and memory cost.",
       "invalid": "Check terrain settings before building. {{error}}",
+      "browserCube": "{{cells}} simulation cells across six faces. The browser generates terrain on this grid, so resolution affects coastlines, climate and settlements. Restore a backup and rebuild locally for high-resolution terrain.",
       "browser": "Browser builds support up to {{max}} cells and skip global 8K elevation. Restore a backup locally for high-resolution terrain.",
       "imported": "The heightmap retains its pixel dimensions. Grid size affects terrain sampling and downstream simulations.",
       "truth": "Local builds generate a {{width}} × {{height}} global elevation raster and require more time and memory.",
       "exchange": "Local builds produce a {{width}} × {{height}} exchange raster and skip the separate high-resolution elevation raster."
+    },
+    "cubePresets": {
+      "draft": "Quick · {{face}}² per face",
+      "standard": "Standard · {{face}}² per face",
+      "fine": "Fine · {{face}}² per face"
     },
     "gridPresets": {
       "draft": "Draft · {{cells}} cells",
@@ -1030,7 +1037,7 @@
     "savedGrid": "{{cells}} cells",
     "referenceRoot": "This reference world is read-only. Select a branch to build.",
     "gridLoading": "Reading the build grid…",
-    "gridConfigured": "Configured terrain grid: {{cells}} cells. Finer grids take more time and memory.",
+    "gridConfigured": "Configured simulation grid: {{cells}} cells. Finer grids take more time and memory.",
     "gridReused": "Reuses an existing terrain grid: {{cells}} cells.",
     "gridReusedUnknown": "This build requires an existing terrain grid, but its cell count is unavailable.",
     "gridUnknown": "Could not read the configured terrain grid size.",

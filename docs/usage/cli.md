@@ -26,11 +26,12 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--seed` 接受 0 到 2147483647 的整数，省略时随机生成。指定 0 会保留该值。复现世界还需要使用相同的模板输入和引擎版本。
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
 - `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
-- `--quality draft` 选择 5 万格，`--quality standard` 选择 20 万格。也可以单独用 `--cells` 指定 100 到 200000 之间的整数。两项互斥。省略时使用模板的默认网格，类地行星为 20 万格，最简世界为 10 万格。
+- 本机默认的类地模板使用 Material。用 `--quality draft`、`--quality standard` 或 `--quality fine` 选择六面模拟网格，每面边长分别为 96、160 和 192 格，总计 55,296、153,600 和 221,184 格。省略时使用标准档。三档地形分辨率相同，精细档会增加后续计算的时间和内存开销。
+- `--cells` 与 `--quality` 互斥。完整 Material 构建只接受三档对应的格数。Cortial 和高度图导入可选 5 万格的草稿档、20 万格的标准档或 100 到 200000 之间的整数。最简模板默认使用 10 万格。
 - 类地模板默认使用 `material` 联合生成板块和陆壳。若要缩短构建时间，可选择 `--plate-algorithm cortial2019`。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 20 万格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
 
-网格单元数控制推演采样密度。两个内置模板在本机生成地形时，达到 10 万格便会额外生成 8192 × 4096 像素的全球高程。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器构建也跳过这一步。导入的高度图保留原始像素尺寸。
+网格单元数控制推演采样密度。默认类地模板在本机使用 Material 生成每面 2560 像素的六面地形和 8192 × 4096 像素的全球交换图。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器直接在所选六面模拟网格上生成 Material 地形。导入的高度图保留原始像素尺寸。
 
 ### 检查已有世界的升级选项
 

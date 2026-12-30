@@ -12,6 +12,8 @@ import { decode } from '@msgpack/msgpack'
 import type { UccClassParts } from '../climate-core/uccDescriptors'
 
 export interface YearlyClimateData {
+  gridId?: string
+  gridTerrainSha256?: string
   numCells: number
   months: number
   formatVersion: string
@@ -196,6 +198,8 @@ export function uccCode(d: YearlyClimateData, i: number, isLand: boolean): strin
 export function decodeYearlyClimate(raw: ArrayBuffer): YearlyClimateData {
   const obj = decode(raw) as Record<string, unknown>
   const out: YearlyClimateData = {
+    ...(typeof obj.grid_id === 'string' ? { gridId: obj.grid_id } : {}),
+    ...(typeof obj.grid_terrain_sha256 === 'string' ? { gridTerrainSha256: obj.grid_terrain_sha256 } : {}),
     numCells: obj.num_cells as number,
     months: obj.months as number,
     formatVersion: (obj.format_version as string) ?? '',

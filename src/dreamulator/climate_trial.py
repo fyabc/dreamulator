@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from dreamulator import __version__
 from dreamulator.climate_input import ClimateInput
 from dreamulator.climate_support import fast_climate_blocker
+from dreamulator.world_creation import MAX_TRIAL_CELLS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,9 +26,8 @@ if TYPE_CHECKING:
     from dreamulator.models.planet import Planet
 
 
-# Unified with the frontend browser-build limit (maxWorldGridCells) and
-# MAX_BUILD_CELLS: browser fast trials are validated up to 200k cells.
-BROWSER_TRIAL_MAX_CELLS = 200_000
+# An existing six-face world can be larger than the browser creation presets.
+BROWSER_TRIAL_MAX_CELLS = MAX_TRIAL_CELLS
 CLIMATE_FORCING_FILENAME = "climate_forcing.yaml"
 
 
@@ -291,8 +291,8 @@ def compute_trial(
     from dreamulator.map.export import (
         MESH_FILENAME,
         export_climate_layers,
-        load_cvt_mesh_model,
-        save_cvt_mesh,
+        load_surface_grid,
+        save_surface_grid,
     )
 
     progress = TrialProgress(stage="reading", started_at=monotonic())
@@ -322,7 +322,7 @@ def compute_trial(
     publish()
     with source.mesh_path.open("rb") as stream:
         mesh_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
-    mesh = load_cvt_mesh_model(source.mesh_path, reset_dynamic=True, columnar=True)
+    mesh = load_surface_grid(source.mesh_path, reset_dynamic=True)
     progress.cells = mesh.num_cells
     if trial_mesh_bytes(max(mesh.num_cells, len(mesh.cells))) > budget:
         raise TrialUnavailableError("memory_budget")
@@ -360,7 +360,7 @@ def compute_trial(
         trial_inputs.model_dump_json(by_alias=True), encoding="utf-8"
     )
     phase("export")
-    save_cvt_mesh(output / MESH_FILENAME, mesh)
+    save_surface_grid(output / MESH_FILENAME, mesh)
     export_climate_layers(
         mesh,
         output,

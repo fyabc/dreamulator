@@ -179,7 +179,9 @@ CVT 档案使用 `mesh-columns-v1`，等角立方体模拟格档案使用 `mesh-
 浮点字段以小端双精度保存，整数索引和分类字典采用独立编码。重复的邻接表从各格邻接恢复。
 可选浮点字段以 NaN 表示缺值，读取到 Python 记录或地图对象时恢复为 null。
 
-`save_surface_grid` 和 `load_surface_grid` 读写两种网格。Material 独立试算在 `map.yaml` 中用 `simulation_grid` 记录网格标识、每面边长和总格数。`terrain/truth.json` 中的 `derived.simulation_grid` 记录所用原图的摘要和聚合算法。读取时以档案内的网格标识为准，不能用兼容字段 `voronoi_num_cells` 推断几何。详见[地质管线](../geology/geological-pipeline.md)。
+`save_surface_grid` 和 `load_surface_grid` 读写两种网格。本机完整 Material 构建使用每面边长 192 格的构造工作网格，将原生六面地形直接聚合到每面边长 96、160 或 192 格的模拟网格。三档分别对应快速、标准和精细。调整模拟精度后，可复用输入相同的地形根图，气候、水文、生态和文明需要按新网格重新计算。旧模板的 5 万格和 20 万格预算在完整构建时分别对应快速档和标准档。
+
+Material 在 `map.yaml` 中用 `simulation_grid` 记录网格标识、每面边长和总格数。`terrain/truth.json` 中的 `derived.simulation_grid` 记录所用原图的摘要和聚合算法。读取时以档案内的网格标识为准，不能用兼容字段 `voronoi_num_cells` 推断几何。详见[地质管线](../geology/geological-pipeline.md)。
 
 六面网格的 `grid` 字段记录编号规则、每面边长、半径和各面的方向。边长为 N 时，格号为 `(face * N + row) * N + column`。每格有四个共边邻居，六面共享边界顶点。读取时校验格数、行序、格心归属、方向、索引范围和面积总和。地形派生指纹还包含网格标识、坐标轴、半径、种子和源高程摘要。气候与生态写回不改变该指纹。
 

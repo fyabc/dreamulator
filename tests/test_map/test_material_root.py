@@ -12,7 +12,6 @@ from dreamulator.map import (
     _material_relief,
     cube_grid,
     cube_hydrology,
-    cvt_mesh,
     display_raster,
     material_coast,
     material_drainage,
@@ -703,7 +702,6 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
         ledger["basin_km3"] + ledger["outlet_km3"] + ledger["export_km3"]
     )
     cubes = read_cube_codes(tmp_path, original.meta).copy()
-    (tmp_path / "terrain/truth.tif").unlink()
     if legacy_mesh_cache:
         work_config = replace(settings, num_nodes=6 * 12**2, jitter_sigma=0, lloyd_iterations=0)
         old_key = build_stage_fingerprint("mesh", work_config, geography_hash="material-eac-v1")
@@ -711,15 +709,18 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
     with monkeypatch.context() as scoped:
         scoped.setattr(terrain_truth, "materialize_truth", forbidden)
         scoped.setattr(terrain_pipeline, "generate_plate_state", forbidden)
-        if not legacy_mesh_cache:
-            scoped.setattr(material_grid, "material_grid", forbidden)
+        scoped.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+        scoped.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 8)
         replay = terrain_pipeline.run_terrain_pipeline(
             replace(settings, num_nodes=400, jitter_sigma=0.15), tmp_path, cache=cache
         )
-    assert isinstance(replay.mesh, CVTMesh) and replay.mesh.num_cells == 400
-    assert len(replay.terrane_id) == 400
-    assert len(replay.continent_framework.craton_code) == 400
-    assert sorted(index for plate in replay.plates for index in plate.cell_ids) == list(range(400))
+    count = 6 * 8**2
+    assert isinstance(replay.mesh, CubeWorkGrid) and replay.mesh.num_cells == count
+    assert len(replay.terrane_id) == count
+    assert len(replay.continent_framework.craton_code) == count
+    assert sorted(index for plate in replay.plates for index in plate.cell_ids) == list(
+        range(count)
+    )
     truth = read_truth(tmp_path)
     np.testing.assert_array_equal(original.values, truth.values)
     np.testing.assert_array_equal(cubes, read_cube_codes(tmp_path, truth.meta))
@@ -730,10 +731,12 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
         manifest["source"]["terrain_fingerprint"]
         == initial_manifest["source"]["terrain_fingerprint"]
     )
-    assert sources.keys() == initial_sources.keys()
-    for name, field in initial_sources.items():
-        np.testing.assert_array_equal(sources[name], field, err_msg=name)
-    assert json.loads(archive_path.read_text(encoding="utf-8"))["cell_grid"] == "simulation-cvt"
+    # The standalone diagnostic also writes its working-grid samples. The native
+    # pipeline aggregates directly to the requested simulation grid, separately.
+    assert initial_sources.keys() - sources.keys() == {"writeback_m", "writeback_water_fraction"}
+    for name, field in sources.items():
+        np.testing.assert_array_equal(field, initial_sources[name], err_msg=name)
+    assert json.loads(archive_path.read_text(encoding="utf-8"))["cell_grid"] == replay.mesh.grid_id
     assert len(sources["xyz"]) == 6 * 12**2
     assert manifest["source"]["truth_sha256"] == original.meta["sha256"]
     with np.load(tmp_path / "geology/tectonics.npz") as archive:
@@ -754,17 +757,11 @@ def test_uncached_root_ignores_simulation_phase_and_order(tmp_path, monkeypatch)
     monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
     settings = config()
     first, second = tmp_path / "first", tmp_path / "second"
+    monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 8)
     original = terrain_pipeline.run_terrain_pipeline(settings, first)
-    jitter = cvt_mesh.jitter_points
-
-    def rotated(points, sigma, rng):
-        shifted = jitter(points, sigma, rng)[::-1].copy()
-        shifted[:, (0, 2)] = shifted[:, (2, 0)] * [-1, 1]
-        return shifted
-
-    monkeypatch.setattr(cvt_mesh, "jitter_points", rotated)
+    monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 12)
     changed = terrain_pipeline.run_terrain_pipeline(settings, second)
-    assert not np.allclose(original.mesh.cell_xyz, changed.mesh.cell_xyz)
+    assert original.mesh.face_size == 8 and changed.mesh.face_size == 12
     for filename in ("truth.cube.npy", "truth.tif"):
         assert (first / "terrain" / filename).read_bytes() == (
             second / "terrain" / filename
@@ -835,3 +832,52 @@ def test_native_simulation_rejects_legacy_world_and_incompatible_modes(tmp_path,
             )
     assert target.read_text(encoding="utf-8") == "pipeline_version: 2.0-cvt"
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_browser_simulation_generates_on_the_requested_grid(tmp_path, monkeypatch):
+    import yaml
+
+    from dreamulator.map.export import find_mesh_file, load_surface_grid
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Browser terrain must not build a CVT or materialize native root rasters")
+
+    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 12)
+    monkeypatch.setattr(terrain_pipeline, "generate_cvt_mesh", forbidden)
+    monkeypatch.setattr(terrain_truth, "materialize_truth", forbidden)
+    settings = replace(config(), truth_enabled=False)
+    result = terrain_pipeline.run_terrain_pipeline(settings, tmp_path, direct_simulation=True)
+    mesh = load_surface_grid(find_mesh_file(tmp_path))
+    assert mesh.grid_id == "eac-v1:face-row-column:12"
+    assert mesh.num_cells == 6 * 12**2
+    assert result.elevation_grid.shape == (settings.export_height, settings.export_width)
+    meta = yaml.safe_load((tmp_path / "map.yaml").read_text(encoding="utf-8"))
+    assert meta["simulation_grid"]["id"] == mesh.grid_id
+    assert not (tmp_path / "terrain/truth.json").exists()
+    for incompatible in (config(), replace(settings, plate_algorithm="cortial2019")):
+        with pytest.raises(ValueError, match="Direct simulation"):
+            terrain_pipeline.run_terrain_pipeline(incompatible, tmp_path, direct_simulation=True)
+
+
+def test_browser_cap_preserves_rotation_membership_and_order(monkeypatch):
+    from types import SimpleNamespace
+
+    from dreamulator.map import terrane_atlas
+
+    rng = np.random.default_rng(528)
+    points = rng.normal(size=(3000, 3))
+    points /= np.linalg.norm(points, axis=1)[:, None]
+    pole = points[7].copy()
+    bound = 0.125
+    points[0] = [bound / pole[0], 0, 0]
+    axis = np.array([1.0, 0, 0])
+    points[1:4, 0] = [np.nextafter(bound, 0), bound, np.nextafter(bound, 1)]
+    expected = terrane_atlas._inside_cap(points, pole, bound)
+    edge = terrane_atlas._inside_cap(points, axis, bound)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(terrane_atlas, "sys", SimpleNamespace(platform="emscripten"))
+        np.testing.assert_array_equal(terrane_atlas._inside_cap(points, pole, bound), expected)
+        np.testing.assert_array_equal(terrane_atlas._inside_cap(points, axis, bound), edge)
+        assert terrane_atlas._inside_cap(points[:0], pole, bound).size == 0
+    assert 1 not in edge and 2 not in edge and 3 in edge

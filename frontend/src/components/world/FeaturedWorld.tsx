@@ -1,3 +1,4 @@
+import { simulationCells } from '../../api/resultContract'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -56,9 +57,10 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
   const projection = resume && last.path.startsWith(overview + '/map/') ? 'map' : 'globe'
   const target = planet ? `${overview}/${projection}/${encodeURIComponent(planet)}${suffix}` : overview + suffix
   const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 })
+  const cells = simulationCells(meta)
   const details = [
     meta?.radius_km && t('library.radius', { radius: number.format(meta.radius_km) }),
-    meta?.voronoi_num_cells && t('library.cells', { cells: number.format(meta.voronoi_num_cells) }),
+    cells && t('library.cells', { cells: number.format(cells) }),
     meta?.voronoi_seed != null && t('library.seed', { seed: meta.voronoi_seed }),
   ].filter(Boolean)
 

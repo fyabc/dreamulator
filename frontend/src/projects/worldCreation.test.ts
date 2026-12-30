@@ -32,6 +32,17 @@ it('keeps template defaults unless a single valid grid choice is provided', () =
   for (const num_cells of [99, 200001, NaN, 400.2]) expect(() => resolveStarter({ ...input, num_cells })).toThrow()
 })
 
+it('keeps existing browser and heightmap limits separate from local Material presets', () => {
+  const input = { id: 'test', seed: 42, plate_algorithm: 'material' as const }
+  expect(resolveStarter({ ...input, quality: 'fine' }, true).num_cells).toBe(221184)
+  expect(() => resolveStarter({ ...input, quality: 'fine' })).toThrow('Invalid grid size')
+  expect(resolveStarter({ ...input, quality: 'draft' }, true).num_cells).toBe(55296)
+  expect(resolveStarter({ ...input, quality: 'standard' }, true).num_cells).toBe(153600)
+  expect(resolveStarter({ ...input, num_cells: 221184 }, true).num_cells).toBe(221184)
+  expect(() => resolveStarter({ ...input, num_cells: 200000 }, true)).toThrow()
+  expect(() => resolveStarter({ ...input, num_cells: 221184 })).toThrow()
+})
+
 it('checks only the rasters the selected build produces', () => {
   const profile = { mode: 'generated' as const, truth_min_cells: 100000, truth_width: 8191, truth_height: 4096,
     exchange_width: 1536, exchange_height: 768, exchange_error: null, truth_error: 'truth' }

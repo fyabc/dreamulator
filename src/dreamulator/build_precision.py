@@ -10,6 +10,32 @@ if TYPE_CHECKING:
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
 
+def material_profile(config: TerrainPipelineConfig, *, direct: bool = False) -> bool:
+    """A browser may use the same Material profile without materializing its terrain root."""
+    if (not direct and not config.truth_enabled) or config.elevation_source != "generated":
+        return False
+    if config.plate_algorithm != "material" or config.terrain_algorithm != "cortial2019_asymmetric":
+        return False
+    from dreamulator.map.plate_generator import uses_material_plates
+    from dreamulator.map.terrain_truth import native_face_pixels
+
+    return (
+        uses_material_plates(config)
+        and native_face_pixels(config.truth_width, config.truth_height) is not None
+    )
+
+
+def material_face_size(nodes: int) -> int:
+    """Resolve configured presets only. Never infer the geometry of a stored mesh."""
+    from dreamulator.world_creation import GRID_PRESETS, MATERIAL_CELLS, MATERIAL_FACES
+
+    for name, count in MATERIAL_CELLS.items():
+        if nodes == count:
+            return MATERIAL_FACES[name]
+    # Pre-cube template budgets are translated at build time without changing the source.
+    return MATERIAL_FACES["draft" if nodes <= GRID_PRESETS["draft"] else "standard"]
+
+
 class TerrainPrecision(BaseModel):
     mode: Literal["generated", "imported", "fixed"]
     exchange_width: int
@@ -17,6 +43,7 @@ class TerrainPrecision(BaseModel):
     truth_width: int
     truth_height: int
     truth_min_cells: int | None
+    material_face_pixels: int | None = None
     exchange_error: str | None = None
     truth_error: str | None = None
 
@@ -25,17 +52,27 @@ class TerrainPrecision(BaseModel):
             return "original heightmap resolution"
         if self.mode == "fixed":
             return "existing terrain"
+        if self.material_face_pixels:
+            return (
+                f"Cube {material_face_size(cells)} simulation, "
+                f"{self.material_face_pixels} px per terrain face"
+            )
         if self.truth_min_cells is not None and cells >= self.truth_min_cells:
             return f"{self.truth_width}x{self.truth_height} global elevation"
         return f"{self.exchange_width}x{self.exchange_height} exchange raster only"
 
     def validate_grid(self, cells: int, *, allow_truth: bool = True) -> None:
+        if self.material_face_pixels and allow_truth:
+            from dreamulator.world_creation import MATERIAL_CELLS
+
+            if cells not in MATERIAL_CELLS.values():
+                raise ValueError("Choose a native Material grid preset")
         if self.exchange_error:
             raise ValueError(self.exchange_error)
         if (
             allow_truth
             and self.truth_min_cells is not None
-            and cells >= self.truth_min_cells
+            and (self.material_face_pixels is not None or cells >= self.truth_min_cells)
             and self.truth_error
         ):
             raise ValueError(self.truth_error)
@@ -71,6 +108,12 @@ def terrain_precision(
         if type(config.truth_min_nodes) is not int or config.truth_min_nodes < 0:
             raise ValueError("The terrain truth threshold must be a nonnegative integer")
         result.truth_min_cells = config.truth_min_nodes
+        if material_profile(config):
+            from dreamulator.map.terrain_truth import native_face_pixels
+
+            result.material_face_pixels = native_face_pixels(
+                config.truth_width, config.truth_height
+            )
         try:
             if any(
                 type(value) is not int

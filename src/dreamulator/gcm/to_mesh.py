@@ -1,4 +1,4 @@
-"""Project an ExoPlaSim run onto a dreamulator CVT mesh.
+"""Project an ExoPlaSim run onto a dreamulator surface grid.
 
 Two outputs share one computation (:func:`compute_field_set`):
 
@@ -83,7 +83,7 @@ from dreamulator.gcm.fields import (
 if TYPE_CHECKING:
     from dreamulator.gcm.cvt_area import CvtPrecipitationCoverage
     from dreamulator.gcm.native_partition import NativePrecipitationField
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 LAPSE_K_PER_M = 0.0065
 SLP_UNRELIABLE_HEIGHT_M = 1500.0
@@ -230,7 +230,7 @@ def phase_climatology(values: np.ndarray, phase: np.ndarray, n_bins: int = 12) -
 
 
 def project_orbital_climate(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     lat_grid: np.ndarray,
     lon_grid: np.ndarray,
     *,
@@ -253,11 +253,13 @@ def project_orbital_climate(
         seasonal_precip_extremes,
         warm_cold_half_precip,
     )
+    from dreamulator.map.grid_columns import cell_column
+    from dreamulator.map.models import CubeSurfaceGrid
 
     cells = mesh.cells
-    lat = np.array([c.lat for c in cells], dtype=float)
-    lon = np.array([c.lon for c in cells], dtype=float)
-    elev = np.array([c.elevation for c in cells], dtype=float)
+    lat = cell_column(cells, "lat")
+    lon = cell_column(cells, "lon")
+    elev = cell_column(cells, "elevation")
     is_land = elev >= sea_level_m
     z_cell = np.where(is_land, np.maximum(elev - sea_level_m, 0.0), 0.0)
 
@@ -272,6 +274,8 @@ def project_orbital_climate(
     slp_unreliable = is_land & (z_gcm >= SLP_UNRELIABLE_HEIGHT_M)
     p_monthly = np.maximum(to_cells(pr_m).T, 0.0)
     if precipitation_field is not None:
+        if isinstance(mesh, CubeSurfaceGrid):
+            raise ValueError("Native CVT precipitation footprints cannot be applied to a cube grid")
         if precipitation_coverage is None:
             from dreamulator.gcm.cvt_area import cvt_precipitation_coverage
 
@@ -347,13 +351,15 @@ def project_orbital_climate(
         koppen=[None if k is None else str(k) for k in koppen],
         slp_reduction_unreliable=slp_unreliable,
         reference_geometry=reference_geometry,
-        provenance=provenance,
+        provenance={**provenance, "grid_id": mesh.grid_id}
+        if isinstance(mesh, CubeSurfaceGrid)
+        else provenance,
     )
 
 
 def compute_field_set(
     nc_path: str | Path,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     orbital_year_days: float,
     gravity_m_s2: float,
@@ -460,15 +466,19 @@ def compute_field_set(
     )
 
 
-def summarize_field_set(fs: GcmFieldSet, mesh: CVTMesh, sea_level_m: float = 0.0) -> dict[str, Any]:
+def summarize_field_set(
+    fs: GcmFieldSet, mesh: SurfaceGrid, sea_level_m: float = 0.0
+) -> dict[str, Any]:
     """Global and land means plus the land Köppen counts of a field set (pure)."""
-    area = np.array([c.area_km2 for c in mesh.cells], dtype=float)
+    from dreamulator.map.grid_columns import cell_column
+
+    area = cell_column(mesh.cells, "area_km2")
     precipitation_area = (
         fs.reference_geometry.get("precipitation_area_km2", area)
         if fs.reference_geometry is not None
         else area
     )
-    is_land = np.array([c.elevation for c in mesh.cells], dtype=float) >= sea_level_m
+    is_land = cell_column(mesh.cells, "elevation") >= sea_level_m
     t_mean, p_annual = fs.annual["temperature_C"], fs.annual["precipitation_mm"]
     koppen = np.array(["" if k is None else k for k in fs.koppen])
     names, counts = np.unique(koppen[is_land], return_counts=True)
@@ -532,11 +542,11 @@ def project_to_mesh(
     summary dict.
     """
     from dreamulator.gcm.fields import save_field_set
-    from dreamulator.map.export import load_cvt_mesh_model, save_cvt_mesh
+    from dreamulator.map.export import load_surface_grid, save_surface_grid
 
     if out_path is None and fields_out is None:
         raise ValueError("nothing to write: pass out_path and/or fields_out")
-    mesh = load_cvt_mesh_model(Path(mesh_path))
+    mesh = load_surface_grid(Path(mesh_path))
     fs = compute_field_set(
         nc_path,
         mesh,
@@ -561,7 +571,7 @@ def project_to_mesh(
         apply_field_set(mesh, fs)
         out = Path(out_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        save_cvt_mesh(out, mesh)
+        save_surface_grid(out, mesh)
         sidecar = out.with_name(out.name + ".gcm.json")
         sidecar.write_text(
             json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

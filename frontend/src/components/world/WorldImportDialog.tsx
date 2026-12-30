@@ -1,3 +1,4 @@
+import { simulationCells } from '../../api/resultContract'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -16,7 +17,7 @@ function ProjectPreview({ project, id, incoming, published, stale }: {
 }) {
   const { t, i18n } = useTranslation('worlds', { keyPrefix: 'importPreview' })
   const build = project?.build
-  const cells = build && Object.values(build.maps)[0]?.voronoi_num_cells
+  const cells = build && simulationCells(Object.values(build.maps)[0])
   const bytes = project ? projectBytes(project) : 0
   const amount = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 })
     .format(bytes < 1e6 ? bytes / 1000 : bytes / 1e6)

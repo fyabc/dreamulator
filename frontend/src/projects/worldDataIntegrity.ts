@@ -1,3 +1,4 @@
+import { validCubeGridSize } from '../viewers/map/cubeProjection'
 import { record, type BrowserWorldBuild } from './elevationProject'
 
 export class BackupIntegrityError extends Error {
@@ -87,7 +88,24 @@ export async function checkBuild(world: string, build: BrowserWorldBuild) {
   }
   for (const [planet, map] of Object.entries(maps)) {
     if (!record(map) || map.planet_id !== planet || !/^[\w-]+$/.test(planet) ||
-        !Number.isSafeInteger(map.voronoi_num_cells)) throw new BackupIntegrityError('invalid', 'build.json')
+        !Number.isSafeInteger(map.simulation_grid?.num_cells ?? map.voronoi_num_cells)) {
+      throw new BackupIntegrityError('invalid', 'build.json')
+    }
+    const grid = map.simulation_grid
+    if (grid != null) {
+      if (!validCubeGridSize(grid.id, grid.face_size, grid.num_cells) ||
+          (map.voronoi_num_cells != null && map.voronoi_num_cells !== grid.num_cells)) {
+        throw new BackupIntegrityError('invalid', 'build.json')
+      }
+      const path = `maps/${planet}/map.yaml`
+      const file = requireFile(path)
+      if (file.size > 2 ** 20) throw new BackupIntegrityError('invalid', path)
+      const { parse } = await import('yaml')
+      const stored = parse(await file.text(), { maxAliasCount: 0 })?.simulation_grid
+      if (stored?.id !== grid.id || stored.face_size !== grid.face_size || stored.num_cells !== grid.num_cells) {
+        throw new BackupIntegrityError('mismatch', path)
+      }
+    }
     for (const path of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
       'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) requireFile(`maps/${planet}/${path}`)
   }

@@ -23,6 +23,11 @@ export function cubeUV(frames: number[][][], lon: number, lat: number, snapFaces
 // Match the float64 round-trip budget in cube_grid.cell_index.
 const roundoff = geometry.roundoff_ulps * Number.EPSILON
 
+export function validCubeGridSize(id: unknown, size: number, count: number) {
+  return Number.isSafeInteger(size) && size >= 2 && Number.isSafeInteger(count) &&
+    6 * size ** 2 === count && id === `${geometry.simulation}:${size}`
+}
+
 export interface CubeSimulationGrid {
   id: string
   face_size: number

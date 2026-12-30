@@ -106,3 +106,35 @@ it('adds a planet to a YAML starter without changing the primary input or droppi
   const restored = await writeStructure(archive, { structure: 'remove', revision: '2', target: id, confirmed: [id] })
   expect((await readBrowserSystem(restored)).bodies).toEqual((await readBrowserSystem(starter)).bodies)
 })
+
+describe('browser Material simulation presets', () => {
+  const path = 'layers/geological/input/terrain_config.yaml'
+  const defaults = { num_cells: 100000, min_cells: 100, max_cells: 200000,
+    planet: { rotation_period_days: 1, albedo: 0.3 } }
+  const material: StarterFiles = {
+    ...template,
+    info: { id: 'earthlike', num_nodes: 153600, material_section: 'plates', plate_algorithm: 'material',
+      title: { zh: '', en: '' }, description: { zh: '', en: '' }, parameter_defaults: {}, presets: {},
+      precision: { mode: 'generated', material_face_pixels: 2560, exchange_width: 4096,
+        exchange_height: 2048, truth_width: 8192, truth_height: 4096, truth_min_cells: 100000,
+        exchange_error: null, truth_error: null } },
+    inputs: { ...template.inputs, [path]: 'terrain:\n  num_nodes: 153600\nplates:\n  plate_algorithm: material\n' },
+  }
+  it.each([55296, 153600, 221184])('preserves %i cells across backup and editing', async cells => {
+    const archive = await exportStarterWorld({ ...settings, num_cells: cells }, material, created)
+    const source = await readWorldBackup(new File([archive], 'creation.tar.gz'))
+    const restored = await importWorldData(await exportWorldData(source))
+    const snapshot = restored.creationSnapshot!
+    expect(await readBrowserParameters(snapshot, defaults, 'v1')).toMatchObject({
+      num_cells: cells, min_cells: 55296, max_cells: 221184, direct_material_grid: true })
+    const edited = await writeBrowserParameters(snapshot, { num_cells: 221184, revision: 'v1' }, defaults)
+    expect((await readBrowserParameters(edited, defaults, 'v2')).num_cells).toBe(221184)
+    await expect(writeBrowserParameters(snapshot, { num_cells: 200000, revision: 'v1' }, defaults)).rejects.toThrow()
+  })
+  it('keeps custom sizes and the original limit for Cortial', async () => {
+    const input = { ...settings, plate_algorithm: 'cortial2019' as const }
+    const archive = await exportStarterWorld({ ...input, num_cells: 32000 }, material, created)
+    expect(await readBrowserParameters(archive, defaults, 'v1')).toMatchObject({ num_cells: 32000, max_cells: 200000 })
+    await expect(writeBrowserParameters(archive, { num_cells: 221184, revision: 'v1' }, defaults)).rejects.toThrow()
+  })
+})

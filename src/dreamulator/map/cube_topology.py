@@ -1,0 +1,68 @@
+"""Shared six-face geometry and connectivity, including browser simulations."""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy import ndimage
+
+from .cube_grid import Edge, edge_indices, face_areas_km2, pixel_directions
+
+
+def halo(size: int) -> np.ndarray:
+    table = np.full((6, size + 2, size + 2), -1, np.int32)
+    table[:, 1:-1, 1:-1] = np.arange(6 * size**2, dtype=np.int32).reshape(6, size, size)
+    across = edge_indices(size)
+    table[:, 1:-1, 0] = across[:, Edge.WEST]
+    table[:, 1:-1, -1] = across[:, Edge.EAST]
+    table[:, 0, 1:-1] = across[:, Edge.NORTH]
+    table[:, -1, 1:-1] = across[:, Edge.SOUTH]
+    return table
+
+
+def components(
+    mask: np.ndarray, areas: np.ndarray, diagonal: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    size = mask.shape[1]
+    labels = np.empty(mask.shape, np.int32)
+    count = 0
+    for face, region in enumerate(mask):
+        part, found = ndimage.label(
+            region, ndimage.generate_binary_structure(2, 2 if diagonal else 1)
+        )
+        labels[face] = np.where(part, part + count, 0)
+        count += found
+    parent = np.arange(count + 1, dtype=np.int32)
+
+    def root(node: int) -> int:
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    across = edge_indices(size)
+    borders = (labels[:, :, 0], labels[:, :, -1], labels[:, 0, :], labels[:, -1, :])
+    for edge, border in enumerate(borders):
+        opposite = labels.ravel()[across[:, edge]]
+        for offset in (-1, 0, 1) if diagonal else (0,):
+            first = border[:, max(0, offset) : size + min(0, offset)]
+            second = opposite[:, max(0, -offset) : size + min(0, -offset)]
+            for left, right in zip(first.ravel(), second.ravel(), strict=True):
+                if left and right:
+                    parent[root(int(left))] = root(int(right))
+    while not np.array_equal(parent, parent[parent]):
+        parent = parent[parent]
+    totals = np.zeros(count + 1)
+    for face in range(6):
+        labels[face] = parent[labels[face]]
+        totals += np.bincount(labels[face].ravel(), weights=areas.ravel(), minlength=count + 1)
+    totals[0] = 0
+    return labels, totals
+
+
+def geometry(size: int, radius: float) -> tuple[np.ndarray, np.ndarray]:
+    areas = face_areas_km2(size, radius)
+    vectors = np.empty((6 * size**2, 3))
+    for start in range(0, len(vectors), 131072):
+        stop = min(start + 131072, len(vectors))
+        vectors[start:stop] = pixel_directions(np.arange(start, stop), size)
+    return areas, vectors

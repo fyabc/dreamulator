@@ -12,3 +12,8 @@ export interface ResultMetadata {
 
 /** Normalized map fields plus retained generation provenance. */
 export type MapResultMetadata = MapMetadata & ResultMetadata & Record<string, unknown>
+
+/** Prefer the versioned six-face geometry, including when reading old projects. */
+export function simulationCells(map?: Pick<MapMetadata, 'simulation_grid' | 'voronoi_num_cells'> | null) {
+  return map?.simulation_grid?.num_cells ?? map?.voronoi_num_cells
+}
