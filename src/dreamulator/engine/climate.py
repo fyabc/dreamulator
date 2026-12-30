@@ -219,21 +219,18 @@ class ClimateEngine(BaseEngine):
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
             )
 
-        # Until the downstream layers accept native grids, only standalone
-        # fast solvers (no global hydrology) may load both archive versions.
         from dreamulator.map.export import load_cvt_mesh_model, load_surface_grid
         from dreamulator.map.models import CubeSurfaceGrid
 
-        isolated_fast = (
-            self.fast_grid_solver is not None and climate_source is not ClimateSource.GCM
-        )
         mesh, mesh_source, mwarnings = _load_geological_grid(
             self.layer_derived_dirs,
             self.layer_input_dirs,
             maps_dir=self.maps_output_dir,
             planet_id=planet.id,
             world_dir=self.world_dir,
-            loader=load_surface_grid if isolated_fast else load_cvt_mesh_model,
+            loader=load_cvt_mesh_model
+            if climate_source is ClimateSource.GCM
+            else load_surface_grid,
         )
         warnings.extend(mwarnings)
         if mesh is None:

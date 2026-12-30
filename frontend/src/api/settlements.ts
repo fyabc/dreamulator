@@ -110,8 +110,11 @@ export interface SitingWater {
   zlib_base64: string
 }
 
+/** The wire document carries grid provenance, while sitingWater is decoded locally. */
+export type SettlementPayload = Omit<SettlementDocument, 'sitingWater'>
+
 /** Old projects may have no siting evidence. Never treat them as verified. */
-export function settlementDocument(doc: SettlementDocument | null) {
+export function settlementDocument(doc: SettlementPayload | null): SettlementDocument | null {
   if (!doc) return null
   const entries = doc.inputs?.hydrology
   const water = Array.isArray(entries) ? entries.find(item => item?.schema === 'siting-water-v1') : undefined
@@ -128,7 +131,7 @@ export interface SettlementDocument {
   planet: { id: string; name: string }
   algorithm: { name: string; version: number }
   config: Record<string, unknown>
-  inputs: Record<string, unknown>
+  inputs: Record<string, unknown> & { grid_id?: string | null }
   summary: SettlementSummary
   settlements: SettlementRecord[]
 }

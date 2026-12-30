@@ -16,7 +16,7 @@ from dreamulator.map.query import lonlat_to_xyz
 from dreamulator.models.settlement import NamingRegion, NamingTradition
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.models.settlement import NameBasis, NamingTrait, SettlementRecord
 
 LandGraph = tuple[list[list[int]], list[list[float]]]
@@ -111,7 +111,7 @@ def _land_cost(km: float, elevation_a: float, elevation_b: float) -> float:
 
 def _coastal_contact(
     root: int,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     index: dict[int, int],
     family: list[int],
     sources: set[int],
@@ -165,7 +165,7 @@ def _coastal_contact(
 
 def naming_regions(
     sites: list[SettlementRecord],
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     land: LandGraph,
     seed: int,
     *,

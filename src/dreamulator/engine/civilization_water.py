@@ -87,12 +87,13 @@ class WaterGrid:
 
 def model_water(codes: np.ndarray, stale: bool) -> WaterGrid:
     """Pack the solver's actual terrain/mesh evidence, without another full-size raster."""
-    h, w = codes.shape
+    h, w = codes.shape[-2:]
+    flat = codes.ravel()
     parts = []
-    for start in range(0, h, 32):
-        rows = codes[start : start + 32]
+    for start in range(0, flat.size, 2**18):
+        rows = flat[start : start + 2**18]
         parts.append(_pack(np.where(rows == 0, SEA, np.where(rows == 1, LAKE, LAND)).astype("u1")))
-    return WaterGrid(w, h, b"".join(parts), stale=stale)
+    return WaterGrid(w, h, b"".join(parts), cube=codes.ndim == 3, stale=stale)
 
 
 def active_root(manager: MapManager, planet: str) -> tuple[Path, str] | None:

@@ -16,7 +16,7 @@ from dreamulator.map.coast_distance import mesh_radius_km
 
 if TYPE_CHECKING:
     from dreamulator.engine.naming_regions import LandGraph
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.models.settlement import SettlementRecord
 
 # Creative scenarios, not measurements. The range matches the long crossing
@@ -54,7 +54,7 @@ class Influence:
 
 
 def _terrain(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     graph: LandGraph,
     cells: list[int],
     sites: dict[int, SettlementRecord],
@@ -109,7 +109,7 @@ def _terrain(
 
 
 def _routes(
-    mesh: CVTMesh, cells: list[int], sites: dict[int, SettlementRecord], index: dict[int, int]
+    mesh: SurfaceGrid, cells: list[int], sites: dict[int, SettlementRecord], index: dict[int, int]
 ) -> Passage:
     ports = np.array(
         sorted(
@@ -313,7 +313,7 @@ def _inherit(owner: np.ndarray, borrowed: dict[int, int]) -> np.ndarray:
 
 
 def diffuse(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     graph: LandGraph,
     cells: list[int],
     sites: dict[int, SettlementRecord],

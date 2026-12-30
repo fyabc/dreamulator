@@ -1,7 +1,8 @@
 // Regression fixtures for visibility, relief cost and the multi-source field.
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { RAD, arc, traverse, workspace, route, sample, waterIndexAt } from './grid.mjs'
+import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
+import { decode, RAD, arc, traverse, workspace, route, sample, waterIndexAt } from './grid.mjs'
 
 test('crosses the seam, respects lakes and ridges, and turns freely on dry terrain', () => {
   const g = {
@@ -85,4 +86,32 @@ test('siting checks the native pixel even when the terrain pixel is dry', () => 
   assert.equal(waterIndexAt(native, Math.PI, -Math.PI / 2), 4)
   g.pixels.fill(0)
   assert.ok(sample(g, -135 * RAD, 0.5) < 2)
+})
+
+test('native routes follow the same faces as site samples, including rotated seams and poles', () => {
+  const n = 64
+  const cube = { frames: geometry.frames, width: n, height: n }
+  const data = new Uint8Array(6 * n * n).fill(2)
+  const g = decode({ cube, width: 4*n, height: 2*n, parents: 0, vertices: 0, sides: 0,
+    evidence: [data.length], top: 6000, radius: 6400 }, new ArrayBuffer(4), data.buffer)
+  for (const [x, y, u, v, a, b] of [
+    [39, 2, 51, 2, 46, 2], [178, 1, -176, 1, -179, 1],
+    [1, 38, 1, 65, 1, 48], [91, -38, 91, -65, 91, -48],
+    [0, 80, 180, 80, 0, 88], [-40, 0.1, 120, 0.1, 70, 0.5],
+  ]) {
+    const k = waterIndexAt(cube, a*RAD, b*RAD)
+    const scan = (marine = false) => traverse(g, x*RAD, y*RAD, u*RAD, v*RAD, true, marine)
+    data.fill(2)
+    assert.equal(scan(), 0)
+    data[k] = 255
+    assert.equal(scan(), 12000)
+    data[k] = 1
+    assert.equal(sample(g, a*RAD, b*RAD), 1)
+    assert.equal(scan(), -2)
+    assert.equal(traverse(g, u*RAD, v*RAD, x*RAD, y*RAD), -2)
+    data.fill(0)
+    assert.equal(scan(true), 0)
+    data[k] = 2
+    assert.ok(scan(true) < 0)
+  }
 })

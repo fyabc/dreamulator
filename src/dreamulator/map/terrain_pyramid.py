@@ -136,13 +136,31 @@ def _sources(planet: Path, registered: dict[str, str] | None = None) -> dict[str
             if key == "climate_monthly_npz":
                 continue
             raise FileNotFoundError(f"Missing {key}; build geology and monthly climate first")
-        if key == "mesh_combined" and (registered is None or "climate_positions" in registered):
-            from .export import load_cvt_mesh_model
+        if key == "mesh_combined" and (registered is None or "mesh_combined" not in registered):
+            from .cube_grid import GEOMETRY_DIGEST
+            from .export import load_surface_grid
+            from .models import CubeSurfaceGrid
+            from .truth_sampling import truth_mesh_sha256
 
-            positions = load_cvt_mesh_model(path, columnar=True).cell_xyz
-            result["climate_positions"] = hashlib.sha256(
-                np.ascontiguousarray(positions, dtype="<f8").tobytes()
-            ).hexdigest()
+            mesh = load_surface_grid(path)
+            if isinstance(mesh, CubeSurfaceGrid):
+                result["climate_grid"] = mesh.grid_id
+                result["climate_geometry"] = GEOMETRY_DIGEST
+                result["climate_terrain"] = truth_mesh_sha256(mesh)
+                result["climate_overlap"] = "eac-area-v1"
+                if registered is None:
+                    manifest = layout.read_path("truth_json")
+                    assert manifest is not None
+                    native_meta = json.loads(manifest.read_bytes())
+                    cube_hash = native_meta.get("cube", {}).get("sha256")
+                    if not cube_hash or native_meta.get("derived", {}).get(
+                        "mesh"
+                    ) != truth_mesh_sha256(mesh, source=cube_hash):
+                        raise ValueError("Climate simulation grid does not match native terrain")
+            else:
+                result["climate_positions"] = hashlib.sha256(
+                    np.ascontiguousarray(mesh.cell_xyz, dtype="<f8").tobytes()
+                ).hexdigest()
         elif key.endswith("_json"):
             meta = json.loads(path.read_bytes())
             if key == "truth_json" and "cube" in meta:
@@ -227,6 +245,12 @@ def build_world_hydrology(
     climate_meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if climate_meta.get("derived_from_truth") != meta["sha256"]:
         raise ValueError("Stale or unregistered climate; rebuild climate for this terrain")
+    if "climate_grid" in inputs and (
+        native is None
+        or climate_meta.get("grid_id") != inputs["climate_grid"]
+        or climate_meta.get("grid_terrain_sha256") != inputs["climate_terrain"]
+    ):
+        raise ValueError("Stale climate grid or terrain; rebuild climate before hydrology")
     radius = float(meta["radius_km"])
     sea = float(meta["sea_level_m"])
     climate = ClimateRunoff.read(planet)

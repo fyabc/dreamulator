@@ -27,8 +27,9 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .export import find_mesh_file, load_climate_monthly, load_cvt_mesh_model
+from .export import find_mesh_file, load_climate_monthly, load_surface_grid
 from .layout import PlanetLayout
+from .models import CubeSurfaceGrid
 from .region_inputs import conditioning_fields, td_temperature_lapse_c_per_m
 from .terrain_truth import read_truth
 
@@ -304,18 +305,21 @@ def _load_truth_elevation(planet_dir: Path) -> tuple[np.ndarray, float, str]:
 
 def _load_climate_cells(
     planet_dir: Path,
-) -> tuple[cKDTree, np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
+) -> tuple[cKDTree | int, np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
     mesh_path = find_mesh_file(planet_dir)
     if mesh_path is None:
-        raise FileNotFoundError(f"CVT mesh not found in {planet_dir}")
-    mesh = load_cvt_mesh_model(mesh_path)
+        raise FileNotFoundError(f"Simulation grid not found in {planet_dir}")
+    mesh = load_surface_grid(mesh_path)
     cells = mesh.cells
-    tree = cKDTree(mesh.cell_xyz)
+    native = isinstance(mesh, CubeSurfaceGrid)
+    tree = mesh.face_size if isinstance(mesh, CubeSurfaceGrid) else cKDTree(mesh.cell_xyz)
     layout = PlanetLayout.for_planet(planet_dir)
     monthly_npz = layout.read_path("climate_monthly_npz")
     try:
-        t_mon, p_mon = load_climate_monthly(planet_dir)
+        t_mon, p_mon = load_climate_monthly(planet_dir, grid=mesh if native else None)
     except FileNotFoundError:
+        if native:
+            raise
         if monthly_npz is None:
             return (
                 tree,
@@ -356,7 +360,7 @@ def _chart_channels(
     elev_m: np.ndarray,
     th: int,
     tw: int,
-    tree: cKDTree,
+    tree: cKDTree | int,
     t_mean: np.ndarray,
     t_std: np.ndarray,
     p_tot: np.ndarray,
@@ -388,7 +392,12 @@ def _chart_channels(
         ty = (90.0 - lat) / 180.0 * th - 0.5
         tx = (np.mod(lon + 180.0, 360.0) / 360.0) * tw - 0.5
         chart_elev = _sample_bilinear(elev_m, ty, tx, wrap_x=True)
-    _, idx = tree.query(q_xyz, workers=1)
+    if isinstance(tree, int):
+        from .cube_grid import cell_index, from_engine_xyz
+
+        idx = cell_index(from_engine_xyz(q_xyz), tree)
+    else:
+        _, idx = tree.query(q_xyz, workers=1)
     shape = (r1 - r0, c1 - c0)
     c_tmean = t_mean[idx].reshape(shape)
     c_tstd = t_std[idx].reshape(shape)

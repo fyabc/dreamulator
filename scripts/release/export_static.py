@@ -1115,6 +1115,12 @@ def _export_map_data(
             meta = load_yaml(map_yaml)
             if meta:
                 meta = map_metadata_result(meta, has_mesh=mesh_src is not None)
+                if settlements and settlements.get("planet", {}).get("id") == planet_id:
+                    grid_id = (meta.get("simulation_grid") or {}).get("id")
+                    if (settlements.get("inputs") or {}).get("grid_id") != grid_id:
+                        raise ValueError(
+                            f"Settlement grid mismatch for {planet_id}. Rebuild civilization."
+                        )
                 meta["koppen"] = koppen
                 from dreamulator.map.cube_display import display_source, encode_cube
                 from dreamulator.map.terrain_truth import read_cube_codes

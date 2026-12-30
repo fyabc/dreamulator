@@ -165,6 +165,8 @@ def _native_world(world, *, stale=False):
     n = mesh.num_cells
     for name, value in (
         ("temperature_C", 12.0),
+        ("temperature_hottest_month_C", 12.0),
+        ("distance_to_coast_km", 80.0),
         ("precipitation_mm", 1200.0),
         ("elevation", 100.0),
     ):
@@ -250,3 +252,53 @@ def test_ecology_never_updates_another_planet(tmp_path):
     result = EcologyEngine(world, seed=42, layer_input_dirs={"geological": geo}).run()
     assert not result.success and "other" in result.warnings[-1]
     assert not (world / "maps/satellite_demo/mesh").exists()
+
+
+def test_native_civilization_requires_matching_ecology_and_keeps_branch_local(tmp_path):
+    import yaml
+
+    from dreamulator.engine.civilization import CivilizationEngine
+    from dreamulator.engine.habitability import agriculture_score
+    from dreamulator.map.export import load_surface_grid
+    from dreamulator.map.node_runtime import node_ts_runtime
+    from dreamulator.models.settlement import SettlementDocument
+
+    if not node_ts_runtime():
+        pytest.skip("Node is required by the shared civilization solver")
+    ecology, base = _native_world(tmp_path)
+    original = base.read_bytes()
+    assert ecology.run().success
+    civ = CivilizationEngine(
+        tmp_path,
+        seed=42,
+        layer_input_dirs=ecology.layer_input_dirs,
+        layer_derived_dirs={"ecology": ecology.layer_output_dir},
+        maps_output_dir=ecology.maps_output_dir,
+        layer_output_dir=tmp_path / "branches/test/layers/civilization/derived",
+    )
+    path = ecology.output_path("ecology_summary.yaml")
+    good = path.read_bytes()
+    summary = yaml.safe_load(good)
+    for field in ("source_monthly_sha256", "grid_terrain_sha256", "grid_id"):
+        path.write_text(yaml.safe_dump({**summary, field: "wrong"}), encoding="utf-8")
+        failure = civ.run()
+        assert not failure.success and "stale ecology" in failure.warnings[-1]
+        assert not civ.output_path("settlements.json").exists()
+    path.write_bytes(good)
+    result = civ.run()
+    assert result.success, result.warnings
+    mesh = load_surface_grid(civ.maps_output_dir / "satellite_demo/mesh/cvt_mesh.msgpack.gz")
+    assert base.read_bytes() == original
+    assert mesh.cells[0].agriculture_score == mesh.cells[1].agriculture_score == 0
+    assert mesh.cells[2].soil_fertility is None
+    assert mesh.cells[2].agriculture_score == agriculture_score(
+        temperature_hottest_month_c=12,
+        precipitation_mm=1200,
+        soil_fertility="medium",
+        is_ocean=False,
+    )
+    doc = SettlementDocument.model_validate_json(civ.output_path("settlements.json").read_bytes())
+    assert doc.inputs.grid_id == mesh.grid_id
+    assert doc.inputs.hydrology[0]["projection"] == "eac-v1"
+    assert doc.grid.cells == 4 * mesh.num_cells
+    assert doc.settlements and all(s.cell_id not in (0, 1) for s in doc.settlements)

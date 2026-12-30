@@ -58,6 +58,59 @@ def test_cube_months_preserve_dense_reductions_across_batches() -> None:
         np.testing.assert_array_equal(inflow[:, month], expected)
 
 
+@pytest.mark.parametrize(("size", "n"), [(4, 64), (3, 40), (19, 160)])
+def test_cube_climate_conserves_each_month_across_face_resolutions(size: int, n: int) -> None:
+    from dreamulator.map.cube_grid import face_areas_km2
+    from dreamulator.map.cube_hydrology import CubeClimate
+
+    rng = np.random.default_rng(22)
+    cells = np.arange(6 * n**2, dtype=np.int32)
+    depths = rng.random((6 * size**2, 12)).astype(np.float32)
+    demand = depths - 0.5
+    source = ClimateRunoff(np.zeros((len(depths), 3)), depths, demand, size)
+    areas = face_areas_km2(n, 6371)
+    climate = CubeClimate(source, areas)
+    dense = climate.volumes(cells, False)
+    loss = climate.volumes(cells, True)
+    # Every face must conserve the coarse integral, even for corner pixels
+    # shared by four cells, signed evaporation, and non-integer scale ratios.
+    weights = face_areas_km2(size, 6371).reshape(1, -1, 1) * 1000
+    for field, volumes in ((depths, dense), (demand, loss)):
+        expected = np.sum(field.reshape(6, -1, 12) * weights, axis=1)
+        np.testing.assert_allclose(
+            volumes.reshape(6, -1, 12).sum(axis=1), expected, rtol=1e-10, atol=1e-5
+        )
+    if n % size == 0:
+        assert climate.coverage is not None and climate.coverage.lookup is None
+    # Replay the same unordered selection as a land source and as lake inflow.
+    rng.shuffle(cells)
+    ids = rng.integers(-1, 4, len(cells))
+    inflow = np.zeros((4, 12))
+    series = climate.runoff(cells, ids, inflow)
+    assert series.total_m3 == dense[cells].sum()
+    for month in range(12):
+        np.testing.assert_allclose(series.month_m3(month), dense[cells, month], rtol=1e-14)
+        np.testing.assert_array_equal(
+            inflow[:, month], np.bincount(ids + 1, dense[cells, month])[1:]
+        )
+
+
+def test_cube_climate_handles_points_on_either_side_of_a_seam() -> None:
+    from dreamulator.map.cube_grid import cell_index
+
+    size = 4
+    depths = np.repeat(np.arange(6 * size**2)[:, None], 12, axis=1)
+    source = ClimateRunoff(np.zeros((len(depths), 3)), depths, -depths, size)
+    # Geographic pixel centres on either side of the date line and near both poles.
+    pixels = np.array([0, 359, 360 * 90, 360 * 91 - 1, 360 * 180 - 1])
+    lat, lon = np.divmod(pixels, 360)
+    y, x = np.deg2rad(89.5 - lat), np.deg2rad(lon - 179.5)
+    vectors = np.stack([np.cos(x) * np.cos(y), np.sin(x) * np.cos(y), np.sin(y)], axis=1)
+    expected = depths[cell_index(vectors, size)]
+    np.testing.assert_array_equal(source.sample(pixels, 360, lake=False), expected)
+    np.testing.assert_array_equal(source.sample(pixels, 360, lake=True), -expected)
+
+
 def test_native_root_checks_half_available_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     from dreamulator.map.terrain_pyramid import _check_root_budget
     from dreamulator.utils import resources
@@ -298,8 +351,7 @@ def test_monthly_replay_preserves_nested_seasonal_gauges() -> None:
         monthly_discharge_m3s(water, _climate(), 6371, stations)
 
 
-@pytest.fixture
-def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _planet_inputs(tmp_path: Path) -> Path:
     directory = tmp_path / "maps" / "test"
     for folder in ("terrain", "climate", "mesh"):
         (directory / folder).mkdir(parents=True)
@@ -328,6 +380,12 @@ def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cell = VoronoiCell(id=0, lon=0, lat=0, x=1)
     mesh = CVTMesh(seed=42, num_cells=1, cells=[cell], regions=[[]])
     save_cvt_mesh(directory / "mesh/cvt_mesh.msgpack.gz", mesh)
+    return directory
+
+
+@pytest.fixture
+def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = _planet_inputs(tmp_path)
     monkeypatch.setattr(ClimateRunoff, "read", staticmethod(lambda directory: _climate()))
     return directory
 
@@ -425,6 +483,44 @@ def _native_heights(planet: Path) -> np.ndarray:
     path.write_text(json.dumps(meta), encoding="utf-8")
     np.save(planet / "terrain/truth.cube.npy", values, allow_pickle=False)
     return values
+
+
+def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) -> None:
+    from dreamulator.map.export import export_climate_layers, save_surface_grid
+    from dreamulator.map.grid_columns import set_cell_column
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.pipeline_types import TerrainPipelineConfig
+    from dreamulator.map.terrain_pyramid import StaleHydrologyError
+    from dreamulator.map.truth_sampling import truth_mesh_sha256
+
+    planet = _planet_inputs(tmp_path)
+    _native_heights(planet)
+    config = TerrainPipelineConfig(radius_km=6371, seed=42)
+    grid = material_grid(config, 6)
+    n = grid.num_cells
+    set_cell_column(grid.cells, "elevation", np.full(n, 100.0))
+    object.__setattr__(grid, "_t_monthly_c", np.full((n, 12), 12.0, np.float32))
+    object.__setattr__(grid, "_p_monthly_mm", np.full((n, 12), 100.0, np.float32))
+    path = planet / "terrain/truth.json"
+    meta = json.loads(path.read_bytes())
+    meta["derived"] = {"mesh": truth_mesh_sha256(grid, source=meta["cube"]["sha256"])}
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    archive = planet / "mesh/cvt_mesh.msgpack.gz"
+    save_surface_grid(archive, grid)
+    export_climate_layers(grid, planet / "climate", config, diagnostic_pngs=False)
+    revision = build_world_hydrology(planet)
+    assert TerrainPyramid(planet).meta["inputs"]["climate_grid"] == grid.grid_id
+    set_cell_column(grid.cells, "npp_gc_m2_yr", np.arange(n, dtype=float))
+    save_surface_grid(archive, grid)
+    assert TerrainPyramid(planet).revision == revision
+    set_cell_column(grid.cells, "elevation", np.full(n, 101.0))
+    save_surface_grid(archive, grid)
+    with pytest.raises(StaleHydrologyError):
+        TerrainPyramid(planet)
+    with pytest.raises(ValueError, match="Monthly climate"):
+        ClimateRunoff.read(planet)
+    with pytest.raises(ValueError, match="native terrain"):
+        build_world_hydrology(planet)
 
 
 def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:

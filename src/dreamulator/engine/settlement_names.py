@@ -14,7 +14,7 @@ from dreamulator.models.settlement import (
 
 if TYPE_CHECKING:
     from dreamulator.engine.naming_regions import LandGraph
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.models.settlement import NameBasis, NamingRegion, NamingStyle, SettlementRecord
 
 # Bump when changing the vocabulary or the ordering of choices.
@@ -131,7 +131,7 @@ def assign_names(
     seed: int,
     style: NamingStyle,
     *,
-    mesh: CVTMesh | None = None,
+    mesh: SurfaceGrid | None = None,
     land: LandGraph | None = None,
 ) -> None:
     """Keep supplied names and stable identifiers. Never draw from the physics RNG."""

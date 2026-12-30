@@ -17,6 +17,7 @@ from scipy.spatial import cKDTree
 from dreamulator.engine.civilization_water import SEA, WaterGrid, model_water, registered_water
 from dreamulator.map.coast_distance import mesh_radius_km
 from dreamulator.map.grid_columns import IndexRows, cell_column
+from dreamulator.map.models import CubeSurfaceGrid
 from dreamulator.map.node_runtime import node_ts_runtime
 from dreamulator.map.water_bodies import resolve_land_mask
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from dreamulator.map.manager import MapManager
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 _browser_solver: Callable[[str, bytes, bytes], str] | None = None
 
@@ -74,21 +75,25 @@ def _unit(x: np.ndarray) -> np.ndarray:
 
 
 def _rings(
-    mesh: CVTMesh, centers: np.ndarray
+    mesh: SurfaceGrid, centers: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     # Orient all rings consistently and rotate each to its lowest vertex.
     # Do this on contiguous buffers rather than allocating per-polygon arrays.
     v = _unit(np.asarray(mesh.vertices, dtype=np.float64))
-    regions = (
-        mesh.regions.compact()
-        if isinstance(mesh.regions, IndexRows)
-        else IndexRows.from_rows(mesh.regions)
-    )
-    off = regions.offsets.astype(np.int32, copy=False)
+    if isinstance(mesh.regions, np.ndarray):
+        off = np.arange(len(mesh.regions) + 1, dtype=np.int32) * mesh.regions.shape[1]
+        idx = mesh.regions.ravel().astype(np.int32, copy=False)
+    else:
+        regions = (
+            mesh.regions.compact()
+            if isinstance(mesh.regions, IndexRows)
+            else IndexRows.from_rows(mesh.regions)
+        )
+        off = regions.offsets.astype(np.int32, copy=False)
+        idx = regions.indices
     sizes = np.diff(off)
     if len(sizes) != mesh.num_cells or np.any(sizes < 3):
         raise ValueError("Incomplete civilization mesh")
-    idx = regions.indices
     parent = np.repeat(np.arange(len(sizes), dtype=np.int32), sizes)
     seq = np.arange(len(idx), dtype=np.int32)
     nxt = np.roll(idx, -1)
@@ -237,8 +242,75 @@ def _evidence(
     return blob, meta, water
 
 
+def _cube_evidence(
+    mesh: CubeSurfaceGrid,
+    manager: MapManager | None,
+    planet: str,
+    land: np.ndarray,
+    lake: np.ndarray,
+    height: np.ndarray,
+    use: np.ndarray,
+) -> tuple[bytes, dict[str, Any], WaterGrid]:
+    """Encode the native faces in strips. The solver walks the same faces for every arc."""
+    size = mesh.face_size
+    raw = None
+    scale, offset = 1.0, 0.0
+    manifest = manager.find_map_artifact(planet, "truth_json") if manager else None
+    if manifest:
+        from dreamulator.map.layout import planet_root_for
+        from dreamulator.map.terrain_truth import read_cube_codes
+        from dreamulator.map.truth_sampling import truth_mesh_sha256
+
+        info = json.loads(manifest.read_bytes())
+        if "cube" not in info:
+            raise ValueError("Missing native terrain for civilization")
+        raw = read_cube_codes(planet_root_for(manifest), info)
+        expected = truth_mesh_sha256(mesh, source=info["cube"]["sha256"])
+        if info["derived"]["mesh"] != expected:
+            raise ValueError("Terrain does not match civilization grid")
+        scale = info["encoding"]["scale_m"]
+        offset = info["encoding"]["offset_m"] - info["sea_level_m"]
+    n = raw.shape[1] if raw is not None else size
+    water, stale = registered_water(manager, planet)
+    if water and (not water.cube or water.width != n or water.height != n):
+        raise ValueError("Hydrology does not match civilization terrain")
+    top = max(1.0, float(raw.max()) * scale + offset if raw is not None else float(height.max()))
+    pixels = np.empty((6, n, n), np.uint8)
+    parents = ((2 * np.arange(n) + 1) * size) // (2 * n)
+    packed = np.frombuffer(water.packed, np.uint8) if water else None
+    for face in range(6):
+        for row in range(0, n, 64):
+            block = pixels[face, row : row + 64]
+            ids = (face * size + parents[row : row + 64, None]) * size + parents
+            values = height[ids] if raw is None else raw[face, row : row + 64] * scale + offset
+            block[:] = np.rint(253 * np.sqrt(np.clip(values / top, 0, 1))) + 2
+            dry = land[ids] if raw is None else values > 0
+            if packed is not None:
+                start = (face * n + row) * n
+                index = np.arange(start, start + block.size).reshape(block.shape)
+                classes = (packed[index // 4] >> ((index % 4) * 2)) & 3
+                block[(classes != 0) | ~dry] = 1
+                block[classes == SEA] = 0
+            else:
+                block[~dry] = 0
+                block[lake[ids]] = 1
+            use[ids[block >= 2]] = True
+    if water is None:
+        water = model_water(pixels, stale)
+    # Only the search lattice for ports uses angular steps. No lon/lat raster is made.
+    meta = dict(
+        width=4 * n,
+        height=2 * n,
+        top=top,
+        cube=water.spec,
+        evidence=[pixels.size],
+        source="truth" if raw is not None else "mesh",
+    )
+    return pixels.tobytes(), meta, water
+
+
 def prepare(
-    mesh: CVTMesh, planet: str, manager: MapManager | None, capacity: np.ndarray, level: int
+    mesh: SurfaceGrid, planet: str, manager: MapManager | None, capacity: np.ndarray, level: int
 ) -> SpatialInputs:
     if np.any(capacity >= 2**32):
         raise ValueError("Per-cell population exceeds the civilization grid range")
@@ -252,7 +324,10 @@ def prepare(
     vert, off, idx, twin, parent = _rings(mesh, centers)
     use = land | lake
     use[parent[twin[land[parent]]]] = True
-    raster, meta, water = _evidence(manager, planet, centers, land, lake, height, use)
+    if isinstance(mesh, CubeSurfaceGrid):
+        raster, meta, water = _cube_evidence(mesh, manager, planet, land, lake, height, use)
+    else:
+        raster, meta, water = _evidence(manager, planet, centers, land, lake, height, use)
     keep = np.flatnonzero(use)
     ring = use[parent]
     selected, vs = np.unique(idx[ring], return_inverse=True)
@@ -289,7 +364,8 @@ def prepare(
         radius=radius_km,
         capacity=int(capacity.sum()),
         fingerprint=hashlib.sha256(
-            struct.pack("<Idd", meta["width"], meta["top"], radius_km)
+            (mesh.grid_id.encode() if isinstance(mesh, CubeSurfaceGrid) else b"")
+            + struct.pack("<Idd", meta["width"], meta["top"], radius_km)
             + blob
             + raster
             + (water.revision or "").encode("ascii")

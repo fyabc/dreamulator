@@ -1,6 +1,6 @@
 """Civilization engine — habitability & agriculture derived layers + sky culture.
 
-Reads the CVT mesh with climate data (temperature, precipitation, distance-to-coast)
+Reads the simulation grid with climate data (temperature, precipitation, distance-to-coast)
 already populated by the ClimateEngine, and computes per-cell civilization inputs:
 
     - ``habitable_coast`` (宜居海岸) — settleable coastal land.
@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -71,13 +70,13 @@ from dreamulator.models.sky_culture import SkyCultureInput
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
     from dreamulator.models.sky_culture import SkyCultureDerived
 
-logger = logging.getLogger(__name__)
 
-
-def _compute_near_freshwater(mesh: CVTMesh, is_land: np.ndarray, is_lake: np.ndarray) -> np.ndarray:
+def _compute_near_freshwater(
+    mesh: SurfaceGrid, is_land: np.ndarray, is_lake: np.ndarray
+) -> np.ndarray:
     """Per-cell flag: land cell adjacent to at least one lake cell.
 
     The freshwater bonus covers lakes of any ``water_class`` — a small lake
@@ -102,7 +101,7 @@ class CivilizationEngine(BaseEngine):
     """Compute the two habitability/agriculture derived layers per cell.
 
     Requires climate data (temperature, precipitation, hottest-month temperature,
-    distance-to-coast) already computed on the CVT mesh by the ClimateEngine, and
+    distance-to-coast) already computed on the simulation grid by the ClimateEngine, and
     runs after the EcologyEngine so its fields are also present downstream.
     """
 
@@ -258,10 +257,10 @@ class CivilizationEngine(BaseEngine):
     def run(
         self, parameters: dict[str, object] | None = None, *, force: bool = False
     ) -> EngineResult:  # noqa: ARG002
-        """Run habitability/agriculture classification on the CVT mesh.
+        """Run habitability/agriculture classification on the simulation grid.
 
         Steps:
-            1. Load CVT mesh from geological derived data.
+            1. Load simulation grid from geological derived data.
             2. Verify climate fields (temperature_C, precipitation_mm,
                temperature_hottest_month_C, distance_to_coast_km) exist.
             3. Resolve planet id/name for the summary.
@@ -285,15 +284,30 @@ class CivilizationEngine(BaseEngine):
                 warnings=warnings + culture_errors,
             )
 
-        # ---- 1. Load CVT mesh ----
+        from dreamulator.engine.ecology import load_environment
+        from dreamulator.map.export import save_surface_grid
+        from dreamulator.map.layout import PlanetLayout
+
         self.report_step("read_habitability")
-        mesh, mwarnings = _load_cvt_mesh(self)
-        warnings.extend(mwarnings)
-        if mesh is None:
+        planet, pwarnings = load_planet_for_engine(self)
+        warnings.extend(pwarnings)
+        planet_id = planet.id if planet is not None else None
+        planet_name = planet.name if planet is not None else None
+
+        try:
+            mesh, name, provenance = load_environment(self, planet_id)
+            if provenance:
+                path = self.find_input("ecology_summary.yaml")
+                ecology = yaml.safe_load(path.read_text(encoding="utf-8")) if path else None
+                if not isinstance(ecology, dict) or any(
+                    ecology.get(k) != v for k, v in provenance.items()
+                ):
+                    raise ValueError(
+                        "Missing or stale ecology for this grid. Rebuild ecology first."
+                    )
+        except (ValueError, OSError, KeyError, yaml.YAMLError) as exc:
             return EngineResult(
-                engine_name=self.name,
-                success=False,
-                warnings=warnings + ["No CVT mesh found"],
+                engine_name=self.name, success=False, warnings=[*warnings, str(exc)]
             )
 
         # ---- 2. Verify climate data present ----
@@ -319,11 +333,6 @@ class CivilizationEngine(BaseEngine):
             )
 
         # ---- 3. Resolve planet + config (sub-planet longitude drives the zone) ----
-        planet, pwarnings = load_planet_for_engine(self)
-        warnings.extend(pwarnings)
-        planet_id = planet.id if planet is not None else None
-        planet_name = planet.name if planet is not None else None
-
         terrain_config_path = self.find_input("terrain_config.yaml")
         config = (
             TerrainPipelineConfig.from_yaml(terrain_config_path)
@@ -471,12 +480,15 @@ class CivilizationEngine(BaseEngine):
 
         # ---- 5. Write habitability data back to the source mesh ----
         self.report_step("save_civilization")
-        _write_mesh_with_habitability(mesh, self.maps_output_dir, planet_id)
+        layout = PlanetLayout.for_planet(self.maps_output_dir / name, name)
+        save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
 
         # ---- 6. Write summary + seed-candidate YAML ----
         summary = _build_habitability_summary(mesh, counts, n_land, planet_id, planet_name)
         candidates_doc = _build_seed_candidates_doc(candidates, planet_id, planet_name)
 
+        summary.update(provenance)
+        candidates_doc.update(provenance)
         yaml_path = self.output_path("habitability_summary.yaml")
         yaml_path.parent.mkdir(parents=True, exist_ok=True)
         yaml_path.write_text(
@@ -535,47 +547,8 @@ class CivilizationEngine(BaseEngine):
 # ---------------------------------------------------------------------------
 
 
-def _write_mesh_with_habitability(
-    mesh: CVTMesh, maps_output_dir: Path, planet_id: str | None
-) -> None:
-    """Write the habitability-populated mesh back to the canonical mesh file.
-
-    Overwrites the existing mesh file in place (matching the climate and ecology
-    engines) so the frontend and downstream engines see the new fields.
-    """
-    from ..map.export import iter_mesh_files, save_cvt_mesh
-    from ..map.layout import PlanetLayout, planet_root_for
-
-    if planet_id is not None:
-        layout = PlanetLayout.for_planet(maps_output_dir / planet_id, planet_id)
-        target = layout.path("mesh_combined", for_write=True)
-        legacy = layout.root / "cvt_mesh.json"
-        if target.exists() or legacy.exists():
-            save_cvt_mesh(target, mesh)  # also removes the legacy twin
-            logger.info("Updated mesh with habitability data: %s", target)
-            return
-
-    for mesh_path in iter_mesh_files(maps_output_dir):
-        layout = PlanetLayout.for_planet(planet_root_for(mesh_path))
-        save_cvt_mesh(layout.path("mesh_combined", for_write=True), mesh)
-        logger.info("Updated mesh with habitability data: %s", layout.path("mesh_combined"))
-
-
-def _load_cvt_mesh(engine: CivilizationEngine) -> tuple[CVTMesh | None, list[str]]:
-    """Load the CVT mesh, reusing the same logic as the climate engine."""
-    from dreamulator.engine.climate import _load_cvt_mesh_from_geological
-
-    mesh, _source, warnings = _load_cvt_mesh_from_geological(
-        engine.layer_derived_dirs,
-        engine.layer_input_dirs,
-        maps_dir=engine.maps_output_dir,
-        world_dir=engine.world_dir,
-    )
-    return mesh, warnings
-
-
 def _build_habitability_summary(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     counts: dict[str, int],
     n_land: int,
     planet_id: str | None,

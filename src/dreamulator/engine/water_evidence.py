@@ -30,7 +30,7 @@ from dreamulator.models.settlement import (
 )
 
 if TYPE_CHECKING:
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ class WaterEvidence:
 
 
 def _nearest_water_neighbor(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     index: int,
     adjacency: list[list[int]],
     is_land: np.ndarray,
@@ -71,7 +71,7 @@ def _nearest_water_neighbor(
 
 
 def mesh_water_evidence(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: SettlementConfig,
     *,
     adjacency: list[list[int]] | None = None,

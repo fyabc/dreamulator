@@ -19,6 +19,7 @@ from dreamulator.engine.water_evidence import WaterEvidence, mesh_water_evidence
 from dreamulator.entity_ids import settlement_id_for_site
 from dreamulator.map.coast_distance import mesh_radius_km
 from dreamulator.map.grid_columns import cell_column, cell_edges
+from dreamulator.map.models import CubeSurfaceGrid
 from dreamulator.map.query import lonlat_to_xyz, mesh_adjacency
 from dreamulator.map.water_bodies import resolve_land_mask
 from dreamulator.models.civilization import SettlementType
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from dreamulator.map.manager import MapManager
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 ALGORITHM_NAME = "capacity_central_place_allocation"
 ALGORITHM_VERSION = 2
@@ -85,7 +86,7 @@ def _primary_function(functions: list[SettlementFunction]) -> SettlementFunction
     return functions[0]
 
 
-def _cell_vectors(mesh: CVTMesh) -> list[tuple[float, float, float]]:
+def _cell_vectors(mesh: SurfaceGrid) -> list[tuple[float, float, float]]:
     """Unit vectors from stored xyz when valid, otherwise from lon/lat."""
     vectors: list[tuple[float, float, float]] = []
     for index, (coord_x, coord_y, coord_z) in enumerate(mesh.cell_xyz.tolist()):
@@ -106,7 +107,7 @@ def _edge_km(vectors: list[tuple[float, float, float]], a: int, b: int, radius_k
 
 
 def _land_graph(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     passable: np.ndarray,
     vectors: list[tuple[float, float, float]],
     radius_km: float,
@@ -136,7 +137,7 @@ def _land_graph(
 
 
 def naming_graph_for_document(
-    mesh: CVTMesh, document: SettlementDocument
+    mesh: SurfaceGrid, document: SettlementDocument
 ) -> tuple[list[list[int]], list[list[float]]] | None:
     """Only project missing names when the saved sites still match this land mesh."""
     ids = cell_column(mesh.cells, "id", int).tolist()
@@ -153,9 +154,11 @@ def naming_graph_for_document(
     return adj, edges
 
 
-def mesh_inputs_sha256(mesh: CVTMesh) -> str:
+def mesh_inputs_sha256(mesh: SurfaceGrid) -> str:
     """Deterministic digest of the settlement-relevant mesh inputs."""
     digest = hashlib.sha256()
+    if isinstance(mesh, CubeSurfaceGrid):
+        digest.update(mesh.grid_id.encode())
     cells = mesh.cells
 
     def add_array(values: np.ndarray) -> None:
@@ -196,7 +199,7 @@ def mesh_inputs_sha256(mesh: CVTMesh) -> str:
 # ---------------------------------------------------------------------------
 
 
-def compute_cell_capacity(mesh: CVTMesh, config: SettlementConfig) -> np.ndarray:
+def compute_cell_capacity(mesh: SurfaceGrid, config: SettlementConfig) -> np.ndarray:
     """Return per-cell supported population capacity (integer people)."""
     cells = mesh.cells
     n = len(cells)
@@ -278,7 +281,7 @@ def _within_spacing(
 
 
 def _select_centers(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: SettlementConfig,
     capacity: np.ndarray,
     evidence: list[WaterEvidence | None],
@@ -325,7 +328,7 @@ def _select_centers(
 
 
 def _assign_hinterlands(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     centers: list[int],
     range_by_center: dict[int, float],
     capacity: np.ndarray,
@@ -395,7 +398,7 @@ def _assign_hinterlands(
 
 
 def _cradle_parents(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     sub_planet_longitude_deg: float,
     regions: list[list[int]] | None = None,
 ) -> dict[int, tuple[str, int]]:
@@ -423,7 +426,7 @@ def _functions_for(water: SettlementWaterSource) -> list[SettlementFunction]:
 
 
 def _record_from_center(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     planet_id: str,
     cell_index: int,
     hinterland: list[int],
@@ -582,7 +585,7 @@ def _cached_geometry(directory: Path | None, key: str) -> dict[str, Any] | None:
 
 
 def build_settlement_document(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     planet_id: str,
     planet_name: str,
     config: SettlementConfig | None = None,
@@ -599,7 +602,14 @@ def build_settlement_document(
     products: dict[str, Any] | None = None,
     network_dir: Path | None = None,
 ) -> SettlementDocument:
-    """Build the deterministic settlement document for one CVT mesh."""
+    """Build the deterministic settlement document for one simulation grid."""
+    grid_id = mesh.grid_id if isinstance(mesh, CubeSurfaceGrid) else None
+    if (
+        overrides
+        and overrides.grid_id != grid_id
+        and any(item.cell_id is not None for item in overrides.overrides)
+    ):
+        raise ValueError("Settlement cell overrides require the matching grid_id")
     cfg = config or SettlementConfig()
     cells = mesh.cells
     adjacency, _ = mesh_adjacency(mesh)
@@ -770,6 +780,7 @@ def build_settlement_document(
         algorithm=SettlementAlgorithm(name=ALGORITHM_NAME, version=ALGORITHM_VERSION),
         config=cfg.effective_dict(),
         inputs=SettlementInputs(
+            grid_id=grid_id,
             mesh_cells_sha256=mesh_inputs_sha256(mesh),
             config_source=config_source,
             config_sha256=config_sha256,
@@ -847,10 +858,12 @@ def _is_finite(value: object) -> bool:
 
 def validate_settlement_document(
     document: SettlementDocument,
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     config: SettlementConfig | None = None,
 ) -> list[str]:
     """Check every hard invariant and return human-readable violations."""
+    if document.inputs.grid_id != (mesh.grid_id if isinstance(mesh, CubeSurfaceGrid) else None):
+        return ["settlement grid_id does not match the current grid"]
     errors: list[str] = []
     cfg = config or SettlementConfig.model_validate(document.config)
     cells = mesh.cells

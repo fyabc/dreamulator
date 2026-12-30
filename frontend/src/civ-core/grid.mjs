@@ -22,9 +22,13 @@ export function decode(meta, mesh, raster) {
     twin = read(Int32Array, e),
     type = read(Uint8Array, n)
   if (k !== mesh.byteLength || raster.byteLength !== meta.evidence[0]) throw Error('输入长度不符')
-  const tile = new Int32Array(raster, 0, (width * height) / 256),
+  const tile = new Int32Array(raster, 0, meta.cube ? 0 : (width * height) / 256),
     pixels = new Uint8Array(raster, tile.byteLength, (meta.native?.offset ?? raster.byteLength) - tile.byteLength)
   const native = meta.native ? new Uint8Array(raster, meta.native.offset) : null
+  const side = meta.cube?.width
+  if (side && pixels.length !== 6 * side * side) throw Error('Invalid cube terrain length')
+  const cuts = side ? Float64Array.from({ length: side + 1 }, (_, i) =>
+    Math.tan((i / side - 0.5) * PI / 2)) : null
   const heights = Uint16Array.from({ length: 256 }, (_, i) =>
     i < 2 ? i : 2 + Math.round(meta.top * ((i - 2) / 253) ** 2),
   )
@@ -43,6 +47,7 @@ export function decode(meta, mesh, raster) {
     twin,
     type,
     tile,
+    cuts,
     pixels,
     native,
     heights,
@@ -55,6 +60,7 @@ export function pixel(g, x, y) {
   const { width: w, height: h } = g.meta
   x = (Math.floor(x) + w) % w
   y = Math.min(h - 1, Math.max(0, Math.floor(y)))
+  if (g.meta.cube) return sample(g, ((x + 0.5) / w - 0.5) * 2 * PI, (0.5 - (y + 0.5) / h) * PI)
   const base = g.tile[(y >> 4) * (w >> 4) + (x >> 4)]
   return base < 0 ? 0 : g.heights[g.pixels[base * 256 + (y & 15) * 16 + (x & 15)]]
 }
@@ -78,6 +84,7 @@ export function waterIndexAt(spec, lon, lat) {
   return (face * width + address(frames[face][2])) * width + address(frames[face][1])
 }
 export function sample(g, lon, lat) {
+  if (g.meta.cube) return g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat)]]
   const value = pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
   if (!g.native) return value
   const i = waterIndexAt(g.meta.native, lon, lat)
@@ -159,12 +166,72 @@ export function wet(g, x, y, u, v, d) {
   }
   return 0
 }
+// The short arc projects to a straight line on each cube face. Clip the chord
+// at face boundaries, then walk the non-uniform tangent grid in crossing order.
+function cubeTraverse(g, x, y, u, v, terrain, marine) {
+  const { frames, width: n } = g.meta.cube
+  const a = [Math.cos(x) * Math.cos(y), Math.sin(x) * Math.cos(y), Math.sin(y)]
+  const b = [Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v)]
+  if (dot(a, b) <= -1 + 1e-14) return -1
+  const cell = t => Math.max(0, Math.min(n - 1, Math.floor((0.5 + Math.atan(t) * (2 / PI)) * n)))
+  let old = 0, rise = 0, start = 0
+  for (let part = 0; part < frames.length; part++) {
+    // At a shared edge choose the face containing the outgoing segment.
+    let face = 0, best = -Infinity, slope = -Infinity
+    for (let i = 0; i < frames.length; i++) {
+      const p = dot(frames[i][0], a), q = dot(frames[i][0], b)
+      const d = p + (q - p) * start
+      if (d > best + 1e-14 || (Math.abs(d - best) <= 1e-14 && q > slope)) {
+        best = d
+        slope = q
+        face = i
+      }
+    }
+    const [normal, right, down] = frames[face]
+    const z = dot(normal, a)
+    let end = 1
+    for (const frame of frames) {
+      const diff = dot(frame[0], b) - slope
+      if (diff <= 1e-14) continue
+      const gap = z - dot(frame[0], a)
+      end = Math.min(end, gap / (gap + diff))
+    }
+    if (end <= start) return -1
+    const depth = z + (slope - z) * end
+    const ax = dot(right, a), ay = dot(down, a)
+    const dx = dot(right, b) - ax, dy = dot(down, b) - ay
+    const x0 = (ax + dx * start) / best, y0 = (ay + dy * start) / best
+    const x1 = (ax + dx * end) / depth, y1 = (ay + dy * end) / depth
+    const lastX = cell(x1), lastY = cell(y1)
+    const sx = x1 > x0 ? 1 : -1, sy = y1 > y0 ? 1 : -1
+    let col = cell(x0), row = cell(y0)
+    for (;;) {
+      const code = g.pixels[(face * n + row) * n + col]
+      if (marine ? code !== 0 : code < 2) return -1 - code
+      if (terrain) {
+        const h = g.heights[code]
+        if (old) rise += Math.abs(h - old)
+        old = h
+      }
+      if (col === lastX && row === lastY) break
+      const tx = col === lastX ? Infinity : (g.cuts[col + (sx > 0 ? 1 : 0)] - x0) / (x1 - x0)
+      const ty = row === lastY ? Infinity : (g.cuts[row + (sy > 0 ? 1 : 0)] - y0) / (y1 - y0)
+      if (tx <= ty) col += sx
+      if (ty <= tx) row += sy
+    }
+    if (end === 1) return rise
+    start = end
+  }
+  return -1
+}
+
 // Walk every intersected raster column along the short great-circle arc.
 // In a meridian plane tan(latitude) = A*cos(deltaLon) + B*sin(deltaLon).
 // Split at the latitude extremum, so a high-latitude arc cannot skip a row.
 // Reject every non-ocean pixel in marine mode. A negative result means
 // blocked in either mode, otherwise return cumulative relief in metres.
 export function traverse(g, x, y, u, v, terrain = false, marine = false) {
+  if (g.meta.cube) return cubeTraverse(g, x, y, u, v, terrain, marine)
   let span = u - x
   if (span > PI) span -= 2 * PI
   if (span < -PI) span += 2 * PI
@@ -385,7 +452,7 @@ export function build(g, l) {
     length,
     off,
     areas: g.meta.level ? new Float32Array(n) : null,
-    water: l ? waterIndex(g) : null,
+    water: l && !g.meta.cube ? waterIndex(g) : null,
     bends: new Map(),
   }
   const stats = {
@@ -422,7 +489,7 @@ export function build(g, l) {
     if (w < -1e-16) stats.negative++
     if (Math.abs(w) < 1e-16) stats.flat++
     total += Math.abs(w)
-    z[i] = !g.native && g.type[p] === 1 ? 1 : sample(g, x, y)
+    z[i] = !g.meta.cube && !g.native && g.type[p] === 1 ? 1 : sample(g, x, y)
     if (z[i] >= 2 && Math.abs(w) >= 1e-16) {
       weights[i - start] = Math.abs(w)
       usable += Math.abs(w)
@@ -462,7 +529,7 @@ export function build(g, l) {
         const x = lon(point),
           y = lat(point),
           value = sample(g, x, y)
-        if (value >= 2 && (g.native || g.type[p] !== 1)) {
+        if (value >= 2 && (g.meta.cube || g.native || g.type[p] !== 1)) {
           xy[2 * i] = x
           xy[2 * i + 1] = y
           z[i] = value

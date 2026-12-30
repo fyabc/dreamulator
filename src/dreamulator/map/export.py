@@ -1168,6 +1168,8 @@ def load_climate_monthly(
     scientific = layout.read_path("climate_monthly_npz")
     if grid is not None or scientific is None:
         d = msgpack.unpackb(raw)
+        if d.get("time_kind") in ("steady", "solar-day-phase"):
+            raise FileNotFoundError(f"orbital-month climate series missing under {map_dir}")
         if grid is not None:
             expected = _climate_grid_identity(grid)
             if (
@@ -1188,8 +1190,6 @@ def load_climate_monthly(
             if grid is not None and (t.shape != (grid.num_cells, 12) or p.shape != t.shape):
                 raise ValueError("Invalid monthly series dimensions for this simulation grid")
             return t.astype(np.float64), p.astype(np.float64)
-    if d.get("time_kind") in ("steady", "solar-day-phase"):
-        raise FileNotFoundError(f"orbital-month climate series missing under {map_dir}")
     n, m = int(d["num_cells"]), int(d["months"])
 
     def deq(prefix: str) -> np.ndarray:

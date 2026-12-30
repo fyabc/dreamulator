@@ -19,13 +19,13 @@ from dreamulator.query_registry import query
 if TYPE_CHECKING:
     from scipy.spatial import cKDTree
 
-    from dreamulator.map.models import CVTMesh, VoronoiCell
+    from dreamulator.map.models import CVTMesh, SurfaceGrid, VoronoiCell
 
 __all__ = ["cell_facts", "lonlat_to_xyz", "mesh_adjacency", "nearest_cell"]
 
 
-def mesh_adjacency(mesh: CVTMesh) -> tuple[list[list[int]], dict[int, int]]:
-    """Index-based adjacency and id-to-index map for a CVT mesh.
+def mesh_adjacency(mesh: SurfaceGrid) -> tuple[list[list[int]], dict[int, int]]:
+    """Index-based adjacency and id-to-index map for a simulation grid.
 
     ``VoronoiCell.neighbors`` stores cell ids; engines work on list indices.
     Unknown ids are dropped, matching the existing seed-discovery helper.

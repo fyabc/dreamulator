@@ -51,7 +51,7 @@ class SettlementWaterBasis(StrEnum):
 
 
 class SettlementSitePrecision(StrEnum):
-    """How precisely the settlement site was located inside its CVT cell."""
+    """How precisely the settlement site was located inside its parent cell."""
 
     CIVILIZATION_CELL = "civilization_cell"
     CELL_CENTROID = "cell_centroid"
@@ -306,6 +306,7 @@ class SettlementOverridesDocument(BaseModel):
     schema_version: Literal["settlement-overrides-v1"] = Field(
         default="settlement-overrides-v1", alias="schema"
     )
+    grid_id: str | None = None
     overrides: list[SettlementOverride] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -431,6 +432,7 @@ class SettlementRecord(BaseModel):
 class SettlementInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    grid_id: str | None = None
     mesh_cells_sha256: str
     config_source: str = "default"
     config_sha256: str | None = None

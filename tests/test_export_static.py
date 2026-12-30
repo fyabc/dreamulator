@@ -1029,6 +1029,18 @@ def test_cloud_atlas_matches_mesh_in_api_and_static_export(
     assert "cloud_atlas" not in json.loads((out / "planet_x/meta.json").read_text(encoding="utf-8"))
 
 
+def test_export_refuses_settlements_from_another_grid(export_static: Any, tmp_path: Path) -> None:
+    world = tmp_path / "test-world"
+    _build_world(world)
+    planet = world / "maps/planet_x"
+    _write_yaml(planet / "map.yaml", {"planet_id": "planet_x"})
+    (planet / "elevation.png").write_bytes(b"png")
+    save_cvt_mesh(planet / MESH_FILENAME, _tiny_mesh(7))
+    doc = {"planet": {"id": "planet_x"}, "inputs": {"grid_id": "eac-v1:face-row-column:160"}}
+    with pytest.raises(ValueError, match="Settlement grid mismatch"):
+        export_static._export_map_data(world, tmp_path / "out/maps", settlements=doc)
+
+
 def test_export_map_data_reuses_an_unchanged_mesh_export(
     export_static: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

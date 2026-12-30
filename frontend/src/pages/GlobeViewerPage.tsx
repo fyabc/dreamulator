@@ -116,7 +116,8 @@ export default function GlobeViewerPage() {
   } = vs
   const epsMap = useEpsDemoMap(epsDemo)
   useEpsMapSource(trial.registerEpsSource, vs, worldName)
-  const settlementsQuery = useSettlements(worldName, selectedBranch, vs.loadSettlements || trial.climateLabOpen)
+  const settlementsQuery = useSettlements(worldName, selectedBranch, vs.loadSettlements || trial.climateLabOpen,
+    cvtMesh ? cvtMesh.grid?.id ?? null : undefined)
   const settlementDoc = settlementsQuery.data ?? null
   const settlementCount = settlementDoc?.settlements.length ?? 0
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)

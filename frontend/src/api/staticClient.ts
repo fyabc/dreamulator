@@ -33,7 +33,7 @@ import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { browserBuildClimateSource, browserTrialSource, withSavedPlanet, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
 import { hasProjectHeightmap } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
-import { settlementDocument, type SettlementDocument } from './settlements'
+import { settlementDocument, type SettlementPayload } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
 import type { GalaxyNeighborhood } from './client'
 import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
@@ -887,7 +887,7 @@ export const staticApi = {
       const file = !branch ? project.build?.files.get('layers/civilization/derived/settlements.json') : undefined
       return file ? settlementDocument(JSON.parse(await file.text())) : null
     }
-    return settlementDocument(await fetchBranchAwareJson<SettlementDocument | null>(name, branch, '/settlements.json', '/settlements.json', 'throw'))
+    return settlementDocument(await fetchBranchAwareJson<SettlementPayload | null>(name, branch, '/settlements.json', '/settlements.json', 'throw'))
   },
   getCities: async (name: string, branch?: string | null): Promise<CityCatalog> => {
     const project = await browserProject(name)

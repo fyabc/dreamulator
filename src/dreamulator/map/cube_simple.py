@@ -12,7 +12,7 @@ from numba import njit
 from scipy.spatial import cKDTree
 
 from .cube_drainage import _indices, _low_paths, _parent_ids
-from .cube_grid import from_engine_xyz, pixel_stencils
+from .cube_grid import cell_index, from_engine_xyz, pixel_stencils
 from .cube_hydrology import flood
 from .cube_snapshot import TIERS
 from .cube_valleys import GRADE_M
@@ -155,7 +155,9 @@ def coast(
     counts["isolated_pixels"] = int(isolated.sum())
     counts["drained_pixels"] = int((isolated & ~selected).sum())
     climate = ClimateRunoff.read(root.planet)
-    climate_tree = cKDTree(from_engine_xyz(climate.positions))
+    climate_tree = (
+        cKDTree(from_engine_xyz(climate.positions)) if climate.face_size is None else None
+    )
     records = []
     for index, outlet in enumerate(exits):
         cells = np.flatnonzero(pools == index)
@@ -164,7 +166,12 @@ def coast(
             raise ValueError("Inconsistent coastal sill")
         weight = areas[cells] * 1e6
         ground = base[cells]
-        demand = climate.lake_demand_mm[climate_tree.query(vectors[cells])[1]]
+        if climate.face_size is not None:
+            climate_ids = cell_index(vectors[cells], climate.face_size)
+        else:
+            assert climate_tree is not None
+            climate_ids = climate_tree.query(vectors[cells])[1]
+        demand = climate.lake_demand_mm[climate_ids]
         records.append(
             {
                 "cells": cells,

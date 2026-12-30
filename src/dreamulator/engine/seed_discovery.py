@@ -23,14 +23,16 @@ from dreamulator.engine.habitability import FERTILITY_WEIGHT
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from dreamulator.map.models import CVTMesh
+    from dreamulator.map.models import SurfaceGrid
 
 #: Minimum component size (cells) below which a farmable patch is too small to
 #: sustain a civilisation cradle (~51 km/cell at 200k → 20 cells ≈ 5×10⁴ km²).
 MIN_REGION_CELLS: int = 20
 
 
-def label_agricultural_regions(mesh: CVTMesh, min_cells: int = MIN_REGION_CELLS) -> list[list[int]]:
+def label_agricultural_regions(
+    mesh: SurfaceGrid, min_cells: int = MIN_REGION_CELLS
+) -> list[list[int]]:
     """Connected components of ``agricultural_core`` land cells (mesh indices).
 
     Components smaller than ``min_cells`` are dropped as noise (isolated islets
@@ -63,7 +65,7 @@ def label_agricultural_regions(mesh: CVTMesh, min_cells: int = MIN_REGION_CELLS)
 
 
 def region_features(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     region: list[int],
     *,
     sub_planet_longitude_deg: float = 0.0,
@@ -154,7 +156,7 @@ def cradle_score(area_km2: float, mean_npp: float | None, fertility_weight: floa
 
 
 def discover_seed_candidates_with_regions(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     min_cells: int = MIN_REGION_CELLS,
     sub_planet_longitude_deg: float = 0.0,
@@ -186,7 +188,7 @@ def discover_seed_candidates_with_regions(
 
 
 def discover_seed_candidates(
-    mesh: CVTMesh,
+    mesh: SurfaceGrid,
     *,
     min_cells: int = MIN_REGION_CELLS,
     sub_planet_longitude_deg: float = 0.0,
@@ -213,7 +215,7 @@ def _mean(values: Iterable[float | None]) -> float | None:
     return sum(vals) / len(vals) if vals else None
 
 
-def _adjacency(mesh: CVTMesh) -> tuple[list[list[int]], dict[int, int]]:
+def _adjacency(mesh: SurfaceGrid) -> tuple[list[list[int]], dict[int, int]]:
     """Index-based adjacency and id→index map."""
     from dreamulator.map.query import mesh_adjacency
 

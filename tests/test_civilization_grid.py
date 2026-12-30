@@ -133,3 +133,54 @@ def test_closed_sphere(level: int, tmp_path: Path) -> None:
         build_settlement_document(mesh, "test", "Test", cfg, override)
     first.site.child_slot = 9999
     assert any("own child claim" in e for e in validate_settlement_document(doc, mesh, cfg))
+
+
+def test_native_grid_requires_explicit_cell_override_version() -> None:
+    from dreamulator.map.material_grid import material_grid
+
+    mesh = material_grid(TerrainPipelineConfig(seed=42), 8)
+    overrides = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"cell_id": 1, "name": "Testport"}]}
+    )
+    with pytest.raises(ValueError, match="grid_id"):
+        build_settlement_document(mesh, "test", "Test", overrides=overrides)
+    overrides.grid_id = mesh.grid_id
+    with pytest.raises(ValueError, match="grid_id"):
+        build_settlement_document(_dry_sphere(), "test", "Test", overrides=overrides)
+
+
+@pytest.mark.parametrize("size", [8, 10])
+def test_native_terrain_evidence_uses_original_faces(tmp_path: Path, size: int) -> None:
+    from dreamulator.engine.civilization_grid import prepare
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.material_grid import material_grid
+    from dreamulator.map.terrain_truth import truth_pixel_sha256
+    from dreamulator.map.truth_sampling import truth_mesh_sha256
+
+    mesh = material_grid(TerrainPipelineConfig(seed=42), size)
+    n = mesh.num_cells
+    mesh.cells.column("water_class")[:] = "land"
+    mesh.cells.column("is_lake")[:] = False
+    mesh.cells.column("elevation")[:] = 100
+    directory = tmp_path / "maps/test"
+    (directory / "terrain").mkdir(parents=True)
+    (directory / "map.yaml").write_text("planet_id: test", encoding="utf-8")
+    codes = np.full((6, 32, 32), 150, dtype="<u2")
+    codes[4, 15, 16] = 50
+    sha = truth_pixel_sha256(codes)
+    np.save(directory / "terrain/truth.cube.npy", codes)
+    info = {
+        "cube": {"sha256": sha, "projection": "eac-v1", "face_pixels": 32},
+        "derived": {"mesh": truth_mesh_sha256(mesh, source=sha)},
+        "encoding": {"scale_m": 1.0, "offset_m": -100.0},
+        "sea_level_m": 0.0,
+    }
+    (directory / "terrain/truth.json").write_text(json.dumps(info), encoding="utf-8")
+    inputs = prepare(mesh, "test", MapManager(tmp_path), np.ones(n), 1)
+    assert inputs.meta["source"] == "truth" and inputs.water.cube
+    np.testing.assert_array_equal(
+        np.frombuffer(inputs.raster, "u1").reshape(codes.shape) == 0, codes < 100
+    )
+    mesh.cells.column("elevation")[0] += 1
+    with pytest.raises(ValueError, match="Terrain does not match"):
+        prepare(mesh, "test", MapManager(tmp_path), np.ones(n), 1)

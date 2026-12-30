@@ -16,7 +16,7 @@ import numpy as np
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from dreamulator.map.models import CubeSurfaceGrid, SurfaceGrid
+    from dreamulator.map.models import CubeSurfaceGrid, CVTMesh, SurfaceGrid
 
 from dreamulator.engine.base import BaseEngine, EngineResult
 from dreamulator.engine.ecology_physics import (
@@ -78,18 +78,11 @@ class EcologyEngine(BaseEngine):
         planet, pwarnings = load_planet_for_engine(self)
         warnings.extend(pwarnings)
         planet_id = planet.id if planet is not None else None
-        from dreamulator.map.export import load_surface_grid, save_surface_grid
+        from dreamulator.map.export import save_surface_grid
         from dreamulator.map.layout import PlanetLayout
-        from dreamulator.map.models import CubeSurfaceGrid
 
         try:
-            source = _ecology_source(self, planet_id)
-            mesh = load_surface_grid(source)
-            provenance = (
-                _verify_native_climate(self, mesh, source)
-                if isinstance(mesh, CubeSurfaceGrid)
-                else {}
-            )
+            mesh, name, provenance = load_environment(self, planet_id)
         except (ValueError, OSError, KeyError) as error:
             return EngineResult(
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
@@ -164,7 +157,6 @@ class EcologyEngine(BaseEngine):
 
         # ---- 6. Write the combined mesh only to the active build scope ----
         self.report_step("save_ecology")
-        name = _planet_dir(source).name
         layout = PlanetLayout.for_planet(self.maps_output_dir / name, name)
         save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
 
@@ -207,7 +199,22 @@ def _planet_dir(path: Path) -> Path:
     return path.parent.parent if path.parent.name == "mesh" else path.parent
 
 
-def _ecology_source(engine: EcologyEngine, planet_id: str | None) -> Path:
+def load_environment(
+    engine: BaseEngine, planet_id: str | None
+) -> tuple[CVTMesh | CubeSurfaceGrid, str, dict[str, str]]:
+    """Resolve the active planet and verify native columns for both downstream engines."""
+    from dreamulator.map.export import load_surface_grid
+    from dreamulator.map.models import CubeSurfaceGrid
+
+    source = _environment_source(engine, planet_id)
+    mesh = load_surface_grid(source)
+    provenance = (
+        _verify_native_climate(engine, mesh, source) if isinstance(mesh, CubeSurfaceGrid) else {}
+    )
+    return mesh, _planet_dir(source).name, provenance
+
+
+def _environment_source(engine: BaseEngine, planet_id: str | None) -> Path:
     """Resolve branch precedence before selecting exactly one planet."""
     from dreamulator.engine.climate import geological_mesh_candidates
 
@@ -219,7 +226,7 @@ def _ecology_source(engine: EcologyEngine, planet_id: str | None) -> Path:
         world_dir=engine.world_dir,
     )
     if not planet_id and len({_planet_dir(path).name for path in candidates}) > 1:
-        raise ValueError("Ambiguous ecology grid: select a planet in planets.yaml")
+        raise ValueError("Ambiguous simulation grid: select a planet in planets.yaml")
     for path in candidates:
         if not planet_id or _planet_dir(path).name == planet_id:
             return path
@@ -227,7 +234,7 @@ def _ecology_source(engine: EcologyEngine, planet_id: str | None) -> Path:
 
 
 def _verify_native_climate(
-    engine: EcologyEngine, mesh: CubeSurfaceGrid, source: Path
+    engine: BaseEngine, mesh: CubeSurfaceGrid, source: Path
 ) -> dict[str, str]:
     """Reject stale climate columns even when both builds have identical dimensions."""
     import hashlib
@@ -255,7 +262,7 @@ def _verify_native_climate(
         scientific = layout.read_path("climate_monthly_npz")
     if path is None or scientific is None:
         raise ValueError(
-            "Native ecology requires scientific monthly climate. Rebuild climate first."
+            "Native simulation grid requires scientific monthly climate. Rebuild climate first."
         )
     t, p = load_climate_monthly(planet, grid=mesh)
     if not np.isfinite(t).all() or not np.isfinite(p).all() or (p < 0).any():

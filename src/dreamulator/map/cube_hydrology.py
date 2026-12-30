@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -181,11 +182,79 @@ def geometry(size: int, radius: float) -> tuple[np.ndarray, np.ndarray]:
     return areas, vectors
 
 
+class _Coverage:
+    """One face's EAC overlap stencil. Only pixels split by climate edges need weights."""
+
+    def __init__(self, n: int, size: int) -> None:
+        from .truth_sampling import _cube_overlaps
+
+        if not 2 <= size <= n:
+            raise ValueError("Climate faces must fit the hydrology root")
+        self.n = n
+        self.size = size
+        self.axis = np.arange(n, dtype=np.int32) * size // n
+        ends = ((np.arange(n) + 1) * size - 1) // n
+        split = self.axis != ends
+        self.lookup: np.ndarray | None = None
+        if not split.any():
+            return
+        # A root pixel intersects at most two climate cells on each axis.
+        # Use the same quadrilateral areas as the forward terrain aggregation.
+        cut = split[:, None] | split
+        lookup = np.full((n, n), -1, np.int32)
+        count = int(cut.sum())
+        lookup[cut] = np.arange(count, dtype=np.int32)
+        self.lookup = lookup.ravel()
+        self.cells = np.zeros((count, 4), np.int32)
+        self.weights = np.zeros((count, 4))
+        for strip in _cube_overlaps(n, size):
+            y, x = strip.pixels
+            cy = np.searchsorted(strip.offsets_y, np.arange(len(y)), side="right") - 1
+            cy += strip.rows.start
+            cx = np.searchsorted(strip.offsets_x, np.arange(x.size), side="right") - 1
+            row, col = np.nonzero(cut[y, x])
+            py, px = y[row, 0], x[0, col]
+            slot = 2 * (cy[row] - self.axis[py]) + (cx[col] - self.axis[px])
+            ix = lookup[py, px]
+            self.cells[ix, slot] = cy[row] * size + cx[col]
+            self.weights[ix, slot] = strip.weight[row, col]
+        self.weights /= self.weights.sum(axis=1, keepdims=True)
+
+    def addresses(self, pixels: np.ndarray) -> np.ndarray:
+        face, local = np.divmod(pixels, self.n**2)
+        y, x = np.divmod(local, self.n)
+        result = (face * self.size + self.axis[y]) * self.size + self.axis[x]
+        if self.lookup is not None:
+            slots = self.lookup[local]
+            cut = slots >= 0
+            # Negative addresses reference fractional cells, nonnegative ones are direct.
+            result[cut] = ~(face[cut] * len(self.cells) + slots[cut])
+        return np.asarray(result, dtype=np.int32)
+
+    def blend(self, addresses: np.ndarray, depths: np.ndarray, scale: np.ndarray) -> np.ndarray:
+        """Multiply either one month or a bounded batch of months by pixel area."""
+        result = depths[np.maximum(addresses, 0)] * (scale if depths.ndim == 1 else scale[:, None])
+        if self.lookup is not None:
+            cut = np.flatnonzero(addresses < 0)
+            face, slot = np.divmod(~addresses[cut], len(self.cells))
+            ids = self.cells[slot] + (face * self.size**2)[:, None]
+            mixed = np.einsum("ij,ij...->i...", self.weights[slot], depths[ids], dtype=np.float64)
+            result[cut] = mixed * (scale[cut] if depths.ndim == 1 else scale[cut, None])
+        return np.asarray(result)
+
+
+# Lake replay and regional continuation revisit the same pair of face sizes.
+_coverage = lru_cache(maxsize=1)(_Coverage)
+
+
 class CubeClimate:
     """Sample only requested pixels and reuse their climate addresses across months."""
 
     def __init__(self, climate: ClimateRunoff, areas: np.ndarray) -> None:
-        self.tree = cKDTree(from_engine_xyz(climate.positions))
+        self.coverage = (
+            _coverage(len(areas), climate.face_size) if climate.face_size is not None else None
+        )
+        self.tree = cKDTree(from_engine_xyz(climate.positions)) if self.coverage is None else None
         self.workers = min(cpu_quota(), 4)
         self.areas = areas
         self.runoff_mm = climate.runoff_mm.astype(np.float32)
@@ -196,17 +265,26 @@ class CubeClimate:
         for start in range(0, len(cells), block):
             batch = slice(start, start + block)
             part = cells[batch]
-            sample_xyz = pixel_directions(part, len(self.areas))
-            nearest = self.tree.query(
-                sample_xyz, workers=self.workers if len(part) >= 32768 else 1
-            )[1]
-            yield batch, nearest, self.areas.ravel()[part % self.areas.size] * 1000
+            if self.coverage is not None:
+                indices = self.coverage.addresses(part)
+            else:
+                assert self.tree is not None
+                sample_xyz = pixel_directions(part, len(self.areas))
+                indices = self.tree.query(
+                    sample_xyz, workers=self.workers if len(part) >= 32768 else 1
+                )[1]
+            yield batch, indices, self.areas.ravel()[part % self.areas.size] * 1000
+
+    def _volumes(self, indices: np.ndarray, depths: np.ndarray, scale: np.ndarray) -> np.ndarray:
+        if self.coverage is not None:
+            return self.coverage.blend(indices, depths, scale)
+        return np.asarray(depths[indices] * (scale if depths.ndim == 1 else scale[:, None]))
 
     def volumes(self, cells: np.ndarray, lake: bool) -> np.ndarray:
         depths = self.demand_mm if lake else self.runoff_mm
         result = np.empty((len(cells), 12))
         for batch, nearest, weights in self._batches(cells):
-            result[batch] = depths[nearest] * weights[:, None]
+            result[batch] = self._volumes(nearest, depths, weights)
             if not np.isfinite(result[batch]).all() or (not lake and np.any(result[batch] < 0)):
                 raise ValueError("Invalid monthly climate water volume")
         return result
@@ -217,7 +295,7 @@ class CubeClimate:
         for batch, nearest, weights in self._batches(cells):
             indices[batch] = nearest
             scale[batch] = weights
-            add_lake_volumes(inflow, ids[batch], self.runoff_mm[nearest] * weights[:, None])
+            add_lake_volumes(inflow, ids[batch], self._volumes(nearest, self.runoff_mm, weights))
 
         def annual(start: int, stop: int) -> float:
             """Follow NumPy's pairwise split at multiples of eight flattened values."""
@@ -225,14 +303,24 @@ class CubeClimate:
                 middle = start + (stop - start) // 16 * 8
                 return annual(start, middle) + annual(middle, stop)
             part = slice(start // 12, (stop + 11) // 12)
-            block = self.runoff_mm[indices[part]] * scale[part, None]
+            block = self._volumes(indices[part], self.runoff_mm, scale[part])
             values = block.ravel()[start % 12 : stop - part.start * 12]
             if not np.isfinite(values).all() or np.any(values < 0):
                 raise ValueError("Invalid monthly climate water volume")
             return float(values.sum())
 
         total = annual(0, len(cells) * 12)
-        return RunoffSeries(total, lambda month: self.runoff_mm[indices, month] * scale)
+
+        def monthly(month: int) -> np.ndarray:
+            if self.coverage is None or self.coverage.lookup is None:
+                return np.asarray(self.runoff_mm[indices, month] * scale)
+            result = np.empty(len(cells))
+            for start in range(0, len(cells), 131072):
+                part = slice(start, start + 131072)
+                result[part] = self._volumes(indices[part], self.runoff_mm[:, month], scale[part])
+            return result
+
+        return RunoffSeries(total, monthly)
 
 
 def solve_cube_water(
