@@ -1,8 +1,7 @@
 import type { CVTMesh, CVTVertex, SurfaceCell, SurfaceMesh, VoronoiCell } from '../viewers/map/types'
 
-import geometry from '../../../src/dreamulator/map/cube_geometry.json'
-import type { CubeSimulationGrid } from '../viewers/map/cubeProjection'
-import { cubeCellId } from '../viewers/map/cubeProjection'
+import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
+import { cubeCellId, type CubeSimulationGrid } from '../viewers/map/cubeProjection.ts'
 
 /** The version fixes the axis order as well as the numbering of rows and columns. */
 export function readSimulationGrid(value: unknown, count: number): CubeSimulationGrid {
