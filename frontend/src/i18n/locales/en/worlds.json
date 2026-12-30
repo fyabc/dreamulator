@@ -1011,6 +1011,7 @@
       "fast_climate": "Run the fast climate solver",
       "save_climate": "Save climate fields to the grid",
       "export_climate": "Export climate map layers",
+      "global_hydrology": "Build global rivers and lakes",
       "summarize_climate": "Write the climate summary",
       "read_ecology": "Read the grid and check climate inputs",
       "biosphere": "Classify biomes and soils",

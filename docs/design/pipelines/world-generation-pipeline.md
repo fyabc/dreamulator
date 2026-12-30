@@ -39,15 +39,15 @@ physics → chemistry → astronomy → geological → climate → ecology → c
 |------|------|----------|------|---------|
 | `AstronomyEngine` | astronomy | — | 恒星/行星派生参数、`system_catalog.yaml` 天体目录 | 无 pipeline 文档（缺口已登记 roadmap §七-2）；纯函数见 `engine/stellar_physics.py`、`satellite_dynamics.py`、`planet_dynamo.py` |
 | `GeologicalEngine` | geological | astronomy | `maps/{planet}/` 保存压缩网格、地形和板块图层，可按需捕获阶段来源。 | [geological-pipeline.md](geology/geological-pipeline.md) |
-| `ClimateEngine` | climate | astronomy, geological | 温度/降水/Köppen/风/洋流/月度场，写回 mesh | [climate-pipeline.md](climate/climate-pipeline.md) |
+| `ClimateEngine` | climate | astronomy, geological | 引擎写回网格气候，导出逐月场，并在标准生成世界登记全球河网和湖泊。 | [climate-pipeline.md](climate/climate-pipeline.md) |
 | `EcologyEngine` | ecology | climate, geological | 群系/NPP/可驯化/土纲/生物地理省图层 | [ecology-pipeline.md](ecology/ecology-pipeline.md)；设计动机见 [ecology-layer.md](../proposals/ecology/ecology-layer.md) |
 | `CivilizationEngine` | civilization | ecology, climate, geological | 文明层 derived（消费 mesh 上的气候/生态字段） | [civilization-pipeline.md](civilization/civilization-pipeline.md)；Phase 3C 半结构化设计见 [civilization-layer.md](../proposals/civilization/civilization-layer.md) |
 
 `GeologicalEngine` 调用[地质管线](geology/geological-pipeline.md#2-执行顺序)的七个阶段。满足生成条件时，
 管线在冰盖计算后和导出前物化全球高程，再按面积回采模拟格。气候由独立的[气候引擎](climate/climate-pipeline.md)构建。
 
-[原生金字塔](map/terrain-pyramid.md)在世界构建之外按命令生成。它使用全球地面和气候建立根层排水，
-再逐级生成与验收细档。运行普通世界构建并不自动生成全部河网和细档。
+标准生成世界的气候引擎在逐月场导出后、生态层开始前建立[原生金字塔](map/terrain-pyramid.md)的全球水文根层。
+文明层使用同一版本的湖海范围选址。区域细档按需生成，不计入五层构建。
 [独立画布](map/canvas-chain.md)的水文计算与[局部预览](map/region-hydrology.md#4-局部预览)不能代替正式联合版本。
 
 ## 数据流

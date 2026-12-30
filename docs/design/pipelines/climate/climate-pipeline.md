@@ -10,6 +10,8 @@
 | 冻结 GCM 分支 | 气候层读取导入的全球环流模型（GCM）定版场，写回世界网格并导出气候层。 |
 | 观测锚点 | Earth 主干保存真实地球数据。气候模型在分支运行。 |
 
+标准生成世界在导出逐月场后调用[全球水文求解器](../map/region-hydrology.md)，核验并登记根版后才写入气候摘要。`hydrology_revision` 记录根版本，`build_profile.json` 的气候阶段用 `global_hydrology` 单列这部分耗时。缓存命中要求当前水文与摘要、地形和气候一致。缺失或过期时，完整构建会重算气候及下游。没有本地生成高程的世界不要求这个产物。
+
 正式气候由[气候层引擎](../../../../src/dreamulator/engine/climate.py)构建。只需更新气候时运行 `dreamulator build WORLD --only climate --force`，需要指定分支时加 `--branch NAME`。
 
 正式构建和试算先检查生效输入，再调用同一个 TypeScript 路由。路由按恒星日照选择日均或显式昼夜。超出验证范围的自转和轨道采用日均近似，正式构建显示精度警告。需要显式日照而缺少历元直射经度时，快核暂用 0°。明确为零的 CO₂ 或启用母行星增温会阻止快速求解。冻结 GCM 分支读取已导入的气候场。 [共用路由](../../../../frontend/src/climate-core/fastClimateRoute.ts) · [模型能力检查](../frontend/browser-playground.md#模型能力检查)

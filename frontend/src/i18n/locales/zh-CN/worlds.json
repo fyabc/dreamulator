@@ -1011,6 +1011,7 @@
       "fast_climate": "运行快速气候核心",
       "save_climate": "将气候字段写入网格",
       "export_climate": "导出气候图层",
+      "global_hydrology": "计算全球河网与湖泊",
       "summarize_climate": "写入气候摘要",
       "read_ecology": "读取网格并检查气候输入",
       "biosphere": "划分生物群系与土壤类型",

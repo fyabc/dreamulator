@@ -36,7 +36,7 @@ class ClimateRunoff:
         if mesh is None:
             raise FileNotFoundError("Build geological and climate layers before hydrology")
         temperature, rain = load_climate_monthly(planet_dir)
-        positions = load_cvt_mesh_model(mesh).cell_xyz
+        positions = load_cvt_mesh_model(mesh, columnar=True).cell_xyz
         if temperature.shape != (len(positions), 12):
             raise ValueError("Climate samples do not match the planet's climate geometry")
         shares = monthly_runoff_shape(temperature, rain)

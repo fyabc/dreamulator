@@ -288,9 +288,44 @@ def planet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         json.dumps({"derived_from_truth": meta["sha256"]}), encoding="utf-8"
     )
     (directory / "climate/climate_monthly.msgpack").write_bytes(b"climate")
-    (directory / "mesh/cvt_mesh.msgpack.gz").write_bytes(b"geometry")
+    from dreamulator.map.export import save_cvt_mesh
+    from dreamulator.map.models import CVTMesh, VoronoiCell
+
+    cell = VoronoiCell(id=0, lon=0, lat=0, x=1)
+    mesh = CVTMesh(seed=42, num_cells=1, cells=[cell], regions=[[]])
+    save_cvt_mesh(directory / "mesh/cvt_mesh.msgpack.gz", mesh)
     monkeypatch.setattr(ClimateRunoff, "read", staticmethod(lambda directory: _climate()))
     return directory
+
+
+def test_water_registration_tracks_geometry_not_ecology(planet: Path) -> None:
+    from dreamulator.map.export import load_cvt_mesh_model, save_cvt_mesh
+    from dreamulator.map.terrain_pyramid import StaleHydrologyError, _sources
+
+    archive = planet / "mesh/cvt_mesh.msgpack.gz"
+    original = _sources(planet, {"mesh_combined": ""})
+    revision = build_world_hydrology(planet)
+    mesh = load_cvt_mesh_model(archive)
+    mesh.cells[0].soil_fertility = "high"
+    save_cvt_mesh(archive, mesh)
+    assert _sources(planet, original) != original
+    assert TerrainPyramid(planet).revision == revision
+    mesh.cells[0].x = -1.0
+    save_cvt_mesh(archive, mesh)
+    with pytest.raises(StaleHydrologyError):
+        TerrainPyramid(planet)
+
+
+def test_rebuild_restores_missing_channel_without_losing_windows(planet: Path) -> None:
+    revision = build_world_hydrology(planet)
+    folder = TerrainPyramid(planet).directory
+    (folder / "windows").mkdir()
+    retained = folder / "windows" / "retained.json"
+    retained.write_bytes(b"{}")
+    (folder / "receiver.npy").unlink()
+    assert build_world_hydrology(planet) == revision
+    assert TerrainPyramid(planet).revision == revision
+    assert retained.read_bytes() == b"{}"
 
 
 @pytest.mark.parametrize("cube_size", [None, 64])

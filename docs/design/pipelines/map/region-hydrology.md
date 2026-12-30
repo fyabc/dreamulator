@@ -5,7 +5,7 @@
 
 ## 1. 计算域与水量
 
-`region hydrology-build` 读取当前星球的高程真值和对应的月度气候。`world_runoff.py` 在气候样本上
+标准生成世界的气候层和独立命令 `region hydrology-build` 都调用 `build_world_hydrology`，读取当前星球的高程真值和对应的月度气候。`world_runoff.py` 在气候样本上
 用 Hamon 估计月潜在蒸散，以 Turc–Pike 估算年径流深。月分配复用土壤水桶与基流模型；
 没有可用径流份额时按月盈余分配，仍无盈余时均分。引擎按球面最近邻把这些气候量分批投到
 原生像元中心。气候适配器读取网格位置，排水不使用网格单元编号、面积或邻接。

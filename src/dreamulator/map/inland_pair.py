@@ -157,7 +157,8 @@ def _retain_unverified(
         np.save(staged / "elevation_m.npy", raw, allow_pickle=False)
         (staged / "manifest.json").write_bytes(manifest)
         current = (store.directory.parent / "current").read_text(encoding="utf-8").strip()
-        if current != store.revision or _sources(store.planet) != store.meta["inputs"]:
+        inputs = store.meta["inputs"]
+        if current != store.revision or _sources(store.planet, inputs) != inputs:
             raise ValueError("Stale terrain candidate inputs")
         if not target.exists():
             staged.rename(target)
@@ -1565,7 +1566,8 @@ class InlandPair:
                 index = json.loads((preview.directory / "index.json").read_bytes())
                 if index != {"parent": current, "revision": preview_revision}:
                     raise ValueError("Stale joint inputs")
-            if current != store.revision or _sources(store.planet) != store.meta["inputs"]:
+            inputs = store.meta["inputs"]
+            if current != store.revision or _sources(store.planet, inputs) != inputs:
                 raise ValueError("Stale joint inputs")
             if not target.exists():
                 staged.rename(target)

@@ -348,9 +348,43 @@ class ClimateEngine(BaseEngine):
         if climate_solver == "orogen":
             phase_timings["export_products"] = time.perf_counter() - export_start
 
+        water_files: list[str] = []
+        if self._needs_global_water(layout.read_path("truth_json")):
+            from dreamulator.map.published_terrain import pyramid_root
+            from dreamulator.map.terrain_pyramid import build_world_hydrology
+
+            solver_step = "pinned_climate" if climate_solver == "gcm" else "fast_climate"
+            self.report_step(
+                "global_hydrology",
+                plan=(
+                    "reading",
+                    solver_step,
+                    *self._output_steps[:-1],
+                    "global_hydrology",
+                    "summarize_climate",
+                ),
+            )
+            _console.print("  [dim]Build global rivers and lakes from monthly climate[/dim]")
+            water_start = time.perf_counter()
+            try:
+                revision = build_world_hydrology(layout.root)
+            except (MemoryError, OSError, ValueError) as error:
+                return EngineResult(
+                    engine_name=self.name,
+                    success=False,
+                    warnings=[*warnings, f"Global hydrology: {error}"],
+                )
+            phase_timings["global_hydrology"] = time.perf_counter() - water_start
+            summary_water = {"hydrology_revision": revision}
+            pointer = pyramid_root(layout.root) / "current"
+            water_files.append((pointer.relative_to(self.maps_output_dir.parent)).as_posix())
+        else:
+            summary_water = {}
+
         # ---- 7. Write summary YAML ----
         self.report_step("summarize_climate")
         summary = climate_summary(mesh, planet, config)
+        summary.update(summary_water)
         summary["climate_source"] = climate_source.value
         summary["climate_solver"] = climate_solver
         if physical_input is not None:
@@ -380,6 +414,7 @@ class ClimateEngine(BaseEngine):
                 f"maps/{planet.id}/climate/koppen.json",
                 f"maps/{planet.id}/climate/climate_metadata.json",
                 "climate_summary.yaml",
+                *water_files,
             ],
             warnings=warnings,
             metadata={
@@ -389,11 +424,19 @@ class ClimateEngine(BaseEngine):
                 "num_land_cells": n_land,
                 "koppen_class_counts": koppen_counts,
                 "phase_timings": phase_timings,
+                **summary_water,
                 "climate_source": climate_source.value,
                 "climate_solver": climate_solver,
                 "climate_warning": climate_warning,
             },
         )
+
+    def _needs_global_water(self, truth: Path | None) -> bool:
+        """Only a local, generated terrain root can host the joint water product."""
+        if truth is None or self.fast_grid_solver is not None:
+            return False
+        meta = json.loads(truth.read_bytes())
+        return meta.get("source") == "generated" and int(meta["width"]) <= 8192
 
     def outputs_exist(self) -> bool:
         """Climate outputs span two directories: maps/ and layers/climate/derived/."""
@@ -407,12 +450,14 @@ class ClimateEngine(BaseEngine):
         from ..map.layout import PlanetLayout, iter_planet_dirs
 
         require_fast = self._climate_source() is not ClimateSource.GCM
+        try:
+            summary = yaml.safe_load(summary_path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            return False
+        if not isinstance(summary, dict):
+            return False
         if require_fast:
-            try:
-                summary = yaml.safe_load(summary_path.read_text(encoding="utf-8"))
-            except (OSError, yaml.YAMLError):
-                return False
-            if not isinstance(summary, dict) or summary.get("climate_solver") != "orogen":
+            if summary.get("climate_solver") != "orogen":
                 return False
             route = summary.get("fast_climate")
             if route is not None and (
@@ -448,8 +493,13 @@ class ClimateEngine(BaseEngine):
                 recorded = json.loads(climate_meta.read_text(encoding="utf-8")).get(
                     "derived_from_truth"
                 )
-            except (OSError, ValueError):
-                return True
+                if self._needs_global_water(truth_meta):
+                    from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+                    revision = summary.get("hydrology_revision")
+                    return bool(revision and TerrainPyramid(planet).revision == revision)
+            except (OSError, ValueError, KeyError):
+                return False
             if recorded is None or recorded == truth_hash:
                 return True
         return False

@@ -173,7 +173,8 @@ dreamulator map validate earth --planet earth --branch terrain-dev
 dreamulator build demo --data-dir data/worlds
 ```
 
-按 DAG 拓扑序执行所有引擎：`astronomy → geological → climate → ecology → civilization`。每层输出保存到对应的 `layers/<layer>/derived/` 目录。
+命令依次构建天文、地质、气候、生态和文明。每层的摘要保存在对应的 `layers/<layer>/derived/` 目录。
+标准生成世界在气候层导出逐月气候后自动计算全球河网和湖泊。文明层直接使用这次的水体范围选址，不需要再运行一次水文或文明构建。720 米及更细的区域仍按需生成。
 
 CLI 使用快速气候核心。将 **Node.js 22.18 或更新版本**放在 `PATH` 中即可离线计算。
 Python 负责世界构建、网格转换和输出，Node 运行 TypeScript 气候核心。快速核心在 1° 全球网格求解，再把结果映射到
@@ -409,7 +410,7 @@ dreamulator guard archive demo --limit 20
 | `region status` | 全球细化仓库 | 查看条件场状态及各图块在指定档位下已落盘的瓦片数量。 |
 | `region export` | 全球细化仓库 | 导出单独的高程预览。正式地形与水文请使用 `region hydrology-export`。 |
 | `region index` | 在指定天体和分支上从已登记窗口重建预览索引。原始窗口和水文资格保持不变。 |
-| `region hydrology-build` | 全球细化仓库 | 从完整地形和月度气候生成同版地形与水文根层。 |
+| `region hydrology-build` | 全球细化仓库 | 单独重算全球水文并输出根版本号。标准世界的完整构建已包含此步骤。 |
 | `region hydrology-refine` | 全球细化仓库 | 在指定根版上细化内陆、沿海或单个溢流湖的局部矩形。通过验收才输出联合版本。 |
 | `region hydrology-join` | 全球细化仓库 | 合并同一 90 米父版下的 30 米内陆核心，或同一座湖的同档矩形。命令复核水路，不改变各块高程。 |
 | `region hydrology` | 全球细化仓库 | 读取窗口统计。仅在指定 `--local-preview` 时计算局部水文。 |
@@ -432,7 +433,9 @@ dreamulator guard archive demo --limit 20
 
 新登记窗口会自动更新索引。旧工程可运行 `uv run dreamulator region index myworld --planet planet_gaia`，可用 `--branch` 指定分支，或用 `--data-dir` 指定世界目录的上级路径。该命令逐份读取快照并重新生成候选清单，不运行水文模拟，不更改原目录名。
 
-标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。月气候就绪后，`region hydrology-build` 在同一网格计算全球水文并切换当前根版。
+标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。气候层在同一网格计算全球水文，通过校验后才切换当前根版。`layers/climate/derived/climate_summary.yaml` 中的 `hydrology_revision` 和对应星球的 `refinement/terrain-pyramid/root/current` 记录这个版本号。`build --only climate` 也会执行气候层的水文步骤，但不重算下游。
+
+这个步骤需要当前构建目录有生成的全球高程和配套月气候。仅有模拟网格、仅保留导入原图、只继承父级高程而没有本地根图的分支，以及浏览器自建世界，不自动生成水文根版。浏览器可读取已发布的水文窗口。标准世界的水文计算失败时，构建在气候层停止，并报告原因。
 
 切换全球水文版本不会移动已有聚落。要按当前湖海范围重新选址，在同一世界和分支运行 `uv run dreamulator build myworld --layer civilization --force`。该命令同时重算道路、航线和政区。若没有匹配的全球水文，文明层使用地形与模型湖泊，在地图上标明来源。
 若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。
@@ -440,7 +443,7 @@ dreamulator guard archive demo --limit 20
 用 `--window` 依次给出纬度、经度和正方形窗宽（千米），程序按球面位置选取覆盖窗口和采样外围的完整瓦片。下例的坐标只是示例，请根据自己的世界选择内陆位置。
 
 ```powershell
-$root = uv run dreamulator region hydrology-build myworld
+$root = (Get-Content -Raw data/worlds/myworld/maps/planet_gaia/refinement/terrain-pyramid/root/current).Trim()
 $pair = uv run dreamulator region hydrology-refine myworld --revision $root --tier 30m --window -1.77671448 -45 1.4
 if ($LASTEXITCODE -ne 0) { throw "No verified pair was produced." }
 uv run dreamulator region hydrology-export myworld --revision $root --pair $pair --tier 30m --lat -1.77671448 --lon -45 --span-km 1.4 --publish -o exports/river.json
@@ -492,7 +495,8 @@ $env:UV_NO_SYNC = "1"
 $env:DREAMULATOR_DATA_DIR = "$PWD/exports/water-example/worlds"
 uv run dreamulator init terra17 --template earthlike --seed 20261220
 uv run dreamulator build terra17 --force
-$rev = uv run dreamulator region hydrology-build terra17
+if ($LASTEXITCODE -ne 0) { throw "World build failed." }
+$rev = (Get-Content -Raw "$env:DREAMULATOR_DATA_DIR/terra17/maps/planet_gaia/refinement/terrain-pyramid/root/current").Trim()
 $file = "exports/water-example/west.json"
 $sha = uv run dreamulator region hydrology-export terra17 --revision $rev --lat -37.55 --lon 16.875 --span-km 560 --publish -o $file
 uv run dreamulator region render $file --revision $rev --sha256 $sha --style survey -o exports/water-example/sheet
@@ -556,8 +560,8 @@ $td = "D:\models\terrain-diffusion"
 if (!(Test-Path "$td\.venv\Scripts\python.exe")) { throw "Missing TD environment." }
 uv run dreamulator build demo --force
 if ($LASTEXITCODE -ne 0) { throw "World build failed." }
-$rev = uv run dreamulator region hydrology-build demo --planet satellite_demo
-if ($LASTEXITCODE -ne 0) { throw "Root build failed." }
+$data = if ($env:DREAMULATOR_DATA_DIR) { $env:DREAMULATOR_DATA_DIR } else { "data/worlds" }
+$rev = (Get-Content -Raw "$data/demo/maps/satellite_demo/refinement/terrain-pyramid/root/current").Trim()
 $pair = uv run dreamulator region hydrology-refine demo --planet satellite_demo --revision $rev --tier 30m --box 1740 1029 1742 1031 --terrain-90m td --terrain-30m td --td $td
 if ($LASTEXITCODE -ne 0) { throw "No verified 30m pair was produced." }
 $file = "exports/water-example/td-30m.json"

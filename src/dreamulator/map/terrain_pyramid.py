@@ -128,7 +128,14 @@ def _sources(planet: Path, registered: dict[str, str] | None = None) -> dict[str
             if key == "climate_monthly_npz":
                 continue
             raise FileNotFoundError(f"Missing {key}; build geology and monthly climate first")
-        if key.endswith("_json"):
+        if key == "mesh_combined" and (registered is None or "climate_positions" in registered):
+            from .export import load_cvt_mesh_model
+
+            positions = load_cvt_mesh_model(path, columnar=True).cell_xyz
+            result["climate_positions"] = hashlib.sha256(
+                np.ascontiguousarray(positions, dtype="<f8").tobytes()
+            ).hexdigest()
+        elif key.endswith("_json"):
             meta = json.loads(path.read_bytes())
             if key == "truth_json" and "cube" in meta:
                 cube_path = layout.read_path("truth_cube")
@@ -280,6 +287,16 @@ def build_world_hydrology(
         target = revision_dir(root, revision)
         if not target.exists():
             staging.rename(target)
+        else:
+            manifest_path = target / "manifest.json"
+            if manifest_path.exists() and manifest_path.read_bytes() != payload:
+                raise ValueError("Conflicting hydrology root at the same revision path")
+            for name, expected in hashes.items():
+                channel = target / f"{name}.npy"
+                if not channel.exists() or file_sha256(channel) != expected:
+                    (staging / channel.name).replace(channel)
+            if not manifest_path.exists():
+                (staging / "manifest.json").replace(manifest_path)
         TerrainPyramid(planet, revision)
         if activate:
             pointer = Path(temporary) / "current"
