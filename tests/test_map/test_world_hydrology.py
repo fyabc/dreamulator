@@ -38,6 +38,40 @@ def _climate(demand: float = 0) -> ClimateRunoff:
     return ClimateRunoff(np.array([[1, 0, 0]]), np.full((1, 12), 10.0), np.full((1, 12), demand))
 
 
+def test_cube_months_preserve_dense_reductions_across_batches() -> None:
+    from dreamulator.map.cube_hydrology import CubeClimate
+
+    generator = np.random.default_rng(71)
+    positions = generator.normal(size=(23, 3))
+    positions /= np.linalg.norm(positions, axis=1, keepdims=True)
+    depths = generator.random((23, 12)) ** 5
+    climate = CubeClimate(ClimateRunoff(positions, depths, -depths), generator.random((256, 256)))
+    cells = np.arange(3, 392617, dtype=np.int32)
+    ids = generator.integers(-1, 5, size=len(cells), dtype=np.int32)
+    dense = climate.volumes(cells, False)
+    inflow = np.zeros((5, 12))
+    series = climate.runoff(cells, ids, inflow)
+    assert series.total_m3 == dense.sum()
+    for month in range(12):
+        np.testing.assert_array_equal(series.month_m3(month), dense[:, month])
+        expected = np.bincount(ids + 1, dense[:, month])[1:]
+        np.testing.assert_array_equal(inflow[:, month], expected)
+
+
+def test_native_root_checks_half_available_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.map.terrain_pyramid import _check_root_budget
+    from dreamulator.utils import resources
+
+    limit = 2 * (80 * 6 * 2560**2 + 2**30)
+    monkeypatch.setattr(resources, "available_memory_bytes", lambda: limit - 1)
+    with pytest.raises(MemoryError, match="Insufficient memory"):
+        _check_root_budget(8192, 4096, 2560, native=True)
+    monkeypatch.setattr(resources, "available_memory_bytes", lambda: limit)
+    _check_root_budget(8192, 4096, 2560, native=True)
+    with pytest.raises(MemoryError, match="Insufficient memory"):
+        _check_root_budget(8192, 4096, 2560, native=False)
+
+
 def test_common_graph_routes_one_lake_across_faces() -> None:
     ocean = np.array([True, False, False, False, False, False]).reshape(6, 1, 1)
     labels = np.array([0, 0, 1, 1, 0, 0], dtype=np.int32).reshape(ocean.shape)
@@ -382,15 +416,27 @@ def test_cube_registration_and_legacy_reopen(planet: Path) -> None:
         TerrainPyramid(planet, revision)
 
 
-def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
+def _native_heights(planet: Path) -> np.ndarray:
     path = planet / "terrain/truth.json"
     meta = json.loads(path.read_bytes())
     values = np.zeros((6, 64, 64), np.uint16)
     values[4] = np.arange(64, dtype=np.uint16)[:, None] + 100
     meta["cube"] = {"face_pixels": 64, "projection": "eac-v1", "sha256": truth_pixel_sha256(values)}
     path.write_text(json.dumps(meta), encoding="utf-8")
+    np.save(planet / "terrain/truth.cube.npy", values, allow_pickle=False)
+    return values
+
+
+def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
+    import gzip
+    from unittest.mock import patch
+
+    from dreamulator.map import terrain_pyramid
+
+    values = _native_heights(planet)
+    path = planet / "terrain/truth.json"
+    meta = json.loads(path.read_bytes())
     ground = planet / "terrain/truth.cube.npy"
-    np.save(ground, values, allow_pickle=False)
     exchange = planet / "terrain/truth.tif"
     exchange.unlink()
     revision = build_world_hydrology(planet)
@@ -399,6 +445,28 @@ def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
     assert store.revision == revision and store.meta["registration"] == "native-eac-v1"
     assert store.meta["pixels_sha256"] == meta["cube"]["sha256"]
     np.testing.assert_array_equal(store.elevation_m, values)
+    assert not store.water.receiver.flags.writeable
+    with patch.object(terrain_pyramid, "read_column", wraps=terrain_pyramid.read_column) as load:
+        bodies, spill = TerrainPyramid.siting_columns(planet, revision)
+        assert [call.args[1] for call in load.call_args_list] == ["bodies", "lake_outflow_m3s"]
+        np.testing.assert_array_equal(bodies, store.water.bodies)
+        np.testing.assert_array_equal(spill, store.water.lake_outflow_m3s)
+    packed = store.directory / "receiver.npy.gz"
+    raw = store.directory / "receiver.npy"
+    raw.write_bytes(gzip.decompress(packed.read_bytes()))
+    assert hashlib.sha256(raw.read_bytes()).hexdigest() == store.meta["files"]["receiver"]
+    packed.unlink()
+    mixed = TerrainPyramid.for_preview(planet, revision)
+    np.testing.assert_array_equal(mixed.water.receiver, store.water.receiver)
+    broken = store.directory / "catchment_km2.npy.gz"
+    broken.write_bytes(broken.read_bytes()[:-1])
+    with pytest.raises(ValueError, match="catchment_km2"):
+        TerrainPyramid.siting_columns(planet, revision)
+    with pytest.raises(ValueError, match="catchment_km2"):
+        TerrainPyramid.for_preview(planet, revision)
+    assert build_world_hydrology(planet) == revision
+    assert raw.exists() and not packed.exists()
+    assert TerrainPyramid.for_preview(planet, revision).revision == revision
     meta["mountain_surface"] = {"fold_residual_km3": 1.0e-9}
     path.write_text(json.dumps(meta), encoding="utf-8")
     assert TerrainPyramid(planet).revision == build_world_hydrology(planet) == revision
@@ -435,25 +503,39 @@ def cube_store(planet: Path) -> TerrainPyramid:
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
 
 
-@pytest.mark.parametrize("legacy_mesh", [False, True])
+@pytest.mark.parametrize("native,legacy_mesh", [(False, False), (False, True), (True, False)])
 def test_global_water_without_windows(
-    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_mesh: bool
+    cube_store: TerrainPyramid,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    native: bool,
+    legacy_mesh: bool,
 ) -> None:
     import importlib
     import shutil
     from pathlib import Path
 
+    from dreamulator.api_routes import maps
     from dreamulator.map.manager import MapManager
     from dreamulator.map.published_terrain import overview_revision
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts/release"))
     featured = importlib.import_module("featured_windows")
     export = importlib.import_module("export_static")
+    if native:
+        _native_heights(cube_store.planet)
+        cube_store = TerrainPyramid(cube_store.planet, build_world_hydrology(cube_store.planet))
+        assert (cube_store.directory / "catchment_km2.npy.gz").is_file()
+        assert not (cube_store.directory / "catchment_km2.npy").exists()
     parent = cube_store.revision
     assert overview_revision(cube_store.planet) == parent
     local, remote = tmp_path / "local", tmp_path / "remote"
     key = f"overview/{parent}.msgpack"
     manager = MapManager(tmp_path)
+    monkeypatch.setattr(maps, "_get_map_manager", lambda *_: manager)
+    monkeypatch.setattr(manager, "get_map_metadata_result", lambda _: {})
+    assert maps.get_map_meta("sample", "test")["water_overview"] == parent
+    response = maps.get_published_terrain("sample", "test", key)
     meta: dict[str, object] = {}
     assert not export._export_region_assets(
         manager, "test", local, release=False, pins={}, meta=meta
@@ -482,11 +564,22 @@ def test_global_water_without_windows(
         MapManager(restored), "test", remote, release=True, pins={}, meta=meta
     )
     assert meta["water_overview"] == parent
-    assert (local / key).read_bytes() == (remote / key).read_bytes()
+    assert response.body == (local / key).read_bytes() == (remote / key).read_bytes()
     assert not (remote / "windows/index.json").exists()
     (planet / featured.DIRECTORY / key).write_bytes(b"bad")
     with pytest.raises(ValueError, match="Corrupt featured product"):
         featured.read_bundle(planet, {})
+
+
+@pytest.mark.parametrize("missing", ["catchment_km2.npy.gz", "manifest.json"])
+def test_incomplete_native_root_has_no_overview(planet: Path, missing: str) -> None:
+    from dreamulator.map.published_terrain import overview_revision
+
+    _native_heights(planet)
+    store = TerrainPyramid(planet, build_world_hydrology(planet))
+    assert overview_revision(planet) == store.revision
+    (store.directory / missing).unlink()
+    assert overview_revision(planet) is None
 
 
 def test_featured_cube_release(

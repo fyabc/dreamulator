@@ -10,13 +10,21 @@ from numba import njit
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from .cube_grid import Edge, direction, edge_indices, from_engine_xyz, pixel_directions
+from dreamulator.utils.resources import cpu_quota, worker_budget
+
+from .cube_grid import Edge, edge_indices, from_engine_xyz, pixel_directions
 from .cube_grid import face_areas_km2 as face_areas_km2
 from .prog_erosion import LAKE_MIN_FILL_M
-from .world_hydrology import classify_lakes, lake_levels, route_world_water
+from .world_hydrology import (
+    RunoffSeries,
+    add_lake_volumes,
+    classify_lakes,
+    lake_levels,
+    route_world_water,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Iterator
 
     from .world_hydrology import LakeBudget, WorldWater
     from .world_runoff import ClimateRunoff
@@ -165,40 +173,66 @@ def flood(
 
 
 def geometry(size: int, radius: float) -> tuple[np.ndarray, np.ndarray]:
-    cols = np.arange(size)
     areas = face_areas_km2(size, radius)
-    vectors = np.empty((6, size, size, 3))
-    for start in range(0, size, 64):
-        rows = np.arange(start, min(size, start + 64))[:, None]
-        for face in range(6):
-            vectors[face, start : start + 64] = direction(
-                face, (cols + 0.5) / size, (rows + 0.5) / size
-            )
-    return areas, vectors.reshape(-1, 3)
+    vectors = np.empty((6 * size**2, 3))
+    for start in range(0, len(vectors), 131072):
+        stop = min(start + 131072, len(vectors))
+        vectors[start:stop] = pixel_directions(np.arange(start, stop), size)
+    return areas, vectors
 
 
-def climate_input(
-    climate: ClimateRunoff, areas: np.ndarray, vectors: np.ndarray | None = None
-) -> Callable[[np.ndarray, bool], np.ndarray]:
-    tree = cKDTree(from_engine_xyz(climate.positions))
+class CubeClimate:
+    """Sample only requested pixels and reuse their climate addresses across months."""
 
-    def sample(cells: np.ndarray, lake: bool) -> np.ndarray:
-        depths = climate.lake_demand_mm if lake else climate.runoff_mm
-        result = np.empty((len(cells), 12))
-        for start in range(0, len(cells), 131072):
-            batch = slice(start, start + 131072)
+    def __init__(self, climate: ClimateRunoff, areas: np.ndarray) -> None:
+        self.tree = cKDTree(from_engine_xyz(climate.positions))
+        self.workers = min(cpu_quota(), 4)
+        self.areas = areas
+        self.runoff_mm = climate.runoff_mm.astype(np.float32)
+        self.demand_mm = climate.lake_demand_mm.astype(np.float32)
+
+    def _batches(self, cells: np.ndarray) -> Iterator[tuple[slice, np.ndarray, np.ndarray]]:
+        block = 131072
+        for start in range(0, len(cells), block):
+            batch = slice(start, start + block)
             part = cells[batch]
-            sample_xyz = pixel_directions(part, len(areas)) if vectors is None else vectors[part]
-            nearest = tree.query(sample_xyz)[1]
-            result[batch] = (
-                depths[nearest].astype(np.float32)
-                * (areas.ravel()[part % areas.size] * 1000)[:, None]
-            )
-        if not np.isfinite(result).all() or (not lake and np.any(result < 0)):
-            raise ValueError("Invalid monthly climate water volume")
+            sample_xyz = pixel_directions(part, len(self.areas))
+            nearest = self.tree.query(
+                sample_xyz, workers=self.workers if len(part) >= 32768 else 1
+            )[1]
+            yield batch, nearest, self.areas.ravel()[part % self.areas.size] * 1000
+
+    def volumes(self, cells: np.ndarray, lake: bool) -> np.ndarray:
+        depths = self.demand_mm if lake else self.runoff_mm
+        result = np.empty((len(cells), 12))
+        for batch, nearest, weights in self._batches(cells):
+            result[batch] = depths[nearest] * weights[:, None]
+            if not np.isfinite(result[batch]).all() or (not lake and np.any(result[batch] < 0)):
+                raise ValueError("Invalid monthly climate water volume")
         return result
 
-    return sample
+    def runoff(self, cells: np.ndarray, ids: np.ndarray, inflow: np.ndarray) -> RunoffSeries:
+        indices = np.empty(len(cells), np.int32)
+        scale = np.empty(len(cells))
+        for batch, nearest, weights in self._batches(cells):
+            indices[batch] = nearest
+            scale[batch] = weights
+            add_lake_volumes(inflow, ids[batch], self.runoff_mm[nearest] * weights[:, None])
+
+        def annual(start: int, stop: int) -> float:
+            """Follow NumPy's pairwise split at multiples of eight flattened values."""
+            if stop - start > 131072 * 12:
+                middle = start + (stop - start) // 16 * 8
+                return annual(start, middle) + annual(middle, stop)
+            part = slice(start // 12, (stop + 11) // 12)
+            block = self.runoff_mm[indices[part]] * scale[part, None]
+            values = block.ravel()[start % 12 : stop - part.start * 12]
+            if not np.isfinite(values).all() or np.any(values < 0):
+                raise ValueError("Invalid monthly climate water volume")
+            return float(values.sum())
+
+        total = annual(0, len(cells) * 12)
+        return RunoffSeries(total, lambda month: self.runoff_mm[indices, month] * scale)
 
 
 def solve_cube_water(
@@ -218,15 +252,18 @@ def solve_cube_water(
     if extents.max() <= 0:
         raise ValueError("There is no ocean outlet; closed-world drainage is not supported")
     ocean = coast == extents.argmax()
-    del coast
+    del coast, extents
     filled, order, receiver = flood(ground.ravel(), ocean.ravel(), halo(size), vectors, sea_level_m)
+    del vectors
     depth = filled.reshape(ground.shape) - ground
+    del ground
     depth[ocean] = 0
     labels, sizes = components(depth > 0, areas, True)
     lakes = classify_lakes(sizes, labels[depth > LAKE_MIN_FILL_M])[labels]
-    del labels, depth
+    del labels, depth, sizes
     levels = lake_levels(lakes, filled)
     del filled
+    worker_budget(52 * ocean.size + 640 * len(levels) + 2**28, cap=1)
     monthly: list[dict[str, float]] = []
     submerged = np.flatnonzero(lakes)
     lake_ids = lakes.ravel()[submerged] - 1
@@ -248,14 +285,16 @@ def solve_cube_water(
             }
         )
 
+    samples = CubeClimate(climate, areas)
     water = route_world_water(
         ocean,
         order,
         receiver,
         lakes,
         levels,
-        climate_input(climate, areas, vectors),
+        samples.volumes,
         cell_areas_km2=areas,
+        runoff_series=samples.runoff,
         observe_month=observe,
     )
     return water, areas, monthly

@@ -245,6 +245,7 @@ def compute_land_mask(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) ->
     """
     n = len(cells)
     is_water = cell_column(cells, "elevation") <= sea_level_m
+    neighbors = neighbor_reader(cells)
 
     visited = [False] * n
     largest: list[int] = []
@@ -256,7 +257,7 @@ def compute_land_mask(cells: Sequence[VoronoiCell], sea_level_m: float = 0.0) ->
         members: list[int] = [seed]
         while queue:
             i = queue.popleft()
-            for j in cells[i].neighbors:
+            for j in neighbors(i):
                 if 0 <= j < n and is_water[j] and not visited[j]:
                     visited[j] = True
                     queue.append(j)

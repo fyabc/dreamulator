@@ -116,11 +116,9 @@ def registered_water(manager: MapManager | None, planet: str) -> tuple[WaterGrid
 
     directory, revision = root
     try:
-        store = TerrainPyramid(directory, revision)
+        bodies, spill = TerrainPyramid.siting_columns(directory, revision)
     except StaleHydrologyError:
         return None, True
-    bodies = store.water.bodies
-    spill = store.water.lake_outflow_m3s
     parts = []
     flat = bodies.ravel()
     for start in range(0, flat.size, 2**18):
@@ -131,7 +129,7 @@ def registered_water(manager: MapManager | None, planet: str) -> tuple[WaterGrid
         result[lake] = np.where(spill[-codes[lake] - 1] > 0, LAKE, BASIN)
         parts.append(_pack(result))
     h, w = bodies.shape[-2:]
-    return WaterGrid(w, h, b"".join(parts), revision, store.grid is not None), False
+    return WaterGrid(w, h, b"".join(parts), revision, bodies.ndim == 3), False
 
 
 def with_water_status(data: dict[str, Any], world: Path, branch: str | None) -> dict[str, Any]:
