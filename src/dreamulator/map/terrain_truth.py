@@ -151,9 +151,9 @@ def _read_truth(planet_dir: Path) -> TruthRaster | None:
     meta_path = layout.read_path("truth_json")
     if meta_path is None:
         return None
-    import tifffile
-
     meta: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("encoding", {}).get("kind") == "retained_source":
+        return None
     if tiff is None:
         if "cube" not in meta or meta.get("source") != "generated":
             return None
@@ -165,6 +165,8 @@ def _read_truth(planet_dir: Path) -> TruthRaster | None:
             raise ValueError("Native projection disagrees with registered pixels; rebuild geology")
         _write_exchange(layout.path("truth_tif", for_write=True), values)
         return TruthRaster(values=values, meta=meta)
+    import tifffile
+
     return TruthRaster(values=tifffile.imread(tiff), meta=meta)
 
 
@@ -274,12 +276,15 @@ def materialize_truth(
     block_px: int = 2048,
     workers: int | None = None,
     cube_size: int | None = None,
+    write_tiff: bool = True,
     on_progress: Any | None = None,
     on_stage: Any | None = None,
     ridge_surface: RidgeSurface | None = None,
     fold_fields: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
-    """Materialize a generated world's elevation truth and its manifest."""
+    """Write terrain and register the projected pixel digest even for deferred TIFFs."""
+    if not write_tiff and not cube_size:
+        raise ValueError("Only a native cube can defer the exchange TIFF")
     # Browser consumers read truth metadata without importing the native generator.
     from .coast_distance import coast_distance_km
     from .display_raster import (
@@ -459,8 +464,14 @@ def materialize_truth(
         }
         np.save(out_dir / "truth.cube.npy", full, allow_pickle=False)
         full = project_codes(full, height)
+    else:
+        (out_dir / "truth.cube.npy").unlink(missing_ok=True)
     truth_path = out_dir / "truth.tif"
-    _write_exchange(truth_path, full)
+    if write_tiff:
+        _write_exchange(truth_path, full)
+    else:
+        truth_path.unlink(missing_ok=True)
+    (out_dir / "truth.png").unlink(missing_ok=True)
     meta: dict[str, Any] = {
         "version": TRUTH_VERSION,
         "generator": GENERATOR,

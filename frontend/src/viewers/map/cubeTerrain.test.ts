@@ -10,6 +10,9 @@ import { readSimulationGrid, composeColumnarMesh } from '../../api/meshColumns'
 import { settlementsByCell } from './settlementLayer'
 import type { SettlementDocument } from '../../api/settlements'
 import { layerSourcePlan } from './layerSource'
+import { checkedMapResult, resultVersion, type MapResultMetadata } from '../../api/resultContract'
+import exchange from '../../../../tests/test_map/cube_exchange.json'
+import geometry from '../../../../src/dreamulator/map/cube_geometry.json'
 
 vi.mock('../../api/client', () => ({ api: {} }))
 
@@ -20,6 +23,28 @@ const frames = [
 ]
 const spec = { projection: 'eac-v1' as const, frames, size: 2560, preview: 640,
   scale_m: .25, offset_m: -10000, revision: 'a'.repeat(64) }
+
+it('reads the shared Python simulation, provenance and compressed seam packet', async () => {
+  const grid = { ...exchange.grid, frames: geometry.frames, radius_km: 6371 }
+  for (const [lon, lat, address] of exchange.lon_lat_cell) expect(cubeCellId(grid, lon, lat)).toBe(address)
+  const read = (product: unknown, simulation = exchange.grid) => checkedMapResult({
+    planet_id: 'p', pipeline_version: '3.0-eac', format_version: resultVersion,
+    simulation_grid: simulation, terrain_product: product,
+    voronoi_num_cells: exchange.grid.num_cells,
+  } as MapResultMetadata)
+  for (const product of exchange.products) expect(read(product).terrain_product).toEqual(product)
+  for (const product of exchange.invalid_products) expect(() => read(product)).toThrow()
+  expect(() => read(undefined)).toThrow()
+  expect(() => read(exchange.products[0], { ...exchange.grid, id: 'eac-v1:face-column-row:96' })).toThrow()
+  const { size, step, gzip, first_padded_face } = exchange.packet
+  const bytes = Uint8Array.from(atob(gzip), char => char.charCodeAt(0))
+  const { codes } = await unpackCube(new Blob([bytes]), size, new AbortController().signal)
+  expect(Array.from(codes.slice(0, first_padded_face.length))).toEqual(first_padded_face)
+  for (let index = 0; index < 6 * size ** 2; index++) {
+    const row = Math.floor(index / size), face = Math.floor(row / size)
+    expect(codes[(row + face * 2 + 1) * (size + 2) + index % size + 1]).toBe(index * step)
+  }
+})
 
 it('offers only existing tiers within the device budget on terrain, land/sea and satellite', () => {
   expect(cubeSources(undefined, 8192)).toEqual([])

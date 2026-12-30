@@ -1358,6 +1358,7 @@ dreamulator build myworld --only geological
 
 完整构建可直接用 `dreamulator build myworld`。标准类地模板在 `maps/planet_gaia/terrain/truth.cube.npy`
 中保存六面高程，每面有 2560 × 2560 个像元。`truth.tif` 是 8192 × 4096 像元的经纬度投影。
+标准 Material 世界完成五层构建后可以没有这张 TIFF。首次需要经纬度栅格时，程序会从原生六面生成它并校验像元摘要。
 两者均用同目录 `truth.json` 中的 `encoding` 解码：高程（米）等于
 `offset_m + scale_m × 像元值`。`exchange.png` 是缩小的交换图，不是这张 8K 高程。
 `geology/tectonics.npz` 保存板块、地体、边界和短脊线位，`geology/terrain_sources.npz`

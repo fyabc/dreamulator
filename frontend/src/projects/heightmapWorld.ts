@@ -6,7 +6,7 @@ import type { SavedClimateTrial } from '../api/climateTrials'
 import type { CatalogBody } from '../api/catalogAdapter'
 import { secondsPerClimateDay, type ClimateInput } from '../climate-core/climateInput'
 import type { MappingDiagnostic } from '../api/elevationImport'
-import type { MapResultMetadata } from '../api/resultContract'
+import { resultVersion, type MapResultMetadata } from '../api/resultContract'
 import type { BrowserEbmSource } from '../playground/browserEbm'
 import { creationMetadata, creationRules, namingPath, namingStyles, type NamingStyle, isCreationSeed, isCreationTitle, isCreationWorldId,
   simulationCells, trimTitle, validCells } from './worldCreation'
@@ -93,7 +93,8 @@ export function heightmapMapMetadata(world: HeightmapWorld): MapResultMetadata {
   return { planet_id: heightmapPlanet, projection: 'equirectangular', width: raster.width, height: raster.height,
     elevation_min_m: scale.minM, elevation_max_m: scale.maxM, sea_level_m: scale.seaLevelM,
     voronoi_seed: null, voronoi_num_cells: 0, elevation_import: { source_resolution: resolution,
-      output_resolution: resolution, was_resampled: false }, format_version: '3',
+      output_resolution: resolution, was_resampled: false }, format_version: resultVersion,
+    terrain_product: { source: 'heightmap', authority: 'retained' },
     time: { reference_year_days: 365.25, reference_month_days: 365.25 / 12 }, browser_heightmap: true }
 }
 

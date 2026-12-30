@@ -1,4 +1,4 @@
-import { simulationCells } from './resultContract'
+import { checkedMapResult, simulationCells } from './resultContract'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
 import type { ClimateSummary } from './climateSummary'
 import type { BodyUpdate, OrbitResult, OrbitUpdate } from '../stellar/orbit'
@@ -1028,11 +1028,11 @@ export const staticApi = {
     const project = await browserProject(name)
     if (project) {
       const map = !branch && project.build?.maps[planetId]
-      if (map) return map.browser_heightmap ? map : { ...map, browser_heightmap: true as const }
+      if (map) return checkedMapResult(map.browser_heightmap ? map : { ...map, browser_heightmap: true })
       const { heightmapPlanet, heightmapMapMetadata } = await import('../projects/heightmapWorld')
       const world = !branch && planetId === heightmapPlanet ? await browserHeightmap(name) : null
       if (!world) throw new Error(`No browser map metadata for ${planetId}`)
-      return heightmapMapMetadata(world)
+      return checkedMapResult(heightmapMapMetadata(world))
     }
     const result = await fetchBranchAwareJson<MapResultMetadata>(
       name,
@@ -1042,6 +1042,7 @@ export const staticApi = {
       'throw',
     )
     if (result === null) throw new Error(`No static map metadata for ${planetId}`)
+    checkedMapResult(result)
     assetHashes.set(JSON.stringify([name, planetId, branch ?? null]), result.asset_sha256 ?? {})
     return result
   },

@@ -84,8 +84,9 @@ export function waterIndexAt(spec, lon, lat) {
   return (face * width + address(frames[face][2])) * width + address(frames[face][1])
 }
 export function sample(g, lon, lat) {
-  if (g.meta.cube) return g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat)]]
-  const value = pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
+  const value = g.meta.cube
+    ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat)]]
+    : pixel(g, (0.5 + lon / (2 * PI)) * g.meta.width, (0.5 - lat / PI) * g.meta.height)
   if (!g.native) return value
   const i = waterIndexAt(g.meta.native, lon, lat)
   const water = (g.native[i >> 2] >> (2 * (i & 3))) & 3

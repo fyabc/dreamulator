@@ -82,6 +82,30 @@ class TestIsDirty:
 
 
 class TestPipelineDirtySkip:
+    def test_reopen_default_layer_without_authored_input(self, tmp_path):
+        class DefaultEngine(_DirtyEngine):
+            input_files = []
+
+        class Consumer(_DirtyEngine):
+            name = "consumer"
+            layer = Layer.CHEMISTRY
+            requires = [DefaultEngine.name]
+            input_files = ["output.yaml"]
+            output_files = ["result.yaml"]
+
+            def run(self, parameters=None, *, force=False):
+                assert self.find_input("output.yaml") == source
+                _write(self.output_path("result.yaml"))
+                return EngineResult(
+                    engine_name=self.name, success=True, output_files=self.output_files
+                )
+
+        source = tmp_path / "layers" / "physics" / "derived" / "output.yaml"
+        engines = [DefaultEngine, Consumer]
+        assert len(run_pipeline(engines, tmp_path, seed=42)) == 2
+        results = run_pipeline(engines, tmp_path, seed=42, only_engine="consumer", force=True)
+        assert [result.engine_name for result in results] == ["consumer"]
+
     def test_pipeline_reruns_when_input_changes(self, tmp_path):
         world = tmp_path
         input_file = world / "layers" / "physics" / "input" / "input.yaml"

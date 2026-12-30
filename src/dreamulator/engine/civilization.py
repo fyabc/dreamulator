@@ -120,6 +120,7 @@ class CivilizationEngine(BaseEngine):
     optional_input_files: list[str] = [
         "sky_culture.yaml",
         "climate_summary.yaml",
+        "ecology_summary.yaml",
         "settlement_config.yaml",
         "settlement_overrides.yaml",
     ]

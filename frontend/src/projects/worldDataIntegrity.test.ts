@@ -31,7 +31,7 @@ function build(): BrowserWorldBuild {
   }
   return { inputHash: key, savedAt: new Date(0).toISOString(), files,
     maps: { [planet]: { planet_id: planet, voronoi_num_cells: 256, voronoi_seed: 42, projection: 'equirectangular',
-      width: 32, height: 16, elevation_min_m: -2000, elevation_max_m: 2000, sea_level_m: 0, format_version: '3',
+      width: 32, height: 16, elevation_min_m: -2000, elevation_max_m: 2000, sea_level_m: 0, format_version: '4',
       time: { reference_year_days: 365, reference_month_days: 365 / 12 } } } }
 }
 
@@ -112,6 +112,14 @@ it('checks the six-face identity against the backed up map before restoring', as
   data.maps[planet].voronoi_num_cells = grid.num_cells
   data.files.set(path, jsonBlob({ simulation_grid: grid }))
   await checkBuild(project.id, data)
+  const product = { source: 'material', authority: 'simulation' } as const
+  data.maps[planet].terrain_product = product
+  await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'mismatch', path })
+  data.files.set(path, jsonBlob({ simulation_grid: grid, terrain_product: product }))
+  await checkBuild(project.id, data)
+  data.maps[planet].format_version = '999'
+  await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'version' })
+  data.maps[planet].format_version = '4'
   data.files.set(path, jsonBlob({ simulation_grid: { ...grid, id: grid.id + '-other' } }))
   await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'mismatch', path })
   grid.face_size = 160

@@ -1,9 +1,15 @@
 """Identity, column exchange and boundary ownership for native simulation grids."""
 
+import base64
+import gzip
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from dreamulator.map import cube_grid as cube
+from dreamulator.map.cube_display import encode_cube, padded_face
 from dreamulator.map.export import (
     decode_mesh_bytes,
     export_cell_index_grid,
@@ -13,13 +19,40 @@ from dreamulator.map.export import (
 )
 from dreamulator.map.material_grid import material_grid
 from dreamulator.map.mesh_columns import column_surface, pack_mesh
-from dreamulator.map.models import CubeSurfaceGrid
+from dreamulator.map.models import CubeSurfaceGrid, MapMetadata, TerrainProduct
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.truth_sampling import truth_mesh_sha256
 
 
 def grid(size=8, radius=6300.0):
     return material_grid(TerrainPipelineConfig(radius_km=radius, seed=42), size)
+
+
+def test_shared_browser_exchange():
+    sample = json.loads(Path(__file__).with_name("cube_exchange.json").read_bytes())
+    assert sample["geometry_sha256"] == cube.GEOMETRY_DIGEST
+    simulation = sample["grid"]
+    with pytest.raises(ValueError, match="provenance"):
+        MapMetadata(planet_id="p", pipeline_version="3.0-eac", simulation_grid=simulation)
+    for product in sample["products"]:
+        metadata = MapMetadata.model_validate(
+            {"planet_id": "p", "simulation_grid": simulation, "terrain_product": product}
+        )
+        assert metadata.model_dump()["terrain_product"] == product
+        assert metadata.voronoi_num_cells == simulation["num_cells"]
+    for product in sample["invalid_products"]:
+        with pytest.raises(ValueError):
+            TerrainProduct.model_validate(product)
+    for lon, lat, address in sample["lon_lat_cell"]:
+        theta, phi = np.radians([lon, lat])
+        point = np.array([np.cos(theta) * np.cos(phi), np.sin(theta) * np.cos(phi), np.sin(phi)])
+        assert cube.cell_index(point, simulation["face_size"]) == address
+    packet = sample["packet"]
+    size = packet["size"]
+    codes = np.arange(6 * size**2, dtype="<u2").reshape(6, size, size) * packet["step"]
+    assert padded_face(codes, 0).ravel().tolist() == packet["first_padded_face"]
+    expected = gzip.decompress(base64.b64decode(packet["gzip"]))
+    assert gzip.decompress(encode_cube(codes, size)) == expected
 
 
 @pytest.mark.parametrize("size", [8, 160, 192])

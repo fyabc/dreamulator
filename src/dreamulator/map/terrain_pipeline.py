@@ -1083,7 +1083,7 @@ def run_terrain_pipeline(
             try:
                 meta = materialize_truth(
                     result.mesh,
-                    layout.path("truth_tif", for_write=True).parent,
+                    layout.path("truth_json", for_write=True).parent,
                     planet_id=layout.planet_id,
                     sea_level_m=config.sea_level_offset_m,
                     radius_km=config.radius_km,
@@ -1092,6 +1092,7 @@ def run_terrain_pipeline(
                     height=config.truth_height,
                     block_px=config.truth_block_px,
                     cube_size=cube_size,
+                    write_tiff=simulation_face_size is None,
                     on_progress=_truth_progress,
                     on_stage=_truth_stage,
                     ridge_surface=relief,

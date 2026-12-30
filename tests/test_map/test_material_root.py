@@ -819,10 +819,13 @@ def test_uncached_root_ignores_simulation_phase_and_order(tmp_path, monkeypatch)
     monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 12)
     changed = terrain_pipeline.run_terrain_pipeline(settings, second)
     assert original.mesh.face_size == 8 and changed.mesh.face_size == 12
-    for filename in ("truth.cube.npy", "truth.tif"):
-        assert (first / "terrain" / filename).read_bytes() == (
-            second / "terrain" / filename
-        ).read_bytes()
+    for folder in (first, second):
+        assert not (folder / "terrain/truth.tif").exists()
+    assert (first / "terrain/truth.cube.npy").read_bytes() == (
+        second / "terrain/truth.cube.npy"
+    ).read_bytes()
+    np.testing.assert_array_equal(read_truth(first).values, read_truth(second).values)
+    assert (first / "terrain/truth.tif").is_file()
     for filename in ("terrain_sources.npz", "tectonics.npz"):
         with (
             np.load(first / "geology" / filename) as baseline,

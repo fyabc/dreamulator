@@ -1,0 +1,29 @@
+{
+  "geometry_sha256": "ce27be42ad2beded28220546ee7e5ab8c4454329ddcedfa124225c95588476b1",
+  "grid": {"id": "eac-v1:face-row-column:96", "face_size": 96, "num_cells": 55296},
+  "lon_lat_cell": [
+    [0, 0, 4656], [45, 0, 4703], [135, 0, 13919], [180, 0, 23088], [-180, 0, 23088],
+    [0, 90, 41520], [0, -90, 50736], [45, 35.264389682754654, 95],
+    [-135, -35.264389682754654, 27647], [-73.95, 40.75, 28001], [122.4, -28.5, 17170]
+  ],
+  "products": [
+    {"source": "material", "authority": "simulation"},
+    {"source": "material", "authority": "cube", "face_pixels": 2560, "cube_sha256": "d9f274a671d6b3079f8bdce76f8ba3d2ea988b02a95c864565d3cb0a2a12e4c5"},
+    {"source": "cortial2019", "authority": "raster"},
+    {"source": "heightmap", "authority": "retained"},
+    {"source": "observation", "authority": "raster"}
+  ],
+  "invalid_products": [
+    {"source": "heightmap", "authority": "simulation"},
+    {"source": "material", "authority": "cube", "face_pixels": 2560},
+    {"source": "material", "authority": "cube", "face_pixels": 2560, "cube_sha256": "invalid"},
+    {"source": "material", "authority": "simulation", "face_pixels": 96},
+    {"source": "observation", "authority": "retained"}
+  ],
+  "packet": {
+    "size": 2,
+    "step": 2800,
+    "gzip": "H4sIAAAAAAAAA2MtvB38gWtDu0HfhcIPXBcUBJZA6KdtEPGG8IAKhVcFm0FiIAyCIDohN6DigajrtITcCT4CX59e32AGEZ/gA6GvTtydKfB1966nbdIaD0RV1xQkgcULAyogdPRqV1eFV6prnrZ13xb4+kDUofmA9geuAzUGfRvMPnB9iGYt/N33gWuCz9M2CC2wBCKuMLMh/AMXQ2D06q9nBL6WqgAAzHOMkMAAAAA=",
+    "first_padded_face": [28933, 50400, 53200, 22400, 36400, 0, 2800, 11200, 42000, 5600, 8400, 16800, 34533, 56000, 58800, 28000]
+  }
+}

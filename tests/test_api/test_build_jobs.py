@@ -67,7 +67,7 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
     client, manager, _ = setup
     world = manager.world_dir("sample")
     endpoint = "/api/worlds/sample/build-grid"
-    assert client.get(endpoint).json() == {"num_cells": 100_000, "reuses_mesh": False}
+    assert client.get(endpoint).json() == {"num_cells": 6 * 130**2, "reuses_mesh": False}
     inputs = world / "layers/geological/input"
     inputs.mkdir(parents=True, exist_ok=True)
     (inputs / "terrain_config.yaml").unlink(missing_ok=True)
@@ -75,7 +75,7 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
         "planets:\n  - id: planet_test\n    terrain:\n      num_nodes: 3072\n",
         encoding="utf-8",
     )
-    assert client.get(endpoint).json() == {"num_cells": 3072, "reuses_mesh": False}
+    assert client.get(endpoint).json() == {"num_cells": 6 * 22**2, "reuses_mesh": False}
     for branch_name, layer in (("terrain", "geological"), ("climate", "climate")):
         branch = world / "branches" / branch_name
         branch.mkdir(parents=True)
@@ -86,7 +86,7 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
     inputs.mkdir(parents=True)
     (inputs / "terrain_config.yaml").write_text("terrain:\n  num_cells: 8192\n", encoding="utf-8")
     assert client.get(endpoint, params={"branch": "terrain"}).json() == {
-        "num_cells": 8192,
+        "num_cells": 6 * 36**2,
         "reuses_mesh": False,
     }
     assert client.get(endpoint, params={"branch": "climate"}).json() == {
@@ -107,7 +107,7 @@ def test_build_grid_uses_config_before_build_and_inherits_actual_mesh_after_geol
         "num_cells": 2048,
         "reuses_mesh": True,
     }
-    assert client.get(endpoint).json() == {"num_cells": 3072, "reuses_mesh": False}
+    assert client.get(endpoint).json() == {"num_cells": 6 * 22**2, "reuses_mesh": False}
     assert client.get(endpoint, params={"branch": "missing"}).status_code == 404
     assert client.get(endpoint, params={"branch": ".."}).status_code == 422
 

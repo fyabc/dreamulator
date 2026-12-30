@@ -54,7 +54,9 @@ def test_build_registers_water_before_ecology_and_reuses_it(
     )
     climate = next(result for result in results if result.engine_name == "climate")
     assert climate.metadata["phase_timings"]["global_hydrology"] > 0
-    revision = terrain_pyramid.TerrainPyramid(planet).revision
+    root = terrain_pyramid.TerrainPyramid(planet)
+    assert root.meta["inputs"]["climate_overlap"] == "eac-center-v1"
+    revision = root.revision
     assert climate.metadata["hydrology_revision"] == revision
     summary = world / "layers/climate/derived/climate_summary.yaml"
     assert yaml.safe_load(summary.read_bytes())["hydrology_revision"] == revision

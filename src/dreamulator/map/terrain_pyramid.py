@@ -122,11 +122,16 @@ def _native_identity(meta: dict[str, Any]) -> str:
         "sha256",
     )
     identity = {name: meta[name] for name in fields}
+    derived = meta.get("derived", {})
+    identity["simulation_grid"] = derived.get("simulation_grid")
+    identity["mesh"] = derived.get("mesh")
     identity["seed"] = (meta.get("provisional") or {}).get("seed")
     return hashlib.sha256(_encode(identity)).hexdigest()
 
 
-def _sources(planet: Path, registered: dict[str, str] | None = None) -> dict[str, str]:
+def _sources(
+    planet: Path, registered: dict[str, str] | None = None, *, cube_target: bool = False
+) -> dict[str, str]:
     """Check older roots against the exact metadata contract they registered."""
     layout = PlanetLayout.for_planet(planet)
     result = {}
@@ -147,15 +152,15 @@ def _sources(planet: Path, registered: dict[str, str] | None = None) -> dict[str
                 result["climate_grid"] = mesh.grid_id
                 result["climate_geometry"] = GEOMETRY_DIGEST
                 result["climate_terrain"] = truth_mesh_sha256(mesh)
-                result["climate_overlap"] = "eac-area-v1"
+                result["climate_overlap"] = "eac-area-v1" if cube_target else "eac-center-v1"
                 if registered is None:
                     manifest = layout.read_path("truth_json")
                     assert manifest is not None
-                    native_meta = json.loads(manifest.read_bytes())
-                    cube_hash = native_meta.get("cube", {}).get("sha256")
-                    if not cube_hash or native_meta.get("derived", {}).get(
-                        "mesh"
-                    ) != truth_mesh_sha256(mesh, source=cube_hash):
+                    terrain = json.loads(manifest.read_bytes())
+                    source = terrain.get("cube", terrain).get("sha256")
+                    if not source or terrain.get("derived", {}).get("mesh") != truth_mesh_sha256(
+                        mesh, source=source
+                    ):
                         raise ValueError("Climate simulation grid does not match native terrain")
             else:
                 result["climate_positions"] = hashlib.sha256(
@@ -163,6 +168,9 @@ def _sources(planet: Path, registered: dict[str, str] | None = None) -> dict[str
                 ).hexdigest()
         elif key.endswith("_json"):
             meta = json.loads(path.read_bytes())
+            if key == "climate_metadata_json":
+                fields = ("derived_from_truth", "grid_id", "grid_terrain_sha256")
+                meta = {name: meta[name] for name in fields if name in meta}
             if key == "truth_json" and "cube" in meta:
                 cube_path = layout.read_path("truth_cube")
                 if cube_path is None:
@@ -225,13 +233,13 @@ def build_world_hydrology(
     planet: Path, *, cube_size: int | None = None, activate: bool = True
 ) -> str:
     """Publish nothing until all outputs and the original inputs have been checked."""
-    inputs = _sources(planet)
     meta, truth = _checked_truth(planet)
     native = meta.get("cube")
     if native is not None:
         if cube_size is not None and cube_size != native["face_pixels"]:
             raise ValueError("Native cube terrain cannot be resized during hydrology registration")
         cube_size = int(native["face_pixels"])
+    inputs = _sources(planet, cube_target=cube_size is not None)
     if meta["width"] != 2 * meta["height"]:
         raise ValueError("Expected a registered 2:1 terrain truth")
     if meta["width"] > 8192 or meta["projection"] != "equirectangular":
@@ -246,8 +254,7 @@ def build_world_hydrology(
     if climate_meta.get("derived_from_truth") != meta["sha256"]:
         raise ValueError("Stale or unregistered climate; rebuild climate for this terrain")
     if "climate_grid" in inputs and (
-        native is None
-        or climate_meta.get("grid_id") != inputs["climate_grid"]
+        climate_meta.get("grid_id") != inputs["climate_grid"]
         or climate_meta.get("grid_terrain_sha256") != inputs["climate_terrain"]
     ):
         raise ValueError("Stale climate grid or terrain; rebuild climate before hydrology")
@@ -319,7 +326,7 @@ def build_world_hydrology(
         payload = _encode(manifest)
         revision = hashlib.sha256(payload).hexdigest()
         (staging / "manifest.json").write_bytes(payload)
-        if _sources(planet) != inputs:
+        if _sources(planet, cube_target=cube_size is not None) != inputs:
             raise ValueError("The terrain or climate changed during the calculation")
         target = revision_dir(root, revision)
         if not target.exists():
@@ -404,7 +411,7 @@ def _registered_meta(planet: Path, directory: Path, revision: str) -> dict[str, 
                 or meta.get("river_q_m3s") != RIVER_Q_M3S
             )
         )
-        or meta["inputs"] != _sources(planet, meta["inputs"])
+        or meta["inputs"] != _sources(planet, meta["inputs"], cube_target=cube)
     ):
         raise StaleHydrologyError("Stale hydrology: rebuild for the current terrain and climate")
     return meta
@@ -540,7 +547,10 @@ class TerrainPyramid:
             staged.write_bytes(payload)
             current = (self.directory.parent / "current").read_text(encoding="utf-8").strip()
             inputs = self.meta["inputs"]
-            if current != self.revision or _sources(self.planet, inputs) != inputs:
+            if (
+                current != self.revision
+                or _sources(self.planet, inputs, cube_target=self.grid is not None) != inputs
+            ):
                 raise ValueError("Stale review parent")
             staged.replace(directory / f"{revision}.json")
         return revision

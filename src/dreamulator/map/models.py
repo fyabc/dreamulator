@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from dreamulator.result_contract import result_metadata
+from dreamulator.result_contract import TERRAIN_AUTHORITIES, result_metadata
 
 from .grid_columns import CellColumns, GridColumns, IndexRows
 from .mesh_columns import MeshColumns, SharedAdjacency
@@ -174,8 +174,41 @@ class SimulationGridMetadata(BaseModel):
     """Addressing used by climate products in the simulation grid."""
 
     id: str
-    face_size: int = Field(ge=2)
-    num_cells: int = Field(gt=0)
+    face_size: int = Field(ge=2, strict=True)
+    num_cells: int = Field(gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def check_geometry(self) -> SimulationGridMetadata:
+        from .cube_grid import SIMULATION_GRID
+
+        if (
+            self.id != f"{SIMULATION_GRID}:{self.face_size}"
+            or self.num_cells != 6 * self.face_size**2
+        ):
+            raise ValueError("Simulation grid identity does not match its dimensions")
+        return self
+
+
+class TerrainProduct(BaseModel):
+    """The actual elevation source, independent of the requested simulation preset."""
+
+    source: Literal["material", "cortial2019", "heightmap", "observation"]
+    authority: Literal["cube", "simulation", "raster", "retained"]
+    face_pixels: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda value: value is None
+    )
+    cube_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_authority(self) -> TerrainProduct:
+        native = self.authority == "cube"
+        if native != (self.face_pixels is not None) or native != (self.cube_sha256 is not None):
+            raise ValueError("Native terrain requires both face size and pixel digest")
+        if self.authority not in TERRAIN_AUTHORITIES[self.source]:
+            raise ValueError("Inconsistent terrain source and authority")
+        return self
 
 
 class MapMetadata(BaseModel):
@@ -207,6 +240,7 @@ class MapMetadata(BaseModel):
     simulation_grid: SimulationGridMetadata | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    terrain_product: TerrainProduct | None = Field(default=None, exclude_if=lambda v: v is None)
     voronoi_num_cells: int = Field(
         default=100_000,
         gt=0,
@@ -228,6 +262,23 @@ class MapMetadata(BaseModel):
     #: Set when the elevation raster was imported from an external tool
     #: (absent for pipeline-generated terrain).
     elevation_import: ElevationImportProvenance | None = None
+
+    @model_validator(mode="after")
+    def check_terrain_grid(self) -> MapMetadata:
+        if self.pipeline_version == "3.0-eac" and not (
+            self.simulation_grid and self.terrain_product
+        ):
+            raise ValueError("Six-face results require both grid and terrain provenance")
+        if self.simulation_grid is not None:
+            if (
+                "voronoi_num_cells" in self.model_fields_set
+                and self.voronoi_num_cells != self.simulation_grid.num_cells
+            ):
+                raise ValueError("Conflicting simulation cell counts")
+            self.voronoi_num_cells = self.simulation_grid.num_cells
+        elif self.terrain_product and self.terrain_product.authority == "simulation":
+            raise ValueError("Simulation terrain requires a simulation grid")
+        return self
 
 
 def map_metadata_result(data: dict[str, Any], *, has_mesh: bool | None = None) -> dict[str, Any]:

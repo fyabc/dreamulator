@@ -410,13 +410,29 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
         "terrain_sources_npz",
         "exchange_png",
         "truth_json",
-        "truth_tif",
         "truth_cube",
         "tectonics_npz",
     )
     for name in required:
         layout.path(name, for_write=True).touch()
-    layout.path("truth_json").write_text(json.dumps({"cube": {}}), encoding="utf-8")
+
+    def store_product(size, product):
+        grid = {
+            "id": f"eac-v1:face-row-column:{size}",
+            "face_size": size,
+            "num_cells": 6 * size**2,
+        }
+        data = {
+            "planet_id": engine._detect_planet_id(),
+            "simulation_grid": grid,
+            "terrain_product": {"source": "material", **product},
+        }
+        layout.path("map_yaml").write_text(json.dumps(data), encoding="utf-8")
+
+    cube = {"face_pixels": 2560, "sha256": "1" * 64}
+    product = {"authority": "cube", "face_pixels": 2560, "cube_sha256": cube["sha256"]}
+    store_product(160, product)
+    layout.path("truth_json").write_text(json.dumps({"cube": cube}), encoding="utf-8")
     assert not engine.outputs_exist()
     manifest = layout.path("tectonics_json", for_write=True)
     for invalid in ("{", json.dumps({"version": ARCHIVE_VERSION - 1})):
@@ -433,6 +449,9 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
         path.unlink()
         assert not engine.outputs_exist(), name
         path.write_bytes(contents)
+    store_product(160, {**product, "cube_sha256": "2" * 64})
+    assert not engine.outputs_exist()
+    store_product(96, product)
     layout.path("truth_json").unlink()
     config, authored = engine._load_terrain_config()
     # Even the quick native preset needs the original six terrain faces.
@@ -444,6 +463,8 @@ def test_material_build_does_not_skip_missing_geometry_or_truth(
     )
     assert not engine.outputs_exist()
     config.truth_enabled = False
+    assert not engine.outputs_exist()
+    store_product(96, {"authority": "simulation"})
     assert engine.outputs_exist()
 
 

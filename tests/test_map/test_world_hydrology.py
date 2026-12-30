@@ -510,6 +510,15 @@ def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) 
     export_climate_layers(grid, planet / "climate", config, diagnostic_pngs=False)
     revision = build_world_hydrology(planet)
     assert TerrainPyramid(planet).meta["inputs"]["climate_grid"] == grid.grid_id
+    climate_path = planet / "climate/climate_metadata.json"
+    climate = json.loads(climate_path.read_bytes())
+    climate["temperature_range_c"] = [-75, 75]
+    climate_path.write_text(json.dumps(climate), encoding="utf-8")
+    assert TerrainPyramid(planet).revision == revision
+    path.write_text(json.dumps({**meta, "derived": {"mesh": "0" * 64}}), encoding="utf-8")
+    with pytest.raises(StaleHydrologyError):
+        TerrainPyramid(planet)
+    path.write_text(json.dumps(meta), encoding="utf-8")
     set_cell_column(grid.cells, "npp_gc_m2_yr", np.arange(n, dtype=float))
     save_surface_grid(archive, grid)
     assert TerrainPyramid(planet).revision == revision

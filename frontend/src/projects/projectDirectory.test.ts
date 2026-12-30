@@ -133,7 +133,7 @@ describe('world project folders', () => {
     }
     source.build = { files, maps: { p: { planet_id: 'p', voronoi_num_cells: 256,
       voronoi_seed: 0, projection: 'equirectangular', width: 32, height: 16, elevation_min_m: -2000,
-      elevation_max_m: 2000, sea_level_m: 0, format_version: '3',
+      elevation_max_m: 2000, sea_level_m: 0, format_version: '4',
       time: { reference_year_days: 365, reference_month_days: 365 / 12 } } },
       savedAt: created, inputHash: 'b'.repeat(64) }
     const plan = await prepareDirectory(source)

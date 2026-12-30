@@ -1,0 +1,9 @@
+{
+  "version": "4",
+  "terrain": {
+    "material": ["simulation", "cube", "raster"],
+    "cortial2019": ["simulation", "cube", "raster"],
+    "heightmap": ["retained"],
+    "observation": ["raster"]
+  }
+}

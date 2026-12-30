@@ -719,9 +719,10 @@ uv run dreamulator serve --open
 <world>/maps/<planet_id>/              # 主世界地图
 ├── map.yaml                # MapMetadata、data_model 与 truth 引用
 ├── terrain/                # 高程权威与交换图
-│   ├── truth.tif           # 8K 高程 truth（生成世界；16K 可选）
+│   ├── truth.cube.npy      # 原生六面世界以这份高程为准。
+│   ├── truth.tif           # 标准 Material 世界按需生成经纬度投影。
 │   ├── truth.json
-│   └── exchange.png        # 4K 16-bit 交换图（兼容读取 elevation.png）
+│   └── exchange.png        # map.yaml 记录这张 16 位交换图的尺寸。
 ├── mesh/                   # 模拟网格（合并 + 几何/字段拆分）
 ├── geology/                # plates / orogen / island / terrain_sources
 └── climate/                # 温度、降水、Köppen、月度/年度气候
@@ -774,7 +775,8 @@ GitHub Pages 解包后执行 `uv run python scripts/release/export_static.py --r
 | `climate/koppen.json` | ~4 MB |
 | `geology/plates.json` | ~3 MB |
 | `terrain/exchange.png`（4096×2048 16-bit） | ~3 MB |
-| `terrain/truth.tif`（8192×4096 16-bit） | ~37 MB（仅本地/发布包；16K 最终档约 147 MB） |
+| `terrain/truth.cube.npy`（六面各 2560 × 2560 像元） | 16 位高程约占 75 MiB。 |
+| `terrain/truth.tif`（8192 × 4096 像元） | 标准 Material 世界在首次读取经纬度栅格时生成，压缩后大小取决于地形。 |
 
 ---
 

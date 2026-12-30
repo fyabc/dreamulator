@@ -11,13 +11,18 @@ review.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 # Format version of the exported result shape.  Bump when a field/endpoint is
 # added, removed, or re-typed; the consistency fixture asserts the exporter and
 # the frontend readers agree with it.
 #
 # Map results expose the same version, time basis, normalized defaults, and
 # generation provenance through both API and static exports.
-FORMAT_VERSION = "3"
+_CONTRACT = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+FORMAT_VERSION: str = _CONTRACT["version"]
+TERRAIN_AUTHORITIES: dict[str, list[str]] = _CONTRACT["terrain"]
 
 # Time convention (climate-pipeline.md §1): annual rates are per a 365.25-day
 # reference year; monthly fields are that reference year / 12.

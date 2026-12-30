@@ -320,6 +320,8 @@ def save_yaml_map(
     """Save map.yaml with elevation range and generation metadata."""
     import yaml
 
+    from dreamulator.map.models import TerrainProduct
+
     # Infer planet_id from output directory name if not specified
     if planet_id is None:
         planet_id = output_dir.name
@@ -334,6 +336,7 @@ def save_yaml_map(
         "sea_level_m": 0.0,
         "elevation_range_m": [round(elev_min, 1), round(elev_max, 1)],
         "pipeline_version": "etopo1-import",
+        "terrain_product": TerrainProduct(source="observation", authority="raster").model_dump(),
     }
     if grid is not None:
         map_data.update(

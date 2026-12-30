@@ -10,11 +10,17 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "src/dreamulator/map/cube_geometry.json"
+      - "src/dreamulator/result_contract.json"
+      - "tests/test_map/cube_exchange.json"
       - ".github/workflows/frontend.yml"
   push:
     branches: [main]
     paths:
       - "frontend/**"
+      - "src/dreamulator/map/cube_geometry.json"
+      - "src/dreamulator/result_contract.json"
+      - "tests/test_map/cube_exchange.json"
       - ".github/workflows/frontend.yml"
   workflow_dispatch:
 

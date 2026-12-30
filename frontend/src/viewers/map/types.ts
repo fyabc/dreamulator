@@ -52,6 +52,7 @@ export interface MapMetadata {
   }
   region_sheets?: boolean
   simulation_grid?: Pick<import('./cubeProjection').CubeSimulationGrid, 'id' | 'face_size'> & { num_cells: number }
+  terrain_product?: import('../../api/resultContract').TerrainProduct
   flight_sheets?: boolean
   native_refinement?: { revision: string; tiles: { '90m': number; '30m': number } }
   elevation_import?: {

@@ -6,7 +6,7 @@ import type { StellarSettings, StellarUpdate } from '../stellar/model'
 import type { UpgradeReport, UpgradeRequest } from '../projects/worldUpgrade'
 import { isStaticMode } from './mode'
 import type { PlateRotation } from '../viewers/map/plateMotion'
-import type { MapResultMetadata } from './resultContract'
+import { checkedMapResult, type MapResultMetadata } from './resultContract'
 import { staticApi } from './staticClient'
 import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, type TerrainWaterIndex, type TerrainWaterQuery, type TerrainWaterSite, type TerrainWaterSnapshot } from './terrainWater'
 import { readTerrainPreview } from './terrainPreview'
@@ -686,7 +686,7 @@ const readApi = {
       ? staticApi.getMapMeta(name, planetId, branch)
       : fetchJson<MapResultMetadata>(
           `/worlds/${name}/maps/${planetId}/meta${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
-        ),
+        ).then(checkedMapResult),
 
   getTerrainPreview: (world: string, planet: string, parent: string, branch?: string | null) => {
     if (isStaticMode()) return staticApi.getTerrainPreview(world, planet, parent, branch)

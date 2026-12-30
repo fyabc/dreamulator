@@ -151,7 +151,7 @@ def test_save_as_branch_applies_drafts_from_multiple_layers(setup) -> None:
     climate = client.get(f"{base}/parameter-lab", params={**planet, "scope": "climate"}).json()
     world = _lab(client)
     grid = client.get(f"{base}/world-parameters").json()
-    cells = min(grid["max_cells"], max(grid["min_cells"], 8192))
+    cells = min(grid["max_cells"], max(grid["min_cells"], 6 * 36**2))
     draft = {
         "name": "combined",
         "values": {"planet.axial_tilt_deg": 30},

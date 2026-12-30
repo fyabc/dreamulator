@@ -922,7 +922,8 @@ def save_outputs(
     exchange_path = layout.path("exchange_png", for_write=True)
     export_elevation_png(elevation_grid, exchange_path, png_min, png_max)
 
-    from .models import CVTMesh
+    from .models import CVTMesh, TerrainProduct
+    from .plate_generator import uses_material_plates
 
     mesh_path = layout.path("mesh_combined", for_write=True)
     if isinstance(mesh, CVTMesh):
@@ -969,7 +970,7 @@ def save_outputs(
     # Sync PNG encoding range (frontend uses these to decode elevation.png)
     map_data["elevation_min_m"] = png_min
     map_data["elevation_max_m"] = png_max
-    map_data["sea_level_m"] = 0.0
+    map_data["sea_level_m"] = config.sea_level_offset_m
     # Generation provenance (formerly metadata.json)
     # Actual plate count (post tectonic evolution), not the requested seed
     # count — plates.json is the single source of truth for plate facts.
@@ -982,16 +983,30 @@ def save_outputs(
         data_model = {}
     data_model["layout_version"] = LAYOUT_VERSION
     map_data["data_model"] = data_model
+    cube = (truth_meta or {}).get("cube")
+    map_data.pop("terrain_product", None)
+    if truth_meta or not isinstance(mesh, CVTMesh):
+        map_data["terrain_product"] = TerrainProduct(
+            source="material" if uses_material_plates(config) else "cortial2019",
+            authority="cube" if cube else "raster" if truth_meta else "simulation",
+            face_pixels=cube["face_pixels"] if cube else None,
+            cube_sha256=cube["sha256"] if cube else None,
+        ).model_dump()
+    map_data.pop("elevation_import", None)
+    previous_truth = map_data.pop("truth", None)
     if truth_meta is not None:
         map_data["truth"] = {
             "source": truth_meta.get("source"),
             "hash": truth_meta.get("sha256"),
-            "path": "terrain/truth.tif",
+            "path": None if cube else "terrain/truth.tif",
             "width": truth_meta.get("width"),
             "height": truth_meta.get("height"),
             "encoding": truth_meta.get("encoding"),
             "sea_level_m": truth_meta.get("sea_level_m"),
         }
+    elif isinstance(previous_truth, dict) and previous_truth.get("source") == "generated":
+        for key in ("truth_json", "truth_tif", "truth_cube", "truth_png"):
+            layout.path(key).unlink(missing_ok=True)
 
     with map_yaml_path.open("w", encoding="utf-8") as _f:
         _yaml.dump(map_data, _f, default_flow_style=False, allow_unicode=True, sort_keys=False)

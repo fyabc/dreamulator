@@ -1,8 +1,8 @@
 # 行星地形生成管线技术参考
 
 地质引擎根据世界输入建立模拟网格、板块、地表和冰盖。标准生成世界在等角立方球的六个面上直接采样地质场，
-以 `terrain/truth.cube.npy` 为全球地面。`terrain/truth.tif` 是供气候、网格回采和显示使用的经纬度投影。
-没有 `cube` 记录的经纬度版本仍以 TIFF 为准。操作见[地图工作流](../../../usage/map-workflow.md)。
+以 `terrain/truth.cube.npy` 为全球地面。标准 Material 的独立地表直接向模拟格分摊高程，全球水文也读取原生六面。
+需要经纬度栅格时才写出 `terrain/truth.tif`。只有经纬度高程的生成世界以 TIFF 为准。操作见[地图工作流](../../../usage/map-workflow.md)。
 
 ## 1. 架构总览
 

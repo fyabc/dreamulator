@@ -148,8 +148,9 @@ def run_pipeline(
     for layer, source in layer_sources.items():
         if source.input_dir is not None:
             layer_input_dirs[layer.value] = source.input_dir
-        if source.derived_dir is not None:
-            layer_derived_dirs[layer.value] = source.derived_dir
+        derived = resolver.find_derived_dir(layer)
+        if derived is not None:
+            layer_derived_dirs[layer.value] = derived
 
     # Auto-prepare derived inputs whose producing engines were filtered out
     # (build bootstrap M1-P0): a climate fork excludes astronomy, but the

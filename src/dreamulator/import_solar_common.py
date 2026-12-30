@@ -324,6 +324,8 @@ def build_mesh_from_dem(
 
     import yaml
 
+    from dreamulator.map.models import TerrainProduct
+
     map_yaml = {
         "planet_id": planet_id,
         "projection": "equirectangular",
@@ -334,6 +336,7 @@ def build_mesh_from_dem(
         "sea_level_m": 0.0,
         "elevation_range_m": [round(e_min, 1), round(e_max, 1)],
         "pipeline_version": "solar-import",
+        "terrain_product": TerrainProduct(source="observation", authority="raster").model_dump(),
         "simulation_grid": mesh.metadata().model_dump(),
         "voronoi_seed": seed,
         "voronoi_num_cells": mesh.num_cells,

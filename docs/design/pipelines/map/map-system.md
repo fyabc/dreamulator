@@ -319,9 +319,18 @@ API 的 `meta` 端点与静态站的 `meta.json` 共用
 日期统一输出为 JSON 字符串，非有限数值统一输出为 `null`。
 `MapManager` 的模型读取入口继续服务内部计算，`get_map_metadata_result` 专门提供传输结果。
 
-公共元数据由 `src/dreamulator/result_contract.py` 定义。当前格式版本为字符串 `"3"`，
+Python 和 TypeScript 从 `src/dreamulator/result_contract.json` 读取地图结果版本和地形来源的合法组合。当前格式版本为字符串 `"4"`，
 参考年为 365.25 天，参考月为参考年的十二分之一。这些声明在传输时覆盖地图 YAML 中的同名字段，
 不改变输入文件。前端的 API 与静态客户端共用 `MapResultMetadata` 类型读取元数据。
+
+六面构建结果分别声明模拟格和高程产品。客户端拒绝未知结果版本、格数矛盾或来源不符的结果。浏览器恢复备份时还要核对 `map.yaml`。
+
+- `simulation_grid.id` 为 `eac-v1:face-row-column:N`，其中 `N` 是每个面每边的格数 `face_size`。总格数 `num_cells` 为 `6 × N²`，按面、行、列依次排列。列式文件 `mesh-columns-v2` 还记录星球半径。两端共用 `src/dreamulator/map/cube_geometry.json` 中的面轴和边界判定精度。
+- `terrain_product.source` 区分 `material`、`cortial2019`、作者高度图 `heightmap` 和观测数据 `observation`。生成地形的 `authority` 指明以模拟格 `simulation`、原生六面 `cube` 或经纬度栅格 `raster` 为准。作者高度图以保留的原件 `retained` 为准，观测数据以登记的栅格为准。
+- 只有原生六面产品声明面宽 `face_pixels` 和原生像元摘要 `cube_sha256`。`width` 与 `height` 指交换图尺寸，`truth.hash` 指登记的投影像元摘要。两者都不能用来判断原生地形精度。
+- `cube_terrain`、`water_overview` 和 `native_refinement` 分别声明可读取的六面高程、全球水文概览和原生细化数据。客户端不能从算法名或文件名推断这些能力。
+
+两端用 `tests/test_map/cube_exchange.json` 对照格号、地形来源、压缩高程和跨面边缘像元。
 
 月度和年度气候文件均原样传输，文件内部的格式版本、数据来源、缺值状态及时间口径保持原样。
 公共元数据描述参考单位；具体年度文件的总量仍须按自身的 `p_total_basis` 解读，

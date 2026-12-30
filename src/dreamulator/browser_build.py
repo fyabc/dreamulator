@@ -84,7 +84,13 @@ def build_world(
     engine = grid_engine(LayerResolver(world), config.seed.seed)
     cells, reuses_mesh = engine.preview_mesh_cells()
     native = bool(grid_precision(engine).material_face_pixels)
-    if cells is None or not MIN_BUILD_CELLS <= cells <= max_cells or reuses_mesh:
+    requested = engine._load_terrain_config()[0].num_nodes
+    if (
+        cells is None
+        or not MIN_BUILD_CELLS <= requested <= max_cells
+        or not MIN_BUILD_CELLS <= cells <= max_cells
+        or reuses_mesh
+    ):
         raise ValueError(
             f"Browser builds require a reproducible grid of at most {max_cells:,} cells"
         )

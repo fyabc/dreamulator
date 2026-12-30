@@ -281,9 +281,11 @@ class GeologicalEngine(BaseEngine):
         if result.output_dir and "truth" in result.stages_completed:
             from dreamulator.map.terrain_truth import native_face_pixels
 
-            output_files.extend(f"maps/{planet_id}/terrain/truth.{ext}" for ext in ("json", "tif"))
+            output_files.append(f"maps/{planet_id}/terrain/truth.json")
             if native_face_pixels(config.truth_width, config.truth_height):
                 output_files.append(f"maps/{planet_id}/terrain/truth.cube.npy")
+            else:
+                output_files.append(f"maps/{planet_id}/terrain/truth.tif")
         return EngineResult(
             engine_name=self.name,
             success=True,
@@ -302,12 +304,21 @@ class GeologicalEngine(BaseEngine):
 
     def outputs_exist(self) -> bool:
         """Check if geological outputs already exist in maps/ directory."""
+        import yaml
+
+        from dreamulator.build_precision import (
+            material_face_size,
+            material_profile,
+            simulation_face_size,
+        )
         from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
         from dreamulator.map.export import find_mesh_file
         from dreamulator.map.geography import load_geography_spec
         from dreamulator.map.layout import PlanetLayout
+        from dreamulator.map.models import MapMetadata
         from dreamulator.map.plate_generator import uses_material_plates
         from dreamulator.map.tectonic_archive import ARCHIVE_VERSION
+        from dreamulator.map.terrain_truth import native_face_pixels
 
         try:
             sources = load_elevation_sources(self.find_input(SOURCE_MANIFEST))
@@ -326,22 +337,50 @@ class GeologicalEngine(BaseEngine):
             return True
         root = self.maps_output_dir / planet
         layout = PlanetLayout.for_planet(root)
-        if planet in sources or not uses_material_plates(config):
-            import yaml
-
-            from dreamulator.build_precision import simulation_face_size
-            from dreamulator.map.cube_grid import SIMULATION_GRID
-
-            try:
-                stored = yaml.safe_load((root / "map.yaml").read_text(encoding="utf-8"))
-            except (OSError, yaml.YAMLError):
-                return False
-            grid = stored.get("simulation_grid") if isinstance(stored, dict) else None
-            return (
-                isinstance(grid, dict)
-                and grid.get("id") == f"{SIMULATION_GRID}:{simulation_face_size(config.num_nodes)}"
-                and find_mesh_file(root) is not None
+        try:
+            stored = MapMetadata.model_validate(
+                yaml.safe_load((root / "map.yaml").read_text(encoding="utf-8"))
             )
+        except (OSError, ValueError, yaml.YAMLError):
+            return False
+        grid, product = stored.simulation_grid, stored.terrain_product
+        native = planet not in sources and material_profile(config)
+        face_size = material_face_size if native else simulation_face_size
+        if (
+            grid is None
+            or product is None
+            or grid.face_size != face_size(config.num_nodes)
+            or stored.planet_id != planet
+            or find_mesh_file(root) is None
+            or not layout.exists("exchange_png")
+        ):
+            return False
+        if planet in sources:
+            return product.authority == "retained" and layout.exists("truth_json")
+        material = uses_material_plates(config)
+        if product.source != ("material" if material else "cortial2019"):
+            return False
+        has_truth = native or (config.truth_enabled and grid.num_cells >= config.truth_min_nodes)
+        pixels = native_face_pixels(config.truth_width, config.truth_height) if has_truth else None
+        if product.authority != ("cube" if pixels else "raster" if has_truth else "simulation"):
+            return False
+        if has_truth:
+            try:
+                truth = json.loads(layout.path("truth_json").read_bytes())
+                if pixels:
+                    if (
+                        not layout.exists("truth_cube")
+                        or product.face_pixels != pixels
+                        or truth["cube"]["face_pixels"] != pixels
+                        or truth["cube"]["sha256"] != product.cube_sha256
+                    ):
+                        return False
+                elif not layout.exists("truth_tif"):
+                    return False
+            except (OSError, ValueError, TypeError, KeyError):
+                return False
+        if not material:
+            return True
         manifest = layout.read_path("tectonics_json")
         if manifest is None:
             return False
@@ -361,27 +400,9 @@ class GeologicalEngine(BaseEngine):
         ]
         if config.terrain_algorithm == "cortial2019_asymmetric":
             required.extend(["island_catalog_json", "terrain_sources_json", "terrain_sources_npz"])
-        from dreamulator.build_precision import material_face_size, material_profile
-
-        native = material_profile(config)
-        if native:
-            from dreamulator.map.cube_grid import SIMULATION_GRID
-
-            expected = f"{SIMULATION_GRID}:{material_face_size(config.num_nodes)}"
-            if metadata.get("cell_grid") != expected:
-                return False
-        if native or (config.truth_enabled and config.num_nodes >= config.truth_min_nodes):
-            required.extend(["truth_json", "truth_tif"])
-            truth_meta = layout.read_path("truth_json")
-            if truth_meta is not None:
-                try:
-                    if "cube" in json.loads(truth_meta.read_bytes()):
-                        required.append("truth_cube")
-                except (OSError, ValueError, TypeError):
-                    return False
-        return find_mesh_file(root) is not None and all(
-            layout.read_path(key) is not None for key in required
-        )
+        if native and metadata.get("cell_grid") != grid.id:
+            return False
+        return all(layout.exists(key) for key in required)
 
     def _build_elevation_import(
         self,
@@ -399,7 +420,7 @@ class GeologicalEngine(BaseEngine):
         from dreamulator.map.layout import PlanetLayout
         from dreamulator.map.manager import MapManager
         from dreamulator.map.material_grid import simulation_grid
-        from dreamulator.map.models import MapMetadata
+        from dreamulator.map.models import MapMetadata, TerrainProduct
 
         self.report_step("read_elevation", plan=self._import_steps)
         validate_elevation_input_target(self.world_dir, self._branch_name())
@@ -422,6 +443,7 @@ class GeologicalEngine(BaseEngine):
             voronoi_seed=config.seed,
             voronoi_num_cells=mesh.num_cells,
             simulation_grid=mesh.metadata(),
+            terrain_product=TerrainProduct(source="heightmap", authority="retained"),
             pipeline_version="3.0-eac",
             elevation_import=source.provenance,
         )

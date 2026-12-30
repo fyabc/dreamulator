@@ -252,6 +252,7 @@ def _cube_evidence(
     use: np.ndarray,
 ) -> tuple[bytes, dict[str, Any], WaterGrid]:
     """Encode the native faces in strips. The solver walks the same faces for every arc."""
+    from dreamulator.map.cube_grid import FRAMES
     from dreamulator.map.elevation_input import raster_indices
 
     size = mesh.face_size
@@ -312,8 +313,10 @@ def _cube_evidence(
 
             n = max(size, min(DEFAULT_FACE_PIXELS, raw.shape[0] // 2, raw.shape[1] // 4))
     water, stale = registered_water(manager, planet)
-    if water and (not water.cube or water.width != n or water.height != n):
-        raise ValueError("Hydrology does not match civilization terrain")
+    if water:
+        expected_shape = (n, n) if water.cube else raw.shape if raw is not None else None
+        if (water.height, water.width) != expected_shape:
+            raise ValueError("Hydrology does not match civilization terrain")
     top = max(1.0, float(raw.max()) * scale + offset if raw is not None else float(height.max()))
     pixels = np.empty((6, n, n), np.uint8)
     parents = ((2 * np.arange(n) + 1) * size) // (2 * n)
@@ -340,9 +343,12 @@ def _cube_evidence(
                 values = raw[face, row : row + 64] * scale + offset
                 dry = values > 0
             block[:] = np.rint(253 * np.sqrt(np.clip(values / top, 0, 1))) + 2
-            if packed is not None:
-                start = (face * n + row) * n
-                index = np.arange(start, start + block.size).reshape(block.shape)
+            if packed is not None and water is not None:
+                if water.cube:
+                    start = (face * n + row) * n
+                    index = np.arange(start, start + block.size).reshape(block.shape)
+                else:
+                    index = y * water.width + x
                 classes = (packed[index // 4] >> ((index % 4) * 2)) & 3
                 block[(classes != 0) | ~dry] = 1
                 block[classes == SEA] = 0
@@ -352,16 +358,20 @@ def _cube_evidence(
             use[ids[block >= 2]] = True
     if water is None:
         water = model_water(pixels, stale)
-    # Only the search lattice for ports uses angular steps. No lon/lat raster is made.
-    meta = dict(
+    meta: dict[str, Any] = dict(
         width=4 * n,
         height=2 * n,
         top=top,
-        cube=water.spec,
+        cube=water.spec if water.cube else dict(width=n, height=n, frames=FRAMES.tolist()),
         evidence=[pixels.size],
         source=source,
     )
-    return pixels.tobytes(), meta, water
+    blob = pixels.tobytes()
+    if not water.cube:
+        meta["native"] = dict(water.spec, offset=len(blob))
+        blob += water.packed
+        meta["evidence"] = [len(blob)]
+    return blob, meta, water
 
 
 def prepare(

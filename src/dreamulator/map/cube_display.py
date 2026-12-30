@@ -50,6 +50,13 @@ def display_source(directories: list[Path], meta: dict[str, Any]) -> CubeDisplay
         cube = truth.get("cube")
         if not cube or not layout.read_path("truth_cube"):
             return None
+        product = meta.get("terrain_product")
+        if product is not None and (
+            product.get("authority") != "cube"
+            or product.get("cube_sha256") != cube.get("sha256")
+            or product.get("face_pixels") != cube.get("face_pixels")
+        ):
+            raise ValueError("Native terrain does not match the map product")
         if (
             not truth.get("sha256")
             or truth["sha256"] != (meta.get("truth") or {}).get("hash")
