@@ -4,7 +4,9 @@ import * as THREE from 'three'
 import { cubeBytes } from './cubeTextures'
 import { cubeUV } from './cubeProjection'
 import { api } from '../../api/client'
-import type { MapMetadata } from './types'
+import { usePaletteStore } from '../../stores/paletteStore'
+import { surfaceFaces, surfacePalette } from './cubeSurface'
+import type { CVTMesh, MapMetadata } from './types'
 import type { BaseSource } from './elevationSource'
 import { makeTerrainColor, DEFAULT_WATER_DEPTH_FACTOR } from './utils/terrainColor'
 
@@ -74,10 +76,10 @@ function textures({ codes, size }: { codes: Uint16Array<ArrayBuffer>; size: numb
     at: (lon: number, lat: number) => sampleCube(codes, size, spec.frames, lon, lat) }
 }
 
-export type CubeTerrain = ReturnType<typeof textures>
+export type CubeTerrain = ReturnType<typeof textures> & { surface?: ReturnType<typeof surfaceFaces> | null }
 
 export function useCubeTerrain(world: string, planet: string, branch: string | null, spec: Spec | undefined,
-  sea: number, full: boolean) {
+  sea: number, full: boolean, satellite?: CVTMesh | null) {
   const tier = (size: number, enabled: boolean) => ({
     queryKey: ['cubeTerrain', world, planet, branch, spec?.revision, size],
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -92,8 +94,18 @@ export function useCubeTerrain(world: string, planet: string, branch: string | n
   const upgrade = full && spec?.size !== spec?.preview
   const detail = useQuery(tier(upgrade ? spec!.size : -1, upgrade && (preview.isSuccess || preview.isError)))
   const data = upgrade && detail.data ? detail.data : preview.data
-  const cube = useMemo(() => spec && data ? textures(data, spec, sea) : null, [spec, data, sea])
-  useEffect(() => () => { cube?.tex.dispose(); cube?.palette.dispose() }, [cube])
+  const terrain = useMemo(() => spec && data ? textures(data, spec, sea) : null, [spec, data, sea])
+  useEffect(() => () => { terrain?.tex.dispose(); terrain?.palette.dispose() }, [terrain])
+  // Zoom changes the elevation texture only. A palette edit changes the
+  // reflectance field only, without re-uploading the full height texture.
+  const tables = usePaletteStore(s => s.tables)
+  const surface = useMemo(() => satellite ? surfaceFaces(satellite, sea, tables) : null, [satellite, sea, tables])
+  const ramp = useMemo(() => spec && satellite ? surfacePalette(spec.offset_m, spec.scale_m, sea) : null,
+    [spec, satellite, sea])
+  useEffect(() => () => surface?.tex.dispose(), [surface])
+  useEffect(() => () => ramp?.dispose(), [ramp])
+  const cube = useMemo<CubeTerrain | null>(() => terrain && ramp && surface
+    ? { ...terrain, surface, palette: ramp } : terrain, [terrain, surface, ramp])
   const requested = upgrade ? detail : preview
-  return { cube, failed: requested.isError, pending: requested.isPending, retry: requested.refetch }
+  return { cube, failed: !!spec && requested.isError, pending: !!spec && requested.isPending, retry: requested.refetch }
 }

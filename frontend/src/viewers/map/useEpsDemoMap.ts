@@ -3,7 +3,8 @@ import { DataTexture, FloatType, RedFormat } from 'three'
 import type { OurEpsDemo } from '../../playground/useOurEpsDemo'
 import { epsTemperatureField, epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import { epsPreviewHeight, epsPreviewWidth, makeEpsGridRaster, makeWindGlyphs,
-  makeEpsSmoothGrid, makeEpsSmoothPalette, makeEpsSmoothField } from './epsPreviewGrid'
+  makeEpsSmoothGrid, makeEpsSmoothField } from './epsPreviewGrid'
+import { makeScalarPalette } from './scalarPalette'
 import { epsGaussianColumns, epsGridValue, epsLapseRate, epsLapseRates, epsRasterPixel,
   epsSmoothHeight, epsSmoothWidth, prepareEpsLapse } from './epsElevation'
 import { makeTexture } from './layerBakes'
@@ -64,7 +65,7 @@ export function useEpsDemoMap(demo: OurEpsDemo | null) {
   const diagnosticLevel = demo?.diagnosticLevel ?? 1
   const scale = useMemo(() => seasonalLayer ? scalarScale(seasonalLayer, false)
     : mapField ? epsMapFieldScale(mapField, period, pressurePa) : null, [seasonalLayer, mapField, period, pressurePa])
-  const palette = useMemo(() => scale && smooth ? makeEpsSmoothPalette(scale) : null, [scale, smooth])
+  const palette = useMemo(() => scale && smooth ? makeScalarPalette(scale) : null, [scale, smooth])
   useEffect(() => () => grid?.rows.dispose(), [grid])
   useEffect(() => () => palette?.dispose(), [palette])
   const texture = useMemo(() => {

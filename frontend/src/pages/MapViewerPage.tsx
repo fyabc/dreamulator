@@ -135,7 +135,7 @@ export default function MapViewerPage() {
     ? Object.keys(settlementDoc.summary.by_function).filter((fn) => settlementFunctions.includes(fn as SettlementFunction))
     : undefined
   const renderParticles = particleMode && !epsDemo && display.state.layers.windSpeed <= 0
-  const cube = vs.cubeTerrain.cube
+  const cube = epsDemo ? null : vs.cubeTerrain.cube
   const elevationReady = !vs.awaitingNativePicture && Boolean(cube || (elevation && elevationDims.w > 0))
   const desktopLayout = useIsDesktop()
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)

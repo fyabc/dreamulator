@@ -22,6 +22,11 @@ describe('layerSourcePlan', () => {
     })
   })
 
+  it('uses the same elevation tiers on a cube satellite, including single-tier devices', () => {
+    expect(layerSourcePlan({ ...baseInput, layer: 'satellite', baseSource: 'native', baseOptions: ['native'] }))
+      .toEqual({ kind: 'satellite', value: 'native', ids: ['native'] })
+  })
+
   it('lists elevation products on the terrain layer', () => {
     expect(layerSourcePlan(baseInput)).toEqual({
       kind: 'terrain',

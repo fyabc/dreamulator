@@ -4,15 +4,15 @@
  */
 
 import { useTranslation } from 'react-i18next'
-import { rasterTier, type BaseSource } from '../viewers/map/elevationSource'
+import { truthRasterMeta, type BaseSource } from '../viewers/map/elevationSource'
 import { layerSourcePlan, type LayerSourceKind } from '../viewers/map/layerSource'
 import type { PlanetViewState } from '../viewers/map/usePlanetViewState'
 import type { useMapDisplayLayers } from '../viewers/map/useMapDisplayLayers'
 import type { ColorMode } from '../viewers/map/types'
 import type { OurEpsDemo } from '../playground/useOurEpsDemo'
 import { activeMainLayerId } from '../components/map/layerStateInit'
+import { isScalarLayer } from '../viewers/map/scalarLayers'
 import { isEpsScalarLayer } from '../viewers/map/epsScalarLayers'
-import { epsSmoothWidth } from '../viewers/map/epsElevation'
 import { isSeasonalClimateLayer } from '../viewers/map/seasonalClimate'
 
 export interface LayerSourceOption {
@@ -56,7 +56,7 @@ export function useLayerSource(
       options: [
         { id: 'grid', label: t('source.mesh'),
           hint: t('source.hintMesh', { cells: formatCells(grid.longitudeCount * grid.latitudeCentersDeg.length) }) },
-        { id: 'smooth', label: t('source.smooth', { tier: rasterTier(epsSmoothWidth) }), hint: t(layer === 'koppen' ? 'source.hintEpsKoppenSmooth'
+        { id: 'smooth', label: t('source.smooth'), hint: t(layer === 'koppen' ? 'source.hintEpsKoppenSmooth'
           : eps.mapField === 'air2m' || eps.mapField === 'surface' ? 'source.hintEpsLapse' : 'source.hintEpsSmooth') },
       ],
       pending: epsRaster.pending,
@@ -81,31 +81,48 @@ export function useLayerSource(
   if (!plan) return null
 
   const spec = vs.meta?.cube_terrain
-  const cubeMode = plan.kind === 'terrain' && !!spec && ['auto', 'native', 'preview'].includes(plan.value)
+  const scalarGrid = isScalarLayer(layer) ? vs.cvtMesh?.grid : undefined
+  const cubeMode = (!!spec && ['auto', 'native', 'preview'].includes(plan.value)) ||
+    (!!scalarGrid && plan.value === 'smooth')
   const cells = formatCells(vs.cvtMesh?.cells.length ?? 0)
+  const grid = vs.cvtMesh?.grid
+  const meshHint = grid ? t('source.hintCubeGrid', { size: grid.face_size, cells }) : t('source.hintMesh', { cells })
+  const surface = plan.kind === 'satellite' && grid ? t('source.hintSatelliteCube', { size: grid.face_size }) : ''
+  const resolution = (width: number, height: number) => t('source.hintPixels', { width, height })
+  const current = vs.cubeTerrain.cube
   const describe = (id: string): LayerSourceOption => {
     switch (id) {
-      case 'auto': return { id, label: t('source.autoCube', { size: vs.cubeTerrain.cube?.size ?? '…' }), hint: t('source.hintAutoCube') }
-      case 'preview': return { id, label: t('source.previewCube', { size: spec?.preview }), hint: t('source.hintPreviewCube', { size: spec?.preview }) }
-      case 'native': return { id, label: t('source.nativeCube', { size: spec?.size }), hint: t('source.hintNativeCube', { size: spec?.size }) }
-      case 'composer': {
-        const tier = rasterTier(vs.meshTextureSize.width)
-        return { id, label: t('source.composer', { tier }), hint: t('source.hintComposer') }
+      case 'auto': return {
+        id, label: t('source.autoCube'),
+        hint: t('source.hintAutoCube', { size: current?.size ?? '…', preview: spec?.preview, native: spec?.size }) + surface,
       }
-      case 'truth': return { id, label: t('source.truth', { tier: rasterTier(vs.meta?.truth?.width ?? 0) }), hint: t('source.hintTruth') }
+      case 'preview': return { id, label: t('source.previewCube'), hint: t('source.hintPreviewCube', { size: spec?.preview }) + surface }
+      case 'native': return { id, label: t('source.nativeCube'), hint: t('source.hintNativeCube', { size: spec?.size }) + surface }
+      case 'composer': {
+        const image = vs.surfaceTexture?.image
+        return { id, label: t('source.composer'), hint: t('source.hintComposer') +
+          (image ? resolution(image.width, image.height) : '') }
+      }
+      case 'truth': {
+        const truth = vs.truthRaster ?? truthRasterMeta(vs.meta)
+        return { id, label: t('source.heightSource'), hint: t('source.hintTruth') +
+          (truth ? resolution(truth.width, truth.height) : '') }
+      }
       case 'raster': return {
-        id,
-        label: t('source.raster', { tier: rasterTier(vs.elevationDims.w) }),
+        id, label: t('source.originalRaster'),
         hint: t('source.hintRaster', { width: vs.elevationDims.w, height: vs.elevationDims.h }),
       }
-      case 'mesh': return { id, label: t('source.mesh'), hint: t('source.hintMesh', { cells }) }
+      case 'mesh':
       case 'grid': return plan.kind === 'observed'
         ? { id, label: t('source.observedGrid'), hint: t('source.hintObservedGrid') }
-        : { id, label: t('source.mesh'), hint: t('source.hintMesh', { cells }) }
-      case 'smooth': return {
-        id,
-        label: t('source.smooth', { tier: rasterTier(Math.min(vs.climateTextureSize.width, 4096)) }),
-        hint: t('source.hintSmooth'),
+        : { id, label: t('source.mesh'), hint: meshHint }
+      case 'smooth': return scalarGrid ? {
+        id, label: t('source.cubeSmooth'),
+        hint: t('source.hintCubeSmooth', { size: scalarGrid.face_size }) +
+          (current ? t('source.hintActiveHeight', { size: current.size }) : ''),
+      } : {
+        id, label: t('source.smooth'),
+        hint: t('source.hintSmooth') + resolution(Math.min(vs.climateTextureSize.width, 4096), Math.min(vs.climateTextureSize.height, 2048)),
       }
       case 'observedRaster': return { id, label: t('source.observedRaster'), hint: t('source.hintObservedRaster') }
       default: return { id, label: id, hint: '' }
@@ -118,10 +135,11 @@ export function useLayerSource(
     (plan.value === 'smooth' && vs.smoothPending) || (plan.value === 'observedRaster' && vs.observedPending))
   const onChange = (id: string) => {
     if (cubeMode && failed && id === plan.value) void vs.cubeTerrain.retry()
-    else if (plan.kind === 'terrain') vs.setBaseSource(id as BaseSource)
+    else if (plan.kind === 'terrain' || plan.kind === 'satellite') vs.setBaseSource(id as BaseSource)
     else if (plan.kind === 'climate') vs.setDownscale(id === 'smooth')
     else if (plan.kind === 'observed') vs.setObservedDetail(id === 'observedRaster')
   }
-  const failureHint = cubeMode ? t(vs.cubeTerrain.cube ? 'source.cubePreviewFallback' : 'source.cubeFailed') : undefined
+  const fallback = scalarGrid ? 'source.cubeScalarFallback' : 'source.cubeFailed'
+  const failureHint = cubeMode ? t(vs.cubeTerrain.cube ? 'source.cubePreviewFallback' : fallback) : undefined
   return { kind: plan.kind, value: plan.value, options, pending, failed, failureHint, onChange }
 }

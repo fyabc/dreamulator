@@ -4,7 +4,6 @@ import type { EpsLiveGrid } from '../../playground/epsLiveClimate'
 import type { EpsMapFrame } from '../../playground/epsPreview'
 import { makeTexture } from './layerBakes'
 import { epsGaussianRows, epsSmoothHeight } from './epsElevation'
-import { sequentialColor } from './utils/colorScales'
 import { scalarScale, scalarColor, type ScalarScale } from './scalarLayers'
 import type { MapMetadata, VoronoiCell } from './types'
 
@@ -49,18 +48,6 @@ export function makeEpsSmoothGrid(grid: EpsLiveGrid): EpsSmoothGrid {
   const rows = new DataTexture(rowCoordinates, 1, epsSmoothHeight, RedFormat, FloatType)
   rows.needsUpdate = true
   return { rows, rowCoordinates, columns: grid.longitudeCount, latitudes: latitudes.length, firstLongitudeTurns: grid.firstLongitudeDeg / 360 }
-}
-
-const paletteSize = 512
-
-/** The shader looks up colours after interpolating the scalar field. */
-export function makeEpsSmoothPalette(scale: ScalarScale) {
-  const colors = new Uint8Array(paletteSize * 4)
-  for (let i = 0; i < paletteSize; i++) {
-    colors.set(sequentialColor(i / (paletteSize - 1), scale.stops), i * 4)
-    colors[i * 4 + 3] = 255
-  }
-  return makeTexture(colors, paletteSize, 1, { nearestMin: false })
 }
 
 /** Upload only one value per model cell on each frame. */

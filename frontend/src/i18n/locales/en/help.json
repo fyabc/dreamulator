@@ -22,7 +22,7 @@
     "terrain": {
       "label": "Terrain",
       "desc": "Elevation colours with a choice of surface detail in the toolbar.",
-      "detail": "For cube terrain, the number is the width of each face in pixels. Desktop Auto mode loads native heights as you zoom in. Choose Native for small features. Cursor elevations follow the displayed level."
+      "detail": "Hover over a tier to see elevation pixels per face. Desktop Auto loads native heights on zoom. On satellite maps with cube grids, switching tiers updates coastal and mountain detail while the biome grid stays fixed."
     },
     "landsea": {
       "label": "Land/Sea",
@@ -426,7 +426,7 @@
         },
         {
           "title": "Model cells and downscaling",
-          "content": "In the map toolbar, Model cells shows the original grid values. Smooth 4K interpolates continuous fields such as temperature and precipitation. Temperature uses an elevation correction when available. These display settings leave model results unchanged."
+          "content": "Model cells shows the original values. Smooth and Smooth cube interpolate fields such as temperature and precipitation. Detailed terrain enables elevation correction for temperature. Readouts and statistics still use the original grid."
         }
       ]
     },

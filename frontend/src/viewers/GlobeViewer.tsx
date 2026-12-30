@@ -796,7 +796,8 @@ function GlobeScene({
 
   const programKey = [!!candidatePlates, !!migration, !!lakeLayer, !!cubeLayer].join('-')
   const overlayKey = [programKey, candidatePlates?.texture.uuid, candidatePlates?.opacity,
-    migration?.field.uuid, lakeLayer?.texture.uuid, lakeLayer?.opacity, cubeLayer?.cube?.tex.uuid,
+    migration?.field.uuid, lakeLayer?.texture.uuid, lakeLayer?.opacity, cubeLayer?.cube?.tex.uuid, cubeLayer?.cube?.surface?.tex.uuid,
+    cubeLayer?.scalar?.tex.uuid, cubeLayer?.scalar?.smooth, cubeLayer?.scalarOpacity,
     cubeLayer?.water?.texture.uuid, cubeLayer?.categories?.tex.uuid, cubeLayer?.categories?.opacity.toArray().join(','),
     cubeLayer?.coast, cubeLayer?.relief, cubeLayer?.landsea].join(':')
   function applyOverlays(shader: THREE.WebGLProgramParametersWithUniforms) {

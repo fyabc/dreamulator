@@ -85,6 +85,6 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
 }))
 
 // Dev-only debug handle: inspect the live palette source from the console.
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV && typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).__palette = usePaletteStore
 }

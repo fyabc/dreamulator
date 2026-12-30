@@ -1,14 +1,29 @@
 import { cubeProjectionGLSL } from './cubeProjection'
 import { sitingGLSL, sitingUniforms, type waterTexture } from './sitingWater'
 import * as THREE from 'three'
+import type { CubeScalar } from './cubeScalars'
+import { surfaceGLSL } from './cubeSurface'
+import { scalarGLSL } from './cubeScalarShader'
 import type { CubeCategories } from './cubeCategories'
 import type { CubeTerrain } from './cubeTerrain'
 
-export type CubeLayer = { cube: CubeTerrain | null; categories?: CubeCategories | null; water?: ReturnType<typeof waterTexture> | null; coast: boolean; relief: boolean; landsea: boolean }
+export type CubeLayer = {
+  scalar?: CubeScalar
+  scalarOpacity?: number
+  cube: CubeTerrain | null
+  categories?: CubeCategories | null
+  water?: ReturnType<typeof waterTexture> | null
+  coast: boolean
+  relief: boolean
+  landsea: boolean
+}
 
 export function cubeUniforms(layer?: CubeLayer | null) {
   const data = layer?.cube
   return {
+    uSurface: { value: data?.surface?.tex ?? null },
+    uSurfaceAxes: { value: data?.surface?.axes ?? new Float32Array(54) },
+    uSurfaceSize: { value: data?.surface?.size ?? 0 },
     uCubeFaces: { value: data?.tex ?? null },
     uCubePalette: { value: data?.palette ?? null },
     uCubeAxes: { value: data?.axes ?? new Float32Array(54) },
@@ -17,13 +32,14 @@ export function cubeUniforms(layer?: CubeLayer | null) {
     uCubeLandColor: { value: new THREE.Color(0x4caf50) },
     uCubeSeaColor: { value: new THREE.Color(0x1565c0) },
     uCubeMask: { value: Boolean(layer?.landsea) },
-    uCubeCoast: { value: Boolean(layer?.coast) },
+    uCubeCoast: { value: Boolean(layer?.coast && !data?.surface) },
     uCubeRelief: { value: Boolean(layer?.relief) },
   }
 }
 
 export const cubeGLSL = `
 ${cubeProjectionGLSL}
+${surfaceGLSL}
 uniform highp sampler2DArray uCubeFaces;
 uniform highp sampler2D uCubePalette;
 uniform vec3 uCubeAxes[18];
@@ -46,7 +62,8 @@ vec3 cubeColor(vec2 uv) {
   float h = cubeHeight(p);
   int code = int(h*65535.+.5);
   bool land = h > uCubeSea;
-  vec3 rgb = texelFetch(uCubePalette, ivec2(code & 255, code >> 8), 0).rgb;
+  vec4 ramp = texelFetch(uCubePalette, ivec2(code & 255, code >> 8), 0);
+  vec3 rgb = uSurfaceSize > 0. ? surfaceLinear(satelliteRGB(p,ramp)) : ramp.rgb;
   if (uCubeMask) rgb = land ? uCubeLandColor : uCubeSeaColor;
   if (uCubeCoast || uCubeRelief) {
     // Sample in geographic east/north so light direction cannot flip at a face edge.
@@ -77,6 +94,7 @@ vec3 cubeColor(vec2 uv) {
 // A geographic offset crosses a face edge through cubeUV rather than clamping
 // the adjacent sample to the last row of the current face.
 export const categoryGLSL = `
+${scalarGLSL}
 ${sitingGLSL}
 uniform highp sampler2DArray uCategoryTex;
 uniform vec3 uCategoryAxes[18], uCategoryOpacity;
@@ -115,7 +133,17 @@ vec3 categoryColor(vec2 uv, vec3 background) {
 
 export function categoryUniforms(layer?: CubeLayer | null) {
   const data = layer?.categories
+  const scalar = layer?.scalar
   return {
+    uScalarTex: { value: scalar?.tex ?? null },
+    uScalarPalette: { value: scalar?.palette ?? null },
+    uScalarAxes: { value: scalar?.axes ?? new Float32Array(54) },
+    uScalarRange: { value: scalar?.range ?? new THREE.Vector3() },
+    uScalarActive: { value: !!scalar },
+    uScalarSmooth: { value: !!scalar?.smooth },
+    uScalarLand: { value: !!scalar?.landOnly },
+    uScalarOpacity: { value: layer?.scalarOpacity ?? 1 },
+    uHeightSpan: { value: layer?.cube ? layer.cube.maxM - layer.cube.minM : 0 },
     ...(layer?.water ? {
       u_water: { value: layer.water.texture },
       u_waterSize: { value: layer.water.size },
@@ -133,5 +161,5 @@ export function categoryUniforms(layer?: CubeLayer | null) {
 export function tintCubeGlobe(shader: THREE.WebGLProgramParametersWithUniforms, layer: CubeLayer) {
   Object.assign(shader.uniforms, cubeUniforms(layer), categoryUniforms(layer))
   shader.fragmentShader = cubeGLSL + categoryGLSL + shader.fragmentShader.replace('#include <map_fragment>',
-    '#include <map_fragment>\n if (uCubeSize > 0.) diffuseColor.rgb = cubeColor(vMapUv); diffuseColor.rgb = categoryColor(vMapUv,diffuseColor.rgb);')
+    '#include <map_fragment>\n diffuseColor.rgb = fieldColor(vMapUv,diffuseColor.rgb); diffuseColor.rgb = categoryColor(vMapUv,diffuseColor.rgb);')
 }

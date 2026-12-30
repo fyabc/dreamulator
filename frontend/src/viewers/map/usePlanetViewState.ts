@@ -563,9 +563,14 @@ export function usePlanetViewState(
   // The elevation truth is an 8192 × 4096 raster (about 270 MB decoded with
   // its picture), so it is offered on the desktop layout only.
   const truthMeta = useOfficialMap ? truthRasterMeta(formalMeta) : null
+  const hasCubeSource = useOfficialMap && cubeSources(meta?.cube_terrain, maxTextureSize()).length > 0
+  const cubeSatellite = hasCubeSource && !!cvtMesh?.grid && !ebm
+  const showingSurface = activeMainLayer === 'satellite' && cubeSatellite
   const awaitingSatellite = !layerParamPresent.current && !explicitLayerChoice.current &&
-    loadOfficialMesh && !hasMesh && meshPending && truthMeta !== null
-  const cubeMeta = useOfficialMap && !awaitingSatellite && (activeMainLayer === 'terrain' || activeMainLayer === 'landsea')
+    loadOfficialMesh && !hasMesh && meshPending && (truthMeta !== null || hasCubeSource)
+  const scalarLayer = isScalarLayer(activeMainLayer) ? activeMainLayer : null
+  const smoothCube = !!cvtMesh?.grid && !!scalarLayer && downscale
+  const cubeMeta = useOfficialMap && !awaitingSatellite && (showingSurface || smoothCube || activeMainLayer === 'terrain' || activeMainLayer === 'landsea')
     ? meta?.cube_terrain : undefined
   const choices = cubeSources(cubeMeta, maxTextureSize()).filter(id => desktopLayout || id !== 'auto')
   const baseSourceOptions = choices.length ? choices
@@ -577,21 +582,21 @@ export function usePlanetViewState(
     : terrainSourceFor(baseSourceOptions, meta, requested)
   const cubeTerrain = useCubeTerrain(worldName ?? '', selectedPlanet ?? '', selectedBranch,
     choices.length ? cubeMeta : undefined, seaLevelM,
-    baseSource === 'native' || (baseSource === 'auto' && desktopLayout && closeView))
+    baseSource === 'native' || (baseSource === 'auto' && desktopLayout && closeView),
+    showingSurface ? cvtMesh : null)
   const terrainSource = terrainBaseFor(baseSource, meta, hasMesh)
   const nativeTheme = cubeTheme(layerState.layers)
   const needsRasterClass = (nativeTheme === 'koppen' || nativeTheme === 'ucc') && (downscale || observedDetail)
   const waitingForCube = !!choices.length && !cubeTerrain.cube && !cubeTerrain.failed
   // Avoid baking a temporary elevation-only picture before the native layers arrive.
-  const awaitingNativePicture = !ebm && loadOfficialMesh && meshPending && (!!nativeTheme || waitingForCube)
-  const nativePicture = cvtMesh?.grid && (nativeTheme ? !needsRasterClass : !!cubeTerrain.cube || waitingForCube)
+  const waitingForMeshPicture = !ebm && loadOfficialMesh && meshPending &&
+    (!!scalarLayer || !!nativeTheme || waitingForCube || activeMainLayer === 'satellite' || awaitingSatellite)
+  const nativePicture = cvtMesh?.grid && (!!scalarLayer || (nativeTheme ? !needsRasterClass : !!cubeTerrain.cube || waitingForCube))
   // Currents still use the ID raster for their ocean-only particle mask.
   const skipIds = nativePicture && !layerState.layers.currents
   const cellIdMap = useCellIdMap({ cvtMesh: skipIds ? null : cvtMesh ?? null, ...meshTextureSize })
-  // The satellite layer is the client-composed surface picture. It is available
-  // whenever the world has a mesh and an elevation truth the composer can read;
-  // no server-rendered display product is involved.
-  const satelliteAvailable = hasMesh && truthRasterMeta(formalMeta) !== null
+  // A cube world needs no equirectangular truth image to compose the surface.
+  const satelliteAvailable = cubeSatellite || (hasMesh && truthMeta !== null)
   const defaultMainLayer = satelliteAvailable ? 'satellite' : 'terrain'
   // When the composer can serve satellite imagery and the URL did not pick a
   // layer, default to it once per planet/branch load.
@@ -626,7 +631,8 @@ export function usePlanetViewState(
   const native = useMemo(() => elevation && meta && elevation.length === elevationDims.w * elevationDims.h ? {
     elevation, width: elevationDims.w, height: elevationDims.h, minM: meta.elevation_min_m, maxM: meta.elevation_max_m, seaLevelM,
   } : null, [elevation, meta, elevationDims, seaLevelM])
-  const surfaceTexture = useSurfacePicture({
+  const legacySurface = !cubeSatellite || (cubeTerrain.failed && !cubeTerrain.cube && !!truthMeta)
+  const rasterSurface = useSurfacePicture({
     world: worldName ?? '',
     planet: selectedPlanet ?? '',
     branch: selectedBranch,
@@ -638,13 +644,14 @@ export function usePlanetViewState(
     // truth.png codes encode the truth's own range, not the mesh elevation range.
     elevMinM: truthRasterMeta(meta)?.minM ?? meta?.elevation_min_m ?? -1,
     elevMaxM: truthRasterMeta(meta)?.maxM ?? meta?.elevation_max_m ?? 1,
-    enabled: loadOfficialMap && !nativeTheme && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable && !meta?.cube_terrain)),
+    enabled: loadOfficialMap && legacySurface && !nativeTheme && (layerState.layers.satellite > 0 || (!layerIndex && satelliteAvailable && !meta?.cube_terrain)),
     coarseElevation: native,
   })
   // Coarse hypsometric relief from the exchange raster: the first painted stage
   // while a palette override awaits the composer, so loading never shows grey.
+  const surfaceTexture = legacySurface ? rasterSurface : null
   const coarseHyps = useMemo(() => {
-    if (!paletteOverrideActive || surfaceTexture || !elevation || elevationDims.w < 2) return null
+    if (!legacySurface || !paletteOverrideActive || surfaceTexture || !elevation || elevationDims.w < 2) return null
     const w = 512
     const h = 256
     const color = makeTerrainColor(meta?.elevation_min_m ?? -1, meta?.elevation_max_m ?? 1,
@@ -669,7 +676,7 @@ export function usePlanetViewState(
     withGlobalAnisotropy(tex)
     tex.needsUpdate = true
     return tex
-  }, [paletteOverrideActive, surfaceTexture, elevation, elevationDims.w, elevationDims.h, meta])
+  }, [legacySurface, paletteOverrideActive, surfaceTexture, elevation, elevationDims.w, elevationDims.h, meta])
   const surfaceBase = surfaceTexture ?? coarseHyps ?? (paletteOverrideActive ? PLACEHOLDER_BASE : null)
   const setBaseSource = useCallback((source: BaseSource) => {
     setSearchParams((prev) => {
@@ -681,7 +688,7 @@ export function usePlanetViewState(
   }, [setSearchParams, baseSourceDefault])
   const truthWanted = truthMeta !== null && (
     (activeMainLayer === 'terrain' && baseSource === 'truth') ||
-    (activeMainLayer === 'satellite' && hillshade && desktopLayout)
+    (activeMainLayer === 'satellite' && legacySurface && hasMesh && hillshade && desktopLayout)
   )
   const { data: truthBase, isLoading: truthLoading, isError: truthError } = useQuery({
     queryKey: ['truthBase', worldName, selectedPlanet, selectedBranch],
@@ -731,7 +738,7 @@ export function usePlanetViewState(
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
     trialData: ebm?.result.monthly, enabled: demand.monthly,
-    field: isScalarLayer(activeMainLayer) ? activeMainLayer : null,
+    field: scalarLayer,
     monthlyMode, downscale, native, seaLevelM,
     cvtMesh: cvtMesh ?? null, cellIdMap,
     width: meshTextureSize.width, height: meshTextureSize.height,
@@ -932,7 +939,7 @@ export function usePlanetViewState(
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
     dayNightEnabled, setDayNightEnabled, solarDeclination,
     selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld, monthlyFailed, retryMap,
-    awaitingNativePicture,
+    awaitingNativePicture: waitingForMeshPicture || (showingSurface && waitingForCube) || (!!cvtMesh?.grid && !!scalarLayer && !scalarThematic && monthlyLoading),
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,

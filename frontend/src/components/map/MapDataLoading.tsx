@@ -4,7 +4,7 @@ import { LoadingGlobe } from '../../viewers/map/LoadingGlobe'
 import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
 
 type LoadingState = Pick<PlanetViewState, 'meta' | 'elevation' | 'elevationDims' | 'currentPlanetName'
-  | 'activeMainLayer' | 'satelliteAvailable' | 'surfaceTexture' | 'mapLoadError'>
+  | 'activeMainLayer' | 'cubeTerrain' | 'satelliteAvailable' | 'surfaceTexture' | 'mapLoadError'>
 
 /** Keep the same preview while the renderer mounts. Texture allocation alone
  * does not guarantee that the browser has a visible frame. */
@@ -28,7 +28,7 @@ export default function MapDataLoading({ view, painted, globe, clean, layerButto
   if (painted && finished) {
     // The renderer can show interactive relief before the satellite composer
     // returns. Identify that fallback without obscuring the controls.
-    if (clean || view.activeMainLayer !== 'satellite' || !view.satelliteAvailable || view.surfaceTexture || view.mapLoadError) return null
+    if (clean || view.activeMainLayer !== 'satellite' || !view.satelliteAvailable || view.cubeTerrain.cube?.surface || view.cubeTerrain.failed || view.surfaceTexture || view.mapLoadError) return null
     return <div role="status" className={`pointer-events-none absolute top-3 z-10 w-fit rounded-full border border-space-border bg-space-bar/95 px-3 py-1 text-xs text-space-text
       ${layerButton ? 'left-12' : 'left-3'}`}>
       {t('label.terrainPreview')}

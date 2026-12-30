@@ -98,17 +98,21 @@ export function prepareClimateRaster(
       : scalarValue(field, cell, seaLevelM, monthly, i * (data?.months ?? 0) + (month ?? 0), month ?? 0)
     if (!correction) continue
     correction.heightM[i] = isOceanCell(cell, seaLevelM) ? 0 : Math.max(0, cell.elevation - seaLevelM)
-    let precipitation = cell.precipitation_mm ?? NaN
-    if (data && data.pMonthly.length === cells.length * data.months) {
-      let sum = 0
-      for (let period = 0; period < data.months; period++) sum += data.pMonthly[i * data.months + period]
-      if (Number.isFinite(sum)) precipitation = sum
-    }
-    correction.lapse[i] = Number.isFinite(precipitation) ? temperatureLapseCPerM(precipitation) : NaN
+    correction.lapse[i] = cellTemperatureLapse(cell, data, i, cells.length)
   }
   if (!values.some(Number.isFinite)) return null
   const scale = scalarScale(field, Boolean(monthly), cells, seaLevelM)
   return { samples: { lon, lat, values, correction }, domain, terrain, scale, ids, cellIds, meshWidth, meshHeight, width, height }
+}
+
+export function cellTemperatureLapse(cell: VoronoiCell, data: MonthlyClimateData | null, i: number, count: number) {
+  let precipitation = cell.precipitation_mm ?? NaN
+  if (data && data.pMonthly.length === count * data.months) {
+    let sum = 0
+    for (let period = 0; period < data.months; period++) sum += data.pMonthly[i * data.months + period]
+    if (Number.isFinite(sum)) precipitation = sum
+  }
+  return Number.isFinite(precipitation) ? temperatureLapseCPerM(precipitation) : NaN
 }
 
 const SEA = 0, LAND = 1, LAKE = 2

@@ -234,7 +234,7 @@ export default function GlobeViewerPage() {
   const { baseImage, readout, terrainRange } = terrainPicture(vs, vs.surfaceBase)
   const layerSource = useLayerSource(vs, display, epsDemo, epsMap)
 
-  const cube = vs.cubeTerrain.cube
+  const cube = epsDemo ? null : vs.cubeTerrain.cube
   const { texture: terrainTexture, renderComposite, directCube } = useGPUTerrain({
     elevation: vs.awaitingNativePicture ? null : elevation,
     width: elevationDims.w, height: elevationDims.h,

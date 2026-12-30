@@ -51,7 +51,7 @@ const smoothstep = (u: number): number => {
   return v * v * (3 - 2 * v)
 }
 
-const iceCoverage = (metres: number) => smoothstep(metres / 50)
+export const iceCoverage = (metres: number) => smoothstep(metres / 50)
 
 const DEEP = [0.035, 0.095, 0.21]
 const MID = [0.06, 0.17, 0.34]
@@ -76,6 +76,20 @@ const SNOW = [0.89, 0.92, 0.95]
 const LAKE = [28 / 255, 68 / 255, 108 / 255]
 const ICE = [0.90, 0.94, 0.97]
 const BIOME_FALLBACK: [number, number, number] = [0.44, 0.40, 0.32]
+
+// The raster composer and cube shader share the same reflectance model.
+// Land reflectance is affine in the input biome tint at any given height.
+export const surfaceOptics = { ice: ICE, lake: LAKE, bare: BIOME_FALLBACK, lakeMix: 0.8, iceBlend: 0.9 }
+const rockFraction = (m: number) => 0.55 * smoothstep((m - 2200) / 2000)
+const snowFraction = (m: number) => 0.88 * smoothstep((m - 4200) / 1400)
+
+/** RGB is the additive contribution, alpha the remaining share of biome colour. */
+export function surfaceRamp(heightM: number): [number, number, number, number] {
+  if (heightM <= 0) return [...oceanReflectance(-heightM), 0]
+  const rock = rockFraction(heightM), snow = snowFraction(heightM)
+  const channel = (c: number) => ROCK[c] * rock * (1 - snow) + SNOW[c] * snow
+  return [channel(0), channel(1), channel(2), (1 - rock) * (1 - snow)]
+}
 
 /** Biome name → satellite reflectance triple, single source with the server. */
 export function satelliteBiomeRgb(name: string, tables: PaletteTables): [number, number, number] {
@@ -129,7 +143,7 @@ export async function processSurfaceJob(job: SurfaceJob): Promise<Uint8Array> {
     lake: new Uint8Array(n),
     biomeRgb,
     seaLevelM: job.seaLevelM,
-    iceBlend: 0.9,
+    iceBlend: surfaceOptics.iceBlend,
   }
   const climate = job.climate
   const tints = job.biome.map((name, i) => climate
@@ -203,11 +217,11 @@ function renderSurface(input: SurfaceComposerInput | (SurfaceRaster & { iceCover
         g = BARE_LOW[1] + (BARE_HIGH[1] - BARE_LOW[1]) * t
         b = BARE_LOW[2] + (BARE_HIGH[2] - BARE_LOW[2]) * t
       }
-      const rockMix = 0.55 * smoothstep((above - 2200) / 2000)
+      const rockMix = rockFraction(above)
       r = r * (1 - rockMix) + ROCK[0] * rockMix
       g = g * (1 - rockMix) + ROCK[1] * rockMix
       b = b * (1 - rockMix) + ROCK[2] * rockMix
-      const snowMix = 0.88 * smoothstep((above - 4200) / 1400)
+      const snowMix = snowFraction(above)
       r = r * (1 - snowMix) + SNOW[0] * snowMix
       g = g * (1 - snowMix) + SNOW[1] * snowMix
       b = b * (1 - snowMix) + SNOW[2] * snowMix
@@ -218,9 +232,10 @@ function renderSurface(input: SurfaceComposerInput | (SurfaceRaster & { iceCover
       b = oc[2]
     }
     if (lake[i] && landMask[i]) {
-      r = r * 0.2 + LAKE[0] * 0.8
-      g = g * 0.2 + LAKE[1] * 0.8
-      b = b * 0.2 + LAKE[2] * 0.8
+      const mix = surfaceOptics.lakeMix
+      r = r * (1 - mix) + LAKE[0] * mix
+      g = g * (1 - mix) + LAKE[1] * mix
+      b = b * (1 - mix) + LAKE[2] * mix
     }
     const fraction = 'iceCover' in input ? input.iceCover[i] : iceCoverage(input.iceM[i])
     const iceMix = fraction * iceBlend * land

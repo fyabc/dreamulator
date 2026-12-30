@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
+import { scalarFaces, type CubeScalar } from './cubeScalars'
 import type { CVTMesh } from './types'
 import type { CellIdMap } from './useCellIdMap'
 import { bakeAnnualWindSpeed, bakeMonthlyLayer, bakeSeasonalLayer, makeTexture } from './layerBakes'
@@ -24,6 +25,7 @@ export interface ScalarTexture {
   layer: ScalarLayer | EpsOnlyLayer
   texture: import('three').DataTexture
   /** The texture contains model values when interpolation and colouring run on the GPU. */
+  cubeField?: CubeScalar
   epsSmooth?: EpsSmoothGrid & { palette: import('three').DataTexture; heightDelta?: import('three').DataTexture; logMax?: number }
 }
 
@@ -128,7 +130,7 @@ function useSmoothPixels(request: DownscaleRequest | null, seasonValues: Float32
 }
 
 export interface MonthlyClimateResult {
-  /** Baked colour texture for `field`, or null. */
+  /** Active scalar source, either native cube values or a baked picture. */
   texture: ScalarTexture | null
   /** Raw decoded monthly arrays (for wind arrows etc.), or null. */
   data: MonthlyClimateData | null
@@ -175,15 +177,22 @@ export function useMonthlyClimate({
     const season = isSeasonalClimateLayer(field) && formalSeasonalSource(field, monthly)
     return season ? Float32Array.from({ length: season.cells }, (_, cell) => season.valueAt(cell)) : null
   }, [field, monthly])
+  const faces = useMemo(() => cvtMesh?.grid && field && (!seasonal || seasonValues)
+    ? scalarFaces(cvtMesh, field, seaLevelM, monthly, displayingMonthly ? bakeMonth : null, seasonValues)
+    : null, [cvtMesh, field, seaLevelM, monthly, displayingMonthly, bakeMonth, seasonal, seasonValues])
+  useEffect(() => () => { faces?.tex.dispose(); faces?.palette.dispose() }, [faces])
+  const cubeTexture = useMemo<ScalarTexture | null>(() => faces && field
+    ? { layer: field, texture: faces.palette, cubeField: { ...faces, smooth: downscale } }
+    : null, [faces, field, downscale])
   const request = useMemo<DownscaleRequest | null>(() => {
-    if (!downscale || !cvtMesh || !cellIdMap || !field || (seasonal && !seasonValues)) return null
+    if (!downscale || !cvtMesh || cvtMesh.grid || !cellIdMap || !field || (seasonal && !seasonValues)) return null
     return { field, monthly, month: bakeMonth, monthlyValues: displayingMonthly, native, cvtMesh,
       cellIdMap, seaLevelM, width, height, outputWidth: Math.min(outputWidth, 4096), outputHeight: Math.min(outputHeight, 2048) }
   }, [downscale, cvtMesh, cellIdMap, field, seasonal, seasonValues, monthly, bakeMonth, displayingMonthly,
     native, seaLevelM, width, height, outputWidth, outputHeight])
   const { pixels, pending } = useSmoothPixels(request, seasonValues)
   const texture = useMemo<ScalarTexture | null>(() => {
-    if (!cvtMesh || !cellIdMap || field === null) return null
+    if (!cvtMesh || cvtMesh.grid || !cellIdMap || field === null) return null
     if (seasonal && !seasonValues) return null
     if (request && pixels) {
       return { layer: field, texture: makeTexture(pixels, request.outputWidth, request.outputHeight,
@@ -198,6 +207,6 @@ export function useMonthlyClimate({
   }, [monthly, bakeMonth, field, displayingMonthly, seasonal, seasonValues, request, pixels, cvtMesh, cellIdMap, width, height, flipHorizontal])
   useEffect(() => () => texture?.texture.dispose(), [texture])
 
-  return { texture, pending, data: monthly, loading: !trialData && isFetching,
+  return { texture: cubeTexture ?? texture, pending, data: monthly, loading: !trialData && isFetching,
     failed: !!worldName && enabled && !trialData && isError, displayingMonthly }
 }

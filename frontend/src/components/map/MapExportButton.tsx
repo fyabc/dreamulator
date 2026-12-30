@@ -12,6 +12,7 @@ import { scalarValue } from '../../viewers/map/scalarLayers'
 import { SETTLEMENT_FUNCTION_COLORS, settlementTierRank } from '../../viewers/map/settlementLayer'
 import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
 import { useSettlements } from '../../viewers/map/useSettlements'
+import useCellIdMap from '../../viewers/map/useCellIdMap'
 import { useExportDialog } from './useExportDialog'
 import AtlasIcon from '../AtlasIcon'
 
@@ -42,7 +43,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   const [pending, setPending] = useState<{ ids: ExportLayer[]; width: number } | null>(null)
   const [reading, setReading] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const { selectedPlanet, selectedBranch, nativeTerrain, cellIdMap, cvtMesh, meshTextureSize, activeMainLayer } = vs
+  const { selectedPlanet, selectedBranch, nativeTerrain, cvtMesh, meshTextureSize, activeMainLayer } = vs
   const { t: guide } = useTranslation('tutorial')
   const tutorial = useWorkflowTutorial(({ progress }) => !trial && !!progress && progress.world === world &&
     (progress.branch ?? null) === (selectedBranch ?? null) && (!progress.planet || progress.planet === selectedPlanet) &&
@@ -53,21 +54,22 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   const updateGuide = useWorkflowTutorial(state => state.update)
   const query = useSettlements(world, selectedBranch, !trial && vs.meta?.static_layers?.settlements !== false)
   const settlements = query.data?.planet.id === selectedPlanet ? query.data.settlements : undefined
+  const cube = vs.cubeTerrain.cube
   const surface = vs.surfaceTexture?.image
   const fields = useMemo(() => {
     const result = new Set<ExportLayer>()
-    if (nativeTerrain && cellIdMap && cvtMesh) {
+    if (nativeTerrain && cvtMesh) {
       for (const field of ['temperature', 'precipitation', 'npp', 'agriculture'] as const) {
         if (cvtMesh.cells.some(c => Number.isFinite(scalarValue(field, c, nativeTerrain.seaLevelM)))) result.add(field)
       }
     }
     return result
-  }, [nativeTerrain, cellIdMap, cvtMesh])
+  }, [nativeTerrain, cvtMesh])
   const available = (id: ExportLayer) => {
     if (id === 'shipping') return Boolean(query.data?.grid?.shipping_routes)
     if (id === 'roads' || id === 'districts') return Boolean(settlements?.length && query.data?.grid?.network_key)
     if (id === 'settlements') return Boolean(settlements?.length)
-    if (id === 'satellite') return Boolean(surface?.data instanceof Uint8Array && activeMainLayer === id)
+    if (id === 'satellite') return activeMainLayer === id && (!!cube?.surface || surface?.data instanceof Uint8Array)
     if (id === 'terrain' || id === 'landsea' || id === 'coast') return !!nativeTerrain
     return fields.has(id)
   }
@@ -79,6 +81,11 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
     return current ? [current] : []
   })
   const ids = chosen.filter(available)
+  // Only scalar exports use an equirectangular sampling index.
+  const needsIndex = ids.some(id => fields.has(id))
+  const exportIds = useCellIdMap({ cvtMesh: needsIndex && !vs.cellIdMap ? cvtMesh : null, ...meshTextureSize })
+  const cellIdMap = vs.cellIdMap ?? exportIds
+  const waitingForIndex = needsIndex && !cellIdMap
   const busy = progress > 0
   const month = vs.displayingMonthly && vs.monthlyData ? vs.monthlyMonth + 1 : null
   const target = { world, branch: selectedBranch, planet: selectedPlanet! }
@@ -134,7 +141,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   }
 
   function start() {
-    if (!ids.length || busy) return
+    if (!ids.length || busy || waitingForIndex) return
     const buildId = tutorialBuildId()
     const fail = () => stop(t('mapExport.failed'))
     let index = 0
@@ -160,8 +167,16 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
         metadata.colors = SETTLEMENT_FUNCTION_COLORS
         metadata.count = settlements!.length
       } else if (id === 'satellite') {
-        job = { kind: id, image: { width: surface!.width, height: surface!.height, data: surface!.data as Uint8Array } }
-        metadata.source_pixels = [surface!.width, surface!.height]
+        if (cube?.surface) {
+          const { exportCubeSurface } = await import('../../viewers/map/cubeSurfaceExport')
+          if (task.current !== active) return
+          job = { kind: id, image: exportCubeSurface(cube, width) }
+          metadata.elevation_face_pixels = cube.size
+          metadata.simulation_face_cells = cube.surface.size
+        } else {
+          job = { kind: id, image: { width: surface!.width, height: surface!.height, data: surface!.data as Uint8Array } }
+          metadata.source_pixels = [surface!.width, surface!.height]
+        }
       } else if (id === 'terrain' || id === 'landsea' || id === 'coast') {
         job = { kind: id, terrain: nativeTerrain! }
         const { minM, maxM, seaLevelM, width: w, height } = nativeTerrain!
@@ -181,7 +196,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
         elevationFile: index > 0 && index === ids.length - 1 ? vs.elevationBlob : undefined,
         filename: String(index + 1).padStart(2, '0') + '-' + id + '.png' }
       setProgress(index + 1)
-      task.current!.postMessage(request)
+      task.current!.postMessage(request, job.kind === 'satellite' && cube?.surface ? [job.image.data.buffer] : [])
     }
     try {
       setNotice('')
@@ -235,12 +250,13 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
             ? 'cursor-pointer border-neon-cyan/60 bg-neon-cyan/10' : 'cursor-pointer border-space-border hover:bg-space-surface')}>
           <input type="checkbox" value={id} checked={ids.includes(id)} disabled={!available(id)} className="accent-neon-cyan"
             onChange={e => { setNotice(''); setChosen(e.target.checked ? [...ids, id] : chosen.filter(item => item !== id)) }} />
-          <span>{label(id)}{id === 'satellite' && available(id) && surface &&
-            <span className="ml-1 text-xs text-gray-400">{surface.width} px</span>}</span>
+          <span>{label(id)}{id === 'satellite' && available(id) &&
+            <span className="ml-1 text-xs text-gray-400">{cube?.surface
+              ? t('mapExport.faceSize', { size: cube.size }) : `${surface?.width} px`}</span>}</span>
         </label>)}
       </fieldset>
       <div className="mt-2 text-xs leading-5 text-gray-400">
-        {(!cellIdMap && vs.meshLoading || query.isLoading) ? t('mapExport.loading') : t('mapExport.sources')}
+        {(waitingForIndex || vs.meshLoading || query.isLoading) ? t('mapExport.loading') : t('mapExport.sources')}
         {query.isError && <button className="ml-2 text-neon-cyan" onClick={() => void query.refetch()}>{t('mapExport.retry')}</button>}
       </div>
       <label className="mt-4 flex items-center justify-between border-t border-space-border pt-4">{t('mapExport.size')}
@@ -279,7 +295,7 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
           onClick={() => downloadBlob(vs.elevationBlob!, base + '-elevation.png')}>{t('mapExport.height')}</button>}
         {busy ? <button className="atlas-tool-button" onClick={() => stop()}>{t('mapExport.cancel')}</button>
           : <button className="rounded-lg bg-neon-cyan px-2 py-2 font-semibold text-gray-950 disabled:opacity-40 sm:px-4"
-            disabled={reading || !!pending || !ids.length || typeof OffscreenCanvas === 'undefined'} onClick={start} data-testid="export-download">
+            disabled={waitingForIndex || reading || !!pending || !ids.length || typeof OffscreenCanvas === 'undefined'} onClick={start} data-testid="export-download">
             {ids.length > 1 && zipRequested ? guide('zip.retry', { count: ids.length })
               : ids.length > 1 ? t('mapExport.zip', { count: ids.length }) : t('mapExport.png')}
           </button>}

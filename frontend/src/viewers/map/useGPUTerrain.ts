@@ -196,9 +196,9 @@ void main() {
   vec4 color = u_useComposite > 0.5
     ? texture2D(u_colorMap, vUv)
     : texture2D(u_directBase, vUv);
-  if (uCubeSize > 0.) color.rgb = cubeColor(vUv);
+  color.rgb = fieldColor(vUv, color.rgb);
   color.rgb = categoryColor(vUv, color.rgb);
-  if (uCategoryBase || uCubeSize > 0.) color.a = 1.;
+  if (uCategoryBase || uScalarActive || uCubeSize > 0.) color.a = 1.;
   if (uCandidateOpacity > 0.) color.rgb = candidateTint(vUv, color.rgb);
   if (uYear >= 0.) color.rgb = migrationTint(vUv, color.rgb);
   if (uLakeOpacity > 0.) color.rgb = lakeTint(vUv, color.rgb);
@@ -398,7 +398,9 @@ export default function useGPUTerrain({
   // While the grid downloads, the terrain cube already provides the whole base.
   // Only legacy meshes need a composite target for a plate or crust overlay.
   const legacyOverlay = cvtMesh && !cvtMesh.grid && (layers.plates || layers.boundaries || visibleWater)
-  const cubeOnly = !!categories?.standalone || (!!cube && !legacyOverlay)
+  const scalar = scalarThematic?.cubeField
+  const scalarOpacity = scalar && scalarThematic ? layers[scalarThematic.layer] : 0
+  const cubeOnly = !!scalar || !!categories?.standalone || (!!cube && !legacyOverlay)
   const cubeLayer = useMemo(() => cube ? { cube, coast: !!layers.coastlines,
     relief: hillshade, landsea: !!layers.landsea } : null, [cube, layers.coastlines, layers.landsea, hillshade])
   const inputs = useMemo(() => {
@@ -432,7 +434,7 @@ export default function useGPUTerrain({
   // Pack elevation into a 16-bit RGBA8 DataTexture (R=hi, G=lo, B=land) only
   // while real-time GPU hillshade is enabled; disposed immediately when off.
   const elevTexture = useMemo(() => {
-    if (!hillshade || cube || categories?.standalone) return null
+    if (!hillshade || cube || scalar || categories?.standalone) return null
     const src = reliefRaster?.data ?? elevation
     const w = reliefRaster?.width ?? width
     const h = reliefRaster?.height ?? height
@@ -463,14 +465,15 @@ export default function useGPUTerrain({
     withGlobalAnisotropy(tex)
     tex.needsUpdate = true
     return { tex, w, h }
-  }, [categories?.standalone, cube, hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
+  }, [categories?.standalone, scalar, cube, hillshade, reliefRaster, elevation, width, height, elevMinM, elevMaxM, seaLevel])
 
   useEffect(() => {
     return () => { elevTexture?.tex.dispose() }
   }, [elevTexture])
 
-  const overrideWidth = Math.max(scalarThematic?.texture.image.width ?? 0, koppenTexture?.image.width ?? 0)
-  const overrideHeight = Math.max(scalarThematic?.texture.image.height ?? 0, koppenTexture?.image.height ?? 0)
+  const scalarRaster = scalar ? null : scalarThematic?.texture.image
+  const overrideWidth = Math.max(scalarRaster?.width ?? 0, koppenTexture?.image.width ?? 0)
+  const overrideHeight = Math.max(scalarRaster?.height ?? 0, koppenTexture?.image.height ?? 0)
   const bakedWidth = baked?.terrainThematic.image.width ?? 0
   const bakedHeight = baked?.terrainThematic.image.height ?? 0
   const hasBaked = baked !== null
@@ -479,10 +482,10 @@ export default function useGPUTerrain({
     if (!categories && !direct) return null
     return {
       cube: direct && !categories?.standalone ? cube : null,
-      categories, coast: !!layers.coastlines, relief: hillshade,
+      categories, scalar, scalarOpacity, coast: !!layers.coastlines, relief: hillshade,
       landsea: !!layers.landsea, water: direct ? water : null,
     }
-  }, [categories, direct, cube, layers.coastlines, layers.landsea, hillshade, water])
+  }, [categories, scalar, scalarOpacity, direct, cube, layers.coastlines, layers.landsea, hillshade, water])
   const smoothEps = Boolean(scalarThematic?.epsSmooth)
   const targetWidth = smoothEps ? epsSmoothWidth : Math.max(bakedWidth, overrideWidth)
   const targetHeight = smoothEps ? epsSmoothHeight : Math.max(bakedHeight, overrideHeight)
@@ -785,8 +788,10 @@ export default function useGPUTerrain({
    *  for the globe because its MeshStandardMaterial PBR pipeline has a known
    *  colour-space round-trip issue. */
 
+  // R3F tags RGBA8 material maps as sRGB. Never bind a numeric LUT
+  // (satellite offsets and weights) as a colour map, even as a UV anchor.
   const texture: THREE.Texture | null = !baked
-    ? directCube?.cube?.palette ?? (categories?.standalone ? cubeMapAnchor() : null)
+    ? (directCube?.cube || scalar || categories?.standalone ? cubeMapAnchor() : null)
     : needsFboForGlobe
       ? (composite?.target.texture ?? null)
       : baseImage

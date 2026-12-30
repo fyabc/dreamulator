@@ -68,7 +68,11 @@ export interface LayerSourceInput {
 export function layerSourcePlan(input: LayerSourceInput): LayerSourcePlan | null {
   const { layer } = input
   if (!layer) return null
-  if (layer === 'satellite') return { kind: 'satellite', value: 'composer', ids: ['composer'] }
+  if (layer === 'satellite') {
+    return input.baseOptions.some(id => id === 'native' || id === 'preview')
+      ? { kind: 'satellite', value: input.baseSource, ids: [...input.baseOptions] }
+      : { kind: 'satellite', value: 'composer', ids: ['composer'] }
+  }
   if (layer === 'terrain' || (layer === 'landsea' && input.baseOptions.includes('preview'))) return { kind: 'terrain', value: input.baseSource, ids: [...input.baseOptions] }
   if (layer === 'landsea') {
     const bakeSources = input.baseOptions.filter(id => id === 'raster' || id === 'mesh')

@@ -21,7 +21,7 @@ const frames = [
 const spec = { projection: 'eac-v1' as const, frames, size: 2560, preview: 640,
   scale_m: .25, offset_m: -10000, revision: 'a'.repeat(64) }
 
-it('offers only existing tiers within the device budget on terrain and land/sea', () => {
+it('offers only existing tiers within the device budget on terrain, land/sea and satellite', () => {
   expect(cubeSources(undefined, 8192)).toEqual([])
   expect(cubeSources(spec, 2048)).toEqual(['preview'])
   expect(cubeSources({ ...spec, size: 640 }, 2048)).toEqual(['native'])
@@ -29,7 +29,7 @@ it('offers only existing tiers within the device budget on terrain and land/sea'
   expect(cubeSources(spec, 512)).toEqual([])
   const baseOptions = cubeSources(spec, 4096)
   expect(baseOptions).toEqual(['auto','preview','native'])
-  for (const layer of ['terrain','landsea']) {
+  for (const layer of ['terrain','landsea','satellite']) {
     expect(layerSourcePlan({ layer, baseSource:'auto', baseOptions, terrainBase:'mesh',
       smooth:false, smoothAvailable:false, observed:false, observedRaster:false, observedDetail:false })?.ids).toEqual(baseOptions)
   }
