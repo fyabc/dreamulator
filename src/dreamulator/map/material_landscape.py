@@ -8,6 +8,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import cube_grid, cube_hydrology, prog_erosion
+from ._erosion_kernels import _accumulate_into
 from ._kernel_runtime import njit
 from ._material_blocks import relief_blocks
 from ._material_routing import disperse_outflow, incision_graph, spread_deposit, transport
@@ -20,7 +21,7 @@ from .paleo_orogens import DECAY_MYR, RESIDUAL_CREST_M, residual_crest_m
 from .surface_process import SurfaceProcessParams
 
 if TYPE_CHECKING:
-    from .display_raster import DisplayFields
+    from .display_raster import ElevationRange
     from .models import CubeWorkGrid
     from .ridge_surface import RidgeSurface
 
@@ -151,10 +152,12 @@ def dissection(
         if totals.any():
             base = shifted
             ocean = labels.ravel() == totals.argmax()
+        del labels, totals, shifted
     filled, order, receiver = incision_graph(base, ocean, cube_hydrology.halo(size), points, seed)
-    annual = np.tile(areas.ravel(), 6) * (prog_erosion.RUNOFF_REFERENCE_MM * 1000)
-    annual[ocean] = 0
-    flow = prog_erosion.flow_accumulation(order, receiver, annual)
+    flow = np.tile(areas.ravel(), 6)
+    flow *= prog_erosion.RUNOFF_REFERENCE_MM * 1000
+    flow[ocean] = 0
+    _accumulate_into(order, receiver, flow)
     length = np.zeros(len(receiver))
     for start in range(0, len(order), 250000):
         indices = order[start : start + 250000]
@@ -175,13 +178,16 @@ def dissection(
         length,
         erodibility,
     )
-    cut = np.maximum(base - adjusted, 0)
+    del flow, length
+    cut = np.subtract(base, adjusted, out=adjusted)
+    np.maximum(cut, 0, out=cut)
     cut[ocean] = 0
-    depth = filled - base
+    depth = np.subtract(filled, base, out=filled)
     if sediment is None:
         return cut, depth
     weights = np.tile(areas.ravel(), 6)
     deposit, terminal = transport(order, receiver, weights, cut, depth)
+    del order, receiver
     if lowstand_m > 0:
         terminal = disperse_outflow(terminal, ocean, size)
     wet = np.flatnonzero(terminal > 0)
@@ -236,6 +242,49 @@ def _drainage_height(height: np.ndarray, fine: np.ndarray, area: np.ndarray) -> 
     return result
 
 
+def _seed_land(
+    base: np.ndarray,
+    points: np.ndarray,
+    source: np.ndarray,
+    sites: np.ndarray,
+    exposure: np.ndarray,
+    capacity: float,
+    size: int,
+    radius: float,
+    seed: int,
+    workers: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sample the inherited relief and rock strength only where land is exposed."""
+    seeds = base.copy()
+    relative = np.empty_like(exposure)
+
+    def evaluate(block: slice) -> None:
+        ids = sites[block]
+        locations = points[ids]
+        sampled = sample_fields(source, locations, size)
+        uplift, strength, weight, damage, intact = sampled[:, :5].T
+        strike = sampled[:, 5:]
+        strike -= locations * np.sum(locations * strike, axis=1, keepdims=True)
+        first, east, north = locations.T
+        noise = fbm_on_points(first, east, north, seed, 3, base_freq=radius / 90)
+        disturbed = np.flatnonzero(damage > 0)
+        for direction in (-1, 1):
+            along = locations[disturbed] + direction * strike[disturbed] * (
+                _REFERENCE_CRUST_KM / radius
+            )
+            first, east, north = along.T
+            layer = fbm_on_points(first, east, north, seed, 3, base_freq=radius / 90)
+            noise[disturbed] += damage[disturbed] * layer
+        noise /= 1 + 2 * damage
+        seeds[ids] += capacity * uplift * exposure[block] + np.maximum(
+            -0.5 * base[ids], noise * strength * weight * exposure[block] * RESIDUAL_CREST_M
+        )
+        relative[block] = (1 + damage) / (1 + intact)
+
+    relief_blocks(len(sites), workers, evaluate)
+    return seeds, relative
+
+
 def _land_delta(
     mesh: CubeWorkGrid,
     surface: RidgeSurface,
@@ -251,6 +300,7 @@ def _land_delta(
     area, points = cube_hydrology.geometry(size, radius)
     fine = cube_hydrology.face_areas_km2(2 * size, radius)
     base = _drainage_height(height, fine, area).ravel()
+    del fine
     land = base > 0
     state = surface.state
     regional_fields = provinces(
@@ -267,32 +317,24 @@ def _land_delta(
         empty = np.zeros_like(base)
         return empty, empty
     fields, typical, capacity = regional_fields
-    locations = points[land]
-    sampled = sample_fields(np.column_stack([fields, fabric]), locations, mesh.face_size)
-    uplift, strength, weight, damage, intact = sampled[:, :5].T
-    strike = sampled[:, 5:]
-    exposure = np.tanh(base[land] / typical)
-    strike -= locations * np.sum(locations * strike, axis=1, keepdims=True)
-    first, east, north = locations.T
-    noise = fbm_on_points(first, east, north, config.seed, 3, base_freq=radius / 90)
-    disturbed = np.flatnonzero(damage > 0)
-    for direction in (-1, 1):
-        along = locations[disturbed] + direction * strike[disturbed] * (
-            _REFERENCE_CRUST_KM / radius
-        )
-        first, east, north = along.T
-        layer = fbm_on_points(first, east, north, config.seed, 3, base_freq=radius / 90)
-        noise[disturbed] += damage[disturbed] * layer
-    noise /= 1 + 2 * damage
-    seeds = base.copy()
-    seeds[land] += capacity * uplift * exposure + np.maximum(
-        -0.5 * base[land], noise * strength * weight * exposure * RESIDUAL_CREST_M
+    sites = np.flatnonzero(land)
+    exposure = np.tanh(base[sites] / typical)
+    seeds, relative = _seed_land(
+        base,
+        points,
+        np.column_stack([fields, fabric]),
+        sites,
+        exposure,
+        capacity,
+        mesh.face_size,
+        radius,
+        config.seed,
+        workers,
     )
     erodibility = np.ones_like(base)
-    relative = (1 + damage) / (1 + intact)
-    land_area = np.broadcast_to(area, (6, size, size))[land.reshape(6, size, size)]
-    erodibility[land] = relative / np.average(relative, weights=land_area)
-    del locations, sampled, uplift, strength, weight, damage, intact, strike, relative, noise
+    land_area = area.ravel()[sites % area.size]
+    erodibility[sites] = relative / np.average(relative, weights=land_area)
+    del relative, sites
     channel = np.empty_like(base)
     cut, deposit = dissection(
         seeds,
@@ -306,6 +348,7 @@ def _land_delta(
         lowstand_m=config.shelf_break_depth_m,
         channel_deposit=channel,
     )
+    del erodibility
 
     def displacement(layer: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         regional = regional_return(cut - layer, area, points, radius, land, workers)
@@ -322,10 +365,9 @@ def _land_delta(
 def _apply_delta(height: np.ndarray, delta: np.ndarray) -> None:
     """Interpolate one signed displacement field across shorelines and cube seams."""
     size = height.shape[1] // 2
+    faces = delta.reshape(6, size, size)
     for face in range(6):
-        rows, cols = np.mgrid[-1 : size + 1, -1 : size + 1]
-        side, across, along = cube_grid.unfolded_pixels(face, size, cols, rows)
-        padded = delta[(side * size + along) * size + across]
+        padded = cube_grid.padded_face(faces, face, 1)
         for row, vertical in enumerate((slice(None, -2), slice(2, None))):
             strip = (3 * padded[1:-1] + padded[vertical]) / 4
             height[face, row::2, ::2] += (3 * strip[:, 1:-1] + strip[:, :-2]) / 4
@@ -336,7 +378,7 @@ def apply_landscape(
     mesh: CubeWorkGrid,
     surface: RidgeSurface,
     codes: np.ndarray,
-    fields: DisplayFields,
+    fields: ElevationRange,
     *,
     workers: int = 1,
 ) -> dict[str, int | float]:

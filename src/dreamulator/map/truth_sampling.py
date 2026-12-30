@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from dreamulator.utils.resources import cpu_quota
+
 from .grid_columns import cell_column, set_cell_column
+from .pipeline_types import raster_axes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -171,19 +174,17 @@ def sample_truth_to_mesh(
     sum_below = np.zeros(n, dtype=np.float64)
     max_z = np.full(n, -np.inf, dtype=np.float64)
     chunk_rows = max(1, min(chunk_rows, height))
+    first, east, scale, north = raster_axes(height, width)
+    workers = cpu_quota()
+    points = np.empty((chunk_rows, width, 3))
     for y0 in range(0, height, chunk_rows):
         y1 = min(height, y0 + chunk_rows)
-        lat = 90.0 - (np.arange(y0, y1) + 0.5) * (180.0 / height)
-        lon = -180.0 + (np.arange(width) + 0.5) * (360.0 / width)
-        lon_grid, lat_grid = np.meshgrid(lon, lat)
-        cos_lat = np.cos(np.radians(lat))[:, None]
-        # Pixel centres in the engine convention (y north, x-z equator plane),
-        # the same frame as ``mesh.cell_xyz``.
-        from .pipeline_types import lonlat_to_xyz
-
-        x, y, z = lonlat_to_xyz(lon_grid, lat_grid)
-        xyz = np.stack([x, y, z], axis=-1).reshape(-1, 3)
-        ids = tree.query(xyz, workers=-1)[1]
+        cos_lat = scale[y0:y1, None]
+        block = points[: y1 - y0]
+        np.multiply(cos_lat, first, out=block[..., 0])
+        block[..., 1] = north[y0:y1, None]
+        np.multiply(cos_lat, east, out=block[..., 2])
+        ids = tree.query(block.reshape(-1, 3), workers=workers)[1]
         z = truth.metres(truth.values[y0:y1])
         weights = np.broadcast_to(cos_lat, z.shape).reshape(-1)
         ids = np.asarray(ids, dtype=np.int64).reshape(-1)

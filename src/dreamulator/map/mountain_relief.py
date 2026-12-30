@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from . import cube_grid, cube_hydrology, material_landscape, mountain_raster
+from ._kernel_runtime import njit
 from ._material_blocks import relief_blocks
 from ._material_relief import blur, expand, smoothstep
 from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
@@ -23,6 +24,38 @@ LIMIT_M = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG)) * _REFERENCE_CRUST_KM
 def reduce_cube(values: np.ndarray, factor: int) -> np.ndarray:
     size = values.shape[1] // factor
     return np.asarray(values.reshape(6, size, factor, size, factor).sum(axis=(2, 4)))
+
+
+@njit(cache=True)
+def _balance(
+    request: np.ndarray, area: np.ndarray, slots: np.ndarray, parts: np.ndarray, count: int
+) -> np.ndarray:
+    """Accumulate each stencil corner in pixel order before combining its budgets."""
+    gain = np.zeros(count)
+    loss = np.zeros(count)
+    for corner in range(len(slots)):
+        raised = np.zeros(count)
+        lowered = np.zeros(count)
+        for index in range(len(request)):
+            slot = slots[corner, index]
+            share = area[index] * request[index] * parts[corner, index]
+            if share > 0:
+                raised[slot] += share
+            else:
+                lowered[slot] -= share
+        gain += raised
+        loss += lowered
+    moved = np.minimum(gain, loss)
+    positive = moved / np.maximum(gain, 1e-15)
+    negative = moved / np.maximum(loss, 1e-15)
+    approved = np.empty_like(area)
+    for index in range(len(request)):
+        ratios = positive if request[index] > 0 else negative
+        fraction = 0.0
+        for corner in range(len(slots)):
+            fraction += ratios[slots[corner, index]] * parts[corner, index]
+        approved[index] = request[index] * fraction
+    return approved
 
 
 @dataclass(frozen=True)
@@ -79,20 +112,9 @@ class Exchange:
             )
 
     def balance(self, request: np.ndarray) -> np.ndarray:
-        volume = self.area * request
-        gain = np.zeros(self.count)
-        loss = np.zeros_like(gain)
-        for slot, part in zip(self.slots, self.parts, strict=True):
-            share = volume * part
-            gain += np.bincount(slot, weights=np.maximum(share, 0), minlength=self.count)
-            loss += np.bincount(slot, weights=np.maximum(-share, 0), minlength=self.count)
-        moved = np.minimum(gain, loss)
-        positive = moved / np.maximum(gain, 1e-15)
-        negative = moved / np.maximum(loss, 1e-15)
-        approved = np.zeros_like(volume)
-        for slot, part in zip(self.slots, self.parts, strict=True):
-            approved += np.where(request > 0, positive[slot], negative[slot]) * part
-        return np.asarray(request * approved)
+        if request.shape != self.area.shape:
+            raise ValueError("Expected one relief request per exchange site")
+        return np.asarray(_balance(request, self.area, self.slots, self.parts, self.count))
 
     def recenter(self, request: np.ndarray, strength: np.ndarray) -> np.ndarray:
         weight = self.area * strength
@@ -211,8 +233,12 @@ def _proposal(
     size = fields.density.shape[1]
     coarse, points = cube_hydrology.geometry(size, radius)
     sigma = SPACING_KM / np.sqrt(coarse.mean())
-    mass = reduce_cube(area * (height > 0), 4)
-    base = reduce_cube(area * np.maximum(height, 0), 4) / coarse
+    mass = np.empty((6, size, size))
+    base = np.empty_like(mass)
+    for face, plane in enumerate(height):
+        mass[face] = (area * (plane > 0)).reshape(size, 4, size, 4).sum(axis=(1, 3))
+        base[face] = (area * np.maximum(plane, 0)).reshape(size, 4, size, 4).sum(axis=(1, 3))
+    base /= coarse
     guide = blur(base, sigma / 3)
     prior = (_tensor(fields.strike) * mass.reshape(-1, 1, 1)).astype(np.float32)
     _smooth_tensor(prior, size, 2 * sigma)

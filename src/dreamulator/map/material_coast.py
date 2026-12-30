@@ -67,10 +67,9 @@ def _shelf_weight(level: np.ndarray, radius_km: float, depth_m: float) -> np.nda
     """Taper submerged relief by both depth and spherical distance to exposed rock."""
     size = level.shape[1]
     dry = level > 0
-    halo = cube_hydrology.halo(size)
     edge = np.zeros_like(dry)
-    for face, near in enumerate(halo):
-        padded = (near >= 0) & dry.ravel()[near]
+    for face in range(6):
+        padded = cube_grid.padded_face(dry, face, 1)
         edge[face] = dry[face] & ~(
             padded[1:-1, :-2] & padded[1:-1, 2:] & padded[:-2, 1:-1] & padded[2:, 1:-1]
         )
@@ -102,7 +101,7 @@ def coastal_relief(
     radius = config.radius_km
     depth = config.shelf_break_depth_m
     size = initial.shape[1]
-    field = np.zeros_like(initial)
+    field = np.zeros_like(initial, order="C")
     if depth <= 0 or not np.any(level > 0) or not np.any(initial <= 0):
         return field
     area = cube_hydrology.face_areas_km2(size, radius)
@@ -111,8 +110,11 @@ def coastal_relief(
         return field
     coast = _shelf_weight(level, radius, depth)
     active = np.flatnonzero(coast > 0)
-    amplitude = np.zeros_like(initial)
-    addition = np.zeros_like(initial)
+    shelf = coast.ravel()[active]
+    del coast
+    amplitude = np.zeros(len(active), dtype=initial.dtype)
+    addition = np.zeros_like(amplitude)
+    signal = np.zeros_like(amplitude)
 
     def evaluate(block: slice) -> None:
         pixel = active[block]
@@ -124,25 +126,28 @@ def coastal_relief(
         pixel, points, strength = pixel[used], points[used], strength[used]
         axes = sample_fields(fabric, points, work_size)
         exposed = np.tanh(np.maximum(level.flat[pixel], 0) / depth)
-        amplitude.flat[pixel] = strength * exposed
+        amplitude[block][used] = strength * exposed
         rock = strength**2 / (strength**2 + depth**2)
-        addition.flat[pixel] = strength * (1 - exposed) * rock * coast.flat[pixel]
-        field.flat[pixel] = _signal(points, axes, radius, config.seed)
+        addition[block][used] = strength * (1 - exposed) * rock * shelf[block][used]
+        signal[block][used] = _signal(points, axes, radius, config.seed)
 
     relief_blocks(len(active), workers, evaluate)
-    weights = np.multiply(amplitude, area, out=coast)
+    weights = field.ravel().astype(area.dtype, copy=False)
+    pixel_area = area.ravel()[active % area.size]
+    weights[active] = amplitude * pixel_area
     mass = weights.sum()
     if not mass:
-        return np.zeros_like(initial)
-    field -= (field * weights).sum() / mass
-    for face, layer in enumerate(field):
-        weights[face] *= layer**2
+        return field
+    weights[active] *= signal
+    signal -= weights.sum() / mass
+    weights[active] = amplitude * pixel_area * signal**2
     rms = np.sqrt(weights.sum() / mass)
     if rms <= np.finfo(float).eps:
-        return np.zeros_like(initial)
-    np.multiply(addition, area, out=weights)
+        field.fill(0)
+        return field
+    weights[active] = addition * pixel_area
     mass = weights.sum()
-    offset = (field * weights).sum() / mass if mass else 0.0
-    for face, layer in enumerate(field):
-        layer[:] = layer * (amplitude[face] / rms) + (layer - offset) * (addition[face] / rms)
+    weights[active] *= signal
+    offset = weights.sum() / mass if mass else 0.0
+    field.ravel()[active] = signal * (amplitude / rms) + (signal - offset) * (addition / rms)
     return field

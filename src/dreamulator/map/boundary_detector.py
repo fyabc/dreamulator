@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .distance import geodesic_bfs_with_source
-from .grid_columns import cell_column, set_cell_column
+from .grid_columns import cell_column, neighbor_reader, set_cell_column
 
 if TYPE_CHECKING:
     from .models import SurfaceGrid, TectonicPlate
@@ -488,6 +488,7 @@ def compute_boundary_distance(
     # BFS from all boundary cells simultaneously
     distances = [float("inf")] * mesh.num_cells
     xyz = mesh.cell_xyz
+    neighbors = neighbor_reader(mesh.cells)
     queue: deque[int] = deque()
 
     for cid in boundary_cell_ids:
@@ -496,15 +497,14 @@ def compute_boundary_distance(
 
     while queue:
         cell_id = queue.popleft()
-        cell = mesh.cells[cell_id]
         cell_xyz = xyz[cell_id]
 
-        for neighbor_id in cell.neighbors:
+        for neighbor_id in neighbors(cell_id):
             if distances[neighbor_id] == float("inf"):
                 neighbor_xyz = xyz[neighbor_id]
 
                 # Angular distance
-                dot = np.clip(np.dot(cell_xyz, neighbor_xyz), -1, 1)
+                dot = min(1.0, max(-1.0, float(np.dot(cell_xyz, neighbor_xyz))))
                 angular_dist = np.arccos(dot)
                 linear_dist = angular_dist * radius_km
 

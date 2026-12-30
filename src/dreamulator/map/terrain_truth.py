@@ -13,10 +13,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import multiprocessing
 import os
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from concurrent.futures.process import BrokenProcessPool
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -29,6 +27,7 @@ from .cube_grid import shared_face_areas
 from .layout import PlanetLayout
 
 if TYPE_CHECKING:
+    from .display_raster import DisplayFields
     from .models import SurfaceGrid
     from .ridge_surface import RidgeSurface
 
@@ -260,21 +259,6 @@ def read_cube_codes(planet_dir: Path, meta: dict[str, Any]) -> np.ndarray:
     return np.asarray(codes)
 
 
-def _truth_worker(task: tuple[int, int, int, int, int | None]) -> tuple[int, int, int, np.ndarray]:
-    import dreamulator.map.display_raster as display_raster
-
-    face, row, col, block_px, cube_size = task
-    fields = display_raster._WORKER_FIELDS
-    if fields is None:  # pragma: no cover - initializer always runs
-        raise RuntimeError("truth worker was not initialised")
-    return (
-        face,
-        row,
-        col,
-        display_raster.elevation_block(fields, row, col, block_px, face=face, cube_size=cube_size),
-    )
-
-
 @shared_face_areas()
 def materialize_truth(
     mesh: SurfaceGrid,
@@ -302,11 +286,12 @@ def materialize_truth(
         COARSE_HEIGHT,
         COARSE_WIDTH,
         DisplayConfig,
-        _init_worker,
+        ElevationRange,
         _plan_pool,
-        _write_worker_inputs,
+        block_fields,
         build_display_fields,
         collect_channels,
+        elevation_block,
         mesh_fingerprint,
     )
 
@@ -347,6 +332,7 @@ def materialize_truth(
         channel_names=TRUTH_CHANNELS,
         mesh_fingerprint_value=full_fingerprint,
     )
+    del channels, coast, full_channels, values, xyz
     if ridge_surface is not None and ridge_surface.seafloor.subduction is not None:
         from .trench_flexure import AXIS_DEFLECTION_M
 
@@ -362,10 +348,7 @@ def materialize_truth(
     cols = (cube_size or width) // block_px
     rows = (cube_size or height) // block_px
     tasks = [
-        (face, row, col, block_px, cube_size)
-        for face in range(planes)
-        for row in range(rows)
-        for col in range(cols)
+        (face, row, col) for face in range(planes) for row in range(rows) for col in range(cols)
     ]
     pool_size = _plan_pool(
         min(len(tasks), (width // config.block_px) * (height // config.block_px)), workers, config
@@ -373,35 +356,29 @@ def materialize_truth(
 
     _stage("blocks")
     buffer = np.empty((planes, cube_size or height, cube_size or width), dtype="<u2")
-    arrays_path, meta_path = _write_worker_inputs(fields, out_dir)
+    raster = block_fields(fields)
+
+    def render(source: DisplayFields, face: int, row: int, col: int) -> None:
+        target = buffer[
+            face, row * block_px : (row + 1) * block_px, col * block_px : (col + 1) * block_px
+        ]
+        target[:] = elevation_block(source, row, col, block_px, face=face, cube_size=cube_size)
+
     attempt = pool_size
-    try:
-        while True:
-            try:
-                with ProcessPoolExecutor(
-                    max_workers=attempt,
-                    mp_context=multiprocessing.get_context("spawn"),
-                    initializer=_init_worker,
-                    initargs=(str(arrays_path), str(meta_path)),
-                ) as pool:
-                    futures = (pool.submit(_truth_worker, task) for task in tasks)
-                    for completed, future in enumerate(as_completed(futures), start=1):
-                        face, row, col, block = future.result()
-                        if on_progress is not None:
-                            on_progress(completed, len(tasks))
-                        buffer[
-                            face,
-                            row * block_px : (row + 1) * block_px,
-                            col * block_px : (col + 1) * block_px,
-                        ] = block
-                break
-            except (MemoryError, BrokenProcessPool):
-                if attempt <= 1:
-                    raise
-                attempt = max(1, attempt // 2)
-    finally:
-        arrays_path.unlink(missing_ok=True)
-        meta_path.unlink(missing_ok=True)
+    while True:
+        try:
+            with ThreadPoolExecutor(max_workers=attempt) as pool:
+                futures = (pool.submit(render, raster, *task) for task in tasks)
+                for completed, future in enumerate(as_completed(futures), start=1):
+                    future.result()
+                    if on_progress is not None:
+                        on_progress(completed, len(tasks))
+            break
+        except MemoryError:
+            if attempt <= 1:
+                raise
+            attempt = max(1, attempt // 2)
+    del raster
 
     full = buffer if cube_size else buffer[0]
     contact_stats = None
@@ -431,6 +408,8 @@ def materialize_truth(
             mountain_stats = apply_mountains(
                 ridge_surface, full, fields, fold_fields, workers=min(attempt, 8)
             )
+    limits = ElevationRange(fields.elevation_min_m, fields.elevation_max_m)
+    del fields
     from .models import CubeWorkGrid
 
     landscape = None
@@ -441,8 +420,8 @@ def materialize_truth(
         folds = fold_fields.get("fold_xyz")
         belts = None
         strength = ridge_surface.config.orogen_relief_strength
-        offset = fields.elevation_min_m - sea_level_m
-        step = (fields.elevation_max_m - fields.elevation_min_m) / 65535
+        offset = limits.elevation_min_m - sea_level_m
+        step = (limits.elevation_max_m - limits.elevation_min_m) / 65535
         if folds is not None and len(folds) and cube_size % 4 == 0 and strength > 0:
             _stage("ranges")
             belts = mountain_relief.structure(
@@ -452,7 +431,7 @@ def materialize_truth(
                 full, belts, radius_km, offset, step, strength, workers=relief_workers
             )
         _stage("landscape")
-        landscape = apply_landscape(mesh, ridge_surface, full, fields, workers=relief_workers)
+        landscape = apply_landscape(mesh, ridge_surface, full, limits, workers=relief_workers)
         if belts is not None:
             _stage("range_detail")
             before = full.copy()
@@ -489,18 +468,18 @@ def materialize_truth(
         "height": height,
         "encoding": {
             "dtype": "uint16",
-            "offset_m": float(fields.elevation_min_m),
-            "scale_m": float(fields.elevation_max_m - fields.elevation_min_m) / 65535.0,
+            "offset_m": float(limits.elevation_min_m),
+            "scale_m": float(limits.elevation_max_m - limits.elevation_min_m) / 65535.0,
         },
-        "elevation_min_m": float(fields.elevation_min_m),
-        "elevation_max_m": float(fields.elevation_max_m),
+        "elevation_min_m": float(limits.elevation_min_m),
+        "elevation_max_m": float(limits.elevation_max_m),
         "sea_level_m": float(sea_level_m),
         "radius_km": float(radius_km),
         "source": "generated",
         "parent_hash": None,
         "sha256": truth_pixel_sha256(full),
         "provisional": {
-            "mesh_fingerprint": fields.mesh_fingerprint,
+            "mesh_fingerprint": full_fingerprint,
             "seed": int(seed),
             "detail_strength": config.detail_strength,
             "ridge_share": config.ridge_share,

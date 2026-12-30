@@ -9,27 +9,22 @@ from scipy.ndimage import gaussian_filter
 
 from . import cube_grid
 from ._kernel_runtime import njit
+from ._material_blocks import relief_blocks
 from .material_landscape import _apply_delta
 
 
-def padded(values: np.ndarray, face: int, pad: int) -> np.ndarray:
-    size = values.shape[1]
-    target = np.empty((size + 2 * pad,) * 2, dtype=values.dtype)
-    target[pad:-pad, pad:-pad] = values[face]
-    rows, cols = np.broadcast_arrays(*np.ogrid[-pad : size + pad, -pad : size + pad])
-    for part in (np.s_[:pad, :], np.s_[-pad:, :], np.s_[pad:-pad, :pad], np.s_[pad:-pad, -pad:]):
-        side, across, down = cube_grid.unfolded_pixels(face, size, cols[part], rows[part])
-        target[part] = values[side, down, across]
-    return target
-
-
-def blur(values: np.ndarray, sigma: float) -> np.ndarray:
+def blur(values: np.ndarray, sigma: float, *, workers: int = 1) -> np.ndarray:
     sigma = min(sigma, (values.shape[1] - 1) / 3)
     pad = min(values.shape[1], int(np.ceil(sigma * 3)) + 1)
     result = np.empty(values.shape, dtype=np.float32)
-    for face in range(6):
-        source = padded(values, face, pad).astype(np.float32)
-        result[face] = gaussian_filter(source, sigma, truncate=3)[pad:-pad, pad:-pad]
+
+    def filter_face(batch: slice) -> None:
+        face = batch.start
+        source = cube_grid.padded_face(values, face, pad).astype(np.float32, copy=False)
+        gaussian_filter(source, sigma, truncate=3, output=source)
+        result[face] = source[pad:-pad, pad:-pad]
+
+    relief_blocks(6, min(workers, 3), filter_face, size=1)
     return result
 
 

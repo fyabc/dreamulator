@@ -85,6 +85,54 @@ def test_overlapping_mountain_budgets_conserve_mass_across_faces():
     assert not budget.balance(np.abs(request)).any()
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mountain_budget_matches_ordered_corner_sums(dtype):
+    size = 21
+    area = cube_hydrology.face_areas_km2(size, 6371)
+    sites = np.arange(6 * size**2)
+    budget = mountain_relief.Exchange.build(sites, area, 5)
+    request = np.random.default_rng(42).normal(size=len(sites)).astype(dtype)
+    request[::19] = 0
+    volume = budget.area * request
+    gain = np.zeros(budget.count)
+    loss = np.zeros(budget.count)
+    for slot, part in zip(budget.slots, budget.parts, strict=True):
+        share = volume * part
+        gain += np.bincount(slot, weights=np.maximum(share, 0), minlength=budget.count)
+        loss += np.bincount(slot, weights=np.maximum(-share, 0), minlength=budget.count)
+    moved = np.minimum(gain, loss)
+    positive = moved / np.maximum(gain, 1e-15)
+    negative = moved / np.maximum(loss, 1e-15)
+    approved = np.zeros_like(volume)
+    for slot, part in zip(budget.slots, budget.parts, strict=True):
+        approved += np.where(request > 0, positive[slot], negative[slot]) * part
+    np.testing.assert_array_equal(budget.balance(request), request * approved)
+    fallback = mountain_relief._balance.py_func(
+        request, budget.area, budget.slots, budget.parts, budget.count
+    )
+    np.testing.assert_array_equal(fallback, request * approved)
+
+
+def test_land_seeding_matches_single_batch_across_sparse_coastlines(monkeypatch):
+    size = 17
+    _, points = cube_hydrology.geometry(size, 6371)
+    rng = np.random.default_rng(42)
+    source = rng.random((6 * size**2, 8))
+    source[::3, 3] = 0
+    base = rng.normal(size=len(points)) * 1000
+    sites = np.flatnonzero(base > 0)
+    exposure = np.tanh(base[sites] / 500)
+    inputs = (base, points, source, sites, exposure, 200, size, 6371, 23)
+    for array in inputs[:5]:
+        array.flags.writeable = False
+    serial = material_landscape._seed_land(*inputs, workers=1)
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 97)
+    parallel = material_landscape._seed_land(*inputs, workers=3)
+    for actual, expected in zip(parallel, serial, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(parallel[0][base <= 0], base[base <= 0])
+
+
 def test_regional_mean_matches_serial_across_sparse_batches():
     area, points = cube_hydrology.geometry(40, 6371)
     areas = np.tile(area.ravel(), 6)

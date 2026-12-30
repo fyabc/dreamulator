@@ -10,6 +10,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
 from ._kernel_runtime import njit
+from ._material_blocks import relief_blocks
 from .cube_grid import face_areas_km2
 from .display_raster import _encode_dem
 from .fold_fronts import fold_exchange, rank_exchange, shortening_fronts
@@ -91,7 +92,12 @@ def _material_limit(
     assert sources is not None
     slope = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG))
     reach = float(sources.cap_m.max()) / slope
-    land = atlas.sources_at(points) > 0
+    land = np.empty(len(points), dtype=bool)
+
+    def locate(batch: slice) -> None:
+        land[batch] = atlas.sources_at(points[batch]) > 0
+
+    relief_blocks(len(points), workers, locate, size=500000)
     distance = cKDTree(coast).query(
         points[land], distance_upper_bound=reach / radius, workers=max(1, workers)
     )[0]
@@ -149,7 +155,9 @@ def _candidates(query: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray
     if len(points) < 3:
         return points, np.empty((0, 2), dtype=int)
     triangles = np.sort(Delaunay(points).simplices, axis=1)
-    edges = np.unique(triangles[:, [[0, 1], [0, 2], [1, 2]]].reshape(-1, 2), axis=0)
+    pairs = triangles[:, [[0, 1], [0, 2], [1, 2]]].reshape(-1, 2)
+    packed = np.unique(pairs[:, 0].astype(np.int64) * len(points) + pairs[:, 1])
+    edges = np.column_stack(np.divmod(packed, len(points))).astype(triangles.dtype)
     length = np.linalg.norm(points[edges[:, 1]] - points[edges[:, 0]], axis=1)
     return points, edges[length <= 2 * spacing]
 
@@ -220,11 +228,18 @@ def _folds(
     )
     volume = load * area[index]
     total = np.bincount(index, weights=volume, minlength=len(area))
-    moment = np.zeros((len(points), 2))
-    facing = np.zeros_like(moment)
     fraction = volume / total[index]
-    np.add.at(moment, index, tensor[inverse] * fraction[:, None])
-    np.add.at(facing, index, outward[inverse] * (fraction * side)[:, None])
+
+    def weighted_sum(vectors: np.ndarray, weights: np.ndarray) -> np.ndarray:
+        return np.column_stack(
+            [
+                np.bincount(index, weights=vectors[inverse, axis] * weights, minlength=len(points))
+                for axis in range(2)
+            ]
+        )
+
+    moment = weighted_sum(tensor, fraction)
+    facing = weighted_sum(outward, fraction * side)
     rng = np.random.default_rng(
         [
             config.seed,

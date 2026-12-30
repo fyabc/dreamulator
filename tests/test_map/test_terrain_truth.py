@@ -106,6 +106,41 @@ def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> N
     assert np.isfinite(truth.metres()).all()
 
 
+def test_cube_blocks_share_fields_and_retry(tmp_path: Path, mesh, monkeypatch) -> None:
+    from dreamulator.map import display_raster
+
+    def build(workers: int) -> str:
+        result = materialize_truth(
+            mesh,
+            tmp_path / str(workers),
+            planet_id="p",
+            sea_level_m=0.0,
+            radius_km=6371.0,
+            seed=7,
+            width=128,
+            height=64,
+            block_px=32,
+            cube_size=64,
+            workers=workers,
+        )
+        return result["cube"]["sha256"]
+
+    reference = build(1)
+    original = display_raster.elevation_block
+    seen = []
+
+    def render(fields, *args, **kwargs):
+        seen.append(id(fields))
+        if len(seen) == 1:
+            raise MemoryError
+        return original(fields, *args, **kwargs)
+
+    monkeypatch.setattr(display_raster, "elevation_block", render)
+    monkeypatch.setattr(display_raster, "_plan_pool", lambda *_: 4)
+    assert build(4) == reference
+    assert len(seen) > 24 and len(set(seen)) == 1
+
+
 def test_default_detail_is_linear_across_noise_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     from dreamulator.map import display_raster
 

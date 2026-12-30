@@ -14,6 +14,8 @@ from collections import deque
 from math import acos
 from typing import TYPE_CHECKING
 
+from .grid_columns import neighbor_reader
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
@@ -44,6 +46,7 @@ def geodesic_bfs(
         ``{cell_id: distance_km}`` in BFS (FIFO) order.
     """
     xyz = mesh.cell_xyz
+    neighbors = neighbor_reader(mesh.cells)
     dist: dict[int, float] = {}
     q: deque[int] = deque()
     for s in seeds:
@@ -57,7 +60,7 @@ def geodesic_bfs(
         if max_dist_km is not None and d >= max_dist_km:
             continue
         p = xyz[cid]
-        for nid in mesh.cells[cid].neighbors:
+        for nid in neighbors(cid):
             if nid in dist:
                 continue
             if can_expand is not None and not can_expand(nid):
@@ -84,6 +87,7 @@ def geodesic_bfs_with_source(
     outward.
     """
     xyz = mesh.cell_xyz
+    neighbors = neighbor_reader(mesh.cells)
     result: dict[int, tuple[int, float]] = {}
     q: deque[int] = deque()
     for s in seeds:
@@ -97,7 +101,7 @@ def geodesic_bfs_with_source(
         if max_dist_km is not None and d >= max_dist_km:
             continue
         p = xyz[cid]
-        for nid in mesh.cells[cid].neighbors:
+        for nid in neighbors(cid):
             if nid in result:
                 continue
             if can_expand is not None and not can_expand(nid):

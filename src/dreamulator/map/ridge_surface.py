@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -26,7 +25,7 @@ from .display_raster import _bilinear, _encode_dem, _smoothstep
 from .fault_surface import FaultInputs
 from .grid_columns import cell_column
 from .opening_strip import _profile
-from .pipeline_types import lonlat_to_xyz, xyz_to_lonlat
+from .pipeline_types import raster_axes, xyz_to_lonlat
 from .plate_transport import _unit
 from .ridge_lengths import PROFILE_STEP_KM, TRANSFORM_DEFICIT_M, TRANSFORM_DURATION_MYR
 from .spherical_terrain import SphericalC1Field
@@ -129,20 +128,11 @@ def _window(centre: np.ndarray, reach: float, shape: tuple[int, ...]) -> np.ndar
     return np.asarray((np.arange(top, end)[:, None] * width + columns).ravel())
 
 
-@lru_cache(maxsize=4)
-def _grid_axes(height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    longitude = (np.arange(width) + 0.5) * (360 / width) - 180
-    latitude = 90 - (np.arange(height) + 0.5) * (180 / height)
-    first, _, east = lonlat_to_xyz(longitude, 0.0)
-    scale, north, _ = lonlat_to_xyz(0.0, latitude)
-    return np.asarray(first), np.asarray(east), np.asarray(scale), np.asarray(north)
-
-
 def _positions(pixel: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     if len(shape) == 3:
         return to_engine_xyz(pixel_directions(pixel, shape[1]))
     row, column = np.divmod(pixel, shape[1])
-    first, east, scale, north = _grid_axes(shape[0], shape[1])
+    first, east, scale, north = raster_axes(shape[0], shape[1])
     parallel = scale[row]
     return np.column_stack((parallel * first[column], north[row], parallel * east[column]))
 

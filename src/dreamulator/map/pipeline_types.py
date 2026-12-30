@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -1596,6 +1597,19 @@ def lonlat_to_xyz(
     y = radius * np.sin(lat)
     z = radius * cos_lat * np.sin(lon)
     return x, y, z
+
+
+@lru_cache(maxsize=4)
+def raster_axes(height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return read-only separable unit-vector components at raster pixel centres."""
+    longitude = (np.arange(width) + 0.5) * (360 / width) - 180
+    latitude = 90 - (np.arange(height) + 0.5) * (180 / height)
+    first, _, east = lonlat_to_xyz(longitude, 0.0)
+    scale, north, _ = lonlat_to_xyz(0.0, latitude)
+    axes = np.asarray(first), np.asarray(east), np.asarray(scale), np.asarray(north)
+    for axis in axes:
+        axis.setflags(write=False)
+    return axes
 
 
 def xyz_to_lonlat(

@@ -43,7 +43,7 @@ def locate_faces(geometry: SphericalPartition, points: np.ndarray) -> np.ndarray
     return result
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _inside_cap(points: np.ndarray, pole: np.ndarray, bound: float) -> np.ndarray:
     selected = np.empty(len(points), dtype=np.int64)
     count = 0

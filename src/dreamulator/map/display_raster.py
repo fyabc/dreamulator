@@ -21,9 +21,7 @@ memory stays bounded.
 from __future__ import annotations
 
 import hashlib
-import json
-from dataclasses import asdict, dataclass
-from pathlib import Path
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -120,6 +118,12 @@ class DisplayConfig:
         ):
             if not 0.0 <= value <= 1.0:
                 raise ValueError(f"{name} must lie in [0, 1]")
+
+
+@dataclass(frozen=True)
+class ElevationRange:
+    elevation_min_m: float
+    elevation_max_m: float
 
 
 @dataclass
@@ -608,7 +612,7 @@ def satellite_surface_colour(
     return np.asarray(colour * (1.0 - ice_mix) + ice_rgb * ice_mix, dtype=np.float32)
 
 
-def _encode_dem(values: np.ndarray, fields: DisplayFields) -> np.ndarray:
+def _encode_dem(values: np.ndarray, fields: DisplayFields | ElevationRange) -> np.ndarray:
     span = max(fields.elevation_max_m - fields.elevation_min_m, 1.0)
     scaled = np.clip((values - fields.elevation_min_m) / span * 65_535.0, 0.0, 65_535.0).round()
     return scaled.astype(np.uint16)
@@ -627,7 +631,7 @@ def elevation_block(
 
     The terrain truth materializer and the surface composer sample one identical
     C1 channel field, strike frame and deterministic detail, so the truth and the
-    composed picture cannot drift apart.  Called in worker processes.
+    composed picture cannot drift apart.
     """
     config = fields.config
     width, height = (cube_size, cube_size) if cube_size else (config.width, config.height)
@@ -649,34 +653,33 @@ def elevation_block(
         )
         lat = (90.0 - (ys + 0.5) * (180.0 / height))[:, None]
         height_px = rows + 2 * HALO_PX
-        lon_grid = np.broadcast_to(lon, (height_px, padded_cols)).copy()
-        lat_grid = np.broadcast_to(lat, (height_px, padded_cols)).copy()
         if cube_size:
-            from .cube_grid import direction, to_engine_xyz
+            from .cube_grid import pixel_directions, to_engine_xyz
 
-            vectors = direction(
-                face, (xs[None, :] + 0.5) / cube_size, (ys[:, None] + 0.5) / cube_size
-            )
-            xyz = to_engine_xyz(vectors).reshape(-1, 3)
-            lon_grid = np.degrees(np.arctan2(vectors[..., 1], vectors[..., 0]))
-            lat_grid = np.degrees(np.arcsin(vectors[..., 2]))
+            pixels = (face * cube_size + ys[:, None]) * cube_size + xs
+            vectors = pixel_directions(pixels.ravel(), cube_size)
+            xyz = to_engine_xyz(vectors)
         else:
+            lon_grid, lat_grid = np.broadcast_arrays(lon, lat)
             xyz = _lonlat_to_xyz(lon_grid, lat_grid)
         channels = bounded_c1(fields.c1, xyz, fields.face_min, fields.face_max).reshape(
-            height_px, padded_cols, n_channels
+            -1, n_channels
         )
-        base = channels[..., idx["elevation_m"]]
-        truth_values = _sample_worker_truth(lon_grid, lat_grid)
-        if truth_values is not None:
-            base = truth_values
-            final = base
-        else:
+        base = channels[:, idx["elevation_m"]]
+        final = base.copy()
+        land = np.flatnonzero(base > fields.sea_level_m)
+        if len(land):
+            if cube_size:
+                longitude = np.degrees(np.arctan2(vectors[land, 1], vectors[land, 0]))
+                latitude = np.degrees(np.arcsin(vectors[land, 2]))
+            else:
+                longitude, latitude = lon_grid.ravel()[land], lat_grid.ravel()[land]
             detail = _detail(
-                xyz,
-                channels[..., idx["relief_std_m"]].reshape(-1),
-                channels[..., idx["continental"]].reshape(-1),
-                channels[..., idx["coast_km"]].reshape(-1),
-                base.reshape(-1),
+                xyz[land],
+                channels[land, idx["relief_std_m"]],
+                channels[land, idx["continental"]],
+                channels[land, idx["coast_km"]],
+                base[land],
                 fields.sea_level_m,
                 fields.radius_km,
                 config,
@@ -686,13 +689,13 @@ def elevation_block(
                 fields.coarse_strike_cos2,
                 fields.coarse_strike_sin2,
                 fields.coarse_coherence,
-                lon_grid.reshape(-1),
-                lat_grid.reshape(-1),
-            ).reshape(height_px, padded_cols)
-            final = base + detail
+                longitude,
+                latitude,
+            )
+            final[land] += detail
             if not fields.material_surface:
-                land = base > fields.sea_level_m
-                final = np.where(land, np.maximum(final, fields.sea_level_m + 1.0), base)
+                final[land] = np.maximum(final[land], fields.sea_level_m + 1.0)
+        final = final.reshape(height_px, padded_cols)
         interior = (
             slice(HALO_PX, HALO_PX + rows),
             slice(HALO_PX, HALO_PX + block_px),
@@ -701,108 +704,25 @@ def elevation_block(
     return dem
 
 
-_WORKER_FIELDS: DisplayFields | None = None
-_WORKER_TRUTH: object | None = None
-
-
-def _sample_worker_truth(lon_grid: np.ndarray, lat_grid: np.ndarray) -> np.ndarray | None:
-    """Truth elevation for a strip, or None when this render is mesh-derived."""
-    truth = _WORKER_TRUTH
-    if truth is None:
-        return None
-    shape = lon_grid.shape
-    values = truth.sample(lon_grid.reshape(-1), lat_grid.reshape(-1))  # type: ignore[attr-defined]
-    return np.asarray(values).reshape(shape)
-
-
-def _write_worker_inputs(
-    fields: DisplayFields, directory: Path, *, truth_path: str | None = None
-) -> tuple[Path, Path]:
-    """Serialise the channel inputs instead of pickling the whole C1 field.
-
-    Eight workers each pickling a few-hundred-MB field over the Windows spawn
-    pipe exhausts memory; a shared npz lets each worker rebuild its own field
-    (the arrays are page-cache shared) at a few seconds of CPU.
-    """
-    arrays = directory / ".display-inputs.npz"
-    meta = directory / ".display-inputs.json"
-    np.savez(
-        arrays,
-        xyz=np.asarray(fields.c1.linear.points, dtype=np.float32),
-        values=np.asarray(fields.c1.linear.values, dtype=np.float32),
-        strike_cos2=fields.coarse_strike_cos2,
-        strike_sin2=fields.coarse_strike_sin2,
-        coherence=fields.coarse_coherence,
-        lut=fields.lut,
-    )
-    payload = {
-        "config": asdict(fields.config),
-        "sea_level_m": fields.sea_level_m,
-        "radius_km": fields.radius_km,
-        "has_climate": fields.has_climate,
-        "detail_normalizer": fields.detail_normalizer,
-        "ridge_offset": fields.ridge_offset,
-        "elevation_min_m": fields.elevation_min_m,
-        "elevation_max_m": fields.elevation_max_m,
-        "seed": fields.seed,
-        "mesh_fingerprint": fields.mesh_fingerprint,
-        "channel_names": list(fields.channel_names),
-        "material_surface": fields.material_surface,
-        "truth_path": truth_path,
-    }
-    meta.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-    return arrays, meta
-
-
-def _init_worker(arrays_path: str, meta_path: str) -> None:
-    global _WORKER_FIELDS, _WORKER_TRUTH
-    payload = json.loads(Path(meta_path).read_text(encoding="utf-8"))
-    truth_path = payload.pop("truth_path", None)
-    _WORKER_TRUTH = None
-    if truth_path is not None:
-        from .terrain_truth import read_truth
-
-        _WORKER_TRUTH = read_truth(Path(truth_path).parent.parent)
-    config_payload = payload.pop("config")
-    config = DisplayConfig(**config_payload)
-    with np.load(arrays_path) as data:
-        xyz = np.asarray(data["xyz"], dtype=np.float64)
-        values = np.asarray(data["values"], dtype=np.float64)
-        strike_cos2 = np.asarray(data["strike_cos2"])
-        strike_sin2 = np.asarray(data["strike_sin2"])
-        coherence = np.asarray(data["coherence"])
-        lut = np.asarray(data["lut"])
-    c1 = SphericalC1Field(xyz, values)
-    faces = c1.linear.faces
-    face_values = values[faces]
-    _WORKER_FIELDS = DisplayFields(
-        c1=c1,
-        face_min=face_values.min(axis=1).astype(np.float32),
-        face_max=face_values.max(axis=1).astype(np.float32),
-        config=config,
-        sea_level_m=float(payload["sea_level_m"]),
-        radius_km=float(payload["radius_km"]),
-        has_climate=bool(payload["has_climate"]),
-        coarse_strike_cos2=strike_cos2,
-        coarse_strike_sin2=strike_sin2,
-        coarse_coherence=coherence,
-        detail_normalizer=float(payload["detail_normalizer"]),
-        ridge_offset=float(payload["ridge_offset"]),
-        elevation_min_m=float(payload["elevation_min_m"]),
-        elevation_max_m=float(payload["elevation_max_m"]),
-        lut=lut,
-        seed=int(payload["seed"]),
-        mesh_fingerprint=str(payload["mesh_fingerprint"]),
-        channel_names=tuple(payload.get("channel_names") or CHANNEL_ORDER),
-        material_surface=bool(payload.get("material_surface", False)),
+def block_fields(fields: DisplayFields) -> DisplayFields:
+    """Build one read-only interpolation field at the registered block precision."""
+    points = fields.c1.linear.points.astype(np.float32).astype(np.float64)
+    values = fields.c1.linear.values.astype(np.float32).astype(np.float64)
+    interpolant = SphericalC1Field(points, values)
+    interpolant.linear.index_triangles()
+    vertices = values[interpolant.linear.faces]
+    return replace(
+        fields,
+        c1=interpolant,
+        face_min=vertices.min(axis=1).astype(np.float32),
+        face_max=vertices.max(axis=1).astype(np.float32),
     )
 
 
 def _plan_pool(task_count: int, requested: int | None, config: DisplayConfig) -> int:
     """Workers that fit both the CPU budget and the memory free right now.
 
-    A worker rebuilds its own C1 field and holds a few strip-sized arrays; the
-    parent holds the colour, DEM and half-resolution buffers.  The plan uses at
+    Workers share one C1 field and hold private strip-sized arrays. The plan uses at
     most half of the memory that is actually free, so a machine already running
     a browser or another build sheds workers instead of failing mid-render.
     """

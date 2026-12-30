@@ -293,6 +293,8 @@ def cell_neighbors(cells: Sequence[VoronoiCell]) -> list[list[int]] | IndexRows 
 
 def neighbor_reader(cells: Sequence[VoronoiCell]) -> Callable[[int], list[int]]:
     """Traverse the graph without retaining a mutable Python list for every row."""
-    if isinstance(cells, CellColumns) and isinstance(cells.neighbors, IndexRows):
-        return cells.neighbors.read
+    if isinstance(cells, CellColumns):
+        if isinstance(cells.neighbors, IndexRows):
+            return cells.neighbors.read
+        return cells.neighbors_at
     return lambda index: cells[index].neighbors

@@ -88,7 +88,11 @@ def cell_index(vector: np.ndarray, size: int) -> np.ndarray:
 
 
 def _dot(first: np.ndarray, second: np.ndarray) -> np.ndarray:
-    return np.asarray(np.sum(first * second, axis=-1))
+    return np.asarray(
+        first[..., 0] * second[..., 0]
+        + first[..., 1] * second[..., 1]
+        + first[..., 2] * second[..., 2]
+    )
 
 
 def _triangle(first: np.ndarray, second: np.ndarray, third: np.ndarray) -> np.ndarray:
@@ -358,6 +362,18 @@ def pixel_directions(ids: np.ndarray, size: int) -> np.ndarray:
             )
         return vectors
     return np.asarray(_directions(ids.astype(np.int64, copy=False), _pixel_tangents(size)))
+
+
+def padded_face(values: np.ndarray, face: int, pad: int) -> np.ndarray:
+    """Copy the regular interior directly and unfold only the halo onto adjacent faces."""
+    size = values.shape[1]
+    target = np.empty((size + 2 * pad,) * 2, dtype=values.dtype)
+    target[pad:-pad, pad:-pad] = values[face]
+    rows, cols = np.broadcast_arrays(*np.ogrid[-pad : size + pad, -pad : size + pad])
+    for part in (np.s_[:pad, :], np.s_[-pad:, :], np.s_[pad:-pad, :pad], np.s_[pad:-pad, -pad:]):
+        side, across, down = unfolded_pixels(face, size, cols[part], rows[part])
+        target[part] = values[side, down, across]
+    return target
 
 
 def pixel_stencils(ids: np.ndarray, size: int) -> np.ndarray:

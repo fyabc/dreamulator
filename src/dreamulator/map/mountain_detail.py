@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from . import cube_grid, cube_hydrology, material_landscape
 from ._material_blocks import relief_blocks
-from ._material_relief import Packets, blur, expand, padded, smoothstep
+from ._material_relief import Packets, blur, expand, smoothstep
 from .mountain_relief import LIMIT_M, SPACING_KM, BeltFields, Exchange, reduce_cube
 from .noise_kernels import fbm_on_points
 from .prog_erosion import flow_accumulation
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _valleys(height: np.ndarray, area: np.ndarray, radius: float) -> np.ndarray:
@@ -28,7 +33,7 @@ def _valleys(height: np.ndarray, area: np.ndarray, radius: float) -> np.ndarray:
     pad = min(size, int(np.ceil(SPACING_KM / pitch)) + 2)
     distance = np.empty_like(channels, dtype=np.float32)
     for face in range(6):
-        field = distance_transform_edt(~padded(channels, face, pad)) * pitch
+        field = distance_transform_edt(~cube_grid.padded_face(channels, face, pad)) * pitch
         distance[face] = np.minimum(field[pad:-pad, pad:-pad], SPACING_KM)
     return distance
 
@@ -121,6 +126,25 @@ def _pattern(
     return output
 
 
+def _selected(
+    fields: tuple[np.ndarray, ...],
+    workers: int,
+    weight: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray],
+    minimum: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Keep only active weights, concatenating the blocks in original pixel order."""
+
+    first, second, third = (field.ravel() for field in fields)
+
+    def select(block: slice) -> tuple[np.ndarray, np.ndarray]:
+        values = weight(first[block], second[block], third[block])
+        selected = np.flatnonzero(values > minimum)
+        return selected + block.start, values[selected]
+
+    parts = relief_blocks(len(first), workers, select)
+    return np.concatenate([ids for ids, _ in parts]), np.concatenate([part for _, part in parts])
+
+
 def _requests(
     height: np.ndarray,
     area: np.ndarray,
@@ -134,11 +158,13 @@ def _requests(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     size = height.shape[1]
     average, capacity, focus = _context(height, area, fields)
-    valley = smoothstep((distance - np.sqrt(area.mean())) / (SPACING_KM / 4))
-    strength = expand(expand(capacity)) * smoothstep(height / LIMIT_M) * valley
-    ids = np.flatnonzero(strength > 1e-3)
-    slope = strength.ravel()[ids]
-    del strength, valley
+    pitch = np.sqrt(area.mean())
+
+    def strength(load: np.ndarray, ground: np.ndarray, drains: np.ndarray) -> np.ndarray:
+        valley = smoothstep((drains - pitch) / (SPACING_KM / 4))
+        return np.asarray(load * smoothstep(ground / LIMIT_M) * valley)
+
+    ids, slope = _selected((expand(expand(capacity)), height, distance), workers, strength, 1e-3)
     shoulders = expand(expand(focus)).ravel()[ids]
     relief = height.ravel()[ids] - expand(expand(average)).ravel()[ids]
     residual = height.ravel()[ids] - trend.ravel()[ids]
@@ -185,8 +211,9 @@ def delineate(
     sigma = (SPACING_KM / 5) / pitch
     distance = expand(_valleys(height, area, radius))
     ground = np.maximum(height, 0)
-    trend = blur(ground, sigma)
-    rms = np.sqrt(blur((ground - trend) ** 2, sigma))
+    trend = blur(ground, sigma, workers=workers)
+    rms = np.sqrt(blur((ground - trend) ** 2, sigma, workers=workers))
+    del ground
     ids, broad, fine, gain = _requests(
         height, area, fields, seed, radius, distance, trend, rms, workers
     )
@@ -200,28 +227,31 @@ def delineate(
         for request in (broad, broad + fine)
     )
     del broad, fine, gain, floor, ceiling
+    ground = np.maximum(height, 0)
     ground.ravel()[ids] += contrast
-    detail = ground - blur(ground, sigma)
+    detail = blur(ground, sigma, workers=workers)
+    np.subtract(ground, detail, out=detail)
     del ground
-    remaining = np.sqrt(blur(detail**2, sigma).ravel()[ids])
+    np.square(detail, out=detail)
+    remaining = np.sqrt(blur(detail, sigma, workers=workers).ravel()[ids])
     del detail
     missing = 1 - smoothstep(np.sqrt(2) * remaining / LIMIT_M)
     delta = contrast + budget.balance(missing * (ravines - contrast))
     moved = budget.apply(codes, ids, delta, step)
     del contrast, ravines, delta, budget, ids, remaining, missing
-    shoulders = trend - blur(trend, SPACING_KM / (2 * pitch))
-    local = np.sqrt(rms**2 + blur(shoulders**2, sigma))
+    shoulders = trend - blur(trend, SPACING_KM / (2 * pitch), workers=workers)
+    local = np.sqrt(rms**2 + blur(shoulders**2, sigma, workers=workers))
     del rms, shoulders
-    access = smoothstep((distance - pitch) / (SPACING_KM / 8)) * smoothstep(height / LIMIT_M)
-    del distance, height
-    exposure = local / np.hypot(LIMIT_M / 2, local)
-    support = access * exposure * smoothstep(local / (LIMIT_M / 2))
-    del access, exposure, local
-    sites = np.flatnonzero(support > 0.01)
+
+    def support(relief: np.ndarray, ground: np.ndarray, drains: np.ndarray) -> np.ndarray:
+        access = smoothstep((drains - pitch) / (SPACING_KM / 8)) * smoothstep(ground / LIMIT_M)
+        exposure = relief / np.hypot(LIMIT_M / 2, relief)
+        return np.asarray(access * exposure * smoothstep(relief / (LIMIT_M / 2)))
+
+    sites, weights = _selected((local, height, distance), workers, support, 0.01)
+    del distance, height, local
     if not len(sites):
         return moved
-    weights = support.ravel()[sites]
-    del support
     request = weights * LIMIT_M * _spur_relief(sites, trend, radius, seed, workers)
     spurs = Exchange.build(sites, area, cells)
     present = codes.ravel()[sites].astype(float)
