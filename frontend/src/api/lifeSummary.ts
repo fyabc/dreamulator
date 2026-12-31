@@ -10,6 +10,7 @@ export type EcologySummary = {
   basis: 'area' | 'cells'
 }
 export type CivilizationSummary = {
+  discover?: import('../viewers/map/comparison').Discovery | null
   planet: Planet
   population: number
   supported_population?: number | null

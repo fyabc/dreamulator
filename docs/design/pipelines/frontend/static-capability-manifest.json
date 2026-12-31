@@ -145,6 +145,18 @@
       "static_client": ["checkUpgrade", "createUpgradeCopy"]
     },
     {
+      "id": "discover-world",
+      "name": "发现世界与双点对比",
+      "static": "已发布世界读取概览摘要，浏览器自建世界在构建完成后生成同一份摘要。没有推荐时仍可手动对比。",
+      "api": "本机版按世界和分支读取正式结果，生成相同的推荐。",
+      "cli": "不适用",
+      "notes": "概览可对比相近纬度的气温、降水季节性或聚落间距。平面和球面在同一天体内共享两点。月值缺失时只展示已有指标，用户的选点不写回世界。",
+      "ui": ["world", "map2d", "map3d"],
+      "files": ["src/dreamulator/discovery.py", "src/dreamulator/life_overview.py", "src/dreamulator/api_routes/worlds.py", "scripts/release/export_static.py", "frontend/src/api/client.ts", "frontend/src/api/staticClient.ts", "frontend/src/api/lifeSummary.ts", "frontend/src/components/world/DiscoverWorld.tsx", "frontend/src/viewers/map/useComparison.ts", "frontend/src/components/map/ComparisonPanel.tsx", "frontend/src/components/map/ComparisonPins.tsx", "frontend/src/components/map/RainChart.tsx"],
+      "static_evidence": ["frontend/src/projects/worldBuild.worker.ts", "frontend/src/api/staticClient.ts", "frontend/src/pages/WorldDetail.tsx", "frontend/src/pages/GlobeViewerPage.tsx", "frontend/src/pages/MapViewerPage.tsx"],
+      "tests": ["tests/test_discovery.py", "tests/test_export_static.py", "frontend/src/viewers/map/comparison.test.ts"]
+    },
+    {
       "id": "world-setting-documents",
       "name": "管理世界设定文档",
       "static": "自建世界可分类编写、搜索和预览 Markdown，导入纯文本、下载原文、恢复回收站文档，随工程备份和另存。已发布世界只读。",

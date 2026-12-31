@@ -1,0 +1,40 @@
+.comparison-pins {position:absolute;inset:0;pointer-events:none;z-index:9;overflow:hidden}
+.comparison-pins span {position:absolute;top:-31px;left:-13px;border-radius:50%;font:700 15px/23px system-ui;text-align:center;width:26px;height:26px;box-shadow:0 1px 5px #000a;border:2px solid #10252e}
+.comparison-pins span::after {content:'';display:block;position:absolute;left:7px;top:23px;border-radius:50%;background:inherit;width:8px;height:8px;border:2px solid #10252e}
+[data-place="0"] {--pair-ink:#7ae4d3}
+[data-place="1"] {--pair-ink:#ffc282}
+.comparison-pins span,.rain-bars i {background:var(--pair-ink);color:#062027}
+.discover [data-place],.compare-panel [data-place] {color:var(--pair-ink)}
+.compare-panel,.rain-chart {font-size:12px;font-variant-numeric:tabular-nums;color:#c0ced6}
+.compare-panel header {display:flex;align-items:center;justify-content:space-between;gap:.4rem;margin-bottom:.6rem}
+.compare-panel header strong {color:#f2f6f8;font-size:.94rem}
+.compare-panel button,.compare-panel a,.add-compare {cursor:pointer;color:#9ee2d9;min-height:28px}
+.add-compare {border:1px solid #40706e;background:#153233;padding:5px 9px;width:100%;font-size:.82rem;border-radius:7px}
+.compare-panel button:hover,.compare-panel a:hover,.add-compare:hover {color:white;background:#213f46}
+.compare-panel details>summary {cursor:pointer;padding:.25rem 0 .55rem}
+.compare-scroll {max-height:32dvh;overflow-y:auto;overscroll-behavior:contain}
+.compare-names,.compare-panel dl>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 6px}
+.compare-names>div {padding:6px;background:#0a171d99;border-radius:6px;text-align:center}
+.compare-names button:first-child[data-place] {font-size:.95rem;font-weight:650;overflow-wrap:anywhere}
+.compare-names small {display:block;color:#c1d0d7;font-size:.68rem}
+.compare-names div>div,.compare-tools {display:flex;justify-content:space-around;flex-wrap:wrap}
+.compare-names div>div button:last-child {color:#abbac4}
+.compare-tools {margin:.65rem 0;gap:.2rem}
+.compare-tools>* {padding:.22rem .48rem;border-radius:6px;border:1px solid #354750}
+.compare-tools button[aria-pressed=true] {background:#23534f;color:white}
+.compare-panel dl>div {border-top:1px solid #2a3942;padding:.32rem 0;text-align:center}
+.compare-panel dt {grid-column:span 2;color:#a6b8c3;font-size:.72rem}
+.compare-panel dd {color:#ecf1f5;overflow-wrap:anywhere;font-size:.835rem}
+.compare-caption {font-size:.735rem;color:#a9beca;line-height:1.6;margin-top:.4rem}
+.rain-chart {border-top:1px solid #33444f;margin-top:.45rem}
+.rain-bars {display:grid;grid-template-columns:repeat(12,1fr);margin-top:.35rem}
+.rain-bars button {font-size:11px;background:transparent;color:#a2b1bc}
+.rain-bars button:hover,.rain-bars button[aria-pressed=true] {background:#334a55;color:white}
+.rain-bars button span {height:68px;display:flex;align-items:end;gap:1px;justify-content:center;border-bottom:1px solid #5b707d}
+.rain-bars i {width:36%;border-radius:2px 2px 0 0}
+@media(max-width: 1023px) {
+  .compare-panel {background:#122029;padding:6px 12px;flex-shrink:0}
+  .compare-panel button,.add-compare {min-height:35px}
+  .compare-panel header {margin-bottom:0}
+}
+.comparison-pins .pin-below::after {top:-14px}

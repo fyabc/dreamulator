@@ -1,3 +1,5 @@
+import ComparisonPins from './ComparisonPins'
+import type { Pair, Focus } from '../../viewers/map/comparison'
 /**
  * MapViewer — main map container combining Three.js terrain + SVG overlay.
  *
@@ -92,7 +94,8 @@ interface MapViewerProps {
   onCursorMove?: (info: CursorInfo | null) => void
   inspectTerrainOnTap?: boolean
   onCellHover?: (cellId: number | null) => void
-  onCellClick?: (cellId: number, ctrlKey: boolean) => void
+  onCellClick?: (cellId: number, ctrlKey: boolean, ll: LonLat) => void
+  comparison?: Pair | null
   /** Fills a form with the clicked point (region centre). Takes precedence over
    *  cell selection while set, including on plain clicks and taps. */
   onPickPoint?: (point: LonLat) => void
@@ -159,7 +162,7 @@ interface MapViewerProps {
   settlementFunctions?: readonly SettlementFunction[] | null
   settlementLabels?: boolean
   /** Deep-linked settlement to centre the map on once. */
-  settlementFocus?: { id: string; lon: number; lat: number } | null
+  settlementFocus?: Focus | null
   selectedSettlementId?: string | null
   onSettlementClick?: (record: SettlementRecord | null) => void
   /** Fired when the settlement marker under the pointer changes. */
@@ -204,7 +207,7 @@ export default function MapViewer({
   onCursorMove,
   inspectTerrainOnTap = false,
   onCellHover,
-  onCellClick,
+  onCellClick, comparison,
   onPickPoint,
   onClearSelection,
   onReady,
@@ -295,10 +298,28 @@ export default function MapViewer({
   useEffect(() => {
     if (regionFocus) syncMapCenter(regionFocus)
   }, [regionFocus, regionMoveRevision, syncMapCenter])
+  const comparing = !!comparison
+  const prior = useRef<{ center: LonLat; zoom: number; fit: boolean } | null>(null)
+  useEffect(() => {
+    if (comparing) prior.current ??= { center: mapCenterRef.current, zoom: zoomRef.current, fit: autoFit.current }
+    else if (prior.current) {
+      autoFit.current = prior.current.fit
+      syncZoom(prior.current.fit ? defaultMapZoom(viewportRef.current) : prior.current.zoom)
+      syncMapCenter(prior.current.center)
+      prior.current = null
+    }
+  }, [comparing, syncZoom, syncMapCenter])
   useEffect(() => {
     if (!settlementFocus) return
+    if (settlementFocus.flatSpan) {
+      const [dx, dy] = settlementFocus.flatSpan
+      const { width, height } = viewportRef.current
+      const scale = Math.min(width / 360, height / 180)
+      autoFit.current = false
+      syncZoom(Math.max(1, Math.min(24, 0.68 * Math.min(width / (dx || 1), height / (dy || 1)) / scale)))
+    }
     syncMapCenter(settlementFocus)
-  }, [settlementFocus?.id, syncMapCenter])
+  }, [settlementFocus?.id, syncMapCenter, syncZoom])
   // Reset button: return to the initial centre and zoom, like a fresh load.
   const resetRevisionRef = useRef(0)
   useEffect(() => {
@@ -573,7 +594,7 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (particleMode || platePoles || migration || network?.visible || waterScene?.visible) {
+  if (comparison || particleMode || platePoles || migration || network?.visible || waterScene?.visible) {
     const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
@@ -931,12 +952,12 @@ export default function MapViewer({
       const isTouch = (e.nativeEvent as PointerEvent)?.pointerType === 'touch' ||
         (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
       // Plain click pans (desktop); a tap selects the cell on touch devices.
-      if (!ctrl && !isTouch) return
+      if (!ctrl && !isTouch && !comparing) return
       const canReadRaster = inspectTerrainOnTap || Boolean(trialTemperature)
       if (!canPickCell && !canReadRaster) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0 || canReadRaster) {
-        if (cellId >= 0) onCellClick?.(cellId, ctrl)
+        if (cellId >= 0) onCellClick?.(cellId, ctrl, ll)
         // A tap fires no mousemove, so update cursor/hover explicitly.
         const ep = lonLatToArrayPixel(ll, readW, readH)
         const elev = cube ? cube.at(ll.lon, ll.lat) : ep && readoutData ? (readoutData[ep.py * readW + ep.px] ?? 0) : 0
@@ -952,7 +973,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, labelLayout, onSettlementClick, selectedSettlementId],
+    [comparing, canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, labelLayout, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
@@ -967,7 +988,7 @@ export default function MapViewer({
       const ll = unproject(x, y)
       if (!ll) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
-      if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey)
+      if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey, ll)
     },
     [canPickCell, cellAtLonLat, unproject, onCellClick, settlementMarkers, labelLayout],
   )
@@ -1087,6 +1108,7 @@ export default function MapViewer({
           />
         )}
 
+        {comparison && <ComparisonPins pair={comparison} projectRef={mapPointProjectRef} />}
         {waterScene?.visible && <RiverOverlay scene={waterScene} projectRef={mapPointProjectRef} wrap={mapFrame(vp, zoom).width} />}
         {network?.visible && <NetworkOverlay scene={network} projectRef={mapPointProjectRef}
           wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}

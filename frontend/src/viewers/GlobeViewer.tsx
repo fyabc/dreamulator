@@ -1,3 +1,4 @@
+import type { Focus } from './map/comparison'
 /**
  * GlobeViewer — 3D globe visualisation of planet terrain.
  *
@@ -102,7 +103,8 @@ interface GlobeViewerProps {
   regionFocus?: LonLat | null
   regionMoveRevision?: number
   /** Deep-linked settlement to rotate the globe toward (keeps camera distance). */
-  focusPoint?: { id: string; lon: number; lat: number } | null
+  focusPoint?: Focus | null
+  comparing?: boolean
   scalePreview?: boolean
   regionFlight?: GlobeRegionFlight | null
   regionDetail?: GlobeRegionDetail | null
@@ -389,7 +391,8 @@ interface GlobeSceneProps {
   regionBoundary?: readonly LonLat[] | null
   regionFocus?: LonLat | null
   regionMoveRevision?: number
-  focusPoint?: { id: string; lon: number; lat: number } | null
+  focusPoint?: Focus | null
+  comparing?: boolean
   scalePreview?: boolean
   regionFlight?: GlobeRegionFlight | null
   regionDetail?: GlobeRegionDetail | null
@@ -422,7 +425,7 @@ interface NorthAnimState {
 function GlobeScene({
   texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
-  regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
+  regionMoveRevision, focusPoint, comparing, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
   autoSpin = false, axialTiltDeg, chrome = true, interactive = true,
   globeProjectRef, globePointProjectRef,
@@ -466,6 +469,20 @@ function GlobeScene({
     controls.enableDamping = damping
   }, [regionFocus, regionMoveRevision])
 
+  const returnPose = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null)
+  useEffect(() => {
+    const ctrl = controlsRef.current
+    if (!ctrl) return
+    if (comparing) {
+      returnPose.current ??= { position: ctrl.object.position.clone(), target: ctrl.target.clone() }
+    } else if (returnPose.current) {
+      ctrl.object.position.copy(returnPose.current.position)
+      ctrl.target.copy(returnPose.current.target)
+      ctrl.update()
+      returnPose.current = null
+    }
+  }, [comparing])
+
   useEffect(() => {
     const controls = controlsRef.current
     if (!focusPoint || !controls) return
@@ -476,7 +493,11 @@ function GlobeScene({
     controls.enableDamping = false
     controls.update()
     controls.target.set(0, 0, 0)
-    controls.object.position.set(...lonLatToGlobePosition(focusPoint, radius))
+    const half = (focusPoint.span ?? 0) / 2
+    const cam = controls.object as THREE.PerspectiveCamera
+    const tangent = Math.tan(cam.fov * Math.PI / 360) * Math.min(1, cam.aspect) / cam.zoom
+    const fit = Math.max(1.13, Math.cos(half) + Math.sin(half) / (0.74 * tangent))
+    controls.object.position.set(...lonLatToGlobePosition(focusPoint, focusPoint.span == null ? radius : fit))
     controls.update()
     controls.enableDamping = damping
   }, [focusPoint?.id])
@@ -934,7 +955,7 @@ export default function GlobeViewer({
   texture, onReady, renderComposite, onTransition, transitionLabel, onZoomInPastMin, planetRadiusKm = 6371,
   onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
-  regionMoveRevision, focusPoint, scalePreview = false, regionFlight, regionDetail,
+  regionMoveRevision, focusPoint, comparing, scalePreview = false, regionFlight, regionDetail,
   sunLongitudeDeg, solarDeclinationDeg, dayNight,
   autoSpin = false, axialTiltDeg, chrome = true, interactive = true, frameless = false,
   globeProjectRef, globePointProjectRef,
@@ -1032,7 +1053,7 @@ export default function GlobeViewer({
             regionBoundary={previewRegionBoundary ?? regionBoundary}
             regionFocus={regionFocus}
             regionMoveRevision={regionMoveRevision}
-            focusPoint={focusPoint}
+            focusPoint={focusPoint} comparing={comparing}
             scalePreview={scalePreview}
             regionFlight={regionFlight}
             regionDetail={regionDetail}

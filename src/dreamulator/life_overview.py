@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import yaml
 
+from dreamulator.discovery import discover
 from dreamulator.map.export import load_surface_grid
 from dreamulator.map.grid_columns import cell_column, cell_labels
 from dreamulator.map.manager import MapManager
@@ -72,9 +73,26 @@ def _ecology(path: Path, maps: MapManager) -> dict[str, Any]:
     return result
 
 
+def _sources(
+    maps: MapManager,
+) -> tuple[tuple[str, Path, Path | None, tuple[tuple[int, int], ...]], ...]:
+    """Key the small cache by resolved map products, including branch overlays."""
+    sources = []
+    for planet in maps.list_planets_with_maps():
+        meta = maps.find_map_artifact(planet, "map_yaml")
+        if meta:
+            monthly = maps.find_map_artifact(planet, "climate_monthly_msgpack")
+            stamps = tuple(_stamp(f) for f in (meta, monthly) if f)
+            sources.append((planet, meta, monthly, stamps))
+    return tuple(sources)
+
+
 @lru_cache(maxsize=16)
 def _civilization(
-    path: Path, stamp: tuple[int, int], districts_stamp: tuple[int, int] | None
+    path: Path,
+    stamp: tuple[int, int],
+    districts_stamp: tuple[int, int] | None,
+    sources: tuple[tuple[str, Path, Path | None, tuple[tuple[int, int], ...]], ...],
 ) -> dict[str, Any]:
     data = json.loads(path.read_bytes())
     sites = data["settlements"]
@@ -87,7 +105,16 @@ def _civilization(
         if network.get("key") == key and network.get("planet") == data["planet"]["id"]:
             districts = len(network["districts"])
     largest = sorted(sites, key=lambda site: (-site["population"], site["id"]))[:5]
+    deck = None
+    for planet, meta, monthly, _ in sources:
+        if planet == data["planet"]["id"]:
+            try:
+                deck = discover(data, meta, monthly)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+                logger.warning("Discovery cards unavailable for %s", planet, exc_info=True)
+            break
     return {
+        "discover": sanitize_nonfinite(deck),
         "planet": data["planet"],
         "population": sum(site["population"] for site in sites),
         "supported_population": (data.get("summary") or {}).get("total_supported_population"),
@@ -117,8 +144,15 @@ def life_overview(world_dir: Path, branch: str | None = None) -> dict[str, Any]:
                 result[layer] = sanitize_nonfinite(_ecology(path, MapManager(world_dir, branch)))
             else:
                 districts = directory / "districts.json"
+                try:
+                    sources = _sources(MapManager(world_dir, branch))
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+                    logger.warning(
+                        "Cannot read discovery sources for %s", world_dir.name, exc_info=True
+                    )
+                    sources = ()
                 result[layer] = _civilization(
-                    path, _stamp(path), _stamp(districts) if districts.is_file() else None
+                    path, _stamp(path), _stamp(districts) if districts.is_file() else None, sources
                 )
         except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
             logger.warning("Cannot read %s summary for %s", layer, world_dir.name, exc_info=True)

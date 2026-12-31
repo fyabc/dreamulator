@@ -1,0 +1,26 @@
+.discover {
+  background: radial-gradient(ellipse at left top, #1b48485c, transparent 60%), var(--color-space-panel, #13222a);
+  border: 1px solid #30514f;
+  container-type: inline-size;
+}
+.discover header,.discover-actions {display:flex;gap:1rem;align-items:center;justify-content:space-between}
+.discover button {font-size:.825rem;color:#a4cbc8;cursor:pointer;min-height:32px}
+.discover button:hover {color:#fff}
+.discover-grid {display:grid;grid-template-columns: 1.65fr 1fr;gap:1.5rem;align-items:start;margin-top:.7rem}
+.discover h3 {color:#f4f8f8;font-size:clamp(1.08rem,2.15cqw,1.35rem);font-weight:650;text-wrap:balance}
+.discover p {margin-top:.55rem;color:#bacdd4;line-height:1.65;font-size:.9rem}
+.discover-actions {margin-top:1rem;justify-content:flex-start}
+.discover-actions a {color:#062724;background:#92e2ce;border-radius:7px;padding:.55rem .9rem;font-size:.85rem;font-weight:650}
+.discover-actions a:hover {background:#bbf6e4}
+.discover aside {display:grid;gap:.5rem}
+.discover aside button {text-align:left;border:1px solid #33464f;background:#0b171e85;border-radius:9px;padding:.6rem .85rem;color:#e1e9ed;position:relative;padding-right:1.6rem}
+.discover aside button:hover {background:#1a333d;border-color:#629995}
+.discover aside span {display:block;font-size:.75rem;color:#87cabe;margin-bottom:.15rem}
+.discover aside b {position:absolute;right:.7rem;top:30%;font-size:1rem}
+.discover-proof {margin-top:1rem;border-top:1px solid #354851;padding-top:.8rem}
+.discover-proof>div:first-child {display:grid;grid-template-columns:1fr 1fr;gap:10px;color:#c8d5d9;font-size:.83rem;font-variant-numeric:tabular-nums;line-height:1.7}
+.discover-proof p {font-size:.78rem;color:#acbfc9}
+@container (max-width:650px) {
+  .discover-grid {grid-template-columns:1fr;gap:1rem}
+  .discover-actions a {min-height:40px}
+}

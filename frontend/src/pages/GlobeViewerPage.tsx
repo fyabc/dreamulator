@@ -1,3 +1,6 @@
+import { useComparison } from '../viewers/map/useComparison'
+import ComparisonPanel, { AddComparison } from '../components/map/ComparisonPanel'
+import ComparisonPins from '../components/map/ComparisonPins'
 /**
  * GlobeViewerPage — 3D 球面地形可视化.
  *
@@ -341,6 +344,10 @@ export default function GlobeViewerPage() {
     }
   }, [elevation, elevationDims, elevMin, elevMax, cube, readout, cellAtLonLat, voronoiCells, terrainSource, handleCellHover, setCursor])
 
+  const comparison = useComparison(worldName ?? '', vs, false,
+    !cleanMode && !epsDemo && !trial.ebm && !trial.open && !regionPicking && !searchParams.has('climateResult'),
+    settlementDoc, selectedSettlement)
+  const comparisonPanel = comparison.pair && <ComparisonPanel comparison={comparison} vs={vs} flat={false} mobile={!desktopLayout} />
   const handleCellClickLonLat = useCallback((lon: number, lat: number, ctrlKey: boolean) => {
     if (!cvtMesh?.grid && !cellIdMap) {
       if (epsDemo) handleCellHoverLonLat(lon, lat)
@@ -348,8 +355,8 @@ export default function GlobeViewerPage() {
     }
     const cellId = cellAtLonLat(lon, lat)
     if (cellId < 0) return
-    selectCell(cellId, ctrlKey)
-  }, [cvtMesh?.grid, cellIdMap, cellAtLonLat, selectCell, epsDemo, handleCellHoverLonLat])
+    comparison.click(cellId, ctrlKey, { lon, lat })
+  }, [cvtMesh?.grid, cellIdMap, cellAtLonLat, comparison.click, epsDemo, handleCellHoverLonLat])
 
   // --- URLs ---
   const branchQS = selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''
@@ -397,6 +404,7 @@ export default function GlobeViewerPage() {
   const cellSettlement = group?.find(r => r.id === selectedSettlement?.id) ?? group?.[0] ?? null
   const panelSettlement = selectedCells.size === 1 ? cellSettlement : hoveredSettlement ?? cellSettlement
   const inspection = <div className="space-y-3">
+    <AddComparison comparison={comparison} />
     {epsDemo && <EpsMapReadings trial={epsDemo} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
       sampleDiagnostic={epsMap.sampleDiagnostic} koppenYear={epsMap.koppenYear} point={epsPoint} />}
     {!epsDemo && showTimeControl && <div className="border-b border-space-border pb-3">
@@ -611,7 +619,7 @@ export default function GlobeViewerPage() {
         {/* === Mobile layout (visible only < md) === */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:hidden">
           <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
+            <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); if (!comparison.pair) clearSelection() }}>
               {!desktopLayout && loading}
               {!desktopLayout && displayTexture && <GlobeViewer
                 texture={displayTexture}
@@ -622,7 +630,7 @@ export default function GlobeViewerPage() {
                 planetRadiusKm={planetRadiusM / 1000}
                 onCellHover={handleCellHoverLonLat}
                 onCellClick={handleCellClickLonLat}
-                lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+                lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point ?? (comparison.pair ? comparison.pickPoint : undefined)}
                 viewResetRevision={viewResetRevision}
                 onHoverOut={() => { handleCellHover(null); setCursor(null) }}
                 onDistanceChange={setGlobeZoom}
@@ -632,7 +640,7 @@ export default function GlobeViewerPage() {
                 selectedCellIds={cleanMode ? emptySelection : selectedCells}
                 regionBoundary={cleanMode ? null : regionBoundary}
                 regionFocus={regionFocus}
-                focusPoint={focusPoint}
+                comparing={!!comparison.pair} focusPoint={comparison.focus ?? focusPoint}
                 regionMoveRevision={regionMoveRevision}
                 scalePreview={scalePreview}
                 regionFlight={scalePreview && regionFlight?.window === regionFocus ? regionFlight : null}
@@ -640,14 +648,15 @@ export default function GlobeViewerPage() {
                 sunLongitudeDeg={sunLongitudeDeg}
                 solarDeclinationDeg={solarDeclination}
                 dayNight={dayNightEnabled}
-                autoSpin={autoSpin}
+                autoSpin={autoSpin && !comparison.pair}
                 axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
                 interactive={!cleanMode}
                 frameless={cleanMode}
                 globeProjectRef={globeProjectRef}
                 globePointProjectRef={globePointProjectRef}
               />}
-            {!desktopLayout && waterScene.visible && displayTexture && <RiverOverlay scene={waterScene} projectRef={globePointProjectRef} />}
+            {!desktopLayout && comparison.pair && <ComparisonPins pair={comparison.pair} projectRef={globePointProjectRef} />}
+          {!desktopLayout && waterScene.visible && displayTexture && <RiverOverlay scene={waterScene} projectRef={globePointProjectRef} />}
             {!desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
             {!desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
             {!desktopLayout && visiblePoles && displayTexture && <PlateMotionArrows cells={voronoiCells} poles={visiblePoles} projectRef={globePointProjectRef} />}
@@ -663,14 +672,14 @@ export default function GlobeViewerPage() {
                 functions={settlementFunctions}
                 labels={settlementLabels}
                 interactive={!cleanMode && !regionPicking && !migration.point}
-                onSelect={selectSettlement}
+                onSelect={comparison.pair ? comparison.pickSite : selectSettlement}
                 onHoverChange={setHoveredSettlement}
               />
             )}
             {legend()}
           </div>
-          {!cleanMode && (
-            <MobileCellCard
+          {!cleanMode && !desktopLayout && (
+            comparisonPanel || <MobileCellCard
               seaLevelM={meta?.sea_level_m}
               cell={selectedCells.size === 1 ? selectedCellData : null}
               cursor={cursor}
@@ -722,7 +731,7 @@ export default function GlobeViewerPage() {
       {/* Centre: globe */}
       <div className="relative flex min-w-0 flex-1">
       <div className="flex-1 flex flex-col min-w-0">
-        <div onClickCapture={placeInspector} className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); clearSelection() }}>
+        <div onClickCapture={placeInspector} className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); if (!comparison.pair) clearSelection() }}>
           {desktopLayout && loading}
           {desktopLayout && displayTexture && <GlobeViewer
             texture={displayTexture}
@@ -733,7 +742,7 @@ export default function GlobeViewerPage() {
             planetRadiusKm={planetRadiusM / 1000}
             onCellHover={handleCellHoverLonLat}
             onCellClick={handleCellClickLonLat}
-            lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point}
+            lakeLayer={waterScene.lake} cubeLayer={directCube} candidatePlates={geology.overlay} migration={migration.scene} onPickPoint={regionPicking ? pickRegionPoint : migration.point ?? (comparison.pair ? comparison.pickPoint : undefined)}
             viewResetRevision={viewResetRevision}
             onHoverOut={() => { handleCellHover(null); setCursor(null) }}
             onDistanceChange={setGlobeZoom}
@@ -743,7 +752,7 @@ export default function GlobeViewerPage() {
             selectedCellIds={cleanMode ? emptySelection : selectedCells}
             regionBoundary={cleanMode ? null : regionBoundary}
             regionFocus={regionFocus}
-            focusPoint={focusPoint}
+            comparing={!!comparison.pair} focusPoint={comparison.focus ?? focusPoint}
             regionMoveRevision={regionMoveRevision}
             scalePreview={scalePreview}
             regionFlight={scalePreview && regionFlight?.window === regionFocus ? regionFlight : null}
@@ -751,13 +760,14 @@ export default function GlobeViewerPage() {
             sunLongitudeDeg={sunLongitudeDeg}
             solarDeclinationDeg={solarDeclination}
             dayNight={dayNightEnabled}
-            autoSpin={autoSpin}
+            autoSpin={autoSpin && !comparison.pair}
             axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
             interactive={!cleanMode}
             frameless={cleanMode}
             globeProjectRef={globeProjectRef}
             globePointProjectRef={globePointProjectRef}
           />}
+          {desktopLayout && comparison.pair && <ComparisonPins pair={comparison.pair} projectRef={globePointProjectRef} />}
           {desktopLayout && waterScene.visible && displayTexture && <RiverOverlay scene={waterScene} projectRef={globePointProjectRef} />}
           {desktopLayout && network.visible && displayTexture && <NetworkOverlay scene={network} projectRef={globePointProjectRef} detail={roadDetail} />}
           {desktopLayout && migration.scene && displayTexture && <MigrationOverlay scene={migration.scene} projectRef={globePointProjectRef} />}
@@ -774,7 +784,7 @@ export default function GlobeViewerPage() {
               functions={settlementFunctions}
               labels={settlementLabels}
               interactive={!cleanMode && !regionPicking && !migration.point}
-              onSelect={selectSettlement}
+              onSelect={comparison.pair ? comparison.pickSite : selectSettlement}
               onHoverChange={setHoveredSettlement}
             />
           )}
@@ -782,7 +792,7 @@ export default function GlobeViewerPage() {
           {!cleanMode && (
             <MapPanelExpandButtons
               leftCollapsed={showLayerButton}
-              inspectorLabel rightCollapsed={inspector.layout === 'hidden' && !trial.climateLabOpen}
+              inspectorLabel rightCollapsed={!comparison.pair && inspector.layout === 'hidden' && !trial.climateLabOpen}
               onExpandLeft={() => setLeftPanelCollapsed(false)}
               onExpandRight={inspector.pin}
             />
@@ -818,8 +828,8 @@ export default function GlobeViewerPage() {
 
       {/* Right panel: cell inspector */}
       {!cleanMode && desktopLayout && (
-      <GlobalMapInspector inspector={inspector} covered={trial.climateLabOpen}>
-        {inspection}
+      <GlobalMapInspector comparing={!!comparison.pair} inspector={comparison.pair ? { ...inspector, layout: 'docked' } : inspector} covered={trial.climateLabOpen}>
+        {comparisonPanel || inspection}
       </GlobalMapInspector>
       )}
       </div>

@@ -610,21 +610,6 @@ export function usePlanetViewState(
       return { ...prev, layers: { ...prev.layers, terrain: 0, satellite: 1 } }
     })
   }, [satelliteAvailable, worldName, selectedPlanet, selectedBranch])
-  useEffect(() => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      // Only an explicit ?layer= deep link or an explicit panel choice writes the
-      // param (satellite included, kept even when it equals the default). The
-      // automatic satellite default must not write it: writing the stale initial
-      // layer on the meta-arrival commit would race the default flip and pin the
-      // wrong layer into the address.
-      if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
-        next.set('layer', officialMainLayer)
-      } else next.delete('layer')
-      syncLinkedOverlays(next, overlays)
-      return next
-    }, { replace: true })
-  }, [officialMainLayer, defaultMainLayer, overlays, setSearchParams])
   const paletteOverrideActive = usePaletteStore(st => Object.keys(st.overrides).length > 0)
   // Fine terrain for climate lapse correction: any decoded elevation raster
   // (imported heightmap or the generated exchange raster), not only imports.
@@ -725,7 +710,7 @@ export function usePlanetViewState(
   const observedRaster = koppenActive && koppenProduct.source === 'observed' && koppenProduct.raster
   const observedKoppen = useObservedKoppen(worldName, selectedPlanet, selectedBranch, observedRaster && observedDetail,
     desktopLayout ? undefined : 2048)
-  const inspectCell = !cleanMode && (selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
+  const inspectCell = !cleanMode && (searchParams.has('compare') || selectedCells.size > 0 || (inspectorPinned && lastCell !== null))
   const windsVisible = layerState.layers.winds > 0
   const timeCandidate = isMonthlyLayer(activeMainLayer) ? activeMainLayer : windsVisible ? 'winds' : null
   const monthlyOnly = useMemo(() => needsMonth(timeCandidate, cvtMesh ?? null), [timeCandidate, cvtMesh])
@@ -772,6 +757,17 @@ export function usePlanetViewState(
   useEffect(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
+      // A comparison chart can switch layer and month in one click. React Router
+      // replaces rather than queues concurrent search-param updates.
+      // Only an explicit ?layer= deep link or an explicit panel choice writes the
+      // param (satellite included, kept even when it equals the default). The
+      // automatic satellite default must not write it: writing the stale initial
+      // layer on the meta-arrival commit would race the default flip and pin the
+      // wrong layer into the address.
+      if (officialMainLayer && (prev.has('layer') || explicitLayerChoice.current)) {
+        next.set('layer', officialMainLayer)
+      } else next.delete('layer')
+      syncLinkedOverlays(next, overlays)
       if (sunLongitudeDeg !== 0) next.set('sun', String(sunLongitudeDeg))
       else next.delete('sun')
       if (seasonDeg !== 0) next.set('season', String(seasonDeg))
@@ -785,7 +781,8 @@ export function usePlanetViewState(
       next.delete('play')
       return next
     }, { replace: true })
-  }, [sunLongitudeDeg, seasonDeg, dayNightEnabled, officialMonthlyMode, officialMonth, setSearchParams])
+  }, [officialMainLayer, defaultMainLayer, overlays, sunLongitudeDeg, seasonDeg, dayNightEnabled,
+    officialMonthlyMode, officialMonth, setSearchParams])
 
   // Let focused controls and dialogs consume Escape before dismissing map selections.
   useEffect(() => {

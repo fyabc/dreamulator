@@ -1,3 +1,4 @@
+import DiscoverWorld from '../components/world/DiscoverWorld'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import AstronomyOverview from '../components/world/AstronomyOverview'
 import { mapExportPath, worldMapPath } from '../projects/worldRoutes'
@@ -369,6 +370,9 @@ export default function WorldDetail() {
                 loading={loadingSystem || localOverview.isLoading}
                 openAstronomy={() => setActiveTabAndPersist('astronomy')}
               />}
+
+              {showBuild && !offlineData && (!localWorld || localWorld.build) &&
+                <DiscoverWorld world={worldName} branch={selectedBranch} maps={exportPlanets} savedAt={localWorld?.build?.savedAt} />}
 
               {!staticMode && world && (
                 <WorldBuildPanel
