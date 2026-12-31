@@ -487,7 +487,7 @@ def _native_heights(planet: Path) -> np.ndarray:
     return values
 
 
-def _native_climate(planet: Path) -> CubeSurfaceGrid:
+def _native_climate(planet: Path, radius_km: float = 6371) -> CubeSurfaceGrid:
     from dreamulator.map.export import export_climate_layers, save_surface_grid
     from dreamulator.map.grid_columns import set_cell_column
     from dreamulator.map.material_grid import material_grid
@@ -495,7 +495,7 @@ def _native_climate(planet: Path) -> CubeSurfaceGrid:
     from dreamulator.map.truth_sampling import truth_mesh_sha256
 
     _native_heights(planet)
-    config = TerrainPipelineConfig(radius_km=6371, seed=42)
+    config = TerrainPipelineConfig(radius_km=radius_km, seed=42)
     grid = material_grid(config, 6)
     n = grid.num_cells
     set_cell_column(grid.cells, "elevation", np.full(n, 100.0))
@@ -503,6 +503,7 @@ def _native_climate(planet: Path) -> CubeSurfaceGrid:
     object.__setattr__(grid, "_p_monthly_mm", np.full((n, 12), 100.0, np.float32))
     path = planet / "terrain/truth.json"
     meta = json.loads(path.read_bytes())
+    meta["radius_km"] = radius_km
     meta["derived"] = {"mesh": truth_mesh_sha256(grid, source=meta["cube"]["sha256"])}
     path.write_text(json.dumps(meta), encoding="utf-8")
     archive = planet / "mesh/cvt_mesh.msgpack.gz"
@@ -544,6 +545,50 @@ def test_water_tracks_native_climate_and_terrain_but_not_biomes(tmp_path: Path) 
         ClimateRunoff.read(planet)
     with pytest.raises(ValueError, match="native terrain"):
         build_world_hydrology(planet)
+
+
+def test_cube_refinement_keeps_native_climate_overlap(tmp_path: Path) -> None:
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.models import Terrain720m, WaterMode
+
+    planet = _planet_inputs(tmp_path)
+    _native_climate(planet, radius_km=160)
+    store = TerrainPyramid(planet, build_world_hydrology(planet))
+    assert store.meta["inputs"]["climate_overlap"] == "eac-area-v1"
+
+    def terrain() -> CubeTerrain:
+        return CubeTerrain(store, Terrain720m.SPLINE, water_mode=WaterMode.SIMPLE)
+
+    grid = terrain().grid
+    coarse = CubePair.build(terrain(), window_tiles(grid, "720m", 80, 0, 1))
+    tiles = window_tiles(grid, "90m", 80, 0, 1)
+    fine = CubePair.build(terrain(), tiles, base=coarse)
+    assert CubePair.open(store, fine.revision).manifest["root"] == store.revision
+
+    path = planet / "climate/climate_metadata.json"
+    meta = json.loads(path.read_bytes())
+    meta["grid_terrain_sha256"] = "f" * 64
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    with pytest.raises(ValueError, match="Stale terrain or climate"):
+        CubePair.build(terrain(), tiles, base=coarse)
+
+
+def test_flight_lake_levels_are_scoped_to_the_pair() -> None:
+    from dreamulator.map.region_sheet import _flight_lake_levels
+
+    root = np.array([20.0, 35.0])
+    codes = np.array([-4, -1, -3, -4, -2])
+    for local_level in (8.5, 41.0):
+        local = {"-3": {"level_m": 12.0}, "-4": {"level_m": local_level}}
+        levels = _flight_lake_levels(codes, root, local)
+        np.testing.assert_array_equal(levels, [local_level, 20.0, 12.0, local_level, 35.0])
+    np.testing.assert_array_equal(root, [20.0, 35.0])
+    np.testing.assert_array_equal(_flight_lake_levels(codes[[1, 4]], root, {}), root)
+    for invalid in ({}, {"-3": {"level_m": math.nan}}):
+        with pytest.raises(ValueError, match="lake/3"):
+            _flight_lake_levels(codes[2:3], root, invalid)
 
 
 def test_featured_overview_checks_cube_climate_overlap(tmp_path: Path) -> None:

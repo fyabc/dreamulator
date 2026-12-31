@@ -165,6 +165,31 @@ def _coastal_heights(samples: np.ndarray, bodies: np.ndarray, datum: float) -> n
     return heights
 
 
+def _flight_lake_levels(
+    codes: np.ndarray, root_levels: np.ndarray, local_lakes: dict[str, Any]
+) -> np.ndarray:
+    """Resolve only the lakes visible in this flight, in mask order."""
+    indices = -codes - 1
+    local = indices >= len(root_levels)
+    if not local.any():
+        return np.asarray(root_levels[indices])
+
+    # Simple refinement appends lake IDs per pair, including inherited lakes.
+    # A neighbouring pair can use the same IDs for different surfaces.
+    levels = np.empty(codes.shape, dtype="<f4")
+    levels[~local] = root_levels[indices[~local]]
+    keys, inverse = np.unique(codes[local], return_inverse=True)
+    values = []
+    for code in keys:
+        lake = local_lakes.get(str(code))
+        level = lake.get("level_m") if isinstance(lake, dict) else None
+        if not isinstance(level, (int, float)) or not math.isfinite(level):
+            raise ValueError(f"Missing or invalid local lake level for lake/{-int(code)}")
+        values.append(level)
+    levels[local] = np.asarray(values)[inverse]
+    return levels
+
+
 def _flight_ground(
     manager: MapManager, data: dict[str, Any], width: int, height: int, scale: int
 ) -> tuple[bytes, dict[str, bytes]]:
@@ -210,7 +235,8 @@ def _flight_ground(
         np.copyto(bodies, child, where=valid)
     lakes = (bodies < 0) & (bodies != OCEAN)
     mask = np.where(lakes, 2, bodies == OCEAN).astype("u1")
-    levels = water.lake_levels_m[-bodies[lakes] - 1]
+    local_lakes = pair.manifest["levels"][depth - 2]["audit"].get("local_lakes", {})
+    levels = _flight_lake_levels(bodies[lakes], water.lake_levels_m, local_lakes)
 
     # Keep whole reaches, including wide banks whose centreline misses the frame.
     lines, flow, seasonal, _ = river_chart(store, pair, data, depth)

@@ -77,7 +77,8 @@ class CubePair:
             (staged / "trial.json").unlink()
             (staged / "manifest.json").write_bytes(payload)
             cls._read(store, revision, staged)
-            if _sources(store.planet, store.meta["inputs"]) != store.meta["inputs"]:
+            inputs = store.meta["inputs"]
+            if _sources(store.planet, inputs, cube_target=True) != inputs:
                 raise ValueError("Stale terrain or climate during cube refinement")
             target = directory / revision
             if not target.exists():

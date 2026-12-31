@@ -1207,7 +1207,7 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 
 ## 城市街区（city）
 
-`city build` 为文明层的 `city` 和 `metropolis` 聚落生成街区计划（`city-plan-v1`）。
+`city build` 可以为镇（`town`）、城市（`city`）和都会（`metropolis`）生成街区计划（`city-plan-v1`）。街区沿用聚落的原始等级和人口，村庄和小村不支持独立规划。
 正式规划使用当前行星上未降档的 30 米联合窗口，可选默认的简化水文或严格验水。先围绕聚落的 `site` 坐标运行
 `region hydrology-refine`，再用同一根版本和联合版本运行 `region hydrology-export`。
 导出时指定 `--tier 30m --pair <联合版本> --publish`，将打印的完整窗口摘要传给 `--window`。

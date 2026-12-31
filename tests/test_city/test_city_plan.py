@@ -484,7 +484,7 @@ def test_city_streets_stop_at_river_banks() -> None:
     assert len(plan["bridges"]) >= 1
 
 
-def test_generate_city_plan_rejects_non_city_tier() -> None:
+def test_town_plan_preserves_tier_and_population() -> None:
     frame = _frame()
     chyd = _fake_hydrology(frame)
     surface = SmoothElevation(frame)
@@ -493,12 +493,19 @@ def test_generate_city_plan_rejects_non_city_tier() -> None:
     settlement = {
         "id": "civ/settlement/000060",
         "tier": "town",
-        "population": 6000,
+        "population": 2661,
         "functions": ["farm"],
         "site": {"lat": lat, "lon": lon},
     }
-    with pytest.raises(ValueError, match="not supported"):
-        generate_city_plan(frame, chyd, surface, settlement, style=style, seed=1)
+    plan = generate_city_plan(frame, chyd, surface, settlement, style=style, seed=1)
+    assert plan["settlement"]["tier"] == "town"
+    assert plan["recipe"]["population"] == 2661
+    assert plan["checks"]["passed"] and plan["checks"]["building_count"] > 0
+    for tier in ("village", "hamlet", "unknown"):
+        with pytest.raises(ValueError, match="not supported"):
+            generate_city_plan(
+                frame, chyd, surface, {**settlement, "tier": tier}, style=style, seed=1
+            )
 
 
 def test_generate_voronoi_plan_is_deterministic_and_irregular() -> None:

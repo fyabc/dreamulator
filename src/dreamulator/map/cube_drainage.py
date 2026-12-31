@@ -850,7 +850,8 @@ def export_trial(
         report["passed"] = all(item["audit"]["passed"] for item in report["levels"]) and all(
             item["passed"] for item in report["lakes"]
         )
-        if _sources(store.planet, store.meta["inputs"]) != store.meta["inputs"]:
+        inputs = store.meta["inputs"]
+        if _sources(store.planet, inputs, cube_target=True) != inputs:
             raise ValueError("Stale terrain or climate during cube refinement")
         (staging / "trial.json").write_bytes(_encode(report))
         staging.rename(output)

@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 
 CITY_PLAN_SCHEMA = "city-plan-v1"
 GENERATOR_VERSION = "city-blocks-m1"
-ALLOWED_TIERS = frozenset({"city", "metropolis"})
+ALLOWED_TIERS = frozenset({"town", "city", "metropolis"})
 
 
 def _round_num(value: float, digits: int) -> float:
