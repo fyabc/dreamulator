@@ -13,6 +13,8 @@ import ClimateDescription from './ClimateDescription'
 import { LabStartButton } from '../../playground/LabStartButton'
 import { LabRunSection } from '../../playground/LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from '../../playground/LabReadout'
+import { KoppenBasisControl } from './KoppenBasisControl'
+import type { DataTexture } from 'three'
 import AtlasIcon from '../AtlasIcon'
 import { epsWindSpeedAt, type EpsMeanFrame } from '../../playground/epsLiveClimate'
 import MonthlyBarChart from './MonthlyBarChart'
@@ -210,12 +212,16 @@ export function EpsTimestepPicker({ value, onChange }: {
 const modelMonths = Array.from({ length: 12 }, (_, index) => index + 1)
 
 /** Select the field and sampling period for the active EPS climate layer. */
-export function EpsMapViewControls({ trial }: { trial: OurEpsDemo }) {
+export function EpsMapViewControls({ trial, texture }: { trial: OurEpsDemo; texture: DataTexture | null }) {
   const { t } = useTranslation('playground')
   const layer = activeMainLayerId(trial.layers)
   const group = seasonalClimateGroup(layer)
   const seasonal = isSeasonalClimateLayer(layer) ? layer : null
   const field = trial.mapField
+  const days = trial.runEnvironment?.forcing.orbitalPeriodDays
+  if (layer === 'koppen' && days && trial.koppenYear) return <div className="map-topic-controls flex items-center gap-1">
+    <KoppenBasisControl days={days} texture={texture} pending={!texture} />
+  </div>
   const selected = seasonal ?? field
   if (!selected) return null
   const options: { value: EpsMapField | SeasonalClimateLayer; label: string; title?: string; disabled: boolean }[] =
@@ -346,6 +352,7 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
   point: EpsPoint | null; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology;
   sampleDiagnostic: SampleEpsDiagnostic; koppenYear?: number }) {
   const { t, i18n } = useTranslation('playground')
+  const basis = useMapDisplaySettings(s => s.koppenBasis)
   const koppen = trial.layers.layers.koppen > 0
   const frame = koppen ? trial.result?.frame : trial.displayed?.frame
   const date = frame?.kind === 'instantaneous' ? frame.modelDate : undefined
@@ -384,7 +391,7 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
     </section>
     {koppen ? <p role="status">
       {koppenYear ? t('epsPreview.world.koppenYear', { year: koppenYear }) : t('epsPreview.world.koppenPreparing')}
-      {koppenYear != null && <span className="mt-1 block text-xs text-gray-400">{t('epsPreview.world.koppenRainBasis')}</span>}
+      {koppenYear != null && <span className="mt-1 block text-xs text-gray-400">{t(basis === 'local' ? 'epsPreview.world.koppenLocalBasis' : 'epsPreview.world.koppenRainBasis')}</span>}
     </p> : <EpsMonthlyChart trial={trial} point={point} sampleTemperature={sampleTemperature}
       sampleHydrology={sampleHydrology} sampleDiagnostic={sampleDiagnostic} />}
   </div>

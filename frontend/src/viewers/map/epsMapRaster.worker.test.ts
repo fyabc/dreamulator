@@ -30,7 +30,7 @@ beforeAll(async () => {
 })
 afterAll(() => vi.unstubAllGlobals())
 
-function run(days: number[], mmPerDay: number) {
+function run(days: number[], mmPerDay: number, basis?: 'reference' | 'local') {
   const months = days.map(durationDays => ({
     durationDays,
     precipitationMm: new Float32Array(2).fill(mmPerDay * durationDays),
@@ -40,7 +40,7 @@ function run(days: number[], mmPerDay: number) {
     seaIceFraction: Float32Array.of(0, 1),
   }))
   const original = months.map(m => m.precipitationMm.slice())
-  worker.onmessage({ data: { type: 'classify', climate: { year: 5, months } } })
+  worker.onmessage({ data: { type: 'classify', basis, climate: { year: 5, months } } })
   expect(months.map(m => m.precipitationMm)).toEqual(original)
   return reply
 }
@@ -53,6 +53,18 @@ it.each([
   if (result.type !== 'koppen') return
   for (const map of [result.native, result.smooth]) {
     expect(Array.from(map, index => result.codes[index])).toEqual([expected, 'SeaPermIce'])
+  }
+})
+
+it('uses the actual totals for a short local year without rescaling the original rain', () => {
+  for (const basis of ['reference', 'local'] as const) {
+    const result = run(Array(12).fill(8), 3, basis)
+    expect(result.type).toBe('koppen')
+    if (result.type !== 'koppen') return
+    expect(result.basis).toBe(basis)
+    for (const map of [result.native, result.smooth]) {
+      expect(result.codes[map[0]]).toBe(basis === 'local' ? 'BWh' : 'Af')
+    }
   }
 })
 

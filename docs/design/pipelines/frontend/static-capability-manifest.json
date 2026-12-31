@@ -330,7 +330,7 @@
       "static": "可保存快速气候结果并随本地数据包恢复。可切换已发布分支，不能写入正式层。",
       "api": "可采纳快速气候或 EPS 结果，按权限新建和管理分支。",
       "cli": "branch 管理分支，climate adopt-eps 读取年度档案。",
-      "notes": "浏览器快速试算支持最多 221,184 个已有单元。快速气候和 EPS 均可读取六面网格，正式分支由本机版写入。EPS 可指定起始温度，按目标年份或能量平衡自动暂停，并可单独导出断点和年度数据。EPS 柯本图按 365.25 天折算降水，降水图与归档保留当地累计量。浏览器保存快速试算不产生正式分支。文明迁徙情景只留在当前会话。",
+      "notes": "浏览器快速试算支持最多 221,184 个已有单元。快速气候和 EPS 均可读取六面网格，正式分支由本机版写入。EPS 可指定起始温度，按目标年份或能量平衡自动暂停，并可单独导出断点和年度数据。全球地图、快速试算和 EPS 的模拟柯本图可切换地球等效年与当地年，并导出标明口径的 PNG。降水数据与归档保持不变。浏览器保存快速试算不产生正式分支。文明迁徙情景只留在当前会话。",
       "ui": ["lab", "data"],
       "files": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx", "src/dreamulator/cli_climate.py"],
       "static_evidence": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx"],

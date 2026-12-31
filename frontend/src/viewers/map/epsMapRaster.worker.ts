@@ -1,3 +1,4 @@
+import type { KoppenBasis } from '../../stores/mapDisplaySettings'
 import type { EpsDisplayTerrain, EpsKoppenYear, EpsLiveGrid } from '../../playground/epsLiveClimate'
 import type { ClimateRasterTerrain } from './climateDownscale'
 import { epsGridValue, epsLapseRates, epsSmoothHeight, epsSmoothWidth, prepareEpsFineTerrain, prepareEpsLapse } from './epsElevation'
@@ -5,21 +6,21 @@ import { classifyKoppenLand, classifyKoppenOcean } from './koppenDownscale'
 import { climateMonths, referenceMonthDays } from './seasonalClimate'
 
 export type EpsRasterRequest = { type: 'prepare'; grid: EpsLiveGrid; model: EpsDisplayTerrain; raster: ClimateRasterTerrain }
-  | { type: 'classify'; climate: EpsKoppenYear }
+  | { type: 'classify'; climate: EpsKoppenYear; basis?: KoppenBasis }
 export type EpsRasterReply = { type: 'terrain'; deltaM: Float32Array<ArrayBuffer> }
-  | { type: 'koppen'; year: number; codes: string[]; native: Uint8Array; smooth: Uint8Array }
+  | { type: 'koppen'; year: number; basis: KoppenBasis; codes: string[]; native: Uint8Array; smooth: Uint8Array }
   | { type: 'error'; phase: EpsRasterRequest['type'] }
 
 type Geometry = ReturnType<typeof prepareEpsFineTerrain>
 let terrain: { grid: EpsLiveGrid; model: EpsDisplayTerrain; fine: Geometry;
   regression: ReturnType<typeof prepareEpsLapse> } | null = null
 
-/** EPS accumulates rain over actual step windows. Köppen thresholds use equal Earth months. */
-function koppenMonths({ months }: EpsKoppenYear) {
+/** EPS accumulates rain over actual step windows. Only the reference view rescales each month. */
+function koppenMonths({ months }: EpsKoppenYear, basis: KoppenBasis) {
   if (months.length !== climateMonths) throw new RangeError('Incomplete EPS year')
   return months.map(month => {
     if (!Number.isFinite(month.durationDays) || month.durationDays <= 0) throw new RangeError('Invalid EPS month duration')
-    return { ...month, rainScale: referenceMonthDays / month.durationDays }
+    return { ...month, rainScale: basis === 'local' ? 1 : referenceMonthDays / month.durationDays }
   })
 }
 
@@ -82,10 +83,11 @@ self.onmessage = ({ data }: MessageEvent<EpsRasterRequest>) => {
         indices.set(code, index)
         return index
       }
-      const months = koppenMonths(data.climate)
+      const basis = data.basis ?? 'reference'
+      const months = koppenMonths(data.climate, basis)
       const native = classify(months, terrain, false, classIndex)
       const smooth = classify(months, terrain, true, classIndex)
-      self.postMessage({ type: 'koppen', year: data.climate.year, codes, native, smooth } satisfies EpsRasterReply,
+      self.postMessage({ type: 'koppen', year: data.climate.year, basis, codes, native, smooth } satisfies EpsRasterReply,
         { transfer: [native.buffer, smooth.buffer] })
     }
   } catch {

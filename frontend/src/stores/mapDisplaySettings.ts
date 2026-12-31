@@ -7,7 +7,10 @@ const STORAGE_KEY = 'dreamulator-map-display-settings'
 export const inspectorDetailKeys = ['grid', 'geology', 'climate', 'currents', 'ecology', 'civilization'] as const
 type InspectorDetail = typeof inspectorDetailKeys[number]
 
+export type KoppenBasis = 'reference' | 'local'
+
 interface MapDisplayPreferences {
+  koppenBasis: KoppenBasis
   /** Real-time GPU hillshade relief on satellite imagery and terrain layers. */
   hillshade: boolean
   /** Render wind and ocean-current layers as advected particle trails instead of arrows. */
@@ -30,6 +33,7 @@ export interface MapDisplaySettingsState extends MapDisplayPreferences {
   setShowSitingWater: (enabled: boolean) => void
   namingView: NamingView
   setNamingView: (view: NamingView) => void
+  setKoppenBasis: (basis: KoppenBasis) => void
   setHillshade: (enabled: boolean) => void
   setParticleMode: (enabled: boolean) => void
   setShowCoastlines: (enabled: boolean) => void
@@ -40,6 +44,7 @@ export interface MapDisplaySettingsState extends MapDisplayPreferences {
 }
 
 const defaults: MapDisplayPreferences = {
+  koppenBasis: 'reference',
   hillshade: false,
   particleMode: false,
   showCoastlines: true,
@@ -60,6 +65,7 @@ function loadInitial(): MapDisplayPreferences {
       ? SETTLEMENT_FUNCTION_ORDER.filter((fn) => (parsed.settlementFunctions as unknown[]).includes(fn))
       : [...defaults.settlementFunctions]
     return {
+      koppenBasis: parsed.koppenBasis === 'local' ? 'local' : 'reference',
       hillshade: Boolean(parsed.hillshade),
       particleMode: Boolean(parsed.particleMode),
       showCoastlines: parsed.showCoastlines ?? true,
@@ -74,11 +80,11 @@ function loadInitial(): MapDisplayPreferences {
 }
 
 function save({
-  hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier, settlementFunctions, settlementLabels,
+  koppenBasis, hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier, settlementFunctions, settlementLabels,
 }: MapDisplayPreferences) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier, settlementFunctions, settlementLabels,
+      koppenBasis, hillshade, particleMode, showCoastlines, inspectorDetails, settlementMinTier, settlementFunctions, settlementLabels,
     }))
   } catch {
     // ignore storage quota / private mode errors
@@ -91,6 +97,10 @@ export const useMapDisplaySettings = create<MapDisplaySettingsState>((set, get) 
   setShowSitingWater: showSitingWater => set({ showSitingWater }),
   namingView: 'local',
   setNamingView: namingView => set({ namingView }),
+  setKoppenBasis: koppenBasis => {
+    set({ koppenBasis })
+    save(get())
+  },
   setHillshade: (hillshade) => {
     set({ hillshade })
     save(get())

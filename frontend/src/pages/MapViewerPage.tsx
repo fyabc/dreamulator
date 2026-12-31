@@ -278,7 +278,7 @@ export default function MapViewerPage() {
         branch={selectedBranch}
       />
     )}
-    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
+    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor} showKoppenBasis={!epsDemo && vs.koppenYearDays != null}
     climateDetails={epsDemo && epsPoint
       ? terrainLand => <EpsCellClimate trial={epsDemo} terrainLand={terrainLand} point={epsPoint}
           sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
@@ -344,7 +344,7 @@ export default function MapViewerPage() {
         layerSource={<LayerSourceSelect model={layerSource} />}
         backTo={`/worlds/${worldName}${backSearch.size ? `?${backSearch}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/globe/${selectedPlanet}${globeQS}` : undefined}
-        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
+        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} texture={epsMap.koppenTexture} />
           : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
             view={vs} earth={worldName === 'earth'} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (

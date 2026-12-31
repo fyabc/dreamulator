@@ -878,6 +878,19 @@
     "medium": "Medium",
     "low": "Low"
   },
+  "koppenYear": {
+    "pending": "Preparing the classification map…",
+    "title": "Köppen year basis",
+    "reference": "Earth-equivalent",
+    "local": "Local year",
+    "orbit": "One local year lasts about {{days}} Earth days.",
+    "referenceHelp": "Scale precipitation rates to 365.25 Earth days for comparisons across worlds.",
+    "localHelp": "Apply the same thresholds to actual local totals. At equal rainfall rates, shorter years favor dry climates and longer years favor wetter ones.",
+    "scope": "Only the Köppen display and image export change. Rainfall, simulations and saved data stay intact.",
+    "share": "Dry climates (B) cover about {{share}}% of land.",
+    "download": "Save PNG with legend",
+    "failed": "Could not export the image. Please retry."
+  },
   "koppen": {
     "Af": "Tropical rainforest",
     "Am": "Tropical monsoon",

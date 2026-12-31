@@ -55,6 +55,8 @@ import { useMonthlyClimate } from './useMonthlyClimate'
 import { isScalarLayer } from './scalarLayers'
 import { canWarmKoppen } from './mapIdle'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
+import { climateInputKey } from '../../api/climateTrials'
+import { koppenOrbitDays, localKoppenView } from './koppenBasis'
 import { koppenProductFor } from './observedKoppen'
 import { useObservedKoppen } from './useObservedKoppen'
 import { needsMonth, timeTarget } from '../../components/map/mapTopics'
@@ -117,6 +119,7 @@ export interface PlanetViewState {
   observedPending: boolean
   observedFailed: boolean
   /** The active Köppen layer is Earth's observed product, and whether its original raster is published. */
+  koppenYearDays: number | null
   koppenObserved: boolean
   koppenObservedRaster: boolean
 
@@ -736,6 +739,23 @@ export function usePlanetViewState(
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
   const classification = uccActive ? 'ucc'
     : koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
+  const basis = useMapDisplaySettings(s => s.koppenBasis)
+  const modelKoppen = koppenActive && classification === 'koppen'
+  const physical = useQuery({
+    queryKey: [...climateInputKey(worldName ?? ''), selectedPlanet, selectedBranch],
+    queryFn: () => api.getMapClimateInputs(worldName!, selectedPlanet, selectedBranch),
+    enabled: Boolean(modelKoppen && worldName && selectedPlanet && !saved),
+    staleTime: 60_000, retry: false,
+  })
+  // An archived trial must keep its own orbit even if its parent world was edited.
+  const input = saved ? saved.metadata.inputs.climate_input : physical.data?.formalInput
+  const koppenYearDays = modelKoppen && input?.version === 1
+    ? koppenOrbitDays(input.orbitalPeriodS, cvtMesh ?? null, monthlyData) : null
+  const local = useMemo(() => basis === 'local' && koppenYearDays && cvtMesh && monthlyData
+    ? localKoppenView(cvtMesh, monthlyData, koppenYearDays, seaLevelM) : null,
+  [basis, koppenYearDays, cvtMesh, monthlyData, seaLevelM])
+  const displayMesh = local?.mesh ?? cvtMesh ?? null
+  const displayCells = local?.mesh.cells ?? voronoiCells
   // Reuse already decoded data only. A speculative job must not enable downloads,
   // change the active layer, or expose a busy state on another map.
   const warmKoppen = canWarmKoppen(desktopLayout, navigator) && !!native && !!cvtMesh?.grid &&
@@ -743,8 +763,8 @@ export function usePlanetViewState(
   const climateClass = useClimateClassDownscale(classification, (koppenActive || uccActive) && downscale,
     warmKoppen, monthlyData, yearlyData,
     JSON.stringify([worldName, selectedBranch, selectedPlanet]),
-    cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native,
-    climateTextureSize.width, climateTextureSize.height)
+    displayMesh, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native,
+    climateTextureSize.width, climateTextureSize.height, local?.rainScale)
   const koppenTexture = observedKoppen.texture ?? (koppenActive ? climateClass.texture : null)
   const smoothAvailable = koppenActive || uccActive ? climateClass.available
     : isScalarLayer(activeMainLayer) && Boolean(cvtMesh)
@@ -811,18 +831,18 @@ export function usePlanetViewState(
   const selectedCellData = useMemo(() => {
     if (selectedCells.size === 0) return null
     const id = [...selectedCells][0]
-    return voronoiCells.find((c) => c.id === id) ?? null
-  }, [voronoiCells, selectedCells])
+    return displayCells.find((c) => c.id === id) ?? null
+  }, [displayCells, selectedCells])
 
   const hoveredCellData = useMemo(() => {
     if (hoveredCell === null) return null
-    return voronoiCells.find((c) => c.id === hoveredCell) ?? null
-  }, [voronoiCells, hoveredCell])
+    return displayCells.find((c) => c.id === hoveredCell) ?? null
+  }, [displayCells, hoveredCell])
 
   const lastCellData = useMemo(() => {
     if (lastCell === null) return null
-    return voronoiCells.find((c) => c.id === lastCell) ?? null
-  }, [voronoiCells, lastCell])
+    return displayCells.find((c) => c.id === lastCell) ?? null
+  }, [displayCells, lastCell])
 
   const inspectorCell = selectedCells.size === 1
     ? selectedCellData
@@ -832,8 +852,8 @@ export function usePlanetViewState(
 
   const selectedCellObjects = useMemo(() => {
     if (selectedCells.size === 0) return undefined
-    return [...selectedCells].map((id) => voronoiCells.find((c) => c.id === id)).filter(Boolean) as VoronoiCell[]
-  }, [voronoiCells, selectedCells])
+    return [...selectedCells].map((id) => displayCells.find((c) => c.id === id)).filter(Boolean) as VoronoiCell[]
+  }, [displayCells, selectedCells])
 
   // --- Display name / axial tilt / declination ---
   const currentPlanetName = useMemo(() => {
@@ -952,7 +972,7 @@ export function usePlanetViewState(
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
     truthPending: truthWanted && truthLoading, truthFailed: truthWanted && truthError,
     meshTextureSize, climateTextureSize,
-    cvtMesh: cvtMesh ?? null, voronoiCells, cellIdMap,
+    cvtMesh: displayMesh, voronoiCells: displayCells, cellIdMap, koppenYearDays,
     scalarThematic, koppenTexture, monthlyData, monthlyLoading, monthlyMonth, yearlyData, uccTexture, loadSettlements,
     hasUcc: !!uccTexture || !!(experimental && cvtMesh?.grid && yearlyData?.uccThermal && yearlyData.uccSupply),
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,

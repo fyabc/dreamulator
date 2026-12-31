@@ -37,6 +37,14 @@ describe('Köppen display downscaling', () => {
     ])
   })
 
+  it('changes rain thresholds without changing temperature lapse across the snow line', () => {
+    const native = { elevation: new Float32Array([1]), width: 1, height: 1, minM: 0, maxM: 2600, seaLevelM: 0 }
+    const source = { ...input, width: 1, native, tMonthly: months(21), pMonthly: months(100) }
+    // At 2100 m above the model cell, the reference lapse keeps the warmest month over 10 C.
+    expect(Array.from(koppenRasterPixels(source)!)).toEqual(rgba('Cfb'))
+    expect(Array.from(koppenRasterPixels({ ...source, rainScale: 0.1 })!)).toEqual(rgba('BWk'))
+  })
+
   it('interpolates temperature and rain before classification, including across the dateline', () => {
     const pixels = koppenRasterPixels({ ...input, meshWidth: 2,
       cells: [...input.cells, { id: 96, elevation: 500, koppen_class: 'BWh' }], cellIds: new Uint32Array([37, 96]),
