@@ -92,6 +92,8 @@ export default function ExplorePage() {
     world={world} planet={planet} branch={branch} radiusKm={radiusKm} tier={tier}
     lat={lat} lon={lon} heightKm={heightKm} spanKm={spanKm} spanKmY={spanKmY}
     fitCity={compatibleEntry && !legacy && entryLat == null && entryLon == null && !search.has('height')}
+    aimAtRegion={!cityKey && !walk && entryLat != null && entryLon != null &&
+      (regionEntry || search.get('aim') === 'region')}
     autoDaylight={(compatibleEntry || regionEntry) && !cleanMode && !search.has('at')}
     walk={walk} cleanMode={cleanMode} showTime={search.get('showTime') === '1'} debug={debug} climateResult={climateResult}
     cityKey={compatibleEntry ? cityKey : undefined} cityEntries={citiesQuery.data?.cities} />
@@ -115,12 +117,13 @@ interface InnerProps {
   showTime: boolean
   debug: boolean
   fitCity: boolean
+  aimAtRegion: boolean
   cityKey?: string
   cityEntries?: CityCatalogEntry[]
 }
 
 function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightKm, spanKm, spanKmY,
-  walk, autoDaylight, cleanMode, showTime, debug, climateResult, fitCity, cityKey, cityEntries }: InnerProps) {
+  walk, autoDaylight, cleanMode, showTime, debug, climateResult, fitCity, aimAtRegion, cityKey, cityEntries }: InnerProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const exploreToStellar = useCrossScaleZoomStore((s) => s.exploreToStellar)
@@ -336,7 +339,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
       ) : null}
       <CesiumExplore onFlight={flight.onFlight} world={world} planet={planet} branch={branch} radiusKm={effectiveRadiusKm} tier={tier}
         lat={lat} lon={lon} heightKm={heightKm} sources={sources}
-        waitingForCity={Boolean(waitingForCity)} fitCity={fitCity} cityLanding={!!cityKey && walk} autoDaylight={autoDaylight}
+        waitingForCity={Boolean(waitingForCity)} fitCity={fitCity} aimAtRegion={aimAtRegion} cityLanding={!!cityKey && walk} autoDaylight={autoDaylight}
         meta={flight.pending || inventory.isPending || (revision && native.isPending) ? undefined : meta.data} pressureAtm={pressure}
         walk={entering && walk && (!cityKey || !!matched)} debug={debug && !cleanMode} cleanMode={cleanMode}
         skyCatalog={(catalog ?? null) as SkyCatalog | null}

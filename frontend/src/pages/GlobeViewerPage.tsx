@@ -283,10 +283,16 @@ export default function GlobeViewerPage() {
     return terrainTexture
   }, [terrainTexture])
 
-  // Crossing the mobile breakpoint mounts a different WebGL canvas.
-  const [paintedDesktop, setPaintedDesktop] = useState<boolean | null>(null)
+  // A layer may briefly have no texture while its worker runs. Keep the
+  // existing canvas and orbit controls alive for the same view.
+  const viewKey = JSON.stringify([worldName, selectedBranch, selectedPlanet, desktopLayout])
+  const [paintedView, setPaintedView] = useState<string | null>(null)
+  const painted = paintedView === viewKey
+  const [waiting, setWaiting] = useState(false)
   useEffect(() => {
-    if (!displayTexture) setPaintedDesktop(null)
+    if (displayTexture) { setWaiting(false); return }
+    const timer = window.setTimeout(() => setWaiting(true), 250)
+    return () => window.clearTimeout(timer)
   }, [displayTexture])
 
   // --- KD-tree ---
@@ -399,7 +405,7 @@ export default function GlobeViewerPage() {
     selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm), preference,
   )
   const showLayerButton = leftPanelCollapsed && !trial.parametersOpen
-  const loading = <MapDataLoading view={vs} painted={paintedDesktop === desktopLayout && !!displayTexture} globe
+  const loading = <MapDataLoading view={vs} painted={painted && !waiting} globe
     clean={cleanMode} layerButton={desktopLayout && showLayerButton} />
   if (!worldName) {
     return <div className="flex items-center justify-center h-full text-gray-500">{t('status.noWorldOrPlanet')}</div>
@@ -628,9 +634,9 @@ export default function GlobeViewerPage() {
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); if (!inspectingPath) clearSelection() }}>
               {!desktopLayout && loading}
-              {!desktopLayout && displayTexture && <GlobeViewer
+              {!desktopLayout && (displayTexture || painted) && <GlobeViewer key={viewKey}
                 texture={displayTexture}
-                onReady={() => setPaintedDesktop(desktopLayout)}
+                onReady={() => setPaintedView(viewKey)}
                 renderComposite={renderGlobe}
                 onTransition={globeToStellar && !meta?.browser_heightmap ? handleTransition : undefined}
                 onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}
@@ -741,9 +747,9 @@ export default function GlobeViewerPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <div onClickCapture={placeInspector} className="flex-1 min-h-0 relative" onContextMenu={(e) => { e.preventDefault(); if (!inspectingPath) clearSelection() }}>
           {desktopLayout && loading}
-          {desktopLayout && displayTexture && <GlobeViewer
+          {desktopLayout && (displayTexture || painted) && <GlobeViewer key={viewKey}
             texture={displayTexture}
-            onReady={() => setPaintedDesktop(desktopLayout)}
+            onReady={() => setPaintedView(viewKey)}
             renderComposite={renderGlobe}
             onTransition={globeToStellar ? handleTransition : undefined}
             onZoomInPastMin={globeToRegion ? handleZoomInPastMin : undefined}

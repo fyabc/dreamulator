@@ -29,6 +29,7 @@ export function cubeUniforms(layer?: CubeLayer | null) {
     uCubeAxes: { value: data?.axes ?? new Float32Array(54) },
     uCubeSize: { value: data?.size ?? 0 },
     uCubeSea: { value: data?.sea ?? 0 },
+    uHeightSpan: { value: data ? data.maxM - data.minM : 0 },
     uCubeLandColor: { value: new THREE.Color(0x4caf50) },
     uCubeSeaColor: { value: new THREE.Color(0x1565c0) },
     uCubeMask: { value: Boolean(layer?.landsea) },
@@ -43,7 +44,7 @@ ${surfaceGLSL}
 uniform highp sampler2DArray uCubeFaces;
 uniform highp sampler2D uCubePalette;
 uniform vec3 uCubeAxes[18];
-uniform float uCubeSize, uCubeSea;
+uniform float uCubeSize, uCubeSea, uHeightSpan;
 uniform bool uCubeMask, uCubeCoast, uCubeRelief;
 uniform vec3 uCubeLandColor, uCubeSeaColor;
 float cubeHeight(vec2 p) {
@@ -63,18 +64,31 @@ vec3 cubeColor(vec2 uv) {
   int code = int(h*65535.+.5);
   bool land = h > uCubeSea;
   vec4 ramp = texelFetch(uCubePalette, ivec2(code & 255, code >> 8), 0);
-  vec3 rgb = uSurfaceSize > 0. ? surfaceLinear(satelliteRGB(p,ramp)) : ramp.rgb;
+  vec3 rgb = uSurfaceSize > 0. ? surfaceLinear(satelliteRGB(p,ramp,(h-uCubeSea)*uHeightSpan)) : ramp.rgb;
   if (uCubeMask) rgb = land ? uCubeLandColor : uCubeSeaColor;
-  if (uCubeCoast || uCubeRelief) {
+  bool surfaceRelief = uSurfaceSize > 0. && land && !uCubeMask;
+  // Attenuate subpixel slopes when many DEM samples map to one screen pixel.
+  float footprint = max(length(dFdx(p)*vec2(cos(p.y),1.)),length(dFdy(p)*vec2(cos(p.y),1.)));
+  if (uCubeCoast || uCubeRelief || surfaceRelief) {
     // Sample in geographic east/north so light direction cannot flip at a face edge.
     float stepRad = 1.57079632679 / uCubeSize;
     vec2 dx = vec2(stepRad/max(.02,cos(p.y)),0.);
     vec2 dy = vec2(0.,stepRad);
     vec4 nb = vec4(cubeHeight(p-dx),cubeHeight(p+dx),cubeHeight(p-dy),cubeHeight(p+dy));
-    if (uCubeRelief && !uCubeMask) {
-      vec3 normal = normalize(vec3((nb.xz-nb.yw)*38.,1.));
+    if (surfaceRelief || (uCubeRelief && !uCubeMask)) {
+      // Keep the ocean floor out of coastal slope estimates. Use the same
+      // cartographic light on both maps, independent of the day/night overlay.
+      vec4 z = surfaceRelief ? max(nb,vec4(uCubeSea)) : nb;
+      vec3 normal = normalize(vec3((z.xz-z.yw)*38.,1.));
       float shade = max(0.,dot(normal,vec3(-.5,.5,.70710678)));
-      rgb *= 1. - (land ? .58 : .22)*(1.-shade);
+      if (surfaceRelief) {
+        // Neutral on level ground, cool skylight in shadow. Work in linear
+        // light so highlights retain detail instead of clipping to white.
+        float contrast = (shade - .70710678) * inversesqrt(max(1., footprint / stepRad));
+        rgb *= 1. + min(contrast,0.) * vec3(.80,.65,.46) + max(contrast,0.) * .32;
+      } else {
+        rgb *= 1. - (land ? .58 : .22)*(1.-shade);
+      }
     }
     if (uCubeCoast) {
       float low = min(min(nb.x,nb.y),min(nb.z,nb.w));
@@ -143,7 +157,6 @@ export function categoryUniforms(layer?: CubeLayer | null) {
     uScalarSmooth: { value: !!scalar?.smooth },
     uScalarLand: { value: !!scalar?.landOnly },
     uScalarOpacity: { value: layer?.scalarOpacity ?? 1 },
-    uHeightSpan: { value: layer?.cube ? layer.cube.maxM - layer.cube.minM : 0 },
     ...(layer?.water ? {
       u_water: { value: layer.water.texture },
       u_waterSize: { value: layer.water.size },

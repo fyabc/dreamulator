@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { MapTemperatureTrialSession } from '../../viewers/map/useTemperatureTrialPreview'
 import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
+import useCellIdMap from '../../viewers/map/useCellIdMap'
 import type { SettlementDocument } from '../../api/settlements'
 import { candidates, initialScenario, land, migrationGraph, type MigrationResult, type Scenario } from '../../viewers/map/migration'
 import { letters, migrationField, palette, type MigrationScene } from '../../viewers/map/migrationDisplay'
@@ -46,13 +47,19 @@ export function useMigration(vs: PlanetViewState, doc: SettlementDocument | null
   regionPicking: boolean, trial: MapTemperatureTrialSession) {
   const { t } = useTranslation('map')
   const { host, enabled, enable, settings, set, target, aim, time } = useContext(MigrationSession)!
-  const { voronoiCells: cells, cellIdMap: ids, meshTextureSize: { width, height }, cleanMode } = vs
+  const { voronoiCells: cells, meshTextureSize: { width, height }, cleanMode } = vs
   const radius = vs.planetRadiusM / 1000, level = vs.meta?.sea_level_m ?? 0
   const [picking, pick] = useState<Pick>(null)
   const [notice, warn] = useState(false)
   const preview = !!trial.ebm || !!trial.epsDemo
   const suspended = regionPicking || preview || (trial.climateLabOpen && !host)
-  const active = enabled && !suspended && !!ids && !!vs.cvtMesh
+  // Native cube layers can skip the ID raster. The migration overlay and
+  // origin picker need it independently of the base layer and ocean currents.
+  const active = enabled && !suspended && !!vs.cvtMesh
+  const migrationIds = useCellIdMap({
+    cvtMesh: active && !vs.cellIdMap ? vs.cvtMesh : null, width, height,
+  })
+  const ids = vs.cellIdMap ?? migrationIds
   const seeds = useMemo(() => active ? candidates(cells, level, doc?.settlements ?? []) : [], [active, cells, level, doc])
   const input = useMemo(() => {
     if (!active || !seeds.length) return null
@@ -126,7 +133,7 @@ export function useMigration(vs: PlanetViewState, doc: SettlementDocument | null
       <p role="status" className="text-amber-200">{t(preview ? 'migration.preview' : regionPicking
         ? 'migration.region' : 'migration.needsMesh')}</p>
       {preview && <button className={button} onClick={() => trial.results.select('base')}>{t('migration.base')}</button>}
-    </div> : enabled && !scene && <div role="status">{t(answer ? 'migration.failed' : active && !seeds.length
+    </div> : enabled && !scene && <div role="status">{t(answer && !result ? 'migration.failed' : active && !seeds.length
       ? 'migration.noLand' : 'migration.busy')}</div>}
     {input && <>
       <section className="space-y-2 border-t border-space-border pt-3">

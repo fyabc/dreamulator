@@ -667,7 +667,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
     return () => port.close()
   }, [outside, preview, window, height.sampleWindow])
 
-  const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm),
+  const exploreParams = new URLSearchParams({ world, planet, radius: String(radiusKm), aim: 'region',
     lat: String((pin??desk.view).lat), lon: String((pin??desk.view).lon), height: spanToHeightKm(desk.view.spanKm).toFixed(3),
     tier: selectedTier === '30m' || (cut && desk.current?.tier === '30m' && contains(window,pin??desk.view)) ? '30m' : '90m' })
   if (cut && desk.current) {

@@ -55,6 +55,7 @@ import type { MapMetadata } from '../map/types'
 import type { CityPlan } from '../../api/city'
 import { createExploreCityLayer, localMetersToLonLat, type ExploreCityLayerHandle } from './exploreCityLayer'
 import { cityOrbit, cityWalkHeading, filterCityScatter } from './cityGround'
+import { regionOrbit } from './regionOrbit'
 import { truthPalette } from '../packs/useRegionElevationSource'
 import { useExploreLightingSettings } from '../../stores/exploreLightingSettings'
 import { dayClock } from '../sky/timeFormat'
@@ -180,6 +181,7 @@ export interface CesiumExploreProps {
   entryPlan?: CityPlan
   currentFlight?: string
   fitCity: boolean
+  aimAtRegion?: boolean
   autoDaylight: boolean
   cityLanding: boolean
   cityEntries?: CityCatalogEntry[]
@@ -329,7 +331,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
     if (interrupted || waitingForCity || !clientKey || !container || !meta || !exchange.data || !mesh.data || !cellIdMap) return
     const resume = resumePose.current
     const entry = resume ? {
-      ...entryRef.current, walk: false, fitCity: false, cityLanding: false,
+      ...entryRef.current, walk: false, fitCity: false, aimAtRegion: false, cityLanding: false,
       lat: CesiumMath.toDegrees(resume.position.latitude), lon: CesiumMath.toDegrees(resume.position.longitude),
       heightKm: resume.position.height / 1000,
     } : entryRef.current
@@ -381,9 +383,16 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       const scheme = makeTilingScheme(ellipsoid)
       const pin = entry.entryPlan?.tile?.window
       const probeCity = Boolean(pin || (entry.walk && entry.entryPlan))
+      const depression = CesiumMath.toRadians(60)
+      const regional = entry.aimAtRegion ? await regionOrbit(entry.lat, radiusKm * 1000,
+        entry.heightKm * 1000, depression, async lat => {
+          const hit = await client.probe({ lat, lon: entry.lon, waitRefine: true })
+          return Math.max(0, hit.heightM - hit.seaLevelM)
+        }) : undefined
+      if (cancelled) return
       // Decode the exact surface before choosing a street or camera height.
-      let warmupGroundM = 0
-      try {
+      let warmupGroundM = regional?.ground ?? 0
+      if (!regional) try {
         const spanDeg = 0.6 / 111
         const level = Math.min(18, Math.max(0, Math.round(Math.log2(360 / (2 * spanDeg)))))
         const tilesX = 2 * 2 ** level
@@ -561,7 +570,6 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (skyRendererRef.current === skyRenderer) skyRendererRef.current = null
       })
       if (skyPayloadRef.current) skyRenderer.setSky(skyPayloadRef.current)
-      const depression = CesiumMath.toRadians(60)
       const frustum = viewer.camera.frustum
       const town = entry.fitCity && !street && entry.entryPlan
       const pose = town && 'fov' in frustum && frustum.fov
@@ -569,16 +577,16 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         : undefined
       const [entryLon, entryLat] = pose && town
         ? localMetersToLonLat(town.anchor, pose.east, pose.north, radiusKm)
-        : [entry.lon, entry.lat]
+        : [entry.lon, regional?.lat ?? entry.lat]
       // Missing city data must not drop a walker below a plateau, even for
       // older street links that specified an absolute height near zero.
       const minimum = !street && (entry.cityLanding || entry.fitCity) ? warmupGroundM + 800 : 20
       const entryHeightM = resume ? resume.position.height
-        : pose ? warmupGroundM + pose.aboveGround : Math.max(minimum, entry.heightKm * 1000)
+        : pose ? warmupGroundM + pose.aboveGround : regional?.height ?? Math.max(minimum, entry.heightKm * 1000)
       const entryDestination = Cartesian3.fromDegrees(entryLon, entryLat, entryHeightM, ellipsoid)
       const entryOrientation = resume?.orientation ?? {
         heading: street ? cityWalkHeading(street) : 0,
-        pitch: street ? CesiumMath.toRadians(-2) : entryHeightM >= 2_000_000 ? -Math.PI / 2 : -depression,
+        pitch: street ? CesiumMath.toRadians(-2) : regional?.pitch ?? (entryHeightM >= 2_000_000 ? -Math.PI / 2 : -depression),
         roll: 0,
       }
       viewer.camera.setView({ destination: entryDestination, orientation: entryOrientation })

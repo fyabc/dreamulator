@@ -79,16 +79,18 @@ const BIOME_FALLBACK: [number, number, number] = [0.44, 0.40, 0.32]
 
 // The raster composer and cube shader share the same reflectance model.
 // Land reflectance is affine in the input biome tint at any given height.
-export const surfaceOptics = { ice: ICE, lake: LAKE, bare: BIOME_FALLBACK, lakeMix: 0.8, iceBlend: 0.9 }
+export const surfaceOptics = {
+  ice: ICE, snow: SNOW, lake: LAKE, bare: BIOME_FALLBACK,
+  lakeMix: 0.8, iceBlend: 0.9, snowMix: 0.88, snowFadeM: 1400,
+}
 const rockFraction = (m: number) => 0.55 * smoothstep((m - 2200) / 2000)
-const snowFraction = (m: number) => 0.88 * smoothstep((m - 4200) / 1400)
+const snowFraction = (m: number) => surfaceOptics.snowMix * smoothstep((m - 4200) / surfaceOptics.snowFadeM)
 
 /** RGB is the additive contribution, alpha the remaining share of biome colour. */
 export function surfaceRamp(heightM: number): [number, number, number, number] {
   if (heightM <= 0) return [...oceanReflectance(-heightM), 0]
-  const rock = rockFraction(heightM), snow = snowFraction(heightM)
-  const channel = (c: number) => ROCK[c] * rock * (1 - snow) + SNOW[c] * snow
-  return [channel(0), channel(1), channel(2), (1 - rock) * (1 - snow)]
+  const rock = rockFraction(heightM)
+  return [ROCK[0] * rock, ROCK[1] * rock, ROCK[2] * rock, 1 - rock]
 }
 
 /** Biome name → satellite reflectance triple, single source with the server. */

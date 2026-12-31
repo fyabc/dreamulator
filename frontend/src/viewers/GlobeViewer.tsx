@@ -1047,6 +1047,7 @@ export default function GlobeViewer({
       {onZoomInPastMin && <CrossScaleZoomHint progress={zoomInProgress} label={t('viewer.transitionToRegion')} />}
       <Suspense fallback={null}>
         <Canvas
+          frameloop={texture ? 'always' : 'never'}
           camera={{ position: [0, 0, GLOBE_OVERVIEW_DISTANCE], fov: 40 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.0 }}
           style={{ background: '#030308', borderRadius: frameless ? 0 : '0.75rem' }}

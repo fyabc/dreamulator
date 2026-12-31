@@ -5,7 +5,7 @@ uniform highp sampler2DArray uScalarTex;
 uniform sampler2D uScalarPalette;
 uniform vec3 uScalarAxes[18], uScalarRange;
 uniform bool uScalarActive, uScalarSmooth, uScalarLand;
-uniform float uScalarOpacity, uHeightSpan;
+uniform float uScalarOpacity;
 vec4 scalarAt(ivec3 cell) {
   vec4 s = texelFetch(uScalarTex,cell,0);
   return vec4(s.xyz,mod(s.w,2.));

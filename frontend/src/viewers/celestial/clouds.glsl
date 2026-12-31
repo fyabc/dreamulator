@@ -59,6 +59,9 @@ float cloudDensity(vec3 p, int layer, float footprint, float level) {
     if (footprint < .000055) {
       n += .31 * bodyNoise(p * 17000. + 2. * n) * (1. - smoothstep(.000012,.000055,footprint));
     }
+    if (footprint < .000014) {
+      n += .19 * bodyNoise(p * 58000. + 1.3 * n) * (1. - smoothstep(.000003,.000014,footprint));
+    }
   }
   float broken = clamp(a + (n * 5.2 - .48) * a * (1. - a), 0., 1.);
   // Thin, broken edges leave clear gaps when resolved instead of
@@ -113,8 +116,13 @@ vec3 cloudView(vec3 base, vec3 eye, vec3 ray, float distanceToGround, vec3 sun, 
     vec3 p = normalize(eye + t * ray);
     float footprint = pixelAngle * t / max(.01, abs(dot(p, ray)));
     float density = cloudDensity(p, i, footprint, level);
+    // The last few kilometres of a descent resolve individual slices.
+    // Soften saturated cores before converting density to optical depth,
+    // otherwise even a thin slice turns into a solid white patch.
+    float closeUp = 1. - smoothstep(0., 4. * shellHeights.x, t);
+    density *= 1. - .34 * closeUp * density;
     float a = 1. - pow(max(.0001, 1. - density), fraction);
-    a *= smoothstep(0., shellHeights.x * (i == 0 ? .2 : .36), abs(altitude - h));
+    a *= smoothstep(0., shellHeights.x, abs(altitude - h));
     if (altitude < h) a *= 1. - smoothstep(.015, .05, t);
     float light = dot(p, sun);
     float day = smoothstep(-.055, .085, light);
