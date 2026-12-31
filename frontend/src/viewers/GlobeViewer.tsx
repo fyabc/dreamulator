@@ -36,7 +36,7 @@ import { encodeRegionWindow, readRegionBoundary } from './map/regionWindow'
 import type { PointProjector } from './map/types'
 import type { RegionWindow } from './map/regionWindow'
 import type { LonLat } from './map/utils/mapCoords'
-import { lonLatToGlobePosition } from './map/utils/globeCoords'
+import { globeSurface, lonLatToGlobePosition, projectGlobeSurface, raycastGlobe } from './map/utils/globeCoords'
 import GlobeRegionMaterial, { type GlobeRegionDetail } from './GlobeRegionMaterial'
 import {
   globeCameraPath, globeNearPlane, GLOBE_MAX_DISTANCE, GLOBE_OVERVIEW_DISTANCE, GLOBE_PREVIEW_MIN_DISTANCE,
@@ -48,7 +48,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const SPHERE_RADIUS = 1
+const SPHERE_RADIUS = globeSurface.radius
 const TRANSITION_START_DIST = 4.5
 const TRANSITION_END_DIST = GLOBE_MAX_DISTANCE
 const DIST_POLL_MS = 80
@@ -735,7 +735,7 @@ function GlobeScene({
       projector.unproject = (x, y) => {
         const ray = new THREE.Raycaster()
         ray.setFromCamera(new THREE.Vector2(2 * x / w - 1, 1 - 2 * y / h), frameCamera)
-        const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), r), new THREE.Vector3())
+        const hit = ray.ray.intersectSphere(globeSurface, new THREE.Vector3())
         return hit ? {
           lon: Math.atan2(-hit.z, hit.x) * 180 / Math.PI,
           lat: Math.atan2(hit.y, Math.hypot(hit.x, hit.z)) * 180 / Math.PI,
@@ -840,6 +840,7 @@ function GlobeScene({
     if (candidatePlates) tintPlateGlobe(shader, candidatePlates)
     else if (migration) tintGlobe(shader, migration)
     if (cubeLayer) tintCubeGlobe(shader, cubeLayer)
+    projectGlobeSurface(shader)
   }
 
   return (
@@ -853,6 +854,7 @@ function GlobeScene({
       {/* Planet sphere with pointer events (disabled in clean mode so mouse
           movement over the recorded globe draws no highlight polygons) */}
       <mesh
+        raycast={raycastGlobe}
         onAfterRender={() => {
           if (!firstFrameRef.current) return
           firstFrameRef.current = false
@@ -864,8 +866,7 @@ function GlobeScene({
           // rotation/zoom, and updating the hovered cell per pointermove would
           // re-render the whole page every frame during the drag.
           if ((e.nativeEvent as PointerEvent | undefined)?.buttons) return
-          // Use UV coordinates to match the texture's equirectangular mapping.
-          // This ensures the hovered cell matches the displayed koppen/terrain color.
+          // raycastGlobe returns the same sphere coordinates used for shading.
           const uv = e.uv as { x: number; y: number } | undefined
           if (uv) {
             const lon = uv.x * 360 - 180
@@ -928,9 +929,9 @@ function GlobeScene({
           <GlobeRegionMaterial map={texture} detail={regionDetail} />
         ) : texture ? (
           dayNight ? (
-            <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} />
+            <meshStandardMaterial map={texture} roughness={0.9} metalness={0.05} onBeforeCompile={projectGlobeSurface} />
           ) : (
-            <meshBasicMaterial map={texture} toneMapped={false} />
+            <meshBasicMaterial map={texture} toneMapped={false} onBeforeCompile={projectGlobeSurface} />
           )
         ) : (
           <meshStandardMaterial color="#4488aa" roughness={0.8} metalness={0.1} />

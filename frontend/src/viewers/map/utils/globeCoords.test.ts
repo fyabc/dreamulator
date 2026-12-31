@@ -1,6 +1,6 @@
 import { Mesh, PerspectiveCamera, Raycaster, SphereGeometry, Vector2 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { lonLatToGlobePosition } from './globeCoords'
+import { lonLatToGlobePosition, raycastGlobe } from './globeCoords'
 
 describe('globe position for map coordinates', () => {
   it.each([
@@ -20,17 +20,20 @@ describe('globe position for map coordinates', () => {
     { lon: 179.8, lat: 69 },
     { lon: -179.7, lat: -68 },
   ])('aims the canvas center at the matching map coordinates for %j', (point) => {
-    const camera = new PerspectiveCamera(40, 1, 0.1, 100)
-    camera.position.set(...lonLatToGlobePosition(point, 2.8))
+    const camera = new PerspectiveCamera(40, 1, 0.01, 100)
+    camera.position.set(...lonLatToGlobePosition(point, 1.08))
     camera.lookAt(0, 0, 0)
     camera.updateMatrixWorld()
 
     const raycaster = new Raycaster()
     raycaster.setFromCamera(new Vector2(0, 0), camera)
     const globe = new Mesh(new SphereGeometry(1, 64, 32))
+    globe.raycast = raycastGlobe
     const uv = raycaster.intersectObject(globe)[0]?.uv
     expect(uv).toBeDefined()
-    expect(Math.abs(uv!.x * 360 - 180 - point.lon)).toBeLessThan(0.2)
-    expect(Math.abs(uv!.y * 180 - 90 - point.lat)).toBeLessThan(0.2)
+    expect(uv!.x * 360 - 180).toBeCloseTo(point.lon, 7)
+    expect(uv!.y * 180 - 90).toBeCloseTo(point.lat, 7)
+    raycaster.far = .07
+    expect(raycaster.intersectObject(globe)).toEqual([])
   })
 })

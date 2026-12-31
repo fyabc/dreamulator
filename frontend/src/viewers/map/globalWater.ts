@@ -86,12 +86,17 @@ float lakeSample(vec2 uv) {
   return smoothstep(.29, .55, mix(top, bottom, t.y));
 }
 vec3 lakeTint(vec2 uv, vec3 base) {
-  vec2 a = (dFdx(uv) + dFdy(uv)) * .25;
-  vec2 b = (dFdx(uv) - dFdy(uv)) * .25;
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  vec2 a = (dx + dy) * .25, b = (dx - dy) * .25;
   float cover = (lakeSample(uv+a) + lakeSample(uv-a) + lakeSample(uv+b) + lakeSample(uv-b)) * .25;
-  // Fade isolated subpixel hits, leaving continuous lakes and channels visible.
-  float footprint = max(length(a), length(b)) * float(uLakeSize);
-  cover *= mix(1., smoothstep(.08, .55, cover), smoothstep(.1, .45, footprint));
+  // Approximate native cells per screen pixel on the sphere. Only attenuate
+  // occupied pixels; never dilate a lake across dry land or merge basins.
+  vec2 metric = vec2(4. * cos((uv.y - .5) * 3.14159265), 2.) * float(uLakeSize);
+  float farWeight = smoothstep(.35, 1.1, max(length(dx * metric), length(dy * metric)));
+  if (cover > 0. && farWeight > 0.) {
+    float support = (lakeSample(uv+dx) + lakeSample(uv-dx) + lakeSample(uv+dy) + lakeSample(uv-dy)) * .25;
+    cover *= mix(1., smoothstep(.25, .78, support) * smoothstep(.08, .55, cover), farWeight);
+  }
   return mix(base, uLakeColor, cover * uLakeOpacity);
 }
 `

@@ -1,7 +1,7 @@
 import type { Overview } from '../packs/regionOverview'
 import type { PointProjector } from './types'
 
-export const WATER_COLOR = '#219ce1'
+export const WATER_COLOR = '#087ace'
 type Graph = Pick<Overview, 'positions' | 'edges' | 'flow' | 'regime' | 'lakeLinks' | 'lakeWidths'>
 type Detail = 'overview' | 'regional' | 'local'
 
@@ -13,7 +13,7 @@ export function riverDetail(pixelsPerRadian: number): Detail {
 
 export function riverWidth(grade: number, pixelsPerRadian: number) {
   const zoom = Math.max(0, Math.min(1, Math.log2(Math.max(1, pixelsPerRadian / 500)) / 5))
-  return (.53 + .19 * grade) * (1 + .9 * zoom)
+  return (.78 + .17 * grade) * (1 + .75 * zoom)
 }
 
 /** Keep downstream paths intact when hiding tributaries. Seasonal reaches need
@@ -28,7 +28,9 @@ export function riverPaths(data: Graph, detail: Detail) {
   for (let i = 0; i < links.length; i += 2) bridge[links[i]] = i
   const mask = new Uint8Array(flow.length)
   const joined = new Set<number>()
-  const incoming = new Uint8Array(next.length)
+  // Keep the upstream reach id at simple joins. A confluence starts a new
+  // stroke, as does a change in seasonality, regardless of packet order.
+  const incoming = new Int32Array(next.length).fill(-1)
   const threshold = detail === 'local' ? 0 : detail === 'regional' ? 250 : 1000
   // Keep smaller worlds legible even when the largest flow is below the scale cutoff.
   const limit = Math.min(threshold, flow.reduce((a, b) => Math.max(a, b), 0) * .1)
@@ -38,7 +40,7 @@ export function riverPaths(data: Graph, detail: Detail) {
     for (let j = i; j >= 0 && !mask[j];) {
       mask[j] = 1
       let node = edges[2*j+1]
-      incoming[node]++
+      incoming[node] = incoming[node] === -1 ? j : -2
       while (bridge[node] >= 0 && !joined.has(node)) {
         joined.add(node)
         node = links[bridge[node]+1]
@@ -54,12 +56,16 @@ export function riverPaths(data: Graph, detail: Detail) {
       mask[i] = 2
       path.push(i)
       const node = edges[2*i+1]
-      if (incoming[node] !== 1) break
+      if (incoming[node] !== i) break
       i = next[node]
     }
     paths.push(path)
   }
-  for (let i = 0; i < flow.length; i++) if (!incoming[edges[i*2]]) visit(i)
+  for (let i = 0; i < flow.length; i++) {
+    const upstream = incoming[edges[i*2]]
+    if (upstream < 0 || regime[upstream] !== regime[i]) visit(i)
+  }
+  // Also terminate safely on a cyclic packet.
   for (let i = 0; i < flow.length; i++) visit(i)
   return { paths, bridge, links }
 }
@@ -82,6 +88,7 @@ export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, 
   const { edges, positions, regime, flow } = data
   const lines: Reach[] = []
   const strokes = Array.from({ length: 10 }, () => new Path2D())
+  const crossings = Array.from({ length: 5 }, () => new Path2D())
   const a = { x: 0, y: 0, edgeFade: 1 }, b = { ...a }
   const at = (n: number, p: typeof a) => project(positions[2*n+1], positions[2*n], p)
   const widths = Array.from({ length: 5 }, (_, grade) => riverWidth(grade, pixelsPerRadian))
@@ -104,7 +111,7 @@ export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, 
         const span = (data.lakeWidths?.[bridge[from] / 2] ?? 1) * step
         if (span > 1.6 * widths[grade] && step > Math.max(2, 2.5 * widths[grade])) return
       }
-      const ink = lake ? strokes[grade * 2] : stroke
+      const ink = lake ? crossings[grade] : stroke
       if (Math.max(a.y,b.y) < -4 || Math.min(a.y,b.y) > h+4) return
       const left = wrap ? Math.ceil((-4-Math.max(a.x,b.x))/wrap) : 0
       const right = wrap ? Math.floor((w+4-Math.min(a.x,b.x))/wrap) : 0
@@ -130,11 +137,23 @@ export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, 
     }
   }
   ctx.lineJoin = ctx.lineCap = 'round'
+  const paint = (ink: string, extra: number) => {
+    ctx.strokeStyle = ink
+    strokes.forEach((p, i) => {
+      ctx.lineWidth = widths[i >> 1] + extra
+      ctx.setLineDash(i % 2 ? [3, 3.5] : [])
+      ctx.stroke(p)
+    })
+  }
+  // One understated casing below the entire network keeps even fine lines
+  // readable against blue rain bands. Never outline a path inside a lake.
+  paint('rgba(229, 249, 255, .55)', 1.2)
   ctx.strokeStyle = color
-  strokes.forEach((p, i) => {
-    ctx.lineWidth = widths[i >> 1]
-    ctx.setLineDash(i % 2 ? [3, 3.5] : [])
+  ctx.setLineDash([])
+  crossings.forEach((p, grade) => {
+    ctx.lineWidth = widths[grade]
     ctx.stroke(p)
   })
+  paint(color, 0)
   return lines
 }

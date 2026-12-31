@@ -1,7 +1,7 @@
 import { sitingRiverMode } from './sitingWater'
 import type { SitingWater } from '../../api/settlements'
 import { describe, expect, it, vi } from 'vitest'
-import { drawRivers, nearestRiver, riverDetail, riverPaths, riverWidth } from './globalRivers'
+import { drawRivers, nearestRiver, riverDetail, riverPaths, riverWidth, WATER_COLOR } from './globalRivers'
 import type { PointProjector } from './types'
 import { activeMainLayerId, initialLayerState, linkedOverlays } from '../../components/map/layerStateInit'
 
@@ -25,12 +25,22 @@ describe('global hydrology', () => {
 
   it('uses the same projected scale for both cameras and keeps widths continuous across detail changes', () => {
     expect([400, 1000, 3000].map(riverDetail)).toEqual(['overview', 'regional', 'local'])
-    expect(riverWidth(0, 400)).toBeGreaterThanOrEqual(.5)
+    expect(riverWidth(0, 400)).toBeGreaterThanOrEqual(.75)
+    expect(riverWidth(1, 1350)).toBeGreaterThan(1)
     expect(riverWidth(4, 400)).toBeLessThan(1.5)
     for (const scale of [750, 1800]) {
       expect(riverWidth(2, scale - .01)).toBeCloseTo(riverWidth(2, scale + .01), 4)
     }
     expect(riverWidth(4, 50000)).toBeLessThan(2.6)
+  })
+
+  it('keeps seasonal dash paths together even with downstream-first packet ordering', () => {
+    const graph = {
+      ...data,
+      edges: new Uint32Array([3,4, 2,3, 1,2, 0,1]),
+      regime: new Uint8Array([0,1,1,0]),
+    }
+    expect(riverPaths(graph, 'local').paths).toContainEqual([2,1])
   })
 
   it('follows discharge downstream, splits seasonal reaches and reveals tributaries up close', () => {
@@ -48,12 +58,22 @@ describe('global hydrology', () => {
     const plan = riverPaths(graph, 'overview')
     expect(plan.paths).toEqual([[0], [1]])
     expect(riverPaths({ ...graph, lakeLinks: undefined }, 'overview').paths).toEqual([[0]])
-    let count = 0
-    vi.stubGlobal('Path2D', class { moveTo() {} lineTo() { count++ } })
+    class Path {
+      count = 0
+      moveTo() {}
+      lineTo() { this.count++ }
+    }
+    vi.stubGlobal('Path2D', Path)
     try {
-      const ctx = { setLineDash() {}, stroke() {} } as unknown as CanvasRenderingContext2D
       for (const scale of [1, 10]) {
-        count = 0
+        let ink = 0, casing = 0
+        const ctx = {
+          setLineDash() {},
+          stroke(path: Path) {
+            if (ctx.strokeStyle === WATER_COLOR) ink += path.count
+            else casing += path.count
+          },
+        } as unknown as CanvasRenderingContext2D
         const project: PointProjector = Object.assign((lon: number, lat: number, out: { x: number; y: number }) => {
           out.x = lon * scale
           out.y = lat
@@ -61,7 +81,8 @@ describe('global hydrology', () => {
         }, { epoch: 1 })
         const lines = drawRivers(ctx, graph, plan, project, 360, 180, 0, 400)
         expect(lines.map(s => s.id)).toEqual([0, 1])
-        expect(count).toBe(scale === 1 ? 4 : 2)
+        expect(ink).toBe(scale === 1 ? 4 : 2)
+        expect(casing).toBe(2)
       }
     } finally {
       vi.unstubAllGlobals()
