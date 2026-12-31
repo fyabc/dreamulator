@@ -6,7 +6,7 @@ pick a seed before committing it to a world.
 
 Usage:
     dreamulator explore-seeds demo --seeds 42,123,456
-    dreamulator explore-seeds demo --count 10 --nodes 50000 --raw
+    dreamulator explore-seeds demo --count 10 --nodes 55296 --raw
 
 The heavy imports are deferred to keep `dreamulator --help` fast; the command
 is registered on the root app in `cli.py` via `app.command(...)`.
@@ -25,6 +25,7 @@ from rich.console import Console
 from rich.table import Table
 
 from dreamulator.seed_explorer import compute_seed_stats, render_seed_thumbnail
+from dreamulator.world_creation import GRID_PRESETS
 
 console = Console()
 
@@ -54,7 +55,7 @@ def explore_seeds(
     count: int = typer.Option(
         5, "--count", "-n", help="Number of random seeds (ignored if --seeds given)"
     ),
-    nodes: int = typer.Option(50_000, "--nodes", help="Resolution (num_nodes)"),
+    nodes: int = typer.Option(GRID_PRESETS["draft"], "--nodes", help="Resolution (num_nodes)"),
     raw: bool = typer.Option(False, "--raw", help="Skip geography anchoring (pure seed)"),
     width: int = typer.Option(512, "--width", help="Thumbnail width in pixels"),
     output: Path | None = typer.Option(

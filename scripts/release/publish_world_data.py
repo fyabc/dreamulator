@@ -221,7 +221,7 @@ _IMPORTED_WORLDS: dict[str, list[tuple[str, str, str, list[str]]]] = {
                 "--resolution",
                 "4096x2048",
                 "--mesh-nodes",
-                "200000",
+                "153600",
                 "--seed",
                 "42",
                 "--skip-download",

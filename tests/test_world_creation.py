@@ -379,3 +379,34 @@ def test_minimal_gases_are_optional_and_written_together(creation: tuple[TestCli
     assert doc["planets"][0]["atmosphere"]["composition"] == pytest.approx(
         {"CO2": 0.0004, "N2": 0.7596, "O2": 0.21, "He": 0.02, "Ar": 0.01}
     )
+
+
+def test_cube_presets_and_official_inputs() -> None:
+    from dreamulator.build_precision import material_face_size, simulation_face_size
+    from dreamulator.map.pipeline_types import TerrainImportRecipe
+    from dreamulator.world_creation import GRID_PRESETS
+
+    for name, face in (("draft", 96), ("standard", 160), ("fine", 192)):
+        assert (
+            material_face_size(GRID_PRESETS[name])
+            == simulation_face_size(GRID_PRESETS[name])
+            == face
+        )
+    for budget, face in ((50_000, 92), (200_000, 182)):
+        assert simulation_face_size(budget) == face
+        with pytest.raises(ValueError, match="preset"):
+            material_face_size(budget)
+
+    def config(world: str) -> dict[str, Any]:
+        path = ROOT / "data/worlds" / world / "layers/geological/input/terrain_config.yaml"
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    demo = config("demo")["terrain"]
+    assert demo["num_nodes"] == GRID_PRESETS["standard"]
+    assert not {"jitter_sigma", "lloyd_iterations"} & demo.keys()
+    earth = config("earth")["terrain_import"]
+    assert earth["mesh_nodes"] == TerrainImportRecipe().mesh_nodes == GRID_PRESETS["standard"]
+    index = json.loads((ROOT / "data/dev-data/index.json").read_text(encoding="utf-8"))
+    for entry in index["entries"]:
+        if entry["planet_id"] == "planet_earth":
+            assert entry["recipe"]["mesh_nodes"] == earth["mesh_nodes"]

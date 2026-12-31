@@ -37,6 +37,8 @@ from typing import TYPE_CHECKING, Any
 import msgpack
 import numpy as np
 
+from dreamulator.world_creation import GRID_PRESETS
+
 from .result_contract import REFERENCE_MONTH_DAYS, result_metadata
 
 if TYPE_CHECKING:
@@ -252,7 +254,7 @@ def build_mesh_from_dem(
     lon_start: float,
     dlon: float,
     radius_km: float,
-    num_nodes: int = 50_000,
+    num_nodes: int = GRID_PRESETS["draft"],
     seed: int = 42,
     output_dir: Path,
     planet_id: str,

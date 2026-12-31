@@ -758,7 +758,7 @@ class ClimateEngine(BaseEngine):
                 "  uv sync --extra validation\n"
                 f"  uv run python scripts/earth/import_earth_elevation.py "
                 f"--output-dir {self.maps_output_dir / planet_id} "
-                "--mesh-nodes 200000 --seed 42"
+                "--mesh-nodes 153600 --seed 42"
             )
         return (
             "Generate terrain first: uv run dreamulator build <world> "

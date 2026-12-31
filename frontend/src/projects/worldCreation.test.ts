@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import cases from './worldCreation.cases.json'
-import { creationRules, isCreationSeed, precisionError, resolveStarter, validCells, type StarterInput } from './worldCreation'
+import { creationRules, isCreationSeed, precisionError, resolveStarter, simulationCells, validCells, type StarterInput } from './worldCreation'
 
 it.each(cases)('applies the shared world creation cases %#', ({ input, ok, title }) => {
   const resolve = () => resolveStarter(input as StarterInput)
@@ -51,4 +51,9 @@ it('checks only the rasters the selected build produces', () => {
   expect(precisionError(profile, 200000, true)).toBeNull()
   expect(precisionError({ ...profile, exchange_error: 'exchange' }, 50000, true)).toBe('exchange')
   expect(precisionError({ ...profile, mode: 'imported' }, 200000, false)).toBeNull()
+})
+
+it('rounds custom budgets to cube faces without preset aliases', () => {
+  expect(simulationCells(50000)).toBe(6 * 92 ** 2)
+  expect(simulationCells(200000)).toBe(6 * 182 ** 2)
 })

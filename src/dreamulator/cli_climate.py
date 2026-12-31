@@ -17,6 +17,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from dreamulator.world_creation import GRID_PRESETS
 from dreamulator.world_manager import WorldManager
 
 climate_app = typer.Typer(
@@ -264,7 +265,9 @@ def climate_import_elevation(
     planet: str = typer.Option("earth", "--planet", "-p", help="Planet ID"),
     source: str = typer.Option("etopo1", "--source", "-s", help="Data source: etopo1"),
     resolution: str = typer.Option("2048x1024", "--resolution", "-r", help="Output WxH"),
-    mesh_nodes: int = typer.Option(32768, "--mesh-nodes", "-n", help="Cube simulation cell budget"),
+    mesh_nodes: int = typer.Option(
+        GRID_PRESETS["standard"], "--mesh-nodes", "-n", help="Cube simulation cell budget"
+    ),
     skip_download: bool = typer.Option(False, "--skip-download", help="Use cached data"),
     skip_mesh: bool = typer.Option(False, "--skip-mesh", help="Skip cube grid generation"),
     seed: int = typer.Option(42, "--seed", help="RNG seed for mesh"),

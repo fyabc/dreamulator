@@ -1,6 +1,6 @@
 """Terrain pipeline configuration and spherical coordinate utilities.
 
-Shared types used across all terrain pipeline modules (cvt_mesh, plate_generator,
+Shared types used across all terrain pipeline modules (cube_grid, plate_generator,
 boundary_detector, terrain_synthesizer, export, terrain_pipeline).
 """
 
@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import yaml
+
+from dreamulator.world_creation import GRID_PRESETS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,7 +58,7 @@ class TerrainImportRecipe:
     dataset: str = "etopo1_ice_surface_grid_registered"
     resolution_w: int = 4096
     resolution_h: int = 2048
-    mesh_nodes: int = 200_000
+    mesh_nodes: int = GRID_PRESETS["standard"]
     seed: int = 42
     importer_version: int = 1
 

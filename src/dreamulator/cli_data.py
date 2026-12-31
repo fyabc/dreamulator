@@ -78,7 +78,7 @@ def _import_recovery_commands(world_dir: Path, planet_id: str) -> str:
     out = world_dir / "maps" / planet_id
     return (
         f"  uv run python scripts/earth/import_earth_elevation.py "
-        f"--output-dir {out} --resolution 4096x2048 --mesh-nodes 200000 --seed 42 --skip-download\n"
+        f"--output-dir {out} --resolution 4096x2048 --mesh-nodes 153600 --seed 42 --skip-download\n"
         f"  uv run python scripts/earth/import_earth_tectonics.py --output-dir {out}\n"
         f"  uv run python scripts/earth/import_earth_watermask.py --output-dir {out}"
     )

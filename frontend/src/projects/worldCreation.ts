@@ -13,8 +13,6 @@ export const defaultHeightmapCells = cubeCells(gridRules.heightmapDefault as key
 
 // Convert requested budgets only. The archive's grid ID identifies stored data.
 export function simulationCells(budget: number) {
-  if (budget === gridRules.legacyBudgets.draft) return cubeCells('draft')
-  if (budget === gridRules.legacyBudgets.standard) return cubeCells('standard')
   const half = Math.max(budget >= gridRules.min ? 3 : 1, Math.round(Math.sqrt(budget / 24)))
   return 24 * half ** 2
 }

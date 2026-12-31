@@ -4,7 +4,7 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
 import { carbonBudget, carbonId, inParameterRange, parameterRegistry } from '../api/parameterRegistry'
 import type { ParameterLabState } from '../api/parameterLab'
-import { gridRules, simulationCells, cubeCells, trialCellLimit, validCells } from './worldCreation'
+import { simulationCells, cubeCells, trialCellLimit, validCells } from './worldCreation'
 import { validPlanetValues, type PlanetValues, type WorldParameters, type WorldParameterUpdate } from '../api/worldParameters'
 import { jsonBlob, readCreationSnapshot, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 import { heightmapCreationPath } from './heightmapWorld'
@@ -104,8 +104,8 @@ export async function readBrowserParameters(archive: Blob, defaults: ParameterDe
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid grid size')
   const input = snapshot.files.has(planetsPath) ? await planetInput(snapshot, defaults.planet) : null
   const cube = native && !snapshot.files.has(heightmapCreationPath)
-  const cells = cube && !validCells(value, true) && validCells(value)
-    ? cubeCells(value <= gridRules.legacyBudgets.draft ? 'draft' : 'standard') : simulationCells(value)
+  if (cube && !validCells(value, true)) throw new Error('Invalid Material grid size')
+  const cells = simulationCells(value)
   return { ...defaults, max_cells: trialCellLimit, ...(cube && { direct_material_grid: true, min_cells: cubeCells('draft'), max_cells: trialCellLimit }),
     num_cells: cells, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
     imported: snapshot.files.has(heightmapCreationPath),

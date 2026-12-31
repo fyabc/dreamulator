@@ -27,7 +27,7 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - `--preset` 选择模板提供的预设。类地行星的 `ocean` 将水面覆盖率设为 0.85，`land` 设为 0.5，`seasons` 将轴倾角设为 40°。海陆比例是生成目标，海岸形状由地形推演决定。
 - `--parameters` 接受由参数标识和数值组成的 JSON 对象。显式数值优先于预设。两个内置模板都能设置 `planet.rotation_period_days`（地球日）、`planet.axial_tilt_deg`（度）、`planet.water_coverage`（比例）、`planet.surface_pressure_atm`（标准大气压）、`planet.substellar_longitude_at_epoch_deg`（度）、`planet.albedo`（比例）。两种模板均可设置 `planet.co2_mole_fraction`，例如 800 ppm 写成 `0.0008`。还可以指定其他干气的摩尔分数，例如 `planet.o2_mole_fraction`。同一次请求的数值合并校验，氮气自动补足余量。导入图片时海陆来自图片，不能再指定水面覆盖率或模板预设。
 - 本机默认的类地模板使用 Material。用 `--quality draft`、`--quality standard` 或 `--quality fine` 选择六面模拟网格，每面边长分别为 96、160 和 192 格，总计 55,296、153,600 和 221,184 格。省略时使用标准档。三档地形分辨率相同，精细档会增加后续计算的时间和内存开销。
-- `--cells` 与 `--quality` 互斥。完整 Material 构建只接受三档对应的格数。Cortial 和高度图导入也支持这三档，还可以指定 100 到 221184 之间的格数预算。程序将每面边长取到最接近的偶数，最少为 6 格。兼容值 50000 和 200000 分别选用快速档和标准档。世界会保存换算后的实际格数。
+- `--cells` 与 `--quality` 互斥。完整 Material 构建只接受三档对应的格数。Cortial 和高度图导入也支持这三档，还可以指定 100 到 221184 之间的格数预算。程序将每面边长取到最接近的偶数，最少为 6 格。世界会保存换算后的实际格数。
 - 类地模板默认使用 `material` 联合生成板块和陆壳。若要缩短构建时间，可选择 `--plate-algorithm cortial2019`。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 153,600 格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
 
@@ -301,10 +301,10 @@ dreamulator climate info earth --branch climate-dev
 ## 数据包（data）
 
 `data fetch` 从**版本化开发数据包**下载并安装某个世界的「基础地形」（被 git 忽略、导入自真实数据的
-高程、板块和水陆分类），是新机器从干净 checkout 准备地球参照数据的首选入口。`earth` 主世界保持真实观测状态，气候计算在分支上执行。
+高程、板块和水陆分类），需要索引中有与当前配方匹配的包。地球的六面参照包尚未发布，请先用上一节的高程导入命令准备独立副本。`earth` 主世界保持真实观测状态，气候计算在分支上执行。
 
 ```bash
-# 首选路径：一次下载基础地形，之后直接构建
+# 地球参照包发布后，可下载基础地形并在气候分支构建
 dreamulator data fetch earth --branch climate-dev --data-dir data/worlds
 dreamulator build earth --branch climate-dev --only climate
 
@@ -1187,7 +1187,7 @@ uv run --with imageio-ffmpeg python scripts/media/cloud_flow_video.py <globe_dir
 
 ```bash
 dreamulator explore-seeds demo --seeds 42,123,456         # 指定 seed
-dreamulator explore-seeds demo --count 10 --nodes 50000   # 随机 10 个 seed，5 万节点
+dreamulator explore-seeds demo --count 10 --nodes 55296   # 随机取 10 个种子，每面 96 格。
 dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 geography 锚定）
 ```
 
@@ -1195,7 +1195,7 @@ dreamulator explore-seeds demo --raw                      # 纯 seed（跳过 ge
 |------|------|------|
 | `--seeds, -s` | 逗号分隔的 seed 列表 | 无（用 `--count`） |
 | `--count, -n` | 随机 seed 数量（固定 RNG，可复现） | 5 |
-| `--nodes` | 分辨率（num_nodes） | 50000 |
+| `--nodes` | 分辨率（num_nodes） | 55296 |
 | `--raw` | 跳过 geography.yaml 锚定 | 关 |
 | `--width` | 缩略图宽度 | 512 |
 | `--output, -o` | 目录输出路径 | `<world>/seed_catalog/` |

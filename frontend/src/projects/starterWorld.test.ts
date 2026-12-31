@@ -60,7 +60,7 @@ describe('starter world snapshots', () => {
     const files = { ...template, inputs: { ...template.inputs, [path]: text } }
     const archive = await exportStarterWorld({ ...settings, num_cells: 50000 }, files, created)
     const snapshot = await readCreationSnapshot(archive)
-    expect(await snapshot.files.get(path)?.text()).toBe(text.replace('100000', '55296'))
+    expect(await snapshot.files.get(path)?.text()).toBe(text.replace('100000', '50784'))
     expect(files.inputs[path]).toBe(text)
   })
 

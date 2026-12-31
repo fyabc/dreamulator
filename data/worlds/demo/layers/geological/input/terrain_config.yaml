@@ -1,4 +1,4 @@
-# 宜居卫星地形生成管线配置 (CVT Pipeline v2.0) — 完整对齐新版 P0–P4 管线，保留 demo 物理参数。
+# 宜居卫星使用标准六面模拟网格，每面为 160 × 160 格。
 
 planet:
   seed: 42
@@ -6,9 +6,7 @@ planet:
   gravity_m_s2: 10.28
   rotation_period_days: 3.138
 terrain:
-  num_nodes: 200000
-  jitter_sigma: 0.3
-  lloyd_iterations: 8
+  num_nodes: 153600
   continental_elevation_m: 350.0
   initial_relief_amplitude_m: 2000.0
   initial_relief_scale_km: 3000.0

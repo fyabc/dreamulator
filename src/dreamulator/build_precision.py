@@ -31,24 +31,20 @@ def simulation_face_size(nodes: int) -> int:
 
     if nodes <= 0:
         raise ValueError("Grid size must be positive")
-    from dreamulator.world_creation import GRID_FACES, LEGACY_BUDGETS, MIN_BUILD_CELLS
+    from dreamulator.world_creation import MIN_BUILD_CELLS
 
-    for name, old in LEGACY_BUDGETS.items():
-        if nodes == old:
-            return GRID_FACES[name]
     # Opposite hemispheres share an edge in the conservative climate remap.
     return 2 * max(3 if nodes >= MIN_BUILD_CELLS else 1, int(sqrt(nodes / 24) + 0.5))
 
 
 def material_face_size(nodes: int) -> int:
     """Resolve configured presets only. Never infer the geometry of a stored mesh."""
-    from dreamulator.world_creation import GRID_FACES, GRID_PRESETS, LEGACY_BUDGETS
+    from dreamulator.world_creation import GRID_FACES, GRID_PRESETS
 
     for name, count in GRID_PRESETS.items():
         if nodes == count:
             return GRID_FACES[name]
-    # Pre-cube template budgets are translated at build time without changing the source.
-    return GRID_FACES["draft" if nodes <= LEGACY_BUDGETS["draft"] else "standard"]
+    raise ValueError("Material requires a preset. Use --quality draft, standard or fine.")
 
 
 class TerrainPrecision(BaseModel):

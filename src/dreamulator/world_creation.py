@@ -21,7 +21,6 @@ HEIGHTMAP_TAG: str = _rules["heightmapTag"]
 MIN_BUILD_CELLS: int = _rules["grid"]["min"]
 GRID_FACES: dict[str, int] = _rules["grid"]["faces"]
 GRID_PRESETS = {quality: 6 * face**2 for quality, face in GRID_FACES.items()}
-LEGACY_BUDGETS: dict[str, int] = _rules["grid"]["legacyBudgets"]
 MAX_BUILD_CELLS = max(GRID_PRESETS.values())
 MAX_LOCAL_CELLS = MAX_BUILD_CELLS
 MAX_TRIAL_CELLS = MAX_BUILD_CELLS

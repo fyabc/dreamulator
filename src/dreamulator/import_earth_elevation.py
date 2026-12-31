@@ -11,7 +11,7 @@ the configured equirectangular resolution, and produces:
 
 Usage:
     uv run python scripts/earth/import_earth_elevation.py [--resolution 2048x1024]
-    [--mesh 32768]
+    [--mesh-nodes 153600]
     uv run python scripts/earth/import_earth_elevation.py
         --output-dir data/worlds/earth/layers/geological/input/maps/earth
 
@@ -36,6 +36,7 @@ import numpy as np
 from PIL import Image
 
 from dreamulator.earth_cache import etopo1_archive
+from dreamulator.world_creation import GRID_PRESETS
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -55,7 +56,7 @@ _DEFAULT_WIDTH = 2048
 _DEFAULT_HEIGHT = 1024
 
 # Default cube grid node count
-_DEFAULT_MESH_NODES = 32768
+_DEFAULT_MESH_NODES = GRID_PRESETS["standard"]
 
 # Earth radius in km
 _EARTH_RADIUS_KM = 6371.0

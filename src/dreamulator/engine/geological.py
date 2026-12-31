@@ -813,7 +813,7 @@ class GeologicalEngine(BaseEngine):
         lines = [
             "  uv sync --extra validation",
             f"  uv run python scripts/earth/import_earth_elevation.py "
-            f"--output-dir {expected} --mesh-nodes 200000 --seed 42",
+            f"--output-dir {expected} --mesh-nodes 153600 --seed 42",
             f"  uv run dreamulator build {world}" + (f" --branch {branch}" if branch else ""),
             "See docs/usage/climate-validation-workflow.md for the full import workflow.",
         ]

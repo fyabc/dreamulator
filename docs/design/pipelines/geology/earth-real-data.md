@@ -41,8 +41,7 @@ ETOPO1（高程）──► PB2002（板块+地壳）──► GSHHG（水掩膜
 
 - **URL**：`https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO1/data/ice_surface/grid_registered/netcdf/ETOPO1_Ice_g_gmt4.grd.gz`
 - **格式**：NetCDF（gzip），10801×21601，1 arc-minute（~1.8 km）。
-- **流程**：下载 → 重采样到 4096×2048 → 建 CVT 网格（`num_nodes` 可配，earth 用 200 000）
-  → 逐 cell 采样高程 → 写 `elevation.png` + `cvt_mesh.json` + `map.yaml`。
+- **流程**：导入器将高程重采样到 4096 × 2048 像素，在每面 160 × 160 格的六面网格上逐格采样，然后写出高程图、网格列和地图元数据。
 - **注意**：默认 `--output-dir` 指向 `layers/geological/input/maps/earth`（历史遗留，非标准
   `maps/planet_earth`）。导入到 earth 主世界必须显式传
   `--output-dir <world>/maps/planet_earth`。
@@ -158,7 +157,7 @@ Dreamulator 的水体掩膜。这些颜色不是前端把沿岸的类别插值�
 ```bash
 uv run python scripts/earth/import_earth_elevation.py \
     --output-dir data/worlds/earth/maps/planet_earth \
-    --resolution 4096x2048 --mesh-nodes 200000 --seed 42 --skip-download
+    --resolution 4096x2048 --mesh-nodes 153600 --seed 42 --skip-download
 
 uv run python scripts/earth/import_earth_tectonics.py \
     --output-dir data/worlds/earth/maps/planet_earth
