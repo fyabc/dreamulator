@@ -395,6 +395,9 @@
       "koppenHelp": "Classify the twelve months of the latest complete model year.",
       "koppenPreparing": "Preparing the Köppen map…",
       "koppenYear": "Köppen climate · model year {{year}}",
+      "koppenRainBasis": "Köppen classification scales rainfall to a 365.25-day year. The precipitation map keeps local amounts.",
+      "koppenMarineCell": "The terrain cell is land. At this resolution the Köppen map treats it as ocean.",
+      "koppenLandCell": "The terrain cell is water. At this resolution the Köppen map treats it as land.",
       "koppenYearShort": "Model year {{year}}",
       "firstClimateDescription": "Climate descriptors are available after the first complete model year.",
       "temperatureLabels": {

@@ -2,6 +2,7 @@ import type { EpsDisplayTerrain, EpsKoppenYear, EpsLiveGrid } from '../../playgr
 import type { ClimateRasterTerrain } from './climateDownscale'
 import { epsGridValue, epsLapseRates, epsSmoothHeight, epsSmoothWidth, prepareEpsFineTerrain, prepareEpsLapse } from './epsElevation'
 import { classifyKoppenLand, classifyKoppenOcean } from './koppenDownscale'
+import { climateMonths, referenceMonthDays } from './seasonalClimate'
 
 export type EpsRasterRequest = { type: 'prepare'; grid: EpsLiveGrid; model: EpsDisplayTerrain; raster: ClimateRasterTerrain }
   | { type: 'classify'; climate: EpsKoppenYear }
@@ -13,8 +14,17 @@ type Geometry = ReturnType<typeof prepareEpsFineTerrain>
 let terrain: { grid: EpsLiveGrid; model: EpsDisplayTerrain; fine: Geometry;
   regression: ReturnType<typeof prepareEpsLapse> } | null = null
 
+/** EPS accumulates rain over actual step windows. Köppen thresholds use equal Earth months. */
+function koppenMonths({ months }: EpsKoppenYear) {
+  if (months.length !== climateMonths) throw new RangeError('Incomplete EPS year')
+  return months.map(month => {
+    if (!Number.isFinite(month.durationDays) || month.durationDays <= 0) throw new RangeError('Invalid EPS month duration')
+    return { ...month, rainScale: referenceMonthDays / month.durationDays }
+  })
+}
+
 /** Reclassify a full year from the twelve monthly fields on either output grid. */
-function classify({ months }: EpsKoppenYear, { grid, model, fine, regression }: NonNullable<typeof terrain>, smooth: boolean,
+function classify(months: ReturnType<typeof koppenMonths>, { grid, model, fine, regression }: NonNullable<typeof terrain>, smooth: boolean,
   classIndex: (code: string) => number) {
   const columns = grid.longitudeCount
   const rows = grid.latitudeCentersDeg.length
@@ -37,7 +47,7 @@ function classify({ months }: EpsKoppenYear, { grid, model, fine, regression }: 
         if (isLand) {
           const correction = air ? sample(air[month]) * fine.deltaM[pixel] : 0
           temperature[month] = sample(fields.airTemperature2mK) - 273.15 - correction
-          rain[month] = sample(fields.precipitationMm)
+          rain[month] = sample(fields.precipitationMm) * fields.rainScale
         } else if (marineAvailable) {
           coldest = Math.min(coldest, sample(fields.surfaceTemperatureK!) - 273.15)
           const ice = sample(fields.seaIceFraction!)
@@ -72,8 +82,9 @@ self.onmessage = ({ data }: MessageEvent<EpsRasterRequest>) => {
         indices.set(code, index)
         return index
       }
-      const native = classify(data.climate, terrain, false, classIndex)
-      const smooth = classify(data.climate, terrain, true, classIndex)
+      const months = koppenMonths(data.climate)
+      const native = classify(months, terrain, false, classIndex)
+      const smooth = classify(months, terrain, true, classIndex)
       self.postMessage({ type: 'koppen', year: data.climate.year, codes, native, smooth } satisfies EpsRasterReply,
         { transfer: [native.buffer, smooth.buffer] })
     }

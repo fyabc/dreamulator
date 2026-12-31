@@ -11,10 +11,13 @@ export const marineKoppenBands = {
   SeaPermIce: '#e2f801',
 } as const
 
+export function isMarineKoppenBand(code: string): code is keyof typeof marineKoppenBands {
+  return Object.prototype.hasOwnProperty.call(marineKoppenBands, code)
+}
+
 /** Colour used by the map for a displayed land or marine class. */
 export function koppenClassColor(code: string): string | undefined {
-  return Object.prototype.hasOwnProperty.call(marineKoppenBands, code)
-    ? marineKoppenBands[code as keyof typeof marineKoppenBands] : KOPPEN_COLORS[code]
+  return isMarineKoppenBand(code) ? marineKoppenBands[code] : KOPPEN_COLORS[code]
 }
 
 export function classifyKoppenOcean(coldestMonthC: number | null | undefined) {

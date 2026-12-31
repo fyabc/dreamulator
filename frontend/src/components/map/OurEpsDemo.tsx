@@ -24,6 +24,7 @@ import { SIGMA_CENTERS } from '../../eps/sigmaColumn'
 import { scalarColor } from '../../viewers/map/scalarLayers'
 import { activeMainLayerId, withClimateVariable } from './layerStateInit'
 import { isSeasonalClimateLayer, seasonalClimateGroup, seasonalLayerByGroup, type SeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
+import { isMarineKoppenBand } from '../../viewers/map/koppenDownscale'
 import { MapFieldSelect } from './MapFieldSelect'
 
 export function EpsRunBar({ trial, inputReady, inputBlocker, onRun, onUpload, onClear, settings, adoption }: {
@@ -383,13 +384,15 @@ export function EpsMapReadings({ trial, point, sampleTemperature, sampleHydrolog
     </section>
     {koppen ? <p role="status">
       {koppenYear ? t('epsPreview.world.koppenYear', { year: koppenYear }) : t('epsPreview.world.koppenPreparing')}
+      {koppenYear != null && <span className="mt-1 block text-xs text-gray-400">{t('epsPreview.world.koppenRainBasis')}</span>}
     </p> : <EpsMonthlyChart trial={trial} point={point} sampleTemperature={sampleTemperature}
       sampleHydrology={sampleHydrology} sampleDiagnostic={sampleDiagnostic} />}
   </div>
 }
 
 /** Show the displayed EPS snapshot's point values in the shared climate section. */
-export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, sampleSeasonal, koppen }: {
+export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrology, sampleDiagnostic, sampleSeasonal, koppen, terrainLand }: {
+  terrainLand?: boolean
   trial: OurEpsDemo; point: EpsPoint; sampleTemperature: SampleEpsTemperature; sampleHydrology: SampleEpsHydrology
   sampleDiagnostic: SampleEpsDiagnostic
   sampleSeasonal: (lat: number, lon: number) => number | null
@@ -422,9 +425,13 @@ export function EpsCellClimate({ trial, point, sampleTemperature, sampleHydrolog
       maxC: Math.max(...values), minC: Math.min(...values), coldMonths: values.filter(value => value < 0).length,
     } : null
   }, [year, index, kind, period])
-  const classification = koppen
-    ? <KoppenField code={koppen.code} basis={t('epsPreview.world.koppenYearShort', { year: koppen.year })} />
-    : null
+  const koppenLand = koppen && koppen.code !== 'Ocean' && !isMarineKoppenBand(koppen.code)
+  const classification = koppen && <>
+    <KoppenField code={koppen.code} basis={t('epsPreview.world.koppenYearShort', { year: koppen.year })} />
+    {terrainLand != null && terrainLand !== koppenLand && <div><dd className="text-xs text-gray-400">
+      {t(terrainLand ? 'epsPreview.world.koppenMarineCell' : 'epsPreview.world.koppenLandCell')}
+    </dd></div>}
+  </>
   const climateLabel = t('map:inspector.climate')
   const layer = activeMainLayerId(trial.layers)
   const value = isSeasonalClimateLayer(layer) ? sampleSeasonal(point.lat, point.lon) : null

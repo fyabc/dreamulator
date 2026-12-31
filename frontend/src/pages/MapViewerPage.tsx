@@ -280,8 +280,9 @@ export default function MapViewerPage() {
     )}
     <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
     climateDetails={epsDemo && epsPoint
-      ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
-        sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
+      ? terrainLand => <EpsCellClimate trial={epsDemo} terrainLand={terrainLand} point={epsPoint}
+          sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
+          sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanetName} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}

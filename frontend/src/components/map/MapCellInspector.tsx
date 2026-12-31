@@ -40,7 +40,7 @@ interface MapCellInspectorProps {
   trial?: TemperaturePreview | null
   trialMode?: boolean
   /** Point climate from the displayed trial frame. */
-  climateDetails?: ReactNode
+  climateDetails?: (terrainLand?: boolean) => ReactNode
   cursor?: { lon: number; lat: number } | null
   cell: VoronoiCell | null
   cvtMesh: CVTMesh | null
@@ -404,7 +404,7 @@ function CellDetails({
   /** Earth reference world — gates the ΔT/ΔP deviation rows. */
   isEarth?: boolean
   temperature?: { value: number; window?: string; coldMonths: number | null }
-  climateDetails?: ReactNode
+  climateDetails?: (terrainLand?: boolean) => ReactNode
   settlement?: SettlementRecord | null
 }) {
   const { t } = useTranslation('map')
@@ -669,7 +669,7 @@ function CellDetails({
           </FieldGroup>
         )}
 
-        {climateDetails ?? (hasClimate && (
+        {climateDetails?.(isLand) ?? (hasClimate && (
           <FieldGroup
             icon="climate"
             label={hasMonthly || temperature?.window ? `${t('inspector.climate')} · ${temperature?.window ?? monthName}` : t('inspector.climate')}
@@ -1311,7 +1311,7 @@ export default function MapCellInspector({
           temperature={trial ? { value: sampleTemperature(trial.field, cell), window, coldMonths: trialColdMonths(trial, cell) } : undefined}
           settlement={settlement}
         />
-      ) : climateDetails ?? (trial && cursor ? (
+      ) : climateDetails?.() ?? (trial && cursor ? (
         <FieldGroup icon="climate" label={window ? `${t('inspector.climate')} · ${window}` : t('inspector.climate')} defaultOpen>
           <TemperatureRow value={sampleTemperature(trial.field, cursor)} monthly={Boolean(window)} hint={t('playground:trial.cursorSample')} />
           {cursorColdMonths != null && <ColdMonthsRow count={cursorColdMonths} />}
