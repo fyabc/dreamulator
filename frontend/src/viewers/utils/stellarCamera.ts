@@ -4,7 +4,18 @@ import type { OrbitalElements } from './scale'
 export const STELLAR_DEFAULT_NEAR_AU = 0.00001
 export const STELLAR_MAX_POLAR_ANGLE = Math.PI * 0.9
 
-export type StellarFocusMode = 'close-up' | 'orbit'
+export type StellarFocusMode = 'center' | 'close-up' | 'orbit' | 'free'
+
+export function stellarTrackingId(selected: string | undefined, mode: StellarFocusMode, parent?: string) {
+  if (!selected || mode === 'free') return undefined
+  return mode === 'orbit' ? parent : selected
+}
+
+// Move in the inertial frame. OrbitControls owns the offset (rotation and zoom).
+export function followStellarAnchor(position: Vector3, target: Vector3, anchor: Vector3) {
+  position.sub(target).add(anchor)
+  target.copy(anchor)
+}
 
 export function stellarNearPlane(distanceAU: number): number {
   return MathUtils.clamp(distanceAU * 0.05, Number.EPSILON, STELLAR_DEFAULT_NEAR_AU)

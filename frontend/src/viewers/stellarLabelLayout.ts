@@ -10,7 +10,7 @@ export interface LabelAnchor {
 
 interface Rect { left: number; top: number; right: number; bottom: number }
 
-function overlaps(a: Rect, b: Rect) {
+export function overlaps(a: Rect, b: Rect) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 

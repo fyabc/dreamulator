@@ -66,8 +66,6 @@ interface PlanetMeshProps {
   /** Number of satellites orbiting this body (shown in subtitle) */
   satelliteCount?: number
   onSelect?: (planet: PlanetData) => void
-  /** Double-click: fly camera to this body (radius in AU for zoom-limit) */
-  onFocus?: (position: [number, number, number], radiusAU: number) => void
   isSelected?: boolean
 }
 
@@ -88,7 +86,6 @@ export default function PlanetMesh({
   labelVisible = true,
   satelliteCount = 0,
   onSelect,
-  onFocus,
   isSelected,
 }: PlanetMeshProps) {
   const { t } = useTranslation('map')
@@ -109,11 +106,7 @@ export default function PlanetMesh({
         rotation={[axialTilt, bodySpin(atDays, planet.rotation_period_days), 0]}
         onClick={(e) => {
           e.stopPropagation()
-          onSelect?.(planet)
-        }}
-        onDoubleClick={(e) => {
-          e.stopPropagation()
-          onFocus?.(position, realRadiusAU)
+          if (e.button === 0 && e.delta <= 2) onSelect?.(planet)
         }}
         onPointerOver={(e) => {
           e.stopPropagation()
@@ -139,7 +132,6 @@ export default function PlanetMesh({
         subtitle={subtitle}
         selected={isSelected}
         onClick={() => onSelect?.(planet)}
-        onDoubleClick={() => onFocus?.(position, realRadiusAU)}
       />}
     </group>
   )

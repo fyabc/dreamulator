@@ -42,13 +42,11 @@ interface StarData {
 interface StarMeshProps {
   star: StarData
   onSelect?: (star: StarData) => void
-  /** Double-click: fly camera to this body (radius in AU for zoom-limit) */
-  onFocus?: (position: [number, number, number], radiusAU: number) => void
   isSelected?: boolean
   labelVisible?: boolean
 }
 
-export default function StarMesh({ star, onSelect, onFocus, isSelected, labelVisible = true }: StarMeshProps) {
+export default function StarMesh({ star, onSelect, isSelected, labelVisible = true }: StarMeshProps) {
   const glowRef = useRef<THREE.Sprite>(null)
   const glow = useMemo(() => new THREE.CanvasTexture(skyGlow(true)), [])
   useEffect(() => () => glow.dispose(), [glow])
@@ -93,11 +91,7 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected, labelVis
       <mesh
         onClick={(e) => {
           e.stopPropagation()
-          onSelect?.(star)
-        }}
-        onDoubleClick={(e) => {
-          e.stopPropagation()
-          onFocus?.(pos, realRadiusAU)
+          if (e.button === 0 && e.delta <= 2) onSelect?.(star)
         }}
         onPointerOver={(e) => {
           e.stopPropagation()
@@ -131,7 +125,6 @@ export default function StarMesh({ star, onSelect, onFocus, isSelected, labelVis
         subtitle={typeLabel}
         selected={isSelected}
         onClick={() => onSelect?.(star)}
-        onDoubleClick={() => onFocus?.(pos, realRadiusAU)}
       />}
     </group>
   )

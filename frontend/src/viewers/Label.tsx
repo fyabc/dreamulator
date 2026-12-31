@@ -71,11 +71,10 @@ interface LabelProps {
   selected?: boolean
   star?: boolean
   onClick?: () => void
-  onDoubleClick?: () => void
 }
 
 export default function Label({
-  radiusAU, name, color, glowColor, subtitle, selected, star, onClick, onDoubleClick,
+  radiusAU, name, color, glowColor, subtitle, selected, star, onClick,
 }: LabelProps) {
   const markers = useContext(Markers)
   const compact = useThree(state => state.size.width < 560)
@@ -104,7 +103,6 @@ export default function Label({
 
   const handlers = {
     onClick: (e: React.MouseEvent) => { e.stopPropagation(); onClick?.() },
-    onDoubleClick: (e: React.MouseEvent) => { e.stopPropagation(); onDoubleClick?.() },
   }
   return (
     <group ref={anchor}>

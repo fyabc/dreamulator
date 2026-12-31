@@ -39,7 +39,7 @@ import { useSurfacePicture } from '../viewers/map/useSurfacePicture'
 import { truthRasterMeta } from '../viewers/map/elevationSource'
 import type { MapMetadata } from '../viewers/map/types'
 import type { SelectedBody } from '../viewers/InfoPanel'
-import type { StellarFocusMode } from '../viewers/utils/stellarCamera'
+import { stellarTrackingId, type StellarFocusMode } from '../viewers/utils/stellarCamera'
 import MapTopStatusBar from '../components/map/MapTopStatusBar'
 import WorldContextSlot from '../components/map/WorldContextSlot'
 import { WorldViewNotice } from '../components/world/WorldViewNotice'
@@ -106,16 +106,22 @@ function PlanetSatelliteTexture({ world, planet, branch, meta, elevation, onText
 }
 
 export default function StellarSystemViewerPage() {
+  const { worldName } = useParams()
+  const [params] = useSearchParams()
+  const selectedBranch = params.get('branch') || null
+  return <StellarWorkspace key={JSON.stringify([worldName, selectedBranch])}
+    worldName={worldName} selectedBranch={selectedBranch} />
+}
+
+function StellarWorkspace({ worldName, selectedBranch }: { worldName?: string; selectedBranch: string | null }) {
   const { t } = useTranslation('common')
   const { t: wt } = useTranslation('worlds')
   const workspace = useWorldParameterWorkspace()
   const editing = workspace?.open && workspace.section === 'astronomy'
-  const { worldName } = useParams<{ worldName: string }>()
   const celestialName = useCelestialName(worldName)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const stellarZoomTarget = useCrossScaleZoomStore((s) => s.stellarZoomTarget)
-  const selectedBranch = searchParams.get('branch') || null
   const rawScale = searchParams.get('scale')
   const viewScale: CosmicScale =
     rawScale === 'galaxy' || rawScale === 'neighborhood' ? rawScale : 'system'
@@ -172,6 +178,7 @@ export default function StellarSystemViewerPage() {
   const [focusRequest, setFocusRequest] = useState<{ id: string; mode: StellarFocusMode; nonce: number } | null>(null)
 
   const selectBody = useCallback((id: string | null, openDetails = false) => {
+    setFocusRequest(last => id ? { id, mode: 'center', nonce: (last?.nonce ?? 0) + 1 } : null)
     setDetailsBodyId(openDetails ? id : null)
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -265,15 +272,16 @@ export default function StellarSystemViewerPage() {
   useEffect(() => {
     if (orbitFocus) setFocusRequest(last => ({ id: orbitFocus, mode: 'orbit', nonce: (last?.nonce ?? 0) + 1 }))
   }, [orbitFocus])
-  const prevScaleRef = useRef<CosmicScale>(viewScale)
-  useEffect(() => {
-    const prev = prevScaleRef.current
-    prevScaleRef.current = viewScale
-    if (prev !== 'system' && viewScale === 'system' && focusBodyId) {
-      setFocusRequest((last) => ({ id: focusBodyId, mode: 'close-up', nonce: (last?.nonce ?? 0) + 1 }))
-    }
-  }, [viewScale, focusBodyId])
-  const hasOrbit = stellarSystem?.orbits.some((orbit) => orbit.body_id === focusBodyId && orbit.semi_major_axis_au > 0)
+  const focusMode = focusRequest && focusRequest.id === focusBodyId ? focusRequest.mode : 'center'
+  const selectedOrbit = stellarSystem?.orbits.find(orbit => orbit.body_id === focusBodyId && orbit.semi_major_axis_au > 0)
+  const hasOrbit = !!selectedOrbit
+  const trackingId = stellarTrackingId(focusBodyId, focusMode, selectedOrbit?.parent_id)
+  const anchorName = bodies.find(body => body.id === trackingId)?.name
+    ?? stars.find(star => star.id === trackingId)?.name ?? trackingId
+  const trackingLabel = trackingId
+    ? t(focusMode === 'orbit' ? 'stellar.orbitCenter' : 'stellar.following', { name: anchorName?.split(' · ')[0] })
+    : t('stellar.refocus')
+  const trackingAction = trackingId ? t('stellar.stopFollowing') : t('stellar.refocus')
   const hasBodyRadius = (selectedPlanet?.radius ?? selectedStar?.derived?.computed_radius ?? selectedStar?.radius ?? 0) > 0
   const detailsOpen = !!focusBodyId && focusBodyId === detailsBodyId
 
@@ -626,7 +634,9 @@ export default function StellarSystemViewerPage() {
             scaleRequestNonce={scaleRequestNonce}
             onScaleChange={(next) => setViewScale(next, false)}
             focusBodyId={focusBodyId}
-            focusRequest={focusRequest}
+            trackingId={trackingId}
+            onRelease={() => focusBodyId && requestFocus(focusBodyId, 'free')}
+            focusRequest={focusRequest?.id === focusBodyId ? focusRequest : null}
             initialCloseUp={initialCloseUpRef.current}
             initialDiameterPx={initialFrameDiameterPxRef.current}
             detailsOpen={!cleanMode && detailsOpen}
@@ -638,7 +648,7 @@ export default function StellarSystemViewerPage() {
             bodyCatalog={bodyCatalog}
             cleanMode={cleanMode}
             onEnterCleanMode={() => setCleanMode(true)}
-            cornerControls={focusBodyId ? (
+            cornerControls={viewScale === 'system' && focusBodyId ? (
               <>
                 {hasOrbit && (
                   <button
@@ -686,9 +696,19 @@ export default function StellarSystemViewerPage() {
                     <path d="M12 8h.01" />
                   </svg>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => requestFocus(focusBodyId, trackingId ? 'free' : 'center')}
+                  aria-label={trackingAction}
+                  title={trackingId ? `${trackingLabel} · ${trackingAction}` : trackingAction}
+                  className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full border border-space-border bg-space-panel/90 px-2 text-sm text-neon-cyan shadow-lg hover:border-neon-cyan/50 sm:px-3"
+                >
+                  <span className="hidden max-w-44 truncate sm:inline">{trackingLabel}</span>
+                  <AtlasIcon name={trackingId ? 'close' : 'orbit'} className="size-4" />
+                </button>
               </>
             ) : undefined}
-            onZoomIn={mapPath && stellarZoomTarget !== 'off'
+            onZoomIn={mapPath && trackingId === focusBodyId && stellarZoomTarget !== 'off'
               ? (stellarZoomTarget === 'explore' ? openInExplorer : openInGlobe)
               : undefined}
             zoomInLabel={stellarZoomTarget === 'explore' ? t('map:viewer.transitionToExplorer') : t('map:viewer.transitionToGlobe')}

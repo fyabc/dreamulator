@@ -26,7 +26,8 @@ import type { PlanetMaps } from './celestial/clouds'
 import PlanetMesh from './PlanetMesh'
 import OrbitLine from './OrbitLine'
 import HabitableZoneRing from './HabitableZoneRing'
-import { KPC_TO_UNITS, LY_TO_UNITS, overviewUnitsPerKpc } from './cosmicGeometry'
+import { overviewUnitsPerKpc } from './cosmicGeometry'
+import { cosmicDistance, cosmicView, wheelZoomSpeed, ZOOM_SPEED } from './cosmicZoom'
 import CosmicScaleGroups, { type CosmicScale } from './CosmicScaleGroups'
 import type { GalaxyNeighborhood } from '../api/client'
 import InfoPanel from './InfoPanel'
@@ -36,7 +37,7 @@ import { CleanModeButton } from '../components/map/CleanModeControls'
 import { createOvershootDetector } from './map/crossScaleZoom'
 import { computeOrbitalPosition, earthRadiiToAU, orbitalAnomalyDeg, solarRadiiToAU } from './utils/scale'
 import {
-  orbitFrameDirection, orbitFrameNormal, orbitFrameRadius, stellarCloseUpDistance, stellarFrameDistance, stellarNearPlane,
+  followStellarAnchor, orbitFrameDirection, orbitFrameNormal, orbitFrameRadius, stellarCloseUpDistance, stellarFrameDistance, stellarNearPlane,
   STELLAR_DEFAULT_NEAR_AU, STELLAR_MAX_POLAR_ANGLE, type StellarFocusMode,
 } from './utils/stellarCamera'
 import type { StarData } from './StarMesh'
@@ -48,7 +49,6 @@ import type { CVTMesh } from './map/types'
 type Vec3 = [number, number, number]
 
 interface CameraFlight {
-  target: THREE.Vector3
   frameRadius?: number
   orbitNormal?: THREE.Vector3
   elapsed: number
@@ -101,6 +101,8 @@ interface StellarSystemViewerProps {
   /** Planet ID → terrain texture (equirectangular).  Populated by the page. */
   planetTextures?: Map<string, PlanetMaps>
   focusBodyId?: string
+  trackingId?: string
+  onRelease: () => void
   focusRequest?: { id: string; mode: StellarFocusMode; nonce: number } | null
   /** Arrive already framed close-up on the focus body (no system-view fly-in). */
   initialCloseUp?: boolean
@@ -272,8 +274,12 @@ function Scene({
   onSelect,
   controlsRef,
   onViewDistance,
-  flightRef,
-  pivotRadiusRef,
+  trackingId,
+  focusRequest,
+  onRelease,
+  anchorRadius,
+  hasNeighborhood,
+  displayScale,
   initialFocus,
   activeScale,
 }: {
@@ -290,9 +296,13 @@ function Scene({
   onSelect: (body: SelectedBody) => void
   controlsRef: React.MutableRefObject<OrbitControlsImpl | null>
   onViewDistance: (distance: number) => void
-  flightRef: React.MutableRefObject<CameraFlight | null>
-  pivotRadiusRef: React.MutableRefObject<number | null>
-  initialFocus: { bodyId: string; radiusAU: number; diameterPx?: number } | null
+  trackingId?: string
+  anchorRadius: number
+  hasNeighborhood: boolean
+  displayScale: CosmicScale
+  focusRequest: StellarSystemViewerProps['focusRequest']
+  onRelease: () => void
+  initialFocus: { radiusAU: number; diameterPx?: number } | null
   activeScale: CosmicScale
 }) {
   const orbits = stellar?.orbits ?? []
@@ -304,7 +314,18 @@ function Scene({
     return position ? new THREE.Vector3(...position) : null
   }, [positionMap, selectedId])
   const [orbitHidden, setOrbitHidden] = useState(Boolean(initialFocus))
-  const initialFocusDoneRef = useRef(false)
+  const flightRef = useRef<CameraFlight | null>(null)
+  const pivotRadiusRef = useRef<number | null>(null)
+  const gesturePivot = useRef<THREE.Vector3 | null>(null)
+  const lastRequest = useRef<string | null>(null)
+  const requestKey = JSON.stringify([selectedId, trackingId, focusRequest?.mode, focusRequest?.nonce])
+  const released = useRef(false)
+  const anchor = useMemo(() => {
+    if (activeScale !== 'system' || !trackingId) return null
+    if (trackingId === selectedId) return selectedPosition
+    const point = positionMap.get(trackingId)
+    return point ? new THREE.Vector3(...point) : null
+  }, [activeScale, trackingId, selectedId, selectedPosition, positionMap])
   const lastSize = useRef({ id: selectedId, radius: selectedRadius })
 
   // Label decluttering — hide child labels when angular size is too small
@@ -344,40 +365,61 @@ function Scene({
     const controls = controlsRef.current
     if (!controls || !(camera instanceof THREE.PerspectiveCamera)) return
 
-    if (!initialFocusDoneRef.current && initialFocus) {
-      // The first R3F frame can arrive before the ResizeObserver reports the
-      // canvas size (size.height=0 / stale camera aspect); wait for real
-      // dimensions before computing the matched close-up distance.
-      if (size.width > 0 && size.height > 0) {
-        initialFocusDoneRef.current = true
-        const pos = positionMap.get(initialFocus.bodyId)
-        if (pos) {
-          const target = new THREE.Vector3(...pos)
-          const aspect = size.width / size.height
-          const diameterFraction = initialFocus.diameterPx
-            ? THREE.MathUtils.clamp(initialFocus.diameterPx / size.height, 0.06, 1.7)
-            : null
-          let distance: number
-          if (diameterFraction != null && initialFocus.radiusAU > 0) {
-            const tanAlpha = diameterFraction * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
-            distance = initialFocus.radiusAU / Math.sin(Math.atan(tanAlpha))
-          } else if (initialFocus.radiusAU > 0) {
-            distance = stellarCloseUpDistance(initialFocus.radiusAU, camera.fov, aspect)
-          } else {
-            distance = Math.max(camera.position.distanceTo(controls.target), 0.005)
-          }
-          const direction = camera.position.clone().normalize()
-          if (direction.lengthSq() < 1e-12) direction.set(0, 0, 1)
-          pivotRadiusRef.current = initialFocus.radiusAU > 0 ? initialFocus.radiusAU : null
-          controls.minDistance = pivotRadiusRef.current == null ? 0.005 : pivotRadiusRef.current * 1.5
-          controls.target.copy(target)
-          camera.position.copy(target).addScaledVector(direction, distance)
-          camera.lookAt(target)
-          controls.update()
+    // Only a user request starts a flight. A new ephemeris sample moves its
+    // destination without resetting elapsed time or re-framing the camera.
+    if (!anchor) {
+      gesturePivot.current = null
+      flightRef.current = null
+      if (!trackingId) lastRequest.current = requestKey
+    } else if (lastRequest.current !== requestKey) {
+      const arrive = lastRequest.current === null && initialFocus && !focusRequest
+      if (arrive && (size.width <= 0 || size.height <= 0)) return
+      lastRequest.current = requestKey
+      released.current = false
+      gesturePivot.current = null
+      pivotRadiusRef.current = anchorRadius > 0 ? anchorRadius : null
+      if (arrive) {
+        const aspect = size.width / size.height
+        const diameterFraction = initialFocus.diameterPx
+          ? THREE.MathUtils.clamp(initialFocus.diameterPx / size.height, 0.06, 1.7)
+          : null
+        let distance: number
+        if (diameterFraction != null && initialFocus.radiusAU > 0) {
+          const tanAlpha = diameterFraction * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+          distance = initialFocus.radiusAU / Math.sin(Math.atan(tanAlpha))
+        } else if (initialFocus.radiusAU > 0) {
+          distance = stellarCloseUpDistance(initialFocus.radiusAU, camera.fov, aspect)
+        } else {
+          distance = Math.max(camera.position.distanceTo(controls.target), 0.005)
+        }
+        const direction = camera.position.clone().normalize()
+        if (direction.lengthSq() < 1e-12) direction.set(0, 0, 1)
+        controls.minDistance = pivotRadiusRef.current == null ? 0.005 : pivotRadiusRef.current * 1.5
+        controls.target.copy(anchor)
+        camera.position.copy(anchor).addScaledVector(direction, distance)
+        camera.lookAt(anchor)
+        controls.update()
+      } else {
+        const orbit = selectedId && focusRequest?.mode === 'orbit' ? orbitMap.get(selectedId) : null
+        const closeUp = focusRequest?.mode === 'close-up'
+        flightRef.current = orbit ? {
+          frameRadius: orbitFrameRadius(orbit, selectedRadius, anchorRadius),
+          orbitNormal: orbitFrameNormal(orbit),
+          elapsed: 0,
+        } : {
+          frameRadius: closeUp && selectedRadius > 0 ? selectedRadius : undefined,
+          closeUpPath: closeUp,
+          duration: closeUp ? 1.5 : 0.9,
+          elapsed: 0,
         }
       }
-    } else if (!initialFocus && !initialFocusDoneRef.current) {
-      initialFocusDoneRef.current = true
+    } else if (gesturePivot.current && !gesturePivot.current.equals(controls.target)) {
+      gesturePivot.current = null
+      released.current = true
+      onRelease()
+    }
+    if (anchor && !released.current && !flightRef.current) {
+      followStellarAnchor(camera.position, controls.target, anchor)
     }
 
     // A radius edit must not put the close-up camera inside the body. Preserve
@@ -385,7 +427,7 @@ function Scene({
     const previous = lastSize.current
     if (previous.id !== selectedId || previous.radius !== selectedRadius) {
       lastSize.current = { id: selectedId, radius: selectedRadius }
-      if (previous.id === selectedId && previous.radius > 0 && selectedRadius > 0 &&
+      if (anchor && trackingId === selectedId && previous.id === selectedId && previous.radius > 0 && selectedRadius > 0 &&
           pivotRadiusRef.current === previous.radius) {
         pivotRadiusRef.current = selectedRadius
         const pending = flightRef.current
@@ -404,12 +446,12 @@ function Scene({
     const pivotRadius = pivotRadiusRef.current
     controls.minDistance = pivotRadius == null ? 0.005 : pivotRadius * 1.5
     const flight = flightRef.current
-    if (flight) {
+    if (flight && anchor) {
       const duration = flight.duration ?? 0.9
       // Clamp first-frame/lag spikes (shader compilation, background tab) so a
       // flight is never skipped in a single frame.
       const dt = Math.min(Math.max(delta, 0), 0.05)
-      const destination = flight.target
+      const destination = anchor
       const start = flight.start ??= flight.closeUpPath
         ? (() => {
             const position = camera.position.clone()
@@ -457,6 +499,7 @@ function Scene({
       if (progress === 1) flightRef.current = null
     }
 
+    gesturePivot.current?.copy(controls.target)
     const distance = camera.position.distanceTo(controls.target)
     const near = stellarNearPlane(distance)
     if (Math.abs(near - camera.near) > camera.near * 0.1) {
@@ -469,29 +512,25 @@ function Scene({
     onViewDistance(distance)
   })
 
-  const handleFocus = useCallback((pos: [number, number, number], radiusAU: number) => {
-    flightRef.current = { target: new THREE.Vector3(...pos), elapsed: 0 }
-    pivotRadiusRef.current = radiusAU > 0 ? radiusAU : null
-  }, [flightRef, pivotRadiusRef])
-
-  const stopFlight = useCallback(() => { flightRef.current = null }, [flightRef])
+  const stopFlight = useCallback(() => {
+    flightRef.current = null
+    // OrbitControls also fires start for wheel and rotation. Only a moved pivot is a pan.
+    if (activeScale === 'system' && trackingId && !gesturePivot.current) {
+      gesturePivot.current = controlsRef.current?.target.clone() ?? null
+    }
+  }, [activeScale, controlsRef, trackingId])
   const systemGroupRef = useRef<THREE.Group | null>(null)
   useFrame(({ camera }) => {
     const g = systemGroupRef.current
     if (!g) return
     const target = controlsRef.current?.target ?? new THREE.Vector3()
     const dist = camera.position.distanceTo(target)
-    if (dist <= 110) {
-      g.visible = true
-      g.scale.setScalar(1)
-    } else if (dist >= 190) {
-      g.visible = false
-    } else {
-      const t = (dist - 110) / 80
-      const s = t * t * (3 - 2 * t)
-      g.visible = true
-      g.scale.setScalar(1 - 0.99 * s)
-    }
+    const fade = hasNeighborhood ? cosmicView(dist).near : 0
+    g.visible = fade < 1
+    g.scale.setScalar(1 - 0.99 * fade)
+    // During the system fade, collapse around the tracked object so that its
+    // rendered centre and the controls' pivot still coincide.
+    g.position.copy(target).multiplyScalar(activeScale === 'system' && trackingId ? 1 - g.scale.x : 0)
   })
 
   return (
@@ -517,9 +556,8 @@ function Scene({
         <StarMesh
           key={star.id}
           star={star}
-          labelVisible={activeScale === 'system'}
+          labelVisible={displayScale === 'system'}
           onSelect={(s) => onSelect({ type: 'star', data: s })}
-          onFocus={handleFocus}
           isSelected={selected?.type === 'star' && selected.data.id === star.id}
         />
       ))}
@@ -547,10 +585,9 @@ function Scene({
           position={positionMap.get(body.id) ?? [1, 0, 0]}
           terrainTexture={planetTextures?.get(body.id)?.terrain}
           cloudTexture={planetTextures?.get(body.id)?.clouds}
-          labelVisible={activeScale === 'system' && (selectedId === body.id || (labelVisibility[body.id] ?? true))}
+          labelVisible={displayScale === 'system' && (selectedId === body.id || (labelVisibility[body.id] ?? true))}
           satelliteCount={satelliteCountMap.get(body.id) ?? 0}
           onSelect={(p) => onSelect({ type: 'planet', data: p })}
-          onFocus={handleFocus}
           isSelected={selected?.type === 'planet' && selected.data.id === body.id}
         />
       ))}
@@ -571,7 +608,7 @@ function Scene({
         minDistance={0.005}
         maxDistance={4500}
         maxPolarAngle={STELLAR_MAX_POLAR_ANGLE}
-        zoomSpeed={1.5}
+        zoomSpeed={ZOOM_SPEED}
         onStart={stopFlight}
       />
     </>
@@ -588,6 +625,8 @@ export default function StellarSystemViewer({
   habitableZones,
   planetTextures,
   focusBodyId,
+  trackingId,
+  onRelease,
   focusRequest,
   initialCloseUp = false,
   initialDiameterPx,
@@ -611,9 +650,7 @@ export default function StellarSystemViewer({
   const { t } = useTranslation('map')
   const canvasWrapRef = useRef<HTMLDivElement>(null)
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
-  const flightRef = useRef<CameraFlight | null>(null)
-  const pivotRadiusRef = useRef<number | null>(null)
-  const [cameraDistanceLabel, setCameraDistanceLabel] = useState('')
+  const [readout, setReadout] = useState({ label: '', hint: 'scaleHint', scale: activeScale })
   const lastDistanceLabel = useRef('')
   const [zoomInProgress, setZoomInProgress] = useState(0)
   const onZoomInRef = useRef(onZoomIn)
@@ -624,8 +661,17 @@ export default function StellarSystemViewer({
   useEffect(() => {
     const element = canvasWrapRef.current
     if (!element) return
+    // OrbitControls reads only the sign of deltaY. Set this event's logarithmic
+    // step before its canvas handler and restore the pinch speed afterwards.
+    const prepareWheel = (event: WheelEvent) => {
+      const controls = controlsRef.current
+      if (controls && galaxyData) {
+        controls.zoomSpeed = wheelZoomSpeed(controls.getDistance(), event.deltaY, event.deltaMode)
+      }
+    }
     const onWheel = (event: WheelEvent) => {
       const controls = controlsRef.current
+      if (controls) controls.zoomSpeed = ZOOM_SPEED
       if (!controls || !onZoomInRef.current) return
       const dist = controls.getDistance()
       const minDist = Math.max(controls.minDistance, 1e-6)
@@ -644,12 +690,14 @@ export default function StellarSystemViewer({
       zoomInOvershootRef.current.reset()
       setZoomInProgress(0)
     }
+    element.addEventListener('wheel', prepareWheel, { capture: true, passive: true })
     element.addEventListener('wheel', onWheel, { passive: true })
     return () => {
+      element.removeEventListener('wheel', prepareWheel, true)
       element.removeEventListener('wheel', onWheel)
       if (zoomInDecayTimerRef.current) window.clearTimeout(zoomInDecayTimerRef.current)
     }
-  }, [])
+  }, [galaxyData])
 
   // The page passes the catalog's merged body list (stellar.yaml +
   // planets.yaml joined server-side, planets.yaml taking priority for shared
@@ -667,22 +715,18 @@ export default function StellarSystemViewer({
     () => resolvePositions(stellar?.stars ?? [], allBodies, orbitMap, atDays),
     [stellar?.stars, allBodies, orbitMap, atDays],
   )
-  // Keep the latest positions in a ref so orbiting during time playback does
-  // not invalidate focus callbacks and retrigger camera flights.
-  const positionMapRef = useRef(positionMap)
-  positionMapRef.current = positionMap
   const initialDist = useMemo(() => computeInitialCameraDistance(orbits), [orbits])
 
-  const unitsPerKpc = galaxyData ? overviewUnitsPerKpc(galaxyData) : KPC_TO_UNITS
+  const unitsPerKpc = galaxyData ? overviewUnitsPerKpc(galaxyData) : null
   const handleViewDistance = useCallback((distance: number) => {
-    const label = distance >= 1150
-      ? `${(distance / unitsPerKpc).toFixed(2)} kpc`
-      : distance >= 170
-        ? `${(distance / LY_TO_UNITS).toFixed(1)} ly`
-        : formatCameraDistance(distance)
-    if (label !== lastDistanceLabel.current) {
-      lastDistanceLabel.current = label
-      setCameraDistanceLabel(label)
+    const view = unitsPerKpc ? cosmicView(distance) : null
+    const hint = view?.transition ? 'transitionScale' : view?.scale === 'galaxy' ? 'galaxyScale'
+      : view?.scale === 'neighborhood' ? 'neighborScale' : 'scaleHint'
+    const label = unitsPerKpc && view?.near ? cosmicDistance(distance, unitsPerKpc) : formatCameraDistance(distance)
+    const key = view?.scale + hint + label
+    if (key !== lastDistanceLabel.current) {
+      lastDistanceLabel.current = key
+      setReadout({ hint, label, scale: view?.scale ?? 'system' })
     }
   }, [unitsPerKpc])
 
@@ -695,63 +739,8 @@ export default function StellarSystemViewer({
 
   const initialFocus = useMemo(() => {
     if (!initialCloseUp || !focusBodyId) return null
-    return { bodyId: focusBodyId, radiusAU: bodyRadiusAU(focusBodyId), diameterPx: initialDiameterPx }
+    return { radiusAU: bodyRadiusAU(focusBodyId), diameterPx: initialDiameterPx }
   }, [initialCloseUp, focusBodyId, bodyRadiusAU, initialDiameterPx])
-
-  const focusBody = useCallback((id: string, mode?: StellarFocusMode) => {
-    const positions = positionMapRef.current
-    const position = positions.get(id)
-    if (!position) return
-    const radius = bodyRadiusAU(id)
-    if (mode === 'orbit') {
-      const orbit = orbitMap.get(id)
-      if (!orbit || orbit.semi_major_axis_au <= 0) return
-      const parentRadius = bodyRadiusAU(orbit.parent_id)
-      const parentPosition = positions.get(orbit.parent_id) ?? [0, 0, 0]
-      pivotRadiusRef.current = parentRadius > 0 ? parentRadius : Number.EPSILON
-      flightRef.current = {
-        target: new THREE.Vector3(...parentPosition),
-        frameRadius: orbitFrameRadius(orbit, radius, parentRadius),
-        orbitNormal: orbitFrameNormal(orbit),
-        elapsed: 0,
-      }
-      return
-    }
-    pivotRadiusRef.current = radius > 0 ? radius : null
-    const closeUp = mode === 'close-up'
-    flightRef.current = {
-      target: new THREE.Vector3(...position),
-      frameRadius: closeUp && radius > 0 ? radius : undefined,
-      closeUpPath: closeUp,
-      duration: closeUp ? 1.5 : 0.9,
-      elapsed: 0,
-    }
-  }, [orbitMap, bodyRadiusAU])
-
-  const lastFocusNonceRef = useRef(0)
-  const lastFocused = useRef<string | null>(null)
-  const skipInitialFocusRef = useRef(Boolean(initialFocus))
-  useEffect(() => {
-    // A live orbit preview changes the position lookup, not the user's framing.
-    const changed = lastFocused.current !== focusBodyId
-    lastFocused.current = focusBodyId ?? null
-    if (focusRequest && focusRequest.id === focusBodyId && focusRequest.nonce !== lastFocusNonceRef.current) {
-      lastFocusNonceRef.current = focusRequest.nonce
-      focusBody(focusRequest.id, focusRequest.mode)
-      return
-    }
-    if (!changed) return
-    if (focusBodyId) {
-      if (skipInitialFocusRef.current) {
-        skipInitialFocusRef.current = false
-        return
-      }
-      focusBody(focusBodyId)
-    } else {
-      flightRef.current = null
-      pivotRadiusRef.current = null
-    }
-  }, [focusBodyId, focusRequest, focusBody])
 
   // InfoPanel enrichment: catalog entries + orbit-derived context
   const selectedCatalogBody =
@@ -775,8 +764,8 @@ export default function StellarSystemViewer({
     )
   }
 
-  const distLabel = cameraDistanceLabel || (initialFocus ? '' : formatCameraDistance(Math.hypot(initialDist, initialDist * 0.4)))
-  const showLegend = !!resolveHZ(habitableZones)
+  const distLabel = readout.label || (initialFocus ? '' : formatCameraDistance(Math.hypot(initialDist, initialDist * 0.4)))
+  const showLegend = readout.hint === 'scaleHint' && !!resolveHZ(habitableZones)
 
   return (
     <div className="absolute inset-0 flex flex-col">
@@ -805,7 +794,7 @@ export default function StellarSystemViewer({
                 toneMapping: THREE.ACESFilmicToneMapping,
                 toneMappingExposure: 1.2,
               }}
-              onPointerMissed={() => onSelectionChange?.(null)}
+              onPointerMissed={event => { if (event.button === 0) onSelectionChange?.(null) }}
             >
               <Scene
                 stellar={stellar}
@@ -821,14 +810,20 @@ export default function StellarSystemViewer({
                 onSelect={(body) => onSelectionChange?.(body)}
                 controlsRef={controlsRef}
                 onViewDistance={handleViewDistance}
-                flightRef={flightRef}
-                pivotRadiusRef={pivotRadiusRef}
+                trackingId={trackingId}
+                hasNeighborhood={!!galaxyData}
+                displayScale={readout.scale}
+                anchorRadius={trackingId ? bodyRadiusAU(trackingId) : 0}
+                focusRequest={focusRequest}
+                onRelease={onRelease}
                 initialFocus={initialFocus}
                 activeScale={activeScale}
               />
               {galaxyData && onScaleChange && (
                 <CosmicScaleGroups
                   data={galaxyData}
+                  displayScale={readout.scale}
+                  keepSystemTarget={!!trackingId}
                   activeScale={activeScale}
                   scaleRequestNonce={scaleRequestNonce}
                   onScaleChange={onScaleChange}
@@ -862,8 +857,8 @@ export default function StellarSystemViewer({
       </div>
       {!cleanMode && (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-space-border bg-space-bg px-3 py-2 text-xs text-gray-300 sm:px-5">
-        <span className="font-semibold text-gray-100">{t('viewer.scaleHint')}</span>
-        <span className="tabular-nums">{t('viewer.distance')} {distLabel}</span>
+        <span className="font-semibold text-gray-100">{t(`viewer.${readout.hint}`)}</span>
+        <span className="tabular-nums">{t('viewer.distance')} {readout.hint === 'transitionScale' ? '≈ ' : ''}{distLabel}</span>
         {showLegend && <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:ml-auto">
           <li className="flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-sm bg-green-500/60" />{t('viewer.habitableZone')}</li>
           <li className="flex items-center gap-1.5"><span className="w-3 border-t border-dashed border-green-400" />{t('viewer.habitableZoneOptimistic')}</li>
