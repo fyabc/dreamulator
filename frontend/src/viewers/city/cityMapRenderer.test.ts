@@ -1,4 +1,6 @@
 import { cityTerrain } from './cityTerrain'
+import { inlaySite } from './cityPaving'
+import { streetTreeSites } from './streetTrees'
 import { cityWalkHeading } from '../explore/cityGround'
 import { describe, expect, it } from 'vitest'
 import type { CityPlan, CityPoint } from '../../api/city'
@@ -113,6 +115,48 @@ it('covers the whole field apron without scaling to remote road exits and looks 
   expect(cityGroundBounds(city)).toEqual({ minX: -500, minY: -500, maxX: 500, maxY: 500 })
   expect(cityWalkHeading(city)).toBeCloseTo(Math.PI / 2)
   expect(cityWalkHeading(plan())).toBe(0)
+})
+
+it('keeps planning outlines in 2D but lays continuous stonework below streets in 3D', () => {
+  const polygon: CityPoint[] = [[10, 10], [60, 10], [60, 30]]
+  const city = plan({
+    parcels: [{ id: 'p', use: 'plaza', area_m2: 500, polygon, block_id: 'block_0000' }],
+    streets: { lines: [{ class: 'main', width_m: 14, points: [[0, 0], [50, 0]] }] },
+  })
+  expect(cityBatches(city)[1]).toMatchObject({ edgePx: 0.45 })
+  const { detail } = cityGroundLayers(city)
+  expect(detail[0]).toMatchObject({ paving: true, edgePx: 0, polygons: [{ exterior: polygon }] })
+  expect(detail[1].layer).toBe('roads')
+})
+
+it('keeps the central inlay off a street that splits the plaza', () => {
+  const mask = new Uint8ClampedArray(10 * 10 * 4)
+  expect(inlaySite(mask, 10)[2]).toBe(0)
+  for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < 10; x++) if (x !== 3) mask[4 * (10 * y + x) + 3] = 255
+  }
+  expect(inlaySite(mask, 10)).toEqual([7, 3, 6])
+})
+
+it('plants on built avenue edges only and leaves junctions, entrances, bridges and water clear', () => {
+  const city = plan({
+    parcels: [{ id: 'p', use: 'plaza', area_m2: 12000, polygon: [[0,-40],[150,-40],[150,40],[0,40]] }],
+    streets: { lines: [
+      { class: 'main', width_m: 14, points: [[0,0],[250,0]] },
+      { class: 'street', width_m: 8, points: [[27,-50],[27,50]] },
+    ] },
+    buildings: [{ id: 'b', use: 'public', height_m: 6, footprint: [[40,12],[46,12],[46,24],[40,24]] }],
+    bridges: [{ center: [72,0], angle_deg: 0, length_m: 12, width_m: 14 }],
+    hydrology: { rivers: [{ points_m: [[102,-30],[102,30]], discharge_m3s: [10], width_m: [8,8], perennial: true }] },
+  })
+  const sites = streetTreeSites(city, cityBatches(city))
+  expect(sites.length).toBeGreaterThan(4)
+  expect(sites.every(([x,y]) => x <= 150 && Math.abs(y) > 9 && ![27,72,102].includes(x))).toBe(true)
+  expect(sites.some(([x,y]) => x === 42 && y > 0)).toBe(false)
+  const { base, detail } = cityGroundLayers(city)
+  expect(streetTreeSites(city, [...base, ...detail])).toEqual(sites)
+  city.streets.lines[0].rural_connector = true
+  expect(streetTreeSites(city, cityBatches(city))).toEqual([])
 })
 
 it('reopens only park and ecological parcels before masking buildings, roads and water', () => {

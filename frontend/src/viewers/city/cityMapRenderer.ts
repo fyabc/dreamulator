@@ -1,6 +1,7 @@
 /** Shared city cartography and offscreen texture rendering for 3D views. */
 
 import type { CityPlan, CityPoint } from '../../api/city'
+import { inlaySite } from './cityPaving'
 
 export interface CityBounds {
   minX: number
@@ -205,6 +206,7 @@ export interface CityPolygon {
 interface PolygonBatch {
   polygons: CityPolygon[]
   natural?: boolean
+  paving?: boolean
   fill?: string
   edge?: string
   edgePx: number
@@ -212,6 +214,7 @@ interface PolygonBatch {
 
 export interface CityLine {
   points: CityPoint[]
+  avenue?: boolean
   /** Width of each segment, or a single width for the entire line. */
   widthM: number | number[]
 }
@@ -235,7 +238,7 @@ export function cityBatches(plan: CityPlan, layers?: CityLayerVisibility): CityB
   return base.concat(detail)
 }
 
-function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility) {
+function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility, physical = false) {
   const base: CityBatch[] = []
   const detail: CityBatch[] = []
   let batches = base
@@ -267,6 +270,12 @@ function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility) {
   if (enabled('landUse')) {
     polygons('landUse', blocks, mixHex(CITY_COLORS.residential.fill, PAPER, 0.66))
     for (const [use, group] of groupPolygons(plan.parcels ?? [], p => p.polygon)) {
+      // The plan shows cadastral divisions. A plaza on the ground is one
+      // continuous surface, drawn below the road and water passes.
+      if (physical && use === 'plaza') {
+        detail.push({ layer: 'landUse', polygons: group, fill: '#beb5a6', edgePx: 0, paving: true })
+        continue
+      }
       const colors = colorForUse(use)
       const fill = ['green', 'ecological', 'plaza', 'port'].includes(use)
         ? colors.fill : mixHex(colors.fill, PAPER, 0.48)
@@ -296,7 +305,7 @@ function cityBatchGroups(plan: CityPlan, layers?: CityLayerVisibility) {
       const widthM = Number(plan.streets?.classes?.[cls]?.width_m) || defaults[cls]
       const roads = (plan.streets?.lines ?? [])
         .filter(line => (line.class ?? 'street') === cls && line.points?.length >= 2)
-        .map(line => ({ points: line.points, widthM }))
+        .map(line => ({ points: line.points, widthM, avenue: cls === 'main' && !line.rural_connector }))
       lines('roads', roads, cls === 'main' ? MAIN_CASING : STREET_CASING, 1.6)
       lines('roads', roads, cls === 'main' ? MAIN_FILL : STREET_FILL, 0, 1.2)
     }
@@ -481,7 +490,27 @@ export function drawCityPlan(
 }
 
 export function cityGroundLayers(plan: CityPlan) {
-  return cityBatchGroups(plan, { ...DEFAULT_CITY_LAYERS, buildings: false })
+  return cityBatchGroups(plan, { ...DEFAULT_CITY_LAYERS, buildings: false }, true)
+}
+
+/** Locate a single inlay near the town centre. Use a two-metre mask only
+ * during setup, without adding a texture to either renderer. */
+export function plazaInlay(detail: CityBatch[]): [number, number, number] {
+  const batch = detail.find(b => 'polygons' in b && b.paving)
+  if (!batch || !('polygons' in batch)) return [0, 0, 0]
+  const canvas = document.createElement('canvas')
+  const size = 128
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  ctx.setTransform(0.5, 0, 0, 0.5, size / 2, size / 2)
+  drawPolygons(ctx, batch, 2)
+  ctx.globalCompositeOperation = 'destination-out'
+  for (const b of detail) {
+    if ('lines' in b) drawLines(ctx, b, 2)
+    else if (b !== batch) drawPolygons(ctx, b, 2)
+  }
+  const [x, y, width] = inlaySite(ctx.getImageData(0, 0, size, size).data, size)
+  return [x * 2 - size, y * 2 - size, width < 6 ? 0 : Math.min(11, width * 0.69)]
 }
 
 /** The local plan's apron ends at the generated field extent. Regional exit
@@ -531,7 +560,8 @@ export function renderCityGround(plan: CityPlan, size = 2048) {
     image.globalAlpha = 0.1
     drawPolygons(image, { polygons: plan.surroundings.green, fill: NATURE_FILL, edgePx: 0 }, px)
   }
-  const batches = cityBatches(plan, DEFAULT_CITY_LAYERS)
+  const { base, detail } = cityBatchGroups(plan, DEFAULT_CITY_LAYERS, true)
+  const batches = base.concat(detail)
   image.globalAlpha = 0.78
   for (const batch of batches) {
     if (batch.layer === 'surroundings' && 'polygons' in batch) drawFields(image, batch.polygons, px, mask)
@@ -542,7 +572,10 @@ export function renderCityGround(plan: CityPlan, size = 2048) {
     if (batch.layer === 'surroundings') continue
     if ('polygons' in batch) {
       if (batch.layer !== 'buildings') drawPolygons(image, batch, px)
-      drawPolygons(mask, { polygons: batch.polygons, fill: batch.natural ? 'black' : 'white', edgePx: 0 }, px)
+      // Red excludes wild vegetation, green distinguishes built land from
+      // fields, blue distinguishes ordinary built land from paving.
+      const fill = batch.natural ? 'black' : batch.paving ? '#ffff00' : 'white'
+      drawPolygons(mask, { polygons: batch.polygons, fill, edgePx: 0 }, px)
     } else {
       drawLines(image, batch, px)
       drawLines(mask, { ...batch, color: 'white' }, px)
@@ -574,5 +607,5 @@ export function renderCityGround(plan: CityPlan, size = 2048) {
   for (let i = 0; i < occupancy.length; i++) {
     occupancy[i] = Math.round(rgba[4 * i] * rgba[4 * i + 3] / 255)
   }
-  return { bounds, image: image.canvas, mask: mask.canvas, occupancy }
+  return { bounds, image: image.canvas, mask: mask.canvas, occupancy, batches, inlay: plazaInlay(detail) }
 }

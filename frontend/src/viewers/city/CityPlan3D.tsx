@@ -15,6 +15,7 @@ import {
   squareBounds,
 } from './cityMapRenderer'
 import { createGroundDetail } from './cityGroundDetail'
+import { streetTreeSites } from './streetTrees'
 import { BUILDING_SHELLS, buildingBatches, describeBuildings, type CityBuildingPose } from './cityBuildings'
 import { CANOPY_GLSL, nearbyCanopies, packCanopies, type Canopy } from './cityCanopies'
 import { CITY_SURFACE_GLSL, createCityAtlas } from './cityFacades'
@@ -205,6 +206,24 @@ export default function CityPlan3D({ plan, terrain, className, resetToken = 0 }:
     const groundX = (terrain.minX + terrain.maxX) / 2
     const groundY = (terrain.minY + terrain.maxY) / 2
     const { base, detail } = cityGroundLayers(plan)
+    // Match the explorer's planted positions with two instanced meshes.
+    const trees = streetTreeSites(plan, [...base, ...detail])
+    const treeMaterials: THREE.Material[] = []
+    if (trees.length) {
+      const trunk = new THREE.MeshLambertMaterial({ color: 0x745744 })
+      const crown = new THREE.MeshLambertMaterial({ color: 0x759548, flatShading: true })
+      treeMaterials.push(trunk, crown)
+      const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.21, 2.6, 6), trunk, trees.length)
+      const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 1), crown, trees.length)
+      const matrix = new THREE.Matrix4()
+      trees.forEach(([x, y], i) => {
+        trunks.setMatrixAt(i, matrix.makeTranslation(x - centerX, 1.3, centerY - y))
+        matrix.makeRotationY(i * 2.4).scale(new THREE.Vector3(1, 1 + i % 3 * 0.12, 1))
+        crowns.setMatrixAt(i, matrix.setPosition(x - centerX, 3.6, centerY - y))
+      })
+      trunks.castShadow = crowns.castShadow = true
+      scene.add(trunks, crowns)
+    }
     const mapCanvas = document.createElement('canvas')
     mapCanvas.width = mapCanvas.height = 2048
     drawCityPlan(mapCanvas.getContext('2d')!, plan, {
@@ -311,6 +330,7 @@ export default function CityPlan3D({ plan, terrain, className, resetToken = 0 }:
       surface.dispose()
       mapTexture.dispose()
       groundMaterial.dispose()
+      for (const mat of treeMaterials) mat.dispose()
       sceneRef.current = null
       legacy?.material.dispose()
       const geometries = new Set<THREE.BufferGeometry>()

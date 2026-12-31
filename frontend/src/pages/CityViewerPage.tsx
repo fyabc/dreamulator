@@ -301,7 +301,7 @@ export default function CityViewerPage() {
           <AtlasIcon name={view === '2d' ? 'layers' : 'more'} />
           <span className="city-tools-text">{t('city.tools')}</span>
         </button>
-        <dialog ref={sheet} key={selectedKey} aria-labelledby="city-details-title"
+        <dialog ref={sheet} key={`details-${selectedKey}`} aria-labelledby="city-details-title"
           className="city-sheet m-auto mb-0 w-full max-w-md rounded-t-2xl border border-space-border bg-space-bg text-gray-100 backdrop:bg-black/45"
           onClick={event => { if (event.target === event.currentTarget) sheet.current?.close() }}>
           <div className="space-y-4 px-4 pb-5">

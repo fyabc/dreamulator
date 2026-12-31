@@ -12,7 +12,8 @@
  */
 import type { ExploreRectangle } from './exploreTileProtocol'
 import { localLongitude } from './cityGround'
-import { Cartesian2, Cartesian4, Material, type Cartographic } from 'cesium'
+import { PLAZA_GLSL } from '../city/cityPaving'
+import { Cartesian2, Cartesian3, Cartesian4, Material, type Cartographic } from 'cesium'
 import detailLush from '../../assets/cover/detail_lush.webp'
 import detailDry from '../../assets/cover/detail_dry.webp'
 import detailForest from '../../assets/cover/detail_forest.webp'
@@ -162,6 +163,9 @@ uniform sampler2D coverMaskA;
 uniform sampler2D coverMaskB;
 uniform sampler2D cityMask;
 uniform vec4 cityUV;
+uniform float citySpan;
+uniform vec3 cityInlay;
+${PLAZA_GLSL}
 // Camera map position modulo DETAIL_WRAP_M (Mercator x/y, metres) and the
 // camera geodetic lon/lat in radians. The detail layer adds the camera-relative
 // ground offset to this world-fixed anchor so the texture stays on the terrain
@@ -203,7 +207,13 @@ czm_material czm_getMaterial(czm_materialInput materialInput)
             if (mask.r * mask.a >= 0.5) {
                 // Field texels retain occupancy but have zero green. Rows
                 // stay world anchored and fade before they alias at grazing angles.
-                if (mask.g < 0.5) {
+                if (mask.g > 0.75 && mask.b < 0.5) {
+                    vec3 stone = plazaStone((uv - 0.5) * citySpan, cityInlay);
+                    float grain = texture(detailRock, fract(local / 3.0)).g;
+                    material.diffuse = czm_gammaCorrect(stone * (0.94 + 0.14 * grain));
+                    material.alpha = (1.0 - smoothstep(0.2, 0.5, mask.b))
+                        * (1.0 - smoothstep(85.0, 150.0, dist));
+                } else if (mask.g < 0.5) {
                     float across = mask.b > 0.5 ? local.y : local.x;
                     float row = across / 0.8;
                     float contrast = 1.0 - smoothstep(0.18, 0.48, fwidth(row));
@@ -317,6 +327,7 @@ export function updateGroundDetailCamera(
   }
   uv.z = 1 / localLongitude(rect.east, rect.west)
   uv.w = 1 / (rect.north - rect.south)
+  material.uniforms.citySpan = radiusMeters * (rect.north - rect.south)
   uv.x = localLongitude(lonRad, rect.west) * uv.z
   uv.y = (latRad - rect.south) * uv.w
 }
@@ -343,6 +354,8 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
         coverMaskB: Material.DefaultImageId,
         cityMask: Material.DefaultImageId,
         cityUV: new Cartesian4(),
+        citySpan: 0,
+        cityInlay: new Cartesian3(),
         u_anchorMeters: new Cartesian2(0, 0),
         u_cameraGeo: new Cartesian4(),
       },
@@ -354,6 +367,7 @@ export function createGroundDetailMaterial(masks: GroundDetailMasks): Material {
   return material
 }
 
-export function setCityGroundMask(material: Material, mask?: HTMLCanvasElement) {
+export function setCityGroundMask(material: Material, mask?: HTMLCanvasElement, inlay?: [number, number, number]) {
   material.uniforms.cityMask = (mask ?? Material.DefaultImageId) as string
+  material.uniforms.cityInlay = inlay ? new Cartesian3(...inlay) : new Cartesian3()
 }

@@ -5,7 +5,7 @@ import AtlasIcon from '../AtlasIcon'
 import { PrecisionHint } from './WorldGridFields'
 import type { WorldParameters } from '../../api/worldParameters'
 
-export const buildPrimaryAction = 'atlas-tool-button border-neon-cyan/40 bg-space-active px-5 text-neon-cyan'
+export const buildPrimaryAction = 'atlas-primary'
 export const buildSecondaryAction = 'atlas-tool-button'
 
 export default function WorldBuildCard({ branch, summary, backup, checkSettings, checkHelp, actions, savedMap,

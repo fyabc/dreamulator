@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { CityBatch, CityLine } from './cityMapRenderer'
 import { polygonGeometry, strokeExpansion, strokes } from './cityScene'
+import { PLAZA_GLSL } from './cityPaving'
+import { plazaInlay } from './cityMapRenderer'
 
 /** Project the plan's vector passes onto the lit ground. They share its depth
  * and receive building shadows, but never compete with each other for depth. */
@@ -11,14 +13,16 @@ export function createGroundDetail(batches: CityBatch[], centerX: number, center
   const shared = new Map<CityLine[], THREE.BufferGeometry>()
   const materials: THREE.MeshLambertMaterial[] = []
   const center = new THREE.Vector2(centerX, centerY)
+  const inlay = new THREE.Vector3(...plazaInlay(batches))
 
-  function add(geometry: THREE.BufferGeometry, color: string, edgePx?: number) {
+  function add(geometry: THREE.BufferGeometry, color: string, edgePx?: number, paving = false) {
     const line = edgePx !== undefined
     const material = new THREE.MeshLambertMaterial({ color, depthTest: false, depthWrite: false })
     material.alphaToCoverage = line && multisample
-    material.customProgramCacheKey = () => line ? 'city-stroke' : 'city-fill'
+    material.customProgramCacheKey = () => line ? 'city-stroke' : paving ? 'city-paving' : 'city-fill'
     material.onBeforeCompile = shader => {
       shader.uniforms.planCenter = { value: center }
+      if (paving) shader.uniforms.plazaInlay = { value: inlay }
       shader.uniforms.halfSpan = { value: span / 2 }
       if (line) {
         // At a reference scale of one pixel per metre, casings have a
@@ -45,11 +49,13 @@ export function createGroundDetail(batches: CityBatch[], centerX: number, center
         `)
       }
       shader.fragmentShader = `
+        ${paving ? 'uniform vec2 planCenter; uniform vec3 plazaInlay;' + PLAZA_GLSL : ''}
         varying vec2 groundXY;
         uniform float halfSpan;
         ${line ? 'varying vec4 stroke;' : ''}
       ` + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
         #include <clipping_planes_fragment>
+        ${paving ? 'diffuseColor.rgb = pow((plazaStone(groundXY + planCenter, plazaInlay) + 0.055) / 1.055, vec3(2.4));' : ''}
         if (max(abs(groundXY.x), abs(groundXY.y)) > halfSpan) discard;
         ${line && !material.alphaToCoverage ? 'if (length(vec2(max(abs(stroke.x) - stroke.z, 0.), stroke.y)) > stroke.w) discard;' : ''}
       `)
@@ -74,7 +80,7 @@ export function createGroundDetail(batches: CityBatch[], centerX: number, center
       shared.set(batch.lines, geometry)
       add(geometry, batch.color, batch.extraPx)
     } else {
-      if (batch.fill) add(polygonGeometry(batch.polygons), batch.fill)
+      if (batch.fill) add(polygonGeometry(batch.polygons), batch.fill, undefined, batch.paving)
       if (batch.edge) add(strokes(batch), batch.edge, batch.edgePx)
     }
   }

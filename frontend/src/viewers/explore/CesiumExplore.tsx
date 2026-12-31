@@ -1178,7 +1178,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         billBuiltCamPos = camPos
         billBuiltMidKm = midKm
         billBuiltFarKm = farKm
-        const data = thinRecords(filterCityScatter(trees, city?.ground), TREE_MAX_INSTANCES, centerLat, centerLon, farKm)
+        const wild = filterCityScatter(trees, city?.ground)
+        const avenue = city?.streetTrees
+        let records = wild
+        if (avenue?.length) {
+          records = trees.length >= wild.length + avenue.length
+            ? trees.subarray(0, wild.length + avenue.length)
+            : new Float32Array(wild.length + avenue.length)
+          if (records.buffer !== wild.buffer) records.set(wild)
+          records.set(avenue, wild.length)
+        }
+        const data = thinRecords(records, TREE_MAX_INSTANCES, centerLat, centerLon, farKm)
         const total = Math.floor(data.length / TREE_STRIDE)
         if (!total) {
           if (billActive) {
@@ -1518,8 +1528,10 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         if (activePlan === plan || !viewer) return
         activePlan = plan
         city?.dispose()
-        city = plan ? createExploreCityLayer(viewer, plan, radiusKm, client) : undefined
-        setCityGroundMask(detailMaterial, city?.mask)
+        city = plan ? createExploreCityLayer(viewer, plan, radiusKm, client, () => {
+          billBuiltCamPos = null
+        }) : undefined
+        setCityGroundMask(detailMaterial, city?.mask, city?.inlay)
         clearTrees()
         clearCover()
       }

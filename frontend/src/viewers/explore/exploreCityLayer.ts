@@ -8,6 +8,8 @@ import type { CityPlan } from '../../api/city'
 import { buildingBatches, describeBuildings } from '../city/cityBuildings'
 import { nearbyCanopies } from '../city/cityCanopies'
 import { renderCityGround } from '../city/cityMapRenderer'
+import { streetTreeSites } from '../city/streetTrees'
+import { VEGETATION_STRIDE } from './exploreTileProtocol'
 import { createBuildingAppearance, makeBuildingChunk, makeCanopies } from './exploreBuildings'
 import { solarDayFraction } from './cityGround'
 import type { CityOccupancy } from './cityGround'
@@ -39,6 +41,8 @@ export interface ExploreCityLayerHandle {
   refreshHeights: () => void
   ground: CityOccupancy
   mask: HTMLCanvasElement
+  inlay: [number, number, number]
+  readonly streetTrees: Float32Array
 }
 
 export function createExploreCityLayer(
@@ -46,6 +50,7 @@ export function createExploreCityLayer(
   plan: CityPlan,
   radiusKm: number,
   client: ExploreTileClient,
+  onTreesReady: () => void,
 ): ExploreCityLayerHandle {
   const scene = viewer.scene
   const ellipsoid = scene.globe.ellipsoid
@@ -56,7 +61,8 @@ export function createExploreCityLayer(
   const primitives: Primitive[] = []
   let disposed = false
 
-  const { bounds, image: textureCanvas, mask, occupancy } = renderCityGround(plan)
+  const { bounds, image: textureCanvas, mask, occupancy, batches: groundLayers, inlay } = renderCityGround(plan)
+  const sites = streetTreeSites(plan, groundLayers)
   const [west, south] = localMetersToLonLat(anchor, bounds.minX, bounds.minY, radiusKm)
   const [east, north] = localMetersToLonLat(anchor, bounds.maxX, bounds.maxY, radiusKm)
   const rectangle = Rectangle.fromDegrees(west, south, east, north)
@@ -90,7 +96,11 @@ export function createExploreCityLayer(
   const appearance = createBuildingAppearance()
   // One worker round trip for all centres and corners. Keep the current
   // primitive until a changed terrain field actually requires replacement.
-  const points = new Float64Array(poses.length * 10)
+  const treeOffset = poses.length * 5
+  const points = new Float64Array((treeOffset + sites.length) * 2)
+  sites.forEach(([x, y], i) => points.set(localMetersToLonLat(anchor, x, y, radiusKm), (treeOffset + i) * 2))
+  const records = new Float32Array(sites.length * VEGETATION_STRIDE)
+  let streetTrees = records.subarray(0, 0)
   poses.forEach(({ cx, cy, corners }, index) => {
     const offset = index * 10
     points.set(localMetersToLonLat(anchor, cx, cy, radiusKm), offset)
@@ -122,6 +132,18 @@ export function createExploreCityLayer(
     const last = previous
     if (last && samples?.every((h, i) => Math.abs(h - last[i]) < 0.05)) return
     previous = samples
+    if (sites.length) {
+      let used = 0
+      for (let i = 0; samples && i < sites.length; i++) {
+        const j = treeOffset + i, height = samples[j]
+        if (!Number.isFinite(height) || height <= 0) continue
+        // Use the same height, sprites, lighting and shadow pass as natural trees.
+        records.set([points[j * 2], points[j * 2 + 1], height, 5.1, i % 3, 0, 0, 0, height, 0], used)
+        used += VEGETATION_STRIDE
+      }
+      streetTrees = records.subarray(0, used)
+      onTreesReady()
+    }
     for (const primitive of primitives) scene.primitives.remove(primitive)
     primitives.length = 0
     for (const batch of batches) {
@@ -138,7 +160,7 @@ export function createExploreCityLayer(
     }
   }
   const refreshHeights = () => {
-    if (!poses.length || disposed) return
+    if (!points.length || disposed) return
     const request = ++revision
     void client.cityHeights(rectangle, points).then(samples => {
       if (request === revision) placeBuildings(samples)
@@ -155,6 +177,8 @@ export function createExploreCityLayer(
     },
     refreshHeights,
     ground: { rectangle, size: mask.width, occupancy },
+    get streetTrees() { return streetTrees },
+    inlay,
     mask,
     dispose: () => {
       if (disposed) return
