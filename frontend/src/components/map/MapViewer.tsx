@@ -37,7 +37,7 @@ import SettlementOverlay from './SettlementOverlay'
 import PlateMotionArrows, { type PlatePoles } from './PlateMotionArrows'
 import FlowParticles from './FlowParticles'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
-import { settlementDisplayName } from '../../api/settlements'
+import { settlementDisplayTier, settlementDisplayName } from '../../api/settlements'
 import {
   labelMeasure, nearestSettlementMarker, placeSettlementLabels, projectSettlementMarkers,
   settlementLabelLimitForZoom, settlementLabelMarkers, settlementLabelRankForZoom,
@@ -154,7 +154,7 @@ interface MapViewerProps {
   waterScene?: GlobalWater
   network?: NetworkScene
   settlements?: SettlementDocument | null
-  /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
+  /** Minimum tier rank selected by the layer filter (1 = village … 4 = metropolis). */
   settlementMinTierRank?: number
   settlementFunctions?: readonly SettlementFunction[] | null
   settlementLabels?: boolean
@@ -1146,7 +1146,7 @@ export default function MapViewer({
             {settlementDisplayName(settlementHover.record, tier => t(`settlement.tierLabel.${tier}`))}
           </div>
           <div className="truncate text-gray-400">
-            {t(`settlement.tierLabel.${settlementHover.record.tier}`)}
+            {t(`settlement.tierLabel.${settlementDisplayTier(settlementHover.record.tier)}`)}
             {' · '}
             {settlementHover.record.population.toLocaleString()}
             {' · '}

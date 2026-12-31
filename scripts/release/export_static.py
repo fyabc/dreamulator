@@ -71,6 +71,7 @@ from dreamulator.climate_trial import (  # noqa: E402
 from dreamulator.engine.galaxy_physics import world_galaxy_neighborhood  # noqa: E402
 from dreamulator.engine.sky_background import enrich_sky_background  # noqa: E402
 from dreamulator.io.loader import load_world  # noqa: E402
+from dreamulator.life_overview import life_overview  # noqa: E402
 from dreamulator.map.export import (  # noqa: E402
     FIELDS_FILENAME,
     GEOMETRY_FILENAME,
@@ -343,6 +344,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         result["planets"] = planets
 
     result["climate_summary"] = climate_overview(world_dir, branch)
+    result["life_summary"] = life_overview(world_dir, branch)
 
     # Match the API's null response when a layer has no authored settings.
     for layer in ("climate", "ecology"):

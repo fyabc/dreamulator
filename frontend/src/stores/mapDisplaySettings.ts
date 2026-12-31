@@ -1,9 +1,8 @@
 import { create } from 'zustand'
-import type { SettlementFunction, SettlementTier } from '../api/settlements'
+import { SETTLEMENT_TIER_ORDER, settlementDisplayTier, type SettlementFunction, type DisplayTier } from '../api/settlements'
 import { SETTLEMENT_FUNCTION_ORDER } from '../viewers/map/settlementLayer'
 
 const STORAGE_KEY = 'dreamulator-map-display-settings'
-const SETTLEMENT_TIERS: readonly SettlementTier[] = ['hamlet', 'village', 'town', 'city', 'metropolis']
 
 export const inspectorDetailKeys = ['grid', 'geology', 'climate', 'currents', 'ecology', 'civilization'] as const
 type InspectorDetail = typeof inspectorDetailKeys[number]
@@ -17,7 +16,7 @@ interface MapDisplayPreferences {
   showCoastlines: boolean
   inspectorDetails: Partial<Record<InspectorDetail, boolean>>
   /** Smallest settlement tier the settlement layer shows; zoom LOD can still hide more. */
-  settlementMinTier: SettlementTier
+  settlementMinTier: DisplayTier
   /** Primary functions the settlement layer shows. */
   settlementFunctions: SettlementFunction[]
   /** Draw settlement name labels (sparse by zoom). */
@@ -35,7 +34,7 @@ export interface MapDisplaySettingsState extends MapDisplayPreferences {
   setParticleMode: (enabled: boolean) => void
   setShowCoastlines: (enabled: boolean) => void
   setInspectorDetail: (detail: InspectorDetail, enabled: boolean) => void
-  setSettlementMinTier: (tier: SettlementTier) => void
+  setSettlementMinTier: (tier: DisplayTier) => void
   setSettlementFunction: (fn: SettlementFunction, enabled: boolean) => void
   setSettlementLabels: (enabled: boolean) => void
 }
@@ -55,9 +54,8 @@ function loadInitial(): MapDisplayPreferences {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaults
     const parsed = JSON.parse(raw) as Partial<MapDisplayPreferences>
-    const settlementMinTier = SETTLEMENT_TIERS.includes(parsed.settlementMinTier as SettlementTier)
-      ? parsed.settlementMinTier as SettlementTier
-      : defaults.settlementMinTier
+    const savedTier = settlementDisplayTier(parsed.settlementMinTier ?? defaults.settlementMinTier)
+    const settlementMinTier = SETTLEMENT_TIER_ORDER.includes(savedTier) ? savedTier : defaults.settlementMinTier
     const settlementFunctions = Array.isArray(parsed.settlementFunctions)
       ? SETTLEMENT_FUNCTION_ORDER.filter((fn) => (parsed.settlementFunctions as unknown[]).includes(fn))
       : [...defaults.settlementFunctions]

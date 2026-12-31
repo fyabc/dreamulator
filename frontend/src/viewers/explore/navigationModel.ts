@@ -1,5 +1,5 @@
 import type { CityCatalogEntry } from '../../api/city'
-import type { SettlementDocument } from '../../api/settlements'
+import { settlementDisplayTier, type SettlementDocument } from '../../api/settlements'
 import {
   settlementLabelLimitForGlobeDistance, settlementLabelStyle, settlementMinRankForGlobeDistance, settlementTierRank,
 } from '../map/settlementLayer'
@@ -40,7 +40,8 @@ export function navigationPlaces(
     const a = city.anchor
     if ((city.planet && city.planet !== planet) || !a || !Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue
     places.set(city.settlement.id, {
-      ...city.settlement, lat: a.lat, lon: a.lon, heightM: a.elevation_m, ...normal(a.lat, a.lon),
+      ...city.settlement, tier: settlementDisplayTier(city.settlement.tier),
+      lat: a.lat, lon: a.lon, heightM: a.elevation_m, ...normal(a.lat, a.lon),
       city: true, radiusM: city.city_radius_m, population: city.population ?? 0, rank: Infinity,
     })
   }
@@ -49,12 +50,12 @@ export function navigationPlaces(
       const city = places.get(id)
       if (city) {
         if (name?.trim()) city.name = name
-        city.tier = tier
+        city.tier = settlementDisplayTier(tier)
         continue
       }
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
       places.set(id, {
-        id, name, tier, population, lat, lon, heightM: site?.elevation_m ?? undefined,
+        id, name, tier: settlementDisplayTier(tier), population, lat, lon, heightM: site?.elevation_m ?? undefined,
         ...normal(lat, lon), city: false, rank: settlementTierRank(tier),
       })
     }

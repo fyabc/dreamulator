@@ -89,3 +89,11 @@ it('measures catalog anchors by settlement tier and keeps a larger metropolis hi
   expect(markerAt(markers, 270, 73)).toBeUndefined()
   expect(markerAt(markers, 270, 73, true)?.id).toBe('town')
 })
+
+it('merges village labels and ranks without overwriting source settlements', () => {
+  const doc = settlements(record('a', 0, 'hamlet'), record('b', 10, 'village'))
+  const places = navigationPlaces('moon', [], doc)
+  expect(places.map(p => p.tier)).toEqual(['village', 'village'])
+  expect(places[0].rank).toBe(places[1].rank)
+  expect(doc.settlements[0].tier).toBe('hamlet')
+})

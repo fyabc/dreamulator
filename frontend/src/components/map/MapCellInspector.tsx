@@ -29,7 +29,7 @@ import { trialTerrainCell, type InspectedCell } from '../../viewers/map/trialIns
 import { displayKoppenClass, koppenClassColor } from '../../viewers/map/koppenDownscale'
 import { isOceanCell, windDirection } from '../../viewers/map/scalarLayers'
 import type { SettlementRecord } from '../../api/settlements'
-import { settlementDisplayName } from '../../api/settlements'
+import { settlementDisplayTier, settlementDisplayName } from '../../api/settlements'
 import { formalSeasonalSource, isSeasonalClimateLayer } from '../../viewers/map/seasonalClimate'
 import AtlasIcon from '../AtlasIcon'
 import { ClimateClassCode, ColdMonthsRow, CoordinateFields, FieldGroup, FieldValue, HottestColdestRow, KoppenField,
@@ -932,7 +932,7 @@ function CellDetails({
                     {settlementDisplayName(settlement, tier => t(`settlement.tierLabel.${tier}`))}
                   </span>
                 </FieldValue>
-                <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${settlement.tier}`)}</FieldValue>
+                <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${settlementDisplayTier(settlement.tier)}`)}</FieldValue>
                 <FieldValue label={t('settlement.population')}>{settlement.population.toLocaleString()}</FieldValue>
                 <FieldValue label={t('settlement.primaryFunction')}>
                   {t(`settlement.functionLabel.${settlement.primary_function}`)}

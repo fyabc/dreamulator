@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
-import { settlementDisplayName } from '../../api/settlements'
+import { settlementDisplayTier, settlementDisplayName } from '../../api/settlements'
 import type { PointProjector } from '../../viewers/map/types'
 import {
   labelMeasure, nearestSettlementMarker, type SettlementLabel,
@@ -21,7 +21,7 @@ interface GlobeSettlementOverlayProps {
   /** Current camera distance in planet radii; page state starts at 1 before the first poll. */
   distance: number
   selectedId: string | null
-  /** Minimum tier rank selected by the layer filter (1 = hamlet … 5 = metropolis). */
+  /** Minimum tier rank selected by the layer filter (1 = village … 4 = metropolis). */
   minTierRank?: number
   /** Primary functions the layer filter allows; null means all. */
   functions?: readonly SettlementFunction[] | null
@@ -330,7 +330,7 @@ export default function GlobeSettlementOverlay({
             {settlementDisplayName(hover.record, tier => t(`settlement.tierLabel.${tier}`))}
           </div>
           <div className="truncate text-gray-400">
-            {t(`settlement.tierLabel.${hover.record.tier}`)}
+            {t(`settlement.tierLabel.${settlementDisplayTier(hover.record.tier)}`)}
             {' · '}
             {hover.record.population.toLocaleString()}
             {' · '}

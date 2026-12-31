@@ -2119,7 +2119,6 @@
     "algorithm": "Algorithm",
     "inputsHash": "Input digest",
     "tierLabel": {
-      "hamlet": "Hamlet",
       "village": "Village",
       "town": "Town",
       "city": "City",

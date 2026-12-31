@@ -575,6 +575,88 @@ def test_empty_overview_tab_exports(export_static: Any, tmp_path: Path) -> None:
     assert result["ecology"] is None
 
 
+def test_life_overview_resolves_layers_and_ignores_mismatched_districts(
+    export_static: Any, tmp_path: Path
+) -> None:
+    world = tmp_path / "example"
+    _build_world(world)
+    eco = "layers/ecology/derived/ecology_summary.yaml"
+    _write_yaml(
+        world / eco,
+        {
+            "planet": {"id": "p"},
+            "n_land": 3,
+            "biome_counts": {"ice": 1, "tundra": 2, "ocean": 9, "lake": 1},
+            "npp_gc_m2_yr": {"land": {"area_weighted_mean": float("nan")}},
+        },
+    )
+    civ = "layers/civilization/derived"
+    sites = [{"id": str(i), "population": i, "tier": "town"} for i in range(1, 7)]
+    _write(
+        world / civ / "settlements.json",
+        json.dumps(
+            {
+                "planet": {"id": "p"},
+                "settlements": sites,
+                "summary": {"total_supported_population": 158},
+                "grid": {"network_key": "test", "capacity_persons": 192},
+                "naming": {"regions": [{}, {}]},
+            }
+        ),
+    )
+    districts = world / civ / "districts.json"
+    _write(districts, '{"key":"old","planet":"p","districts":[{}]}')
+    branch = world / "branches" / "tree"
+    _write_yaml(branch / "branch.yaml", {"name": "tree", "fork_layer": "ecology"})
+    data = export_static._export_layer_data(world, "tree")["life_summary"]
+    assert data["ecology"]["basis"] == "cells"
+    assert data["ecology"]["biomes"] == {"ice": 1, "tundra": 2}
+    assert data["ecology"]["npp"] is None
+    summary = data["civilization"]
+    assert summary["districts"] is None
+    assert summary["population"] == 21
+    assert summary["supported_population"] == 158
+    assert summary["capacity"] == 192
+    assert summary["tiers"] == {"town": 6}
+    assert summary["regions"] == 2
+    assert [site["id"] for site in summary["largest"]] == list("65432")
+    _write(districts, '{"key":"test","planet":"p","districts":[{}]}')
+    _write(branch / civ / "settlements.json", "{}")
+    from dreamulator.life_overview import life_overview
+
+    assert life_overview(world)["civilization"]["districts"] == 1
+    assert life_overview(world, "tree")["civilization"] == {"error": True}
+    assert life_overview(world, "tree")["ecology"] == data["ecology"]
+
+
+def test_life_overview_weights_only_matching_biomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator import life_overview as module
+
+    world = tmp_path / "world"
+    mesh = world / "mesh"
+    _write(mesh, "fixture")
+    monkeypatch.setattr(module.MapManager, "find_map_artifact", lambda *_: mesh)
+    monkeypatch.setattr(
+        module, "_areas", lambda *_: ({"ice": 20, "tundra": 2}, {"ice": 1, "tundra": 2})
+    )
+    path = world / "layers/ecology/derived/ecology_summary.yaml"
+    for count in (2, 3):
+        _write_yaml(
+            path,
+            {
+                "planet": {"id": "p"},
+                "n_land": count + 1,
+                "biome_counts": {"ice": 1, "tundra": count},
+            },
+        )
+        result = module.life_overview(world)
+        assert result["civilization"] is None
+        assert result["ecology"]["basis"] == ("area" if count == 2 else "cells")
+        assert result["ecology"]["biomes"]["ice"] == (20 if count == 2 else 1)
+
+
 def test_climate_overview_inherits_results_separately_from_settings(
     export_static: Any, tmp_path: Path
 ) -> None:

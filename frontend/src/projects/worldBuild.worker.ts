@@ -52,10 +52,20 @@ build_world(Path(world_root), solve_grid, report_build, max_cells)
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })
+    // Presentation only. The solver's inputs, result manifests and numerical output stay intact.
+    const summary = await py.runPythonAsync(`
+from dreamulator.life_overview import life_overview
+import json
+json.dumps(life_overview(Path(world_root)), allow_nan=False)
+`).catch((error: unknown) => {
+      console.warn('Life overview unavailable', error)
+      return null
+    }) as string | null
     const files = new Map<string, Blob>()
     filesUnder(py.FS, root, `${root}/layers`, files)
     filesUnder(py.FS, root, `${root}/maps`, files)
     for (const name of data.files.keys()) if (name.startsWith('layers/')) files.delete(name)
+    if (summary) files.set('layers/civilization/derived/life_summary.json', new Blob([summary], { type: 'application/json' }))
     files.set('build_profile.json', new Blob([new Uint8Array(py.FS.readFile(`${root}/build_profile.json`))]))
     send({ build: { inputHash: data.inputHash, savedAt: new Date().toISOString(), maps, files } })
   } catch (error) {

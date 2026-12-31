@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../AtlasIcon'
 import type { SettlementDocument, SettlementRecord } from '../../api/settlements'
-import { settlementDisplayName, settlementUrlKey } from '../../api/settlements'
+import { settlementDisplayTier, settlementDisplayName, settlementUrlKey } from '../../api/settlements'
 import { regionColor } from '../../viewers/map/namingRegions'
 import { CoordinateFields, FieldGroup, FieldValue } from './MapInspectorFields'
 
@@ -162,7 +162,7 @@ export default function SettlementInspector({
         {region && <p>{t(region.coastal_contact_id ? 'settlement.coastHint' : 'settlement.regionHint')}</p>}
       </div>}
       <FieldGroup icon="worlds" label={t('settlement.overview')} alwaysOpen>
-        <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${record.tier}`)}</FieldValue>
+        <FieldValue label={t('settlement.tier')}>{t(`settlement.tierLabel.${settlementDisplayTier(record.tier)}`)}</FieldValue>
         <FieldValue label={t('settlement.population')}>{formatNumber(record.population)}</FieldValue>
         <FieldValue label={t('settlement.supportedPopulation')}>{formatNumber(record.supported_population)}</FieldValue>
         <FieldValue label={t('settlement.ruralPopulation')}>{formatNumber(record.rural_population)}</FieldValue>

@@ -1,3 +1,4 @@
+import type { LifeSummary } from './lifeSummary'
 import { validTrialGrid } from './climateTrials'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
 import type { ClimateSummary } from './climateSummary'
@@ -598,6 +599,13 @@ const readApi = {
       ? staticApi.getHabitableZones(name, branch)
       : fetchJson<any>(
           `/worlds/${name}/habitable-zones${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
+        ),
+
+  getLifeSummary: (name: string, branch?: string | null) =>
+    isStaticMode()
+      ? staticApi.getLifeSummary(name, branch)
+      : fetchJson<LifeSummary>(
+          `/worlds/${encodeURIComponent(name)}/life-summary${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`,
         ),
 
   getClimateSummary: (name: string, branch?: string | null) =>

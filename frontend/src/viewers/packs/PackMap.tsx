@@ -31,10 +31,10 @@ import { minTerrainSpanKm } from './terrainTiles'
 import type { RiverData } from './types'
 import type { RegionContext } from './useRegionContext'
 import type { SettlementDocument, SettlementFunction, SettlementTier } from '../../api/settlements'
-import { settlementDisplayName } from '../../api/settlements'
+import { settlementDisplayTier, settlementDisplayName } from '../../api/settlements'
 import {
   settlementMarkerColor, settlementMarkerRadius, settlementMarkerSvgPoints, settlementMatchesFunction,
-  settlementRankForTier,
+  settlementTierRank,
 } from '../map/settlementLayer'
 import { createOvershootDetector, MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import CrossScaleZoomHint from '../../components/map/CrossScaleZoomHint'
@@ -683,9 +683,9 @@ export default function PackMap({
     const group = L.layerGroup()
     const halfX = window.extentKmX / 2 + 8
     const halfY = window.extentKmY / 2 + 8
-    const minRank = settlementRankForTier(settlementMinTier)
+    const minRank = settlementTierRank(settlementMinTier)
     for (const record of settlements.settlements) {
-      if (settlementRankForTier(record.tier) < minRank) continue
+      if (settlementTierRank(record.tier) < minRank) continue
       if (!settlementMatchesFunction(record, settlementFunctions)) continue
       const km = lonLatToKm({ lon: record.lon, lat: record.lat }, window)
       if (Math.abs(km.x) > halfX || Math.abs(km.y) > halfY) continue
@@ -694,7 +694,7 @@ export default function PackMap({
       title.textContent = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
       const meta = document.createElement('div')
       meta.className = 'text-[10px] text-gray-400'
-      meta.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      meta.textContent = `${t(`settlement.tierLabel.${settlementDisplayTier(record.tier)}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
       const tooltip = document.createElement('div')
       tooltip.append(title, meta)
       const popup = document.createElement('div')
@@ -703,7 +703,7 @@ export default function PackMap({
       heading.className = 'font-semibold text-gray-900'
       heading.textContent = settlementDisplayName(record, tier => t(`settlement.tierLabel.${tier}`))
       const detail = document.createElement('div')
-      detail.textContent = `${t(`settlement.tierLabel.${record.tier}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
+      detail.textContent = `${t(`settlement.tierLabel.${settlementDisplayTier(record.tier)}`)} · ${record.population.toLocaleString()} · ${t(`settlement.functionLabel.${record.primary_function}`)}`
       const water = document.createElement('div')
       water.textContent = `${t('settlement.waterKind')}: ${t(`settlement.waterKindValue.${record.water_source.kind}`)} (${t(`settlement.waterBasisValue.${record.water_source.basis}`)})`
       const precision = document.createElement('div')

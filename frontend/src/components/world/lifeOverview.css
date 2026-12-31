@@ -1,0 +1,50 @@
+.life-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(18px, 2.4cqw, 28px);
+  border: 1px solid #34595b;
+  border-radius: 16px;
+  color: #eff8f8;
+  background: radial-gradient(ellipse at 89% 0%, #2b6059, transparent 55%), #142c32;
+}
+.life-civilization { background: radial-gradient(ellipse at 89% 0%, #725341, transparent 55%), #1c2b34; border-color: #504642 }
+.life-art { position: absolute; top: 0; right: 0; width: min(50%, 420px); z-index: -1; color: #b8f2bf; mask-image: linear-gradient(black 45%, transparent 100%) }
+.life-civilization .life-art { color: #ffcb83 }
+.life-title span { display: flex; align-items: center; gap: 7px; color: var(--accent); font-size: 13px; font-weight: 600 }
+.life-civilization .life-title span { color: #ffcf97 }
+.life-title svg { width: 17px; height: 17px }
+.life-title h2 { font-weight: 600; font-size: clamp(19px, 2.35cqw, 26px); margin: 5px 0 21px; overflow-wrap: anywhere; text-shadow: 0 1px 6px #10232a }
+.life-hero dl { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 15px; padding: 16px 0; border-top: 1px solid #ffffff1a }
+.life-hero dt, .life-panel p, .life-site small { color: #aec1cc; font-size: 13px }
+.life-hero dd { font-size: clamp(18px, 2.15cqw, 24px); font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums }
+.life-population { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0 0 16px; color: #aec1cc; font-size: 13px }
+.life-population span { display: flex; align-items: baseline; gap: 8px }
+.life-population b { font-weight: 500; color: #eff8f8; font-variant-numeric: tabular-nums }
+@container (max-width: 540px) {
+  .life-population { display: grid }
+  .life-population span { justify-content: space-between }
+}
+.life-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px }
+.life-links a { font-size: 13px; background: #0d2027b3; padding: 7px 12px; border-radius: 7px; border: 1px solid #96cfca42 }
+.life-links a, .life-site a, .subject-message button { color: var(--accent) }
+.life-links a:hover, .life-site a:hover, .subject-message button:hover { text-decoration: underline; text-underline-offset: 3px }
+.life-panel h3 { font-size: 16px; font-weight: 600; margin-bottom: 14px }
+.life-panel p { margin-top: 18px; line-height: 1.65 }
+.life-panel b { font-variant-numeric: tabular-nums; font-weight: 500; color: #e7f0f4; margin-left: auto }
+.life-strip { height: 13px; display: flex; overflow: hidden; border-radius: 4px; margin-bottom: 16px }
+.life-biomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); column-gap: 32px }
+.life-biomes > div, .life-site, .life-tier { display: flex; align-items: center; gap: 10px; min-height: 36px; border-bottom: 1px solid #ffffff0d }
+.life-biomes i { width: 10px; height: 10px; flex: none; border: 1px solid #ffffff38; border-radius: 3px }
+.life-people { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)) }
+.life-tier span { min-width: 5em }
+.life-tier div { flex: 1; height: 7px; background: #0a181f; border-radius: 4px }
+.life-tier i { display: block; height: 100%; border-radius: inherit; background: #d9ab77 }
+.life-tier b { min-width: 4em; text-align: right }
+.life-site > :nth-child(2) { overflow-wrap: anywhere }
+.life-site small { white-space: nowrap }
+.life-site small:first-child { width: 1.3em; color: #e7b980 }
+@container (max-width: 720px) {
+  .life-hero dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .life-art { opacity: .65 }
+}

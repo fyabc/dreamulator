@@ -1,3 +1,4 @@
+import { hasDesignRecord } from './world/designNotes'
 import SubjectOverview, { type SubjectContent } from './world/SubjectOverview'
 import { useState, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -77,12 +78,17 @@ export default function LayerDocuments(props: LayerDocumentsProps) {
         ? api.listDesignDocuments(worldName, branch)
         : api.listLayerDocuments(worldName, layer, branch),
     enabled: !local && !!worldName && !!layer,
+    staleTime: isDesignNotes ? 30_000 : 0,
     retry: false,
   })
 
-  const documents = useMemo(() => [...(published ?? []), ...notes.map(note => ({
-    filename: note.name, title: note.title, status: note.status, type: note.kind, note,
-  }))], [published, notes])
+  const documents = useMemo(() => {
+    const available = published ?? []
+    const personal = notes.map(note => ({
+      filename: note.name, title: note.title, status: note.status, type: note.kind, note,
+    }))
+    return [...(isDesignNotes ? available.filter(hasDesignRecord) : available), ...personal]
+  }, [published, notes, isDesignNotes])
   const reader = <DocumentPane {...props} documents={documents} isLoading={isLoading} isError={isError} />
   if (!overview) return reader
   const writeLink = writable && !branch && !isLoading && !isError

@@ -5,6 +5,25 @@ import { entityUrlKey } from './entityId'
 
 export type SettlementTier = 'hamlet' | 'village' | 'town' | 'city' | 'metropolis'
 
+// Preserve the original tier in settlement records, exports and build inputs.
+export type DisplayTier = Exclude<SettlementTier, 'hamlet'>
+export const SETTLEMENT_TIER_ORDER: readonly DisplayTier[] = ['metropolis', 'city', 'town', 'village']
+
+export function settlementDisplayTier(tier: SettlementTier): DisplayTier
+export function settlementDisplayTier(tier: string): string
+export function settlementDisplayTier(tier: string) {
+  return tier === 'hamlet' ? 'village' : tier
+}
+
+export function settlementDisplayCounts(tiers: Partial<Record<SettlementTier, number>>) {
+  const counts: Record<DisplayTier, number> = { metropolis: 0, city: 0, town: 0, village: 0 }
+  for (const tier of Object.keys(tiers) as SettlementTier[]) {
+    const display = settlementDisplayTier(tier)
+    if (SETTLEMENT_TIER_ORDER.includes(display)) counts[display] += tiers[tier] ?? 0
+  }
+  return counts
+}
+
 export type SettlementFunction = 'farm' | 'port' | 'admin' | 'mine'
 
 export type SettlementWaterKind = 'ocean' | 'lake' | 'perennial_river' | 'seasonal_river' | 'humid_rainfed'
@@ -165,7 +184,7 @@ export function settlementDisplayName(
 ): string {
   const name = record.name?.trim()
   if (name) return name
-  return `${tierLabel(record.tier)}${entityUrlKey(record.id)}`
+  return `${tierLabel(settlementDisplayTier(record.tier))}${entityUrlKey(record.id)}`
 }
 
 interface CivilizationGeometry {

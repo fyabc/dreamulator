@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { entityUrlKey } from './entityId'
-import { findSettlements, settlementDisplayName, settlementUrlKey, type SettlementRecord } from './settlements'
+import { findSettlements, settlementDisplayCounts, settlementDisplayName, settlementUrlKey, type SettlementRecord } from './settlements'
 
 describe('entity URL keys and settlement display names', () => {
   it('locates supplied and generated names or stable ID keys without hiding duplicates', () => {
@@ -31,4 +31,12 @@ describe('entity URL keys and settlement display names', () => {
       { id: 'civ/settlement/050088', name: '  ', tier: 'town' }, tierLabel,
     )).toBe('镇050088')
   })
+})
+
+it('combines villages once in the overview and in fallback names', () => {
+  expect(settlementDisplayCounts({ village: 957, hamlet: 796, town: 2971, city: 1097, metropolis: 98 }))
+    .toEqual({ village: 1753, town: 2971, city: 1097, metropolis: 98 })
+  expect(settlementDisplayCounts({ hamlet: 4 }).village).toBe(4)
+  expect(settlementDisplayCounts({ village: 7 }).village).toBe(7)
+  expect(settlementDisplayName({ id: 'civ/settlement/3', tier: 'hamlet' }, tier => tier)).toBe('village3')
 })

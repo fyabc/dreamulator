@@ -33,6 +33,7 @@ from dreamulator.build_jobs import (
 from dreamulator.climate_overview import climate_overview
 from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
+from dreamulator.life_overview import life_overview
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.planet_catalog import geological_planets
@@ -1015,10 +1016,11 @@ def _list_md_documents(directory: Path | None) -> list[dict[str, Any]]:
             continue
         with fp.open("r", encoding="utf-8") as f:
             content = f.read()
-        fm, _body = doc_render.parse_frontmatter(content)
+        fm, body = doc_render.parse_frontmatter(content)
         documents.append(
             {
                 "filename": fp.name,
+                "has_content": bool(body.strip()),
                 "title": fm.get("title", fp.stem),
                 "type": fm.get("type", ""),
                 "period": fm.get("period", ""),
@@ -1173,6 +1175,17 @@ def get_civilization_document(
 ) -> dict[str, Any]:
     """Read a specific .md file from the civilization layer input directory. (Legacy.)"""
     return get_layer_document(world_name, "civilization", filename, branch)
+
+
+@router.get("/{world_name}/life-summary")
+def get_life_summary(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    """Return compact ecology and settlement results for the world overview."""
+    if branch and (branch in (".", "..") or any(c in branch for c in ("/", "\\", ":"))):
+        raise HTTPException(status_code=400, detail="Invalid branch name")
+    try:
+        return life_overview(_manager.world_dir(world_name), branch)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.get("/{world_name}/climate/summary")

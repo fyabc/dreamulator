@@ -1,3 +1,4 @@
+import { settlementDisplayTier } from './settlements'
 /** Generated city block plans (city-plan-v1) catalog and document types. */
 
 import type { WaterMode } from './terrainWater'
@@ -287,5 +288,5 @@ export function cityDisplayName(
   const name = settlement.name?.trim()
   if (name) return name
   const key = settlement.id.split('/').filter(Boolean).pop() ?? settlement.id
-  return `${tierLabel(settlement.tier)}${key}`
+  return `${tierLabel(settlementDisplayTier(settlement.tier))}${key}`
 }

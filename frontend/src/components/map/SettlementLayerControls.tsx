@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { useMemo, useState } from 'react'
-import { findSettlements, settlementUrlKey, type SettlementRecord, type SettlementTier, type SitingWater } from '../../api/settlements'
+import {
+  findSettlements, settlementDisplayTier, settlementUrlKey, SETTLEMENT_TIER_ORDER,
+  type SettlementRecord, type DisplayTier, type SitingWater,
+} from '../../api/settlements'
 import {
   SETTLEMENT_FUNCTION_COLORS,
   SETTLEMENT_FUNCTION_ORDER,
-  SETTLEMENT_TIER_ORDER,
 } from '../../viewers/map/settlementLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
@@ -74,7 +76,7 @@ export default function SettlementLayerControls({ disabled = false, records, onL
             className="block min-h-11 w-full rounded px-1 py-1 text-left text-gray-200 [overflow-wrap:anywhere] hover:bg-space-surface hover:text-neon-cyan focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-neon-cyan lg:min-h-9">
             <span className="flex flex-wrap items-baseline justify-between gap-x-1">
               {record.name?.trim() && <span className="font-medium">{record.name}</span>}
-              <span className="text-[11px] text-space-muted">{t(`settlement.tierLabel.${record.tier}`)}</span>
+              <span className="text-[11px] text-space-muted">{t(`settlement.tierLabel.${settlementDisplayTier(record.tier)}`)}</span>
             </span>
             <span className="block text-[11px] leading-4 text-space-muted">{settlementUrlKey(record.id)}</span>
           </button>)}
@@ -83,7 +85,7 @@ export default function SettlementLayerControls({ disabled = false, records, onL
       <select
         value={minTier}
         disabled={disabled}
-        onChange={(event) => setMinTier(event.target.value as SettlementTier)}
+        onChange={(event) => setMinTier(event.target.value as DisplayTier)}
         title={t('settlement.minTierHint')}
         aria-label={t('settlement.minTier')}
         className="w-full min-w-0 rounded border border-space-border bg-space-bg px-1 py-0.5 text-[11px] text-gray-200 outline-none focus:border-neon-cyan disabled:cursor-not-allowed disabled:opacity-50"

@@ -29,7 +29,7 @@ import NamingLegend from '../components/map/NamingLegend'
 import SettlementLegend from '../components/map/SettlementLegend'
 import SettlementLayerControls from '../components/map/SettlementLayerControls'
 import { useMapDisplaySettings } from '../stores/mapDisplaySettings'
-import { settlementCell, settlementsByCell, settlementRankForTier } from '../viewers/map/settlementLayer'
+import { settlementCell, settlementsByCell, settlementTierRank } from '../viewers/map/settlementLayer'
 import { useGlobalWater } from '../viewers/map/globalWater'
 import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
@@ -101,7 +101,7 @@ export default function MapViewerPage() {
   const settlementDoc = settlementsQuery.data ?? null
   const settlementCount = settlementDoc?.settlements.length ?? 0
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
-  const settlementMinTierRank = settlementRankForTier(settlementMinTier)
+  const settlementMinTierRank = settlementTierRank(settlementMinTier)
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
   const settlementLabels = useMapDisplaySettings((state) => state.settlementLabels)
   const settlementByCell = useMemo(() => settlementsByCell(settlementDoc, selectedPlanet, cvtMesh?.grid),

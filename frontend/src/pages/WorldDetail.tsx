@@ -22,7 +22,8 @@ import { WorldLoadingLabel, WorldPlaceholder } from '../components/world/WorldLo
 import WorldSummary from '../components/world/WorldSummary'
 import '../components/world/worldOverview.css'
 import WorldCityEntry from '../components/world/WorldCityEntry'
-import LayerTabSection from '../components/world/LayerTabSection'
+import LifeOverview from '../components/world/LifeOverview'
+import { hasDesignRecord } from '../components/world/designNotes'
 import WorldUpgrade from '../components/world/WorldUpgrade'
 import WorldHeightmapImport from '../components/world/WorldHeightmapImport'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
@@ -58,15 +59,44 @@ export default function WorldDetail() {
   const canWriteNotes = staticMode ? !!localWorld : !['demo', 'earth'].includes(worldName?.toLowerCase() ?? '')
   const noteFiles = useQuery({ queryKey: ['setting-files', worldName], queryFn: () => api.settingFiles(worldName!),
     enabled: canWriteNotes && !staticMode, retry: false })
-  const availableTabs: readonly TabType[] = staticMode ? WORLD_TABS : NATIVE_TABS
-
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab') as TabType
+  const selectedBranch = localWorld ? null : searchParams.get('branch') || null
+  const notesFor = (layer: WorldLayer | 'design-notes') => Object.entries(localWorld?.documents ?? noteFiles.data ?? {}).flatMap(([path, source]) => {
+    const info = identifyNote(path)
+    if (!info || info.subject !== layer || info.trash) return []
+    const note = readNote(path, source)
+    return localWorld || (!selectedBranch && note.private) ? [note] : []
+  })
+  const designNotes = notesFor('design-notes').filter(note => hasDesignRecord({
+    has_content: !!note.body.trim(), type: note.kind, status: note.status,
+  }))
+  const designs = useQuery({
+    queryKey: ['layer-documents', worldName, 'design-notes', selectedBranch],
+    queryFn: () => api.listDesignDocuments(worldName!, selectedBranch),
+    enabled: !!worldName && !localWorld && (!staticMode || !browserWorld.isPending),
+    retry: false, staleTime: 30_000,
+  })
+  const checkPrivate = canWriteNotes && !staticMode && !selectedBranch
+  const hasNotes = !!designNotes.length || (!localWorld && designs.data?.some(hasDesignRecord))
+  const notesFailed = !localWorld && (designs.isError || (checkPrivate && noteFiles.isError))
+  const confirmedEmpty = !hasNotes && (!!localWorld || (
+    (!checkPrivate || (noteFiles.isSuccess && !noteFiles.isFetching)) &&
+    designs.isSuccess && !designs.isFetching
+  ))
+  const showDesign = hasNotes || notesFailed || (requestedTab === 'design-notes' && !confirmedEmpty)
+  const availableTabs: readonly TabType[] = (staticMode ? WORLD_TABS : NATIVE_TABS)
+    .filter(tab => tab !== 'design-notes' || showDesign)
   const activeTab = availableTabs.includes(requestedTab) ? requestedTab : availableTabs[0]
   const legacyLayer = staticMode && activeTab === 'data' ? searchParams.get('layer') : null
-
-  // Branch and tab persisted in URL search params (?branch=climate-dev&tab=civilization)
-  const selectedBranch = localWorld ? null : searchParams.get('branch') || null
+  useEffect(() => {
+    if (confirmedEmpty && requestedTab === 'design-notes') {
+      const next = new URLSearchParams(searchParams)
+      next.delete('tab')
+      next.delete('doc')
+      setSearchParams(next, { replace: true })
+    }
+  }, [confirmedEmpty, requestedTab, searchParams, setSearchParams])
 
   // Sync activeTab to URL
   const setActiveTabAndPersist = (tab: TabType) => {
@@ -135,13 +165,6 @@ export default function WorldDetail() {
     retry: false,
   })
 
-  const { data: ecologyData } = useQuery({
-    queryKey: ['ecology', worldName, selectedBranch],
-    queryFn: () => api.getEcology(worldName!, selectedBranch),
-    enabled: !!worldName && (localWorld ? !!localWorld.build : loadPublished) && activeTab === 'ecology',
-    retry: false,
-  })
-
   const TAB_LABELS: Record<TabType, string> = {
     overview: t('tab.overview'),
     astronomy: t('tab.astronomy'),
@@ -196,12 +219,11 @@ export default function WorldDetail() {
     return snapshot?.inputs.includes(layer) ? 'inputs' : 'notBuilt'
   }
   const layerDocuments = (layer: WorldLayer | 'design-notes') => {
-    const notes = Object.entries(localWorld?.documents ?? noteFiles.data ?? {}).flatMap(([path, source]) => {
-      const info = identifyNote(path)
-      if (!info || info.subject !== layer || info.trash) return []
-      const note = readNote(path, source)
-      return localWorld || (!selectedBranch && note.private) ? [note] : []
-    })
+    const notes = layer === 'design-notes' ? designNotes : notesFor(layer)
+    if (layer === 'ecology' || layer === 'civilization') return <LifeOverview
+      key={JSON.stringify([worldName, selectedBranch, layer])} worldName={worldName!} layer={layer}
+      branch={selectedBranch} notes={notes} writable={canWriteNotes} local={!!localWorld}
+      savedAt={localWorld?.build?.savedAt} maps={exportPlanets} />
     if (layer === 'climate') return <ClimateOverview
       key={JSON.stringify([worldName, selectedBranch])} worldName={worldName!} branch={selectedBranch}
       notes={notes} writable={canWriteNotes} local={!!localWorld}
@@ -392,24 +414,7 @@ export default function WorldDetail() {
                 preferred={searchParams.get('planet') ?? climateTarget ?? null} />
             </>}
 
-            {activeTab === 'ecology' && (
-              <LayerTabSection
-                worldName={worldName!}
-                tab="ecology"
-                documents={layerDocuments('ecology')}
-                derived={localWorld ? null : (
-              <div>
-                {ecologyData ? (
-                  <pre className="text-sm text-gray-300 whitespace-pre-wrap font-mono bg-space-surface/40 rounded-lg p-4 overflow-auto">
-                    {JSON.stringify(ecologyData, null, 2)}
-                  </pre>
-                ) : (
-                  <p className="text-gray-500">{t('detail.noEcologyData')}</p>
-                )}
-              </div>
-                )}
-              />
-            )}
+            {activeTab === 'ecology' && layerDocuments('ecology')}
 
             {activeTab === 'civilization' && (
               <div className="space-y-4">
@@ -418,9 +423,16 @@ export default function WorldDetail() {
               </div>
             )}
 
-            {activeTab === 'design-notes' && (
-              layerDocuments('design-notes')
-            )}
+            {activeTab === 'design-notes' && <>
+              {notesFailed && <div className="subject-message">
+                {t('notes.readFailed')}
+                <button onClick={() => {
+                  if (designs.isError) void designs.refetch()
+                  if (checkPrivate && noteFiles.isError) void noteFiles.refetch()
+                }}>{t('notes.retry')}</button>
+              </div>}
+              {(!notesFailed || hasNotes) && layerDocuments('design-notes')}
+            </>}
 
             {activeTab === 'narrate' && !staticMode && (
               <NarratorPanel worldName={worldName!} branch={selectedBranch} />

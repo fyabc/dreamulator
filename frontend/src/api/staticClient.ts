@@ -1,3 +1,4 @@
+import type { LifeSummary } from './lifeSummary'
 import { checkedMapResult, simulationCells } from './resultContract'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
 import type { ClimateSummary } from './climateSummary'
@@ -42,6 +43,7 @@ import { readTerrainWaterSite } from './terrainWaterSite'
 import { readTerrainPreview } from './terrainPreview'
 
 interface DocumentMeta {
+  has_content?: boolean
   filename: string
   title: string
   type: string
@@ -959,10 +961,11 @@ export const staticApi = {
 
   listDesignDocuments: async (name: string, branch?: string | null) => {
     const data = await fetchBranchAwareJson<any>(
-      name, branch, '/design-notes_documents.json', '/design-notes_documents.json',
+      name, branch, '/design-notes_documents.json', '/design-notes_documents.json', 'throw',
     )
     if (!data) return [] as DocumentMeta[]
     return data.map((d: Record<string, unknown>) => ({
+      has_content: typeof d.content === 'string' ? !!d.content.trim() : undefined,
       filename: d.filename as string,
       title: d.title as string,
       type: d.type as string,
@@ -976,7 +979,7 @@ export const staticApi = {
 
   getDesignDocument: async (name: string, filename: string, branch?: string | null) => {
     const data = await fetchBranchAwareJson<any[]>(
-      name, branch, '/design-notes_documents.json', '/design-notes_documents.json',
+      name, branch, '/design-notes_documents.json', '/design-notes_documents.json', 'throw',
     )
     if (!data) throw new Error('No design documents in static data')
     const doc = data.find((d: any) => d.filename === filename)
@@ -989,6 +992,15 @@ export const staticApi = {
       // Older exports lack the field; treat a missing flag as rendered.
       rendered: doc.rendered !== false,
     }
+  },
+
+  getLifeSummary: async (name: string, branch?: string | null): Promise<LifeSummary | null> => {
+    const project = await browserProject(name)
+    if (project) {
+      const file = !branch && project.build?.files.get('layers/civilization/derived/life_summary.json')
+      return file ? JSON.parse(await file.text()) : null
+    }
+    return fetchStaticJson<LifeSummary | null>(`${astronomyScope(name, branch)}/life_summary.json`, () => null)
   },
 
   getClimateSummary: async (name: string, branch?: string | null): Promise<ClimateSummary | null> => {

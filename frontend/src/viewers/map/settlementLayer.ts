@@ -1,4 +1,7 @@
-import type { SettlementDocument, SettlementFunction, SettlementRecord, SettlementTier } from '../../api/settlements'
+import {
+  settlementDisplayTier, type DisplayTier, type SettlementDocument,
+  type SettlementFunction, type SettlementRecord, type SettlementTier,
+} from '../../api/settlements'
 
 import { cubeCellId, type CubeSimulationGrid } from './cubeProjection'
 
@@ -25,41 +28,30 @@ export const SETTLEMENT_LABEL_LIMIT = 80
 
 export const SETTLEMENT_FUNCTION_ORDER: readonly SettlementFunction[] = ['admin', 'port', 'farm', 'mine']
 
-const TIER_RANK: Record<SettlementTier, number> = {
-  hamlet: 1,
-  village: 2,
-  town: 3,
-  city: 4,
-  metropolis: 5,
+const TIER_RANK: Record<DisplayTier, number> = {
+  village: 1,
+  town: 2,
+  city: 3,
+  metropolis: 4,
 }
-
-export const SETTLEMENT_TIER_ORDER: readonly SettlementTier[] = [
-  'metropolis', 'city', 'town', 'village', 'hamlet',
-]
 
 // Outer radii chosen so the filled silhouette area of each tier stays clearly
 // larger than the tier below it even though the square (city) encloses more
 // area than the five-point star (metropolis) at the same radius.
-const TIER_RADIUS: Record<SettlementTier, number> = {
-  hamlet: 2.2,
+const TIER_RADIUS: Record<DisplayTier, number> = {
   village: 3.5,
   town: 5,
   city: 6.6,
   metropolis: 12,
 }
 
-export type SettlementMarkerShape = 'circle' | 'diamond' | 'triangle' | 'square' | 'star'
+export type SettlementMarkerShape = 'diamond' | 'triangle' | 'square' | 'star'
 
-const TIER_SHAPE: Record<SettlementTier, SettlementMarkerShape> = {
-  hamlet: 'circle',
+const TIER_SHAPE: Record<DisplayTier, SettlementMarkerShape> = {
   village: 'diamond',
   town: 'triangle',
   city: 'square',
   metropolis: 'star',
-}
-
-export function settlementRankForTier(tier: SettlementTier): number {
-  return TIER_RANK[tier] ?? 1
 }
 
 export const SETTLEMENT_FUNCTION_COLORS: Record<SettlementFunction, string> = {
@@ -70,24 +62,23 @@ export const SETTLEMENT_FUNCTION_COLORS: Record<SettlementFunction, string> = {
 }
 
 export function settlementTierRank(tier: SettlementTier): number {
-  return TIER_RANK[tier] ?? 1
+  return TIER_RANK[settlementDisplayTier(tier)]
 }
 
-/** Zoom-dependent level of detail.  Larger circles appear earlier. */
+/** Zoom-dependent level of detail.  Larger markers appear earlier. */
 export function settlementMinRankForZoom(zoom: number): number {
-  if (zoom < 2) return 5
-  if (zoom < 3.5) return 4
-  if (zoom < 6) return 3
-  if (zoom < 10) return 2
-  return 1
+  if (zoom < 2) return TIER_RANK.metropolis
+  if (zoom < 3.5) return TIER_RANK.city
+  if (zoom < 6) return TIER_RANK.town
+  return TIER_RANK.village
 }
 
 export function settlementMarkerRadius(tier: SettlementTier): number {
-  return TIER_RADIUS[tier] ?? 2.2
+  return TIER_RADIUS[settlementDisplayTier(tier)]
 }
 
 export function settlementMarkerShape(tier: SettlementTier): SettlementMarkerShape {
-  return TIER_SHAPE[tier] ?? 'circle'
+  return TIER_SHAPE[settlementDisplayTier(tier)]
 }
 
 /** Closed polygon outline for one marker; every tier gets a distinct silhouette. */
@@ -99,14 +90,6 @@ export function settlementMarkerPolygon(
 ): Array<[number, number]> {
   const shape = settlementMarkerShape(tier)
   const points: Array<[number, number]> = []
-  if (shape === 'circle') {
-    const n = 14
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2
-      points.push([x + Math.cos(a) * radius, y + Math.sin(a) * radius])
-    }
-    return points
-  }
   if (shape === 'diamond') {
     return [[x, y - radius], [x + radius, y], [x, y + radius], [x - radius, y]]
   }
@@ -161,11 +144,10 @@ export interface ProjectedSettlementMarker {
 
 /** Globe overlay LOD from camera distance (planet radii; 2.8 = overview). */
 export function settlementMinRankForGlobeDistance(distance: number): number {
-  if (distance >= 2.6) return 5
-  if (distance >= 2.2) return 4
-  if (distance >= 1.8) return 3
-  if (distance >= 1.45) return 2
-  return 1
+  if (distance >= 2.6) return TIER_RANK.metropolis
+  if (distance >= 2.2) return TIER_RANK.city
+  if (distance >= 1.8) return TIER_RANK.town
+  return TIER_RANK.village
 }
 
 /** Whether a settlement passes the primary-function filter; null means all functions. */
@@ -178,20 +160,18 @@ export function settlementMatchesFunction(
 
 /** Tier rank from which name labels are drawn at a 2D map zoom. */
 export function settlementLabelRankForZoom(zoom: number): number {
-  if (zoom < 3) return 5
-  if (zoom < 6) return 4
-  if (zoom < 12) return 3
-  if (zoom < 20) return 2
-  return 1
+  if (zoom < 3) return TIER_RANK.metropolis
+  if (zoom < 6) return TIER_RANK.city
+  if (zoom < 12) return TIER_RANK.town
+  return TIER_RANK.village
 }
 
 /** Tier rank from which name labels are drawn at a globe camera distance. */
 export function settlementLabelRankForGlobeDistance(distance: number): number {
-  if (distance >= 2.4) return 5
-  if (distance >= 2.0) return 4
-  if (distance >= 1.6) return 3
-  if (distance >= 1.3) return 2
-  return 1
+  if (distance >= 2.4) return TIER_RANK.metropolis
+  if (distance >= 2.0) return TIER_RANK.city
+  if (distance >= 1.6) return TIER_RANK.town
+  return TIER_RANK.village
 }
 
 export function settlementLabelLimitForZoom(zoom: number): number {
@@ -226,16 +206,16 @@ export function settlementLabelMarkers(
 function labelStyle(size: number, weight: number, color: string) {
   return { size, color, font: `${weight} ${size}px system-ui, sans-serif`, half: Math.ceil(size / 2) + 3 }
 }
-const labelStyles: Record<SettlementTier, ReturnType<typeof labelStyle>> = {
+const labelStyles: Record<DisplayTier, ReturnType<typeof labelStyle>> = {
   metropolis: labelStyle(18, 700, '#ffe6a8'),
   city: labelStyle(15, 650, '#ffffff'),
   town: labelStyle(13, 550, '#e0f2ff'),
   village: labelStyle(12, 500, '#cfe0eb'),
-  hamlet: labelStyle(11, 400, '#c0d0da'),
 }
 
 export function settlementLabelStyle(tier: string) {
-  return Object.prototype.hasOwnProperty.call(labelStyles, tier) ? labelStyles[tier as SettlementTier] : labelStyles.town
+  const display = settlementDisplayTier(tier)
+  return Object.prototype.hasOwnProperty.call(labelStyles, display) ? labelStyles[display as DisplayTier] : labelStyles.town
 }
 
 export function labelMeasure() {
@@ -282,7 +262,7 @@ export function placeSettlementLabels(
     const size = measure(text, style.font)
     const gap = radius + (marker === selected ? 7 : 5)
     const candidates = [[x + gap, y], [x - gap - size, y]]
-    const priority = marker === selected || settlementTierRank(record.tier) >= 4
+    const priority = marker === selected || settlementTierRank(record.tier) >= TIER_RANK.city
     if (priority) {
       const left = Math.max(2, Math.min(width - size - 2, x - size / 2))
       candidates.push([left, y - gap - style.half], [left, y + gap + style.half])

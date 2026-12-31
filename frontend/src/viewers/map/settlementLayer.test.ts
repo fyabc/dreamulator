@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { SettlementDocument, SettlementRecord, SettlementTier } from '../../api/settlements'
+import { SETTLEMENT_TIER_ORDER, type SettlementDocument, type SettlementRecord, type SettlementTier } from '../../api/settlements'
 import {
-  placeSettlementLabels, settlementLabelStyle, SETTLEMENT_TIER_ORDER,
+  placeSettlementLabels, settlementLabelStyle,
   nearestSettlementMarker,
   projectGlobeSettlementMarkers,
   projectSettlementMarkers,
@@ -15,7 +15,7 @@ import {
   settlementMatchesFunction,
   settlementMinRankForGlobeDistance,
   settlementMinRankForZoom,
-  settlementRankForTier,
+  settlementTierRank,
   type SettlementMarkerShape,
 } from './settlementLayer'
 
@@ -66,10 +66,10 @@ const project = (lon: number) => ({ x: lon + 180, y: 100 })
 
 describe('settlementLayer', () => {
   it('shows larger centres first and reveals smaller tiers with zoom', () => {
-    expect(settlementMinRankForZoom(1)).toBe(5)
-    expect(settlementMinRankForZoom(3)).toBe(4)
-    expect(settlementMinRankForZoom(4)).toBe(3)
-    expect(settlementMinRankForZoom(7)).toBe(2)
+    expect(settlementMinRankForZoom(1)).toBe(4)
+    expect(settlementMinRankForZoom(3)).toBe(3)
+    expect(settlementMinRankForZoom(4)).toBe(2)
+    expect(settlementMinRankForZoom(7)).toBe(1)
     expect(settlementMinRankForZoom(12)).toBe(1)
     const markers = projectSettlementMarkers(
       doc([record('c1', 'metropolis', 0), record('c2', 'town', 10), record('c3', 'hamlet', 20)]),
@@ -102,10 +102,10 @@ describe('settlementLayer', () => {
   })
 
   it('projects globe markers with distance-based LOD and back-face culling', () => {
-    expect(settlementMinRankForGlobeDistance(2.8)).toBe(5)
-    expect(settlementMinRankForGlobeDistance(2.3)).toBe(4)
-    expect(settlementMinRankForGlobeDistance(1.9)).toBe(3)
-    expect(settlementMinRankForGlobeDistance(1.5)).toBe(2)
+    expect(settlementMinRankForGlobeDistance(2.8)).toBe(4)
+    expect(settlementMinRankForGlobeDistance(2.3)).toBe(3)
+    expect(settlementMinRankForGlobeDistance(1.9)).toBe(2)
+    expect(settlementMinRankForGlobeDistance(1.5)).toBe(1)
     expect(settlementMinRankForGlobeDistance(1.1)).toBe(1)
     const records = [
       record('c1', 'metropolis', 0),
@@ -135,7 +135,7 @@ describe('settlementLayer', () => {
   })
 
   it('gives every tier a distinct silhouette and clearly separated sizes', () => {
-    const tiers = ['hamlet', 'village', 'town', 'city', 'metropolis'] as const
+    const tiers = ['village', 'town', 'city', 'metropolis'] as const
     const shapes = tiers.map(settlementMarkerShape)
     expect(new Set(shapes).size).toBe(tiers.length)
     for (let i = 1; i < tiers.length; i++) {
@@ -143,7 +143,7 @@ describe('settlementLayer', () => {
       expect(ratio).toBeGreaterThan(1.3)
     }
     const expected: Record<SettlementMarkerShape, number> = {
-      circle: 14, diamond: 4, triangle: 3, square: 4, star: 10,
+      diamond: 4, triangle: 3, square: 4, star: 10,
     }
     for (const tier of tiers) {
       expect(settlementMarkerPolygon(tier, 0, 0, 5)).toHaveLength(expected[settlementMarkerShape(tier)])
@@ -164,6 +164,25 @@ describe('settlementLayer', () => {
     expect(area('metropolis') / area('city')).toBeGreaterThan(1.5)
   })
 
+  it('shows both village sources together at the same distance with the same symbol', () => {
+    const all = doc([record('a', 'village', 0), record('b', 'hamlet', 18)])
+    expect(SETTLEMENT_TIER_ORDER).toEqual(['metropolis', 'city', 'town', 'village'])
+    expect(settlementTierRank('hamlet')).toBe(settlementTierRank('village'))
+    expect(settlementLabelStyle('hamlet')).toBe(settlementLabelStyle('village'))
+    expect(settlementMarkerPolygon('hamlet', 0, 0, settlementMarkerRadius('hamlet')))
+      .toEqual(settlementMarkerPolygon('village', 0, 0, settlementMarkerRadius('village')))
+    const min = settlementTierRank('village')
+    const flat = projectSettlementMarkers(all, 7, project, 400, 200, null, min)
+    const globe = projectGlobeSettlementMarkers(all, 1.5, (lon, _lat, out) => {
+      out.x = 200 + lon
+      out.y = 100
+      out.edgeFade = 1
+      return true
+    }, 400, 200, null, min)
+    expect(flat.map(m => m.record.id).sort()).toEqual(['a', 'b'])
+    expect(globe.map(m => m.record.id).sort()).toEqual(['a', 'b'])
+  })
+
   it('applies the minimum tier filter on top of zoom LOD', () => {
     const records = [
       record('c1', 'metropolis', 0),
@@ -173,16 +192,16 @@ describe('settlementLayer', () => {
       record('c5', 'hamlet', 20),
     ]
     const all = doc(records)
-    const townPlus = projectSettlementMarkers(all, 12, project, 400, 200, null, settlementRankForTier('town'))
+    const townPlus = projectSettlementMarkers(all, 12, project, 400, 200, null, settlementTierRank('town'))
     expect(townPlus.map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
     // Zoom LOD still hides smaller tiers when zoomed out, even if filter allows all.
-    const zoomedOut = projectSettlementMarkers(all, 1, project, 400, 200, null, settlementRankForTier('hamlet'))
+    const zoomedOut = projectSettlementMarkers(all, 1, project, 400, 200, null, settlementTierRank('hamlet'))
     expect(zoomedOut.map((m) => m.record.id)).toEqual(['c1'])
-    const selected = projectSettlementMarkers(all, 1, project, 400, 200, 'c5', settlementRankForTier('town'))
+    const selected = projectSettlementMarkers(all, 1, project, 400, 200, 'c5', settlementTierRank('town'))
     expect(selected.map((m) => m.record.id)).toContain('c5')
     const globeTownPlus = projectGlobeSettlementMarkers(
       all, 1.1, (_lon, _lat, out) => { out.x = 200; out.y = 100; out.edgeFade = 1; return true },
-      400, 200, null, settlementRankForTier('town'),
+      400, 200, null, settlementTierRank('town'),
     )
     expect(globeTownPlus.map((m) => m.record.id).sort()).toEqual(['c1', 'c2', 'c3'])
   })
@@ -218,15 +237,15 @@ describe('settlementLayer', () => {
   })
 
   it('sparsifies labels by zoom, always labels the selection and caps the count', () => {
-    expect(settlementLabelRankForZoom(1)).toBe(5)
-    expect(settlementLabelRankForZoom(3.5)).toBe(4)
-    expect(settlementLabelRankForZoom(7)).toBe(3)
-    expect(settlementLabelRankForZoom(13)).toBe(2)
+    expect(settlementLabelRankForZoom(1)).toBe(4)
+    expect(settlementLabelRankForZoom(3.5)).toBe(3)
+    expect(settlementLabelRankForZoom(7)).toBe(2)
+    expect(settlementLabelRankForZoom(13)).toBe(1)
     expect(settlementLabelRankForZoom(25)).toBe(1)
-    expect(settlementLabelRankForGlobeDistance(2.8)).toBe(5)
-    expect(settlementLabelRankForGlobeDistance(2.1)).toBe(4)
-    expect(settlementLabelRankForGlobeDistance(1.7)).toBe(3)
-    expect(settlementLabelRankForGlobeDistance(1.4)).toBe(2)
+    expect(settlementLabelRankForGlobeDistance(2.8)).toBe(4)
+    expect(settlementLabelRankForGlobeDistance(2.1)).toBe(3)
+    expect(settlementLabelRankForGlobeDistance(1.7)).toBe(2)
+    expect(settlementLabelRankForGlobeDistance(1.4)).toBe(1)
     expect(settlementLabelRankForGlobeDistance(1.2)).toBe(1)
 
     const records = [
@@ -235,23 +254,23 @@ describe('settlementLayer', () => {
       record('c3', 'town', 10),
     ]
     const markers = projectSettlementMarkers(doc(records), 12, project, 400, 200)
-    expect(settlementLabelMarkers(markers, 5).map((m) => m.record.id)).toEqual(['c1', 'c2'])
-    expect(settlementLabelMarkers(markers, 5, 'c3').map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(settlementLabelMarkers(markers, 4).map((m) => m.record.id)).toEqual(['c1', 'c2'])
+    expect(settlementLabelMarkers(markers, 4, 'c3').map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
     expect(settlementLabelMarkers(markers, 1, null, 2).map((m) => m.record.id)).toEqual(['c1', 'c2'])
   })
 })
 
 
-it('sizes and measures all five tiers with the font used to paint them', () => {
+it('sizes and measures all four tiers with the font used to paint them', () => {
   const styles = SETTLEMENT_TIER_ORDER.map(settlementLabelStyle)
-  expect(styles.map(s => s.size)).toEqual([18, 15, 13, 12, 11])
-  expect(new Set(styles.map(s => s.color)).size).toBe(5)
+  expect(styles.map(s => s.size)).toEqual([18, 15, 13, 12])
+  expect(new Set(styles.map(s => s.color)).size).toBe(4)
   const markers = SETTLEMENT_TIER_ORDER.map((tier, i) => ({
     record: record(String(i), tier, 0), x: 50, y: i * 40 + 30, radius: 10, color: 'red',
   }))
   const { names } = placeSettlementLabels(markers, 260, 220, null, row => row.id === '1' ? '云华' : 'Longplace',
     (text, font) => text.length * parseInt(font.split(' ')[1]))
-  expect(names).toHaveLength(5)
+  expect(names).toHaveLength(4)
   expect(names[0].right - names[0].left).toBe(162)
   expect(names[1].right - names[1].left).toBe(30)
   expect(nearestSettlementMarker(markers, 210, 30, 10, names)).toBe(markers[0])
