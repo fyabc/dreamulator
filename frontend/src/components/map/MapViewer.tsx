@@ -38,7 +38,10 @@ import PlateMotionArrows, { type PlatePoles } from './PlateMotionArrows'
 import FlowParticles from './FlowParticles'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName } from '../../api/settlements'
-import { nearestSettlementMarker, projectSettlementMarkers } from '../../viewers/map/settlementLayer'
+import {
+  labelMeasure, nearestSettlementMarker, placeSettlementLabels, projectSettlementMarkers,
+  settlementLabelLimitForZoom, settlementLabelMarkers, settlementLabelRankForZoom,
+} from '../../viewers/map/settlementLayer'
 import {
   normalisedToMeters,
   lonLatToScreen,
@@ -541,7 +544,7 @@ export default function MapViewer({
   )
 
   const settlementOpacity = layers?.settlements ?? 0
-  const settlementMarkers = useMemo(
+  const projectedSettlements = useMemo(
     () => settlementOpacity > 0
       ? projectSettlementMarkers(settlements, zoom, project, containerSize.width, containerSize.height,
         selectedSettlementId, settlementMinTierRank, settlementFunctions)
@@ -549,6 +552,15 @@ export default function MapViewer({
     [settlements, zoom, project, containerSize.width, containerSize.height, selectedSettlementId, settlementOpacity,
       settlementMinTierRank, settlementFunctions],
   )
+
+  const measureName = useMemo(labelMeasure, [])
+  const { names: labelLayout, markers: settlementMarkers } = useMemo(() => {
+    if (!settlementLabels || !projectedSettlements.length) return { markers: projectedSettlements, names: [] }
+    const candidates = settlementLabelMarkers(projectedSettlements, settlementLabelRankForZoom(zoom),
+      selectedSettlementId, settlementLabelLimitForZoom(zoom))
+    return placeSettlementLabels(candidates, containerSize.width, containerSize.height, selectedSettlementId,
+      row => settlementDisplayName(row, tier => t(`settlement.tierLabel.${tier}`)), measureName, projectedSettlements)
+  }, [settlementLabels, projectedSettlements, zoom, selectedSettlementId, containerSize.width, containerSize.height, measureName, t])
 
   // --- Reverse projection (screen → geographic) ---
   const unproject = useCallback(
@@ -687,7 +699,7 @@ export default function MapViewer({
           return
         }
         if (settlementMarkers.length) {
-          const hit = nearestSettlementMarker(settlementMarkers, pos.px, pos.py)
+          const hit = nearestSettlementMarker(settlementMarkers, pos.px, pos.py, 10, labelLayout)
           if (hit) {
             setSettlementHover({ record: hit.record, x: hit.x, y: hit.y })
             onCellHover?.(null)
@@ -719,7 +731,7 @@ export default function MapViewer({
       })
     },
     [readoutData, readW, readH, readMin, readMax, cube, readout, isDragging, zoom, mapCenter, vp,
-     onCursorMove, onCellHover, canPickCell, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers],
+     onCursorMove, onCellHover, canPickCell, cellAtLonLat, terrainSource, voronoiCells, settlementMarkers, labelLayout],
   )
 
   // --- Touch: single-finger pan + two-finger pinch zoom ---
@@ -904,7 +916,7 @@ export default function MapViewer({
       const py = e.clientY - rect.top
       const ctrl = e.ctrlKey || e.metaKey
       if (onSettlementClick && !onPickPoint && !ctrl) {
-        const hit = nearestSettlementMarker(settlementMarkers, px, py)
+        const hit = nearestSettlementMarker(settlementMarkers, px, py, 10, labelLayout)
         if (hit || selectedSettlementId) onSettlementClick(hit?.record ?? null)
         if (hit) return
       }
@@ -940,7 +952,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, onSettlementClick, selectedSettlementId],
+    [canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, labelLayout, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
@@ -951,13 +963,13 @@ export default function MapViewer({
       if (!rect) return
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
-      if (!e.ctrlKey && !e.metaKey && nearestSettlementMarker(settlementMarkers, x, y)) return
+      if (!e.ctrlKey && !e.metaKey && nearestSettlementMarker(settlementMarkers, x, y, 10, labelLayout)) return
       const ll = unproject(x, y)
       if (!ll) return
       const cellId = cellAtLonLat(ll.lon, ll.lat)
       if (cellId >= 0) onCellClick(cellId, e.ctrlKey || e.metaKey)
     },
-    [canPickCell, cellAtLonLat, unproject, onCellClick, settlementMarkers],
+    [canPickCell, cellAtLonLat, unproject, onCellClick, settlementMarkers, labelLayout],
   )
 
   /** Right-click clears the selection.  The browser menu is suppressed only
@@ -1075,8 +1087,7 @@ export default function MapViewer({
           />
         )}
 
-        {waterScene?.visible && <RiverOverlay scene={waterScene} projectRef={mapPointProjectRef}
-          wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}
+        {waterScene?.visible && <RiverOverlay scene={waterScene} projectRef={mapPointProjectRef} wrap={mapFrame(vp, zoom).width} />}
         {network?.visible && <NetworkOverlay scene={network} projectRef={mapPointProjectRef}
           wrap={mapFrame(vp, zoom).width} detail={zoom < 2 ? 'overview' : zoom < 4 ? 'regional' : 'local'} />}
         {migration && <MigrationOverlay scene={migration} projectRef={mapPointProjectRef} />}
@@ -1112,17 +1123,13 @@ export default function MapViewer({
 
         {settlementOpacity > 0 && settlements && (
           <SettlementOverlay
-            document={settlements}
+            markers={settlementMarkers}
+            names={labelLayout}
             opacity={settlementOpacity}
-            zoom={zoom}
             viewWidth={containerSize.width}
             viewHeight={containerSize.height}
-            project={project}
             selectedId={selectedSettlementId}
             hoveredId={settlementHover?.record.id ?? null}
-            minTierRank={settlementMinTierRank}
-            functions={settlementFunctions}
-            labels={settlementLabels}
           />
         )}
       </div>

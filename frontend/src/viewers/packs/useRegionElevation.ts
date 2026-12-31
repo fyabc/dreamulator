@@ -6,7 +6,7 @@ import type { ElevationFormat, ElevationRaster } from './elevationRaster'
 import { downloadBlob } from '../../utils/downloadBlob'
 
 export type ElevationInput = Exclude<ElevationWorkerRequest, { kind: 'export' }>
-type Ready = Extract<ElevationWorkerResult, { kind: 'preview' | 'ready' }>
+type Ready = Extract<ElevationWorkerResult, { kind: 'preview' | 'ready' | 'landing' }>
 
 /** The pictures of the request before the current one, for showing while a new selection is sampled. */
 export interface PreviousElevation {
@@ -84,7 +84,7 @@ export function useRegionElevation(input: ElevationInput | null) {
         else if (data.kind === 'file' && filename.current) {
           downloadBlob(data.blob, filename.current)
           setExporting(false)
-        } else if (data.kind === 'preview' || data.kind === 'ready') {
+        } else if (data.kind === 'preview' || data.kind === 'ready' || data.kind === 'landing') {
           collect({ ready: data })
           setReady(data)
         } else if (data.kind === 'context') {

@@ -221,30 +221,99 @@ export function settlementLabelMarkers(
   return selected ? [selected, ...rest] : rest
 }
 
-/** Reserve the selected name first and try both sides of each marker. */
+// Use the same CSS font for SVG, canvas and explorer buttons, including
+// measurement. Marker fill continues to identify economic function.
+function labelStyle(size: number, weight: number, color: string) {
+  return { size, color, font: `${weight} ${size}px system-ui, sans-serif`, half: Math.ceil(size / 2) + 3 }
+}
+const labelStyles: Record<SettlementTier, ReturnType<typeof labelStyle>> = {
+  metropolis: labelStyle(18, 700, '#ffe6a8'),
+  city: labelStyle(15, 650, '#ffffff'),
+  town: labelStyle(13, 550, '#e0f2ff'),
+  village: labelStyle(12, 500, '#cfe0eb'),
+  hamlet: labelStyle(11, 400, '#c0d0da'),
+}
+
+export function settlementLabelStyle(tier: string) {
+  return Object.prototype.hasOwnProperty.call(labelStyles, tier) ? labelStyles[tier as SettlementTier] : labelStyles.town
+}
+
+export function labelMeasure() {
+  let ctx: CanvasRenderingContext2D | null = null
+  const widths = new Map<string, number>()
+  return (text: string, font: string) => {
+    const key = font + ':' + text
+    const cached = widths.get(key)
+    if (cached !== undefined) return cached
+    ctx ??= document.createElement('canvas').getContext('2d')!
+    ctx.font = font
+    const width = Math.ceil(ctx.measureText(text).width)
+    if (widths.size >= 1024) widths.clear()
+    widths.set(key, width)
+    return width
+  }
+}
+
+export interface SettlementLabel {
+  marker: ProjectedSettlementMarker
+  text: string
+  left: number
+  right: number
+  y: number
+  style: ReturnType<typeof labelStyle>
+}
+
+/** Markers arrive in priority order. Reserve the selection and keep labels
+ * clear of other names and symbols, including the ones below the text LOD. */
 export function placeSettlementLabels(
   markers: ProjectedSettlementMarker[], width: number, height: number, selectedId: string | null,
-  label: (row: SettlementRecord) => string, measure: (text: string) => number,
+  label: (row: SettlementRecord) => string, measure: (text: string, font: string) => number,
+  symbols = markers,
 ) {
-  const placed: { marker: ProjectedSettlementMarker; text: string; left: number; right: number }[] = []
+  const placed: SettlementLabel[] = []
+  const hidden = new Set<ProjectedSettlementMarker>()
   const selected = markers.find(m => m.record.id === selectedId)
   const order = selected ? [selected, ...markers.filter(m => m !== selected)] : markers
   for (const marker of order) {
-    const { x, y, radius } = marker
-    if (y < 8 || y > height - 8) continue
-    const text = label(marker.record)
-    const size = measure(text)
-    for (const left of [x + radius + 4, x - radius - 4 - size]) {
-      const right = left + size
-      if (left < 2 || right > width - 2) continue
-      if (placed.some(box => Math.abs(box.marker.y - y) < 16 && left < box.right + 5 && right > box.left - 5)) continue
-      if (selected && marker !== selected && Math.abs(selected.y - y) < selected.radius + 10 &&
-        left < selected.x + selected.radius + 4 && right > selected.x - selected.radius - 4) continue
-      placed.push({ marker, text, left, right })
-      break
+    if (hidden.has(marker)) continue
+    const { x, y, radius, record } = marker
+    const style = settlementLabelStyle(record.tier)
+    const text = label(record)
+    const size = measure(text, style.font)
+    const gap = radius + (marker === selected ? 7 : 5)
+    const candidates = [[x + gap, y], [x - gap - size, y]]
+    const priority = marker === selected || settlementTierRank(record.tier) >= 4
+    if (priority) {
+      const left = Math.max(2, Math.min(width - size - 2, x - size / 2))
+      candidates.push([left, y - gap - style.half], [left, y + gap + style.half])
     }
+    let best: SettlementLabel | undefined
+    let displaced: ProjectedSettlementMarker[] = []
+    positions: for (const [left, cy] of candidates) {
+      const right = left + size
+      if (left < 2 || right > width - 2 || cy < style.half || cy > height - style.half) continue
+      if (placed.some(b => Math.abs(b.y - cy) < b.style.half + style.half + 2 &&
+        left < b.right + 5 && right > b.left - 5)) continue
+      // Prefer a free side. In a dense area a major town's name can take
+      // the place of smaller symbols, never another label or a selected dot.
+      const conflicts: ProjectedSettlementMarker[] = []
+      for (const other of symbols) {
+        if (other === marker || Math.abs(other.y - cy) >= other.radius + style.half + 2 ||
+          left >= other.x + other.radius + 3 || right <= other.x - other.radius - 3 || hidden.has(other)) continue
+        if (!priority || other === selected || (marker !== selected &&
+          settlementTierRank(other.record.tier) >= settlementTierRank(record.tier))) continue positions
+        conflicts.push(other)
+        if (best && conflicts.length >= displaced.length) continue positions
+      }
+      best = { marker, text, left, right, y: cy, style }
+      displaced = conflicts
+      if (!conflicts.length) break
+    }
+    if (!best) continue
+    placed.push(best)
+    for (const other of displaced) hidden.add(other)
   }
-  return placed
+  return { names: placed, markers: hidden.size ? symbols.filter(m => !hidden.has(m)) : symbols }
 }
 
 function prioritizeMarkers(markers: ProjectedSettlementMarker[], selectedId: string | null, declutter: boolean) {
@@ -361,7 +430,10 @@ export function nearestSettlementMarker(
   x: number,
   y: number,
   thresholdPx = 10,
+  names: readonly SettlementLabel[] = [],
 ): ProjectedSettlementMarker | null {
+  const hit = names.find(n => x >= n.left - 2 && x <= n.right + 2 && Math.abs(n.y - y) <= n.style.half)
+  if (hit) return hit.marker
   let best: ProjectedSettlementMarker | null = null
   let bestDistance = Infinity
   for (const marker of markers) {

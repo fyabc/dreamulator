@@ -3,14 +3,14 @@
  * also expose the recorded conditioning and hydrology used in refinement.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, packImageUrl, packTopoUrl } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import MapHelpLink from '../components/map/MapHelpLink'
-import { encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, regionRadiusKm, type RegionWindow } from '../viewers/map/regionWindow'
+import { defaultRegionPlanet, encodeRegionWindow, REGION_WINDOW_PARAM, readRegionWindow, regionRadiusKm, type RegionWindow } from '../viewers/map/regionWindow'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
 import RegionLoading from '../viewers/packs/RegionLoading'
 import PackMap from '../viewers/packs/PackMap'
@@ -74,42 +74,6 @@ function usePackHeight(pack: string | null, source: PackHeightSource | null | un
   return { blob: numeric.data, raster: height.ready?.kind === 'preview' ? height.ready.raster : undefined, failed: height.failed || numeric.isError }
 }
 
-function DefaultWorldRegionEntry({ world, branch }: { world: string; branch: string | null }) {
-  const { t } = useTranslation('map')
-  const [search, setSearchParams] = useSearchParams()
-  const maps = useQuery({
-    queryKey: ['maps-list-for-region', world, branch ?? ''],
-    queryFn: () => api.listMapPlanets(world, branch),
-  })
-  useEffect(() => {
-    const first = maps.data?.[0]
-    if (!first) return
-    const next = new URLSearchParams(search)
-    next.set('world', world)
-    if (branch) next.set('branch', branch)
-    next.set('planet', first)
-    if (!next.has(REGION_WINDOW_PARAM)) {
-      next.set(
-        REGION_WINDOW_PARAM,
-        encodeRegionWindow({ lat: 0, lon: 0, spanKm: 120 }),
-      )
-    }
-    setSearchParams(next, { replace: true })
-  }, [maps.data, world, branch, search, setSearchParams])
-
-  if (maps.isError || (maps.isSuccess && !maps.data.length)) {
-    return (
-      <div className="space-y-3 p-4">
-        <p role="alert" className="text-sm text-red-300">{t('packs.export.invalidSelection')}</p>
-        <Link to={`/worlds/${encodeURIComponent(world)}`} className="inline-flex min-h-11 items-center text-sm text-neon-cyan hover:underline">
-          {t('packs.entry.openWorlds')}
-        </Link>
-      </div>
-    )
-  }
-  return <RegionLoading phase="locating" />
-}
-
 export default function PackViewerPage() {
   const { t } = useTranslation('map')
   const [search, setSearchParams] = useSearchParams()
@@ -125,24 +89,34 @@ export default function PackViewerPage() {
   const layer = search.get('layer')
   const branch = search.get('branch') || null
   const world = search.get('world')
-  const planet = search.get('planet')
   const rawWindow = search.get(REGION_WINDOW_PARAM)
-  const extract = project === null && !!world && !!planet && rawWindow !== null && (!search.has('pack') || isStaticMode())
+  const defaultEntry = project === null && !!world && rawWindow === null && !search.has('pack')
+  const maps = useQuery({
+    queryKey: ['maps-list-for-region', world, branch ?? ''],
+    enabled: defaultEntry,
+    queryFn: () => api.listMapPlanets(world!, branch),
+  })
+  const requested = search.get('planet')
+  const planet = defaultEntry ? defaultRegionPlanet(maps.data, requested) : requested
+  const extract = project === null && !!world && !!planet && (!search.has('pack') || isStaticMode()) &&
+    (defaultEntry || rawWindow !== null)
   const meta = useQuery({ queryKey: ['mapMeta', world, planet, branch], enabled: extract, retry: false,
     queryFn: () => api.getMapMeta(world!, planet!, branch) })
   if (project !== null) {
     return <SavedRegionView key={search.toString()} projectId={project} layerId={layer} branch={branch} />
   }
+  if (defaultEntry && maps.isPending) return <RegionLoading phase="locating" />
   if (extract && meta.isPending) return <RegionLoading phase="locating" />
   const radiusKm = extract ? regionRadiusKm(meta.data?.radius_km, search.get('radius')) : Number(search.get('radius'))
   const selection = readRegionWindow(rawWindow, radiusKm)
-  if (world && planet && selection) {
-    if (extract && meta.isSuccess && Number(search.get('radius')) !== radiusKm) {
+  if (world && planet && (selection || defaultEntry)) {
+    if (!defaultEntry && extract && meta.isSuccess && Number(search.get('radius')) !== radiusKm) {
       const params = new URLSearchParams(search)
       params.set('radius', String(radiusKm))
       return <Navigate to={{ search: params.toString() }} replace state={state} />
     }
-    const globalParams = new URLSearchParams({ [REGION_WINDOW_PARAM]: rawWindow! })
+    const globalParams = new URLSearchParams()
+    if (rawWindow) globalParams.set(REGION_WINDOW_PARAM, rawWindow)
     if (branch) globalParams.set('branch', branch)
     const climateResult = search.get('climateResult')
     if (climateResult) globalParams.set('climateResult', climateResult)
@@ -159,10 +133,7 @@ export default function PackViewerPage() {
     }
     return <ExistingPackViewer key={search.get('pack')} globalReturn={globalReturn} />
   }
-  if (world && (!planet || !selection) && rawWindow === null && !search.has('pack')) {
-    return <DefaultWorldRegionEntry world={world} branch={branch} />
-  }
-  if (rawWindow !== null) {
+  if (defaultEntry || rawWindow !== null) {
     return <div className="space-y-3 p-4">
       <h1 className="font-semibold text-gray-200">{t('packs.pickPrompt')}</h1>
       <p role="alert" className="text-sm text-gray-300">{t('packs.export.invalidSelection')}</p>

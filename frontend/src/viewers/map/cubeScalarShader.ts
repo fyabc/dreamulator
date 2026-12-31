@@ -50,8 +50,16 @@ vec3 fieldColor(vec2 uv, vec3 background) {
   if (uCubeCoast) {
     float edge;
     if (fine) {
-      float spread = max(fwidth(h),.001);
-      edge = 1.-smoothstep(.15,.95,abs(h)/spread);
+      // Steep submarine shelves can have a large derivative without crossing
+      // sea level. Require both signs inside the stroke's screen footprint.
+      vec2 dx = .75*dFdx(p), dy = .75*dFdy(p);
+      edge = 1.-smoothstep(.15,.95,abs(h)/max(fwidth(h),.001));
+      if (edge > 0.) {
+        vec4 nb = vec4(cubeHeight(p-dx),cubeHeight(p+dx),cubeHeight(p-dy),cubeHeight(p+dy));
+        float low = min(min(nb.x,nb.y),min(nb.z,nb.w));
+        float high = max(max(nb.x,nb.y),max(nb.z,nb.w));
+        if (h > 0. ? low > uCubeSea : high <= uCubeSea) edge = 0.;
+      }
     } else {
       vec2 dx = .68*dFdx(p), dy = .68*dFdy(p);
       float land = step(.5,domain);

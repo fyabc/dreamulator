@@ -91,7 +91,7 @@ function deriveFromCachedCellIdMap(cvtMesh: SurfaceMesh, width: number, height: 
   return map
 }
 
-function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Promise<CellIdMap> {
+export function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number, background = false): Promise<CellIdMap> {
   if (cellIdCache && cellIdCache.mesh === cvtMesh && cellIdCache.width === width &&
     cellIdCache.height === height) {
     return Promise.resolve(cellIdCache.map)
@@ -99,7 +99,7 @@ function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Pro
   const sizes = pending.get(cvtMesh) ?? new Map<string, Promise<CellIdMap>>()
   const key = `${width}x${height}`
   const existing = sizes.get(key)
-  if (existing) return existing
+  if (existing) return background ? existing : existing.catch(() => loadCellIdMap(cvtMesh, width, height))
   pending.set(cvtMesh, sizes)
   const arrays = cvtMesh.grid ?? cellArrays(cvtMesh)
   let promise: Promise<CellIdMap>
@@ -111,6 +111,7 @@ function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Pro
       try {
         worker = new Worker(new URL('./cellIdMap.worker.ts', import.meta.url), { type: 'module' })
       } catch (error) {
+        if (background) return reject(error)
         try {
           resolve(fillCellIdMap(arrays, width, height))
         } catch {
@@ -122,14 +123,17 @@ function loadCellIdMap(cvtMesh: SurfaceMesh, width: number, height: number): Pro
         worker.terminate()
         resolve(data.map)
       }
-      worker.onerror = (event) => {
+      const fallback = (event: Event) => {
         worker.terminate()
+        if (background) return reject(event)
         try {
           resolve(fillCellIdMap(cvtMesh.grid ?? cellArrays(cvtMesh), width, height))
         } catch {
           reject(event)
         }
       }
+      worker.onerror = fallback
+      worker.onmessageerror = fallback
       worker.postMessage({ ...arrays, width, height },
         'ids' in arrays ? [arrays.ids.buffer, arrays.x.buffer, arrays.y.buffer, arrays.z.buffer] : [])
     })
@@ -154,8 +158,11 @@ export default function useCellIdMap({
   width,
   height,
 }: UseCellIdMapOptions): CellIdMap | null {
-  const [map, setMap] = useState<CellIdMap | null>(() =>
-    cvtMesh ? deriveFromCachedCellIdMap(cvtMesh, width, height) : null)
+  // Never pair a previous world's IDs with new climate data before effects run.
+  const [entry, setMap] = useState(() => {
+    const map = cvtMesh && deriveFromCachedCellIdMap(cvtMesh, width, height)
+    return map ? { cvtMesh, width, height, map } : null
+  })
 
   useEffect(() => {
     if (!cvtMesh || !cvtMesh.cells.length || width <= 0 || height <= 0) {
@@ -164,7 +171,7 @@ export default function useCellIdMap({
     }
     const derived = deriveFromCachedCellIdMap(cvtMesh, width, height)
     if (derived) {
-      setMap(derived)
+      setMap({ cvtMesh, width, height, map: derived })
       return
     }
     let cancelled = false
@@ -172,12 +179,12 @@ export default function useCellIdMap({
     void loadCellIdMap(cvtMesh, width, height).then((result) => {
       if (cancelled) return
       mark('cell-id-map-end')
-      setMap(result)
+      setMap({ cvtMesh, width, height, map: result })
     }, () => {
       if (!cancelled) setMap(null)
     })
     return () => { cancelled = true }
   }, [cvtMesh, width, height])
 
-  return map
+  return entry && entry.cvtMesh === cvtMesh && entry.width === width && entry.height === height ? entry.map : null
 }

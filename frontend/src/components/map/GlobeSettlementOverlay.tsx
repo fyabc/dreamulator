@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SettlementDocument, SettlementFunction, SettlementRecord } from '../../api/settlements'
 import { settlementDisplayName } from '../../api/settlements'
 import type { PointProjector } from '../../viewers/map/types'
 import {
-  nearestSettlementMarker,
+  labelMeasure, nearestSettlementMarker, type SettlementLabel,
   placeSettlementLabels,
   projectGlobeSettlementMarkers,
   settlementLabelLimitForGlobeDistance,
@@ -62,6 +62,8 @@ export default function GlobeSettlementOverlay({
 }: GlobeSettlementOverlayProps) {
   const { t } = useTranslation('map')
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const measureName = useMemo(labelMeasure, [])
+  const namesRef = useRef<SettlementLabel[]>([])
   const markersRef = useRef<ProjectedSettlementMarker[]>([])
   const sourceRef = useRef<HTMLCanvasElement | null>(null)
   const boundRef = useRef<{
@@ -139,7 +141,7 @@ export default function GlobeSettlementOverlay({
         return
       }
       const point = localPoint(event)
-      const hit = nearestSettlementMarker(markersRef.current, point.x, point.y, 12)
+      const hit = nearestSettlementMarker(markersRef.current, point.x, point.y, 12, namesRef.current)
       if (!hit) {
         clearHover()
         return
@@ -163,7 +165,7 @@ export default function GlobeSettlementOverlay({
       downAt = null
       if (dragged || (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6)) return
       const point = localPoint(event)
-      const hit = nearestSettlementMarker(markersRef.current, point.x, point.y, 12)
+      const hit = nearestSettlementMarker(markersRef.current, point.x, point.y, 12, namesRef.current)
       if (!hit) {
         // Let the globe handle a tap on terrain after dismissing the marker.
         if (event.type === 'click' && selectedIdRef.current) onSelectRef.current?.(null)
@@ -190,6 +192,7 @@ export default function GlobeSettlementOverlay({
     if (!source) {
       canvas.style.display = 'none'
       markersRef.current = []
+      namesRef.current = []
       return
     }
     canvas.style.display = 'block'
@@ -218,11 +221,12 @@ export default function GlobeSettlementOverlay({
     const project = projectRef.current
     if (!doc || !project || alpha <= 0) {
       markersRef.current = []
+      namesRef.current = []
       clearHover()
       return
     }
     const effectiveDistance = distanceRef.current <= 1.0 ? 2.8 : distanceRef.current
-    const markers = projectGlobeSettlementMarkers(
+    const projected = projectGlobeSettlementMarkers(
       doc,
       effectiveDistance,
       project,
@@ -232,6 +236,13 @@ export default function GlobeSettlementOverlay({
       minTierRankRef.current,
       functionsRef.current,
     )
+    const candidates = labelsRef.current ? settlementLabelMarkers(
+      projected, settlementLabelRankForGlobeDistance(effectiveDistance), selectedIdRef.current,
+      settlementLabelLimitForGlobeDistance(effectiveDistance),
+    ) : []
+    const { names, markers } = placeSettlementLabels(candidates, width, height, selectedIdRef.current,
+      row => settlementDisplayName(row, tier => t(`settlement.tierLabel.${tier}`)), measureName, projected)
+    namesRef.current = names
     markersRef.current = markers
     if (hoverIdRef.current && !markers.some((marker) => marker.record.id === hoverIdRef.current)) {
       clearHover()
@@ -264,31 +275,21 @@ export default function GlobeSettlementOverlay({
       ctx.lineWidth = selected ? 1.2 : 0.7
       ctx.stroke()
     }
-    if (labelsRef.current) {
-      const labelMarkers = settlementLabelMarkers(
-        markers,
-        settlementLabelRankForGlobeDistance(effectiveDistance),
-        selectedIdRef.current,
-        settlementLabelLimitForGlobeDistance(effectiveDistance),
-      )
-      ctx.font = '11px system-ui, -apple-system, Segoe UI, sans-serif'
+    if (names.length) {
       ctx.textBaseline = 'middle'
-      ctx.lineJoin = 'round'
-      const names = placeSettlementLabels(labelMarkers, width, height, selectedIdRef.current,
-        row => settlementDisplayName(row, tier => t(`settlement.tierLabel.${tier}`)),
-        text => ctx.measureText(text).width)
       ctx.textAlign = 'left'
-      for (const { marker, text, left: x } of names) {
+      for (const { marker, text, left: x, y, style } of names) {
+        ctx.font = style.font
         const selected = marker.record.id === selectedIdRef.current
         ctx.strokeStyle = 'rgba(7,11,18,0.85)'
         ctx.lineWidth = 3
-        ctx.strokeText(text, x, marker.y)
-        ctx.fillStyle = selected ? '#ffffff' : '#e5e7eb'
-        ctx.fillText(text, x, marker.y)
+        ctx.strokeText(text, x, y)
+        ctx.fillStyle = selected ? '#ffffff' : style.color
+        ctx.fillText(text, x, y)
       }
     }
     ctx.globalAlpha = 1
-  }, [bindSource, clearHover, projectRef, t])
+  }, [bindSource, clearHover, measureName, projectRef, t])
 
   useEffect(() => {
     let raf = 0

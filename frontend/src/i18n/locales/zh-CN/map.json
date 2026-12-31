@@ -1483,6 +1483,7 @@
     "noPacks": "还没有保存的区域地图。可以打开全球地图并选择一个区域。",
     "noMeta": "无法载入这张区域地图。请重试，或选择其他地图。",
     "entry": {
+      "noLand": "当前地形未找到可用陆地，已显示零经零纬附近的水面。",
       "choose": "选择区域地图",
       "chooseHint": "请从上方列表选择一张已保存的区域地图。",
       "listFailed": "无法载入区域地图列表。",
@@ -1993,6 +1994,9 @@
     "nativeWater": "全球水文 · {{faces}}{{width}}×{{height}}",
     "modelWater": "地形与模型湖泊 · {{width}} × {{height}}",
     "seaKey": "海洋",
+    "riverLakeKey": "河流与湖泊",
+    "riverHint": "河道可选址，湖面不可选址。",
+    "maskHint": "仅叠加同版河网。",
     "lakeKey": "湖泊",
     "basinKey": "水位未定",
     "changedWater": "水文版本已变化，需重新构建文明层。",

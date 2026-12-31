@@ -9,7 +9,8 @@ import {
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 
 /** Layer-panel controls for the settlements feature row. */
-export default function SettlementLayerControls({ disabled = false, records, onLocate, water, waterChanged }: {
+export default function SettlementLayerControls({ disabled = false, records, onLocate, water, waterChanged, sitingRivers }: {
+  sitingRivers?: boolean
   water?: SitingWater
   waterChanged?: boolean
   disabled?: boolean
@@ -42,8 +43,11 @@ export default function SettlementLayerControls({ disabled = false, records, onL
         <div className="mt-1 text-space-muted">{t(water.revision ? 'settlement.nativeWater' : 'settlement.modelWater', { width: water.width, height: water.height, faces: water.frames ? '6×' : '' })}</div>
         {showWater && <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
           <span className="text-blue-400">■ {t('settlement.seaKey')}</span>
-          <span className="text-cyan-300">■ {t('settlement.lakeKey')}</span>
+          <span className="text-cyan-300">■ {t(sitingRivers ? 'settlement.riverLakeKey' : 'settlement.lakeKey')}</span>
           {water.revision && <span className="text-amber-300">■ {t('settlement.basinKey')}</span>}
+          <span className="basis-full text-space-muted">
+            {t(sitingRivers ? 'settlement.riverHint' : 'settlement.maskHint')}
+          </span>
         </div>}
       </div>}
       {onLocate && records && records.length > 0 && <div className="space-y-1">

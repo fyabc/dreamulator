@@ -1485,6 +1485,7 @@
     "noPacks": "There are no saved regional maps yet. Open a global map to select an area.",
     "noMeta": "This regional map could not be loaded. Try again or choose another map.",
     "entry": {
+      "noLand": "No dry land was found on this map. Showing the water around 0° latitude, 0° longitude.",
       "choose": "Choose a regional map",
       "chooseHint": "Choose a saved regional map from the list above.",
       "listFailed": "The list of regional maps could not be loaded.",
@@ -1996,6 +1997,9 @@
     "nativeWater": "Global hydrology · {{faces}}{{width}}×{{height}}",
     "modelWater": "Terrain and model lakes · {{width}} × {{height}}",
     "seaKey": "Sea",
+    "riverLakeKey": "Rivers and lakes",
+    "riverHint": "Rivers allow settlement. Lake surfaces do not.",
+    "maskHint": "Only rivers from the matching revision are shown.",
     "lakeKey": "Lake",
     "basinKey": "Unknown level",
     "changedWater": "Hydrology has changed. Rebuild civilization to update these sites.",

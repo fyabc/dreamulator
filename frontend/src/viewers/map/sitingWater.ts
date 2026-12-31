@@ -1,27 +1,28 @@
 import * as THREE from 'three'
-import { unzlibSync } from 'fflate'
+import { decodeSitingMask } from './sitingMask'
 import type { SitingWater } from '../../api/settlements'
+
+// Keep the classification that was used to place the settlements. A newer
+// lake mask would hide the distinction between lakes and unresolved basins.
+export function sitingRiverMode(source: SitingWater | undefined, revision: string | undefined,
+  changed: boolean, riverOpacity: number) {
+  const matches = !!source && !!revision && source.revision === revision && !source.stale && !changed
+  return {
+    opacity: source ? (matches ? riverOpacity || 1 : 0) : riverOpacity,
+    showLakes: !source && !!riverOpacity,
+    matches,
+  }
+}
+
+export const SITING_LAKE_COLOR = '#30cee7'
+const lake = new THREE.Color(SITING_LAKE_COLOR)
 
 // One texel holds four native cells. The texture is a linear byte store, so
 // the six faces do not need an atlas or duplicated edges at their seams.
 export function waterTexture(source: SitingWater) {
-  const { width, height, projection, frames, zlib_base64: data } = source
-  const cube = projection === 'eac-v1'
-  const length = Math.ceil(width * height * (cube ? 6 : 1) / 4)
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-      (cube ? width !== height || width > 2560 || !Array.isArray(frames) || frames.length !== 6 ||
-        frames.some(frame => !Array.isArray(frame) || frame.length !== 3 ||
-          frame.some(row => !Array.isArray(row) || row.length !== 3 || !row.every(Number.isFinite)))
-        : projection !== 'equirectangular' || width !== height * 2 || width > 16384)) return null
-  const stride = Math.max(4096, Math.ceil(Math.sqrt(length)))
-  const bytes = new Uint8Array(stride * Math.ceil(length / stride))
-  try {
-    const compressed = Uint8Array.from(atob(data), c => c.charCodeAt(0))
-    const raw = unzlibSync(compressed, { out: bytes.subarray(0, length) })
-    if (raw.length !== length) return null
-  } catch {
-    return null
-  }
+  const mask = decodeSitingMask(source)
+  if (!mask) return null
+  const { bytes, stride, width, height, frames, cube } = mask
   const texture = new THREE.DataTexture(bytes, stride, bytes.length / stride, THREE.RedFormat)
   texture.needsUpdate = true
   const basis = Array.from({ length: 6 }, (_, i) => {
@@ -67,7 +68,7 @@ int sitingClass(vec2 uv) {
 vec3 sitingColor(vec2 uv, vec3 base) {
   int kind = sitingClass(uv);
   if (kind == 1) return vec3(0.012, 0.074, 0.21);
-  if (kind == 2) return vec3(0.03, 0.62, 0.8);
+  if (kind == 2) return vec3(${lake.r}, ${lake.g}, ${lake.b});
   if (kind == 3) return vec3(0.91, 0.50, 0.10);
   return mix(vec3(0.13, 0.19, 0.145), base, 0.42);
 }

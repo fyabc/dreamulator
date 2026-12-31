@@ -3,6 +3,9 @@ import { useWaterOverview } from '../packs/useWaterOverview'
 import { cubeProjectionGLSL } from './cubeProjection'
 import * as THREE from 'three'
 import type { Overview } from '../packs/regionOverview'
+import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import type { SettlementDocument } from '../../api/settlements'
+import { sitingRiverMode, SITING_LAKE_COLOR } from './sitingWater'
 import { WATER_COLOR } from './globalRivers'
 import type { MapMetadata } from './types'
 
@@ -18,18 +21,25 @@ function lakeTexture({ lakes, size, frames }: Overview) {
 }
 
 export function useGlobalWater(world: string | undefined, planet: string | null | undefined,
-  branch: string | null, meta: MapMetadata | null | undefined, layers: { rivers: number }) {
+  branch: string | null, meta: MapMetadata | null | undefined, layers: { rivers: number; settlements: number },
+  settlements: SettlementDocument | null) {
   const parent = meta?.water_overview
   const radius = meta?.radius_km
-  const visible = Boolean(parent && radius && world && planet && layers.rivers)
+  const inspect = useMapDisplaySettings(state => state.showSitingWater)
+  const source = inspect && layers.settlements > 0 && settlements?.planet.id === planet
+    ? settlements?.sitingWater : undefined
+  const mode = sitingRiverMode(source, parent, !!settlements?.water_update_available, layers.rivers)
+  const visible = Boolean(parent && radius && world && planet && mode.opacity)
   const query = useWaterOverview(world, planet, branch, parent, radius, visible)
   const mask = visible ? query.data : undefined
-  const lake = useMemo(() => mask && lakeTexture(mask), [mask])
+  const lake = useMemo(() => mode.showLakes && mask ? lakeTexture(mask) : undefined, [mode.showLakes, mask])
   useEffect(() => () => lake?.texture.dispose(), [lake])
   return {
     visible, loading: query.isFetching, error: query.isError, retry: query.refetch,
     rivers: mask,
-    opacity: layers.rivers,
+    opacity: mode.opacity,
+    sitingRivers: mode.matches && !!mask,
+    riverColor: mode.matches ? SITING_LAKE_COLOR : WATER_COLOR,
     lake: lake && { ...lake, opacity: layers.rivers },
   }
 }
@@ -79,6 +89,9 @@ vec3 lakeTint(vec2 uv, vec3 base) {
   vec2 a = (dFdx(uv) + dFdy(uv)) * .25;
   vec2 b = (dFdx(uv) - dFdy(uv)) * .25;
   float cover = (lakeSample(uv+a) + lakeSample(uv-a) + lakeSample(uv+b) + lakeSample(uv-b)) * .25;
+  // Fade isolated subpixel hits, leaving continuous lakes and channels visible.
+  float footprint = max(length(a), length(b)) * float(uLakeSize);
+  cover *= mix(1., smoothstep(.08, .55, cover), smoothstep(.1, .45, footprint));
   return mix(base, uLakeColor, cover * uLakeOpacity);
 }
 `

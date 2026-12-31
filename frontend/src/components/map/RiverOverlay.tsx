@@ -1,25 +1,26 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { drawRivers, nearestRiver, riverPaths, type Reach } from '../../viewers/map/globalRivers'
+import { drawRivers, nearestRiver, riverDetail, riverPaths, type Reach } from '../../viewers/map/globalRivers'
 import type { GlobalWater } from '../../viewers/map/globalWater'
 import type { PointProjector } from '../../viewers/map/types'
 
-export default function RiverOverlay({ scene, projectRef, wrap = 0, detail }: {
+export default function RiverOverlay({ scene, projectRef, wrap = 0 }: {
   scene: GlobalWater
   projectRef: RefObject<PointProjector | null>
   wrap?: number
-  detail: 'overview' | 'regional' | 'local'
 }) {
   const { t, i18n } = useTranslation('map')
   const canvas = useRef<HTMLCanvasElement>(null)
   const focus = useRef<SVGPathElement>(null)
   const label = useRef<HTMLDivElement>(null)
-  const { rivers, opacity } = scene
-  const paths = useMemo(() => rivers && riverPaths(rivers, detail), [rivers, detail])
+  const { rivers, opacity, riverColor } = scene
+  // Keep just the current network across pans. Both projectors report CSS pixels.
+  const plan = useRef<{ data: typeof rivers; detail: ReturnType<typeof riverDetail>; paths: ReturnType<typeof riverPaths> } | null>(null)
   useEffect(() => {
     const el = canvas.current, tooltip = label.current, highlight = focus.current
     const view = el?.parentElement
-    if (!rivers || !paths || !el || !view || !tooltip || !highlight) return
+    if (!rivers) plan.current = null
+    if (!rivers || !el || !view || !tooltip || !highlight) return
     const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 })
     let lines: Reach[] = [], epoch: number | undefined, frame = 0, selected = -1
     const clear = () => {
@@ -57,7 +58,12 @@ export default function RiverOverlay({ scene, projectRef, wrap = 0, detail }: {
       const ctx = el.getContext('2d')!
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      lines = drawRivers(ctx, rivers, paths, project, width, height, wrap, detail)
+      const scale = project.pixelsPerRadian ?? wrap / (2 * Math.PI)
+      const detail = riverDetail(scale)
+      if (plan.current?.data !== rivers || plan.current.detail !== detail) {
+        plan.current = { data: rivers, detail, paths: riverPaths(rivers, detail) }
+      }
+      lines = drawRivers(ctx, rivers, plan.current.paths, project, width, height, wrap, scale, riverColor)
     }
     const resize = new ResizeObserver(() => { epoch = undefined })
     resize.observe(el)
@@ -73,7 +79,7 @@ export default function RiverOverlay({ scene, projectRef, wrap = 0, detail }: {
       view.removeEventListener('pointerdown', clear)
       clear()
     }
-  }, [rivers, paths, detail, projectRef, wrap, t, i18n.language])
+  }, [rivers, riverColor, projectRef, wrap, t, i18n.language])
 
   return <>
     {rivers && <>

@@ -79,3 +79,13 @@ it('keeps a polar bearing and avoids arbitrary arrows directly above or opposite
   expect(opposite.km).toBeCloseTo(Math.PI * 6000)
   expect(opposite.relative).toBeNull()
 })
+
+it('measures catalog anchors by settlement tier and keeps a larger metropolis hit target', () => {
+  const places = navigationPlaces('moon', [city], settlements(record('city', 0), record('town', 1, 'town')))
+  expect(places[0]).toMatchObject({ city: true, tier: 'metropolis' })
+  const markers = visibleMarkers(places, { x: 1.3, y: 0, z: 0 }, 1, 400, 200,
+    place => ({ x: place.city ? 60 : 250, y: 60 }), () => 90)
+  expect(markerAt(markers, 100, 73)?.id).toBe('city')
+  expect(markerAt(markers, 270, 73)).toBeUndefined()
+  expect(markerAt(markers, 270, 73, true)?.id).toBe('town')
+})

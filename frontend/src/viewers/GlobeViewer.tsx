@@ -708,6 +708,7 @@ function GlobeScene({
         return true
       }) as PointProjector
       projector.epoch = epoch
+      projector.pixelsPerRadian = h * projM[5] * r / (2 * Math.max(1e-6, camPos.length() - r))
       globePointProjectRef.current = projector
     }
   })

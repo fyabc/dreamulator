@@ -5,6 +5,17 @@ export const WATER_COLOR = '#219ce1'
 type Graph = Pick<Overview, 'positions' | 'edges' | 'flow' | 'regime' | 'lakeLinks' | 'lakeWidths'>
 type Detail = 'overview' | 'regional' | 'local'
 
+// The nominal cell size on a 2560 face reaches one CSS pixel at ~1630 px/rad.
+// Layer density follows the projected map, independent of the road thresholds.
+export function riverDetail(pixelsPerRadian: number): Detail {
+  return pixelsPerRadian < 750 ? 'overview' : pixelsPerRadian < 1800 ? 'regional' : 'local'
+}
+
+export function riverWidth(grade: number, pixelsPerRadian: number) {
+  const zoom = Math.max(0, Math.min(1, Math.log2(Math.max(1, pixelsPerRadian / 500)) / 5))
+  return (.53 + .19 * grade) * (1 + .9 * zoom)
+}
+
 /** Keep downstream paths intact when hiding tributaries. Seasonal reaches need
  * continuous paths too: a one-cell segment is usually shorter than a dash. */
 export function riverPaths(data: Graph, detail: Detail) {
@@ -67,14 +78,13 @@ export function nearestRiver(lines: Reach[], x: number, y: number) {
 }
 
 export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, bridge, links }: ReturnType<typeof riverPaths>,
-  project: PointProjector, w: number, h: number, wrap: number, detail: Detail) {
+  project: PointProjector, w: number, h: number, wrap: number, pixelsPerRadian: number, color = WATER_COLOR) {
   const { edges, positions, regime, flow } = data
   const lines: Reach[] = []
   const strokes = Array.from({ length: 10 }, () => new Path2D())
   const a = { x: 0, y: 0, edgeFade: 1 }, b = { ...a }
   const at = (n: number, p: typeof a) => project(positions[2*n+1], positions[2*n], p)
-  const scale = detail === 'overview' ? .75 : detail === 'regional' ? 1 : 1.22
-  const width = (grade: number) => scale * (1.32 + .45 * grade)
+  const widths = Array.from({ length: 5 }, (_, grade) => riverWidth(grade, pixelsPerRadian))
   const covered = new Uint8Array(links.length / 2)
   for (let path = 0; path < paths.length; path++) {
     const ids = paths[path]
@@ -88,8 +98,11 @@ export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, 
       // Carto's minimum width rule, applied at the current map scale.
       const lake = id < 0
       if (lake) {
-        const span = (data.lakeWidths?.[bridge[from] / 2] ?? 1) * Math.hypot(b.x-a.x, b.y-a.y)
-        if (span > 1.6 * width(grade)) return
+        // The basin extent misses narrow necks. Follow only the supplied wet
+        // cells until even a one-cell diagonal contact resolves on screen.
+        const step = Math.hypot(b.x-a.x, b.y-a.y)
+        const span = (data.lakeWidths?.[bridge[from] / 2] ?? 1) * step
+        if (span > 1.6 * widths[grade] && step > Math.max(2, 2.5 * widths[grade])) return
       }
       const ink = lake ? strokes[grade * 2] : stroke
       if (Math.max(a.y,b.y) < -4 || Math.min(a.y,b.y) > h+4) return
@@ -117,9 +130,9 @@ export function drawRivers(ctx: CanvasRenderingContext2D, data: Graph, { paths, 
     }
   }
   ctx.lineJoin = ctx.lineCap = 'round'
-  ctx.strokeStyle = WATER_COLOR
+  ctx.strokeStyle = color
   strokes.forEach((p, i) => {
-    ctx.lineWidth = width(i >> 1)
+    ctx.lineWidth = widths[i >> 1]
     ctx.setLineDash(i % 2 ? [3, 3.5] : [])
     ctx.stroke(p)
   })

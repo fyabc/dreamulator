@@ -4,6 +4,10 @@ import { kmToLonLat, type PackWindow } from '../packs/packCoords'
 
 export const REGION_WINDOW_PARAM = 'window'
 
+export function defaultRegionPlanet(planets: readonly string[] | undefined, requested: string | null) {
+  return requested === null ? planets?.[0] : planets?.includes(requested) ? requested : undefined
+}
+
 export interface RegionWindow {
   lat: number
   lon: number

@@ -1,5 +1,7 @@
+import { sitingRiverMode } from './sitingWater'
+import type { SitingWater } from '../../api/settlements'
 import { describe, expect, it, vi } from 'vitest'
-import { drawRivers, nearestRiver, riverPaths } from './globalRivers'
+import { drawRivers, nearestRiver, riverDetail, riverPaths, riverWidth } from './globalRivers'
 import type { PointProjector } from './types'
 import { activeMainLayerId, initialLayerState, linkedOverlays } from '../../components/map/layerStateInit'
 
@@ -21,6 +23,16 @@ describe('global hydrology', () => {
     expect(linkedOverlays(initialLayerState(null, false, 'lakes'))).toBe('rivers')
   })
 
+  it('uses the same projected scale for both cameras and keeps widths continuous across detail changes', () => {
+    expect([400, 1000, 3000].map(riverDetail)).toEqual(['overview', 'regional', 'local'])
+    expect(riverWidth(0, 400)).toBeGreaterThanOrEqual(.5)
+    expect(riverWidth(4, 400)).toBeLessThan(1.5)
+    for (const scale of [750, 1800]) {
+      expect(riverWidth(2, scale - .01)).toBeCloseTo(riverWidth(2, scale + .01), 4)
+    }
+    expect(riverWidth(4, 50000)).toBeLessThan(2.6)
+  })
+
   it('follows discharge downstream, splits seasonal reaches and reveals tributaries up close', () => {
     expect(riverPaths(data, 'overview').paths).toEqual([[0,1], [2]])
     expect(riverPaths(data, 'local').paths.flat().sort()).toEqual([0,1,2,3])
@@ -30,7 +42,7 @@ describe('global hydrology', () => {
   it('covers narrow lake crossings without inventing queryable flow or painting across wide water', () => {
     const graph = {
       positions: new Float32Array([0,0, 0,1, 0,2, 0,3, 0,4]),
-      edges: new Uint32Array([0,1, 3,4]), lakeLinks: new Uint32Array([1,2, 2,3]), lakeWidths: new Float32Array([2, 2]),
+      edges: new Uint32Array([0,1, 3,4]), lakeLinks: new Uint32Array([1,2, 2,3]), lakeWidths: new Float32Array([2, 120]),
       flow: new Float32Array([2000, 10]), regime: new Uint8Array(2),
     }
     const plan = riverPaths(graph, 'overview')
@@ -47,7 +59,7 @@ describe('global hydrology', () => {
           out.y = lat
           return true
         }, { epoch: 1 })
-        const lines = drawRivers(ctx, graph, plan, project, 360, 180, 0, 'overview')
+        const lines = drawRivers(ctx, graph, plan, project, 360, 180, 0, 400)
         expect(lines.map(s => s.id)).toEqual([0, 1])
         expect(count).toBe(scale === 1 ? 4 : 2)
       }
@@ -65,7 +77,7 @@ describe('global hydrology', () => {
         out.y = lat + 90
         return lat < 1
       }, { epoch: 1 })
-      const lines = drawRivers(ctx, data, riverPaths(data, 'local'), project, 360, 180, 360, 'local')
+      const lines = drawRivers(ctx, data, riverPaths(data, 'local'), project, 360, 180, 360, 2500)
       expect(lines.map(s => [s.x, s.u])).toEqual([[-1, 1], [359, 361]])
       expect(nearestRiver(lines, 0, 90)?.id).toBe(0)
       expect(nearestRiver(lines, 180, 90)).toBeUndefined()
@@ -74,4 +86,16 @@ describe('global hydrology', () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+it('uses only a matching river network with the placement mask and never overlays a second lake mask', () => {
+  const source = { revision: 'root', stale: false } as SitingWater
+  expect(sitingRiverMode(source, 'root', false, 0)).toEqual({ matches: true, showLakes: false, opacity: 1 })
+  expect(sitingRiverMode(source, 'root', false, .4).opacity).toBe(.4)
+  expect(sitingRiverMode(undefined, 'root', false, .4)).toEqual({ matches: false, showLakes: true, opacity: .4 })
+  for (const mode of [
+    sitingRiverMode(source, 'new', false, 1), sitingRiverMode(source, 'root', true, 1),
+    sitingRiverMode({ ...source, stale: true }, 'root', false, 1),
+    sitingRiverMode({ ...source, revision: null }, undefined, false, 1),
+  ]) expect(mode).toEqual({ matches: false, showLakes: false, opacity: 0 })
 })

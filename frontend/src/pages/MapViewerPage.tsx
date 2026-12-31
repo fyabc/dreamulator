@@ -112,7 +112,7 @@ export default function MapViewerPage() {
     Boolean(settlementDoc?.grid?.shipping_routes && settlementDoc.planet.id === selectedPlanet),
     Boolean(!trial.ebm && meta?.water_overview && meta.radius_km))
   const waterScene = useGlobalWater(worldName, selectedPlanet, selectedBranch,
-    display.available.has('rivers') ? meta : null, display.state.layers)
+    display.available.has('rivers') ? meta : null, display.state.layers, settlementDoc)
   const network = useNetwork(worldName, selectedBranch, settlementDoc?.planet.id === selectedPlanet
     ? settlementDoc?.grid?.network_key : null, display.state.layers)
   const { state: displayState, onChange: changeDisplayLayers } = display
@@ -295,6 +295,7 @@ export default function MapViewerPage() {
     toggleControls={(id, disabled) => id === 'settlements' ? <SettlementLayerControls
       disabled={disabled} records={settlementDoc?.settlements}
       water={settlementDoc?.planet.id === selectedPlanet ? settlementDoc.sitingWater : undefined}
+      sitingRivers={waterScene.sitingRivers}
       waterChanged={settlementDoc?.water_update_available} onLocate={record => selectSettlement(record, true)} /> : null} />
   const legend = (inline = false) => !cleanMode && <>
     <ClimateLegend inline={inline} layer={activeMainLayerId(display.state)} mesh={cvtMesh}

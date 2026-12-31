@@ -182,6 +182,8 @@ export interface ProjectedDirection {
 export interface PointProjector {
   (lon: number, lat: number, out: ScreenPoint, direction?: ProjectedDirection): boolean
   epoch: number
+  /** CSS pixels per radian at the centre of the visible globe. */
+  pixelsPerRadian?: number
 }
 
 export interface VoronoiNetwork {

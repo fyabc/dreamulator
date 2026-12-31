@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SettlementDocument, SettlementRecord, SettlementTier } from '../../api/settlements'
 import {
-  placeSettlementLabels,
+  placeSettlementLabels, settlementLabelStyle, SETTLEMENT_TIER_ORDER,
   nearestSettlementMarker,
   projectGlobeSettlementMarkers,
   projectSettlementMarkers,
@@ -208,12 +208,12 @@ describe('settlementLayer', () => {
 
   it('reserves space for the selection and avoids overlapping names on both projections', () => {
     const markers = ['a', 'b', 'c'].map(id => ({
-      record: record(id, 'city', 0), x: 100, y: 50, radius: 7, color: 'red',
+      record: record(id, 'city', 0), x: 100, y: 18, radius: 7, color: 'red',
     }))
-    const placed = placeSettlementLabels(markers, 200, 100, 'c', row => row.id, () => 44)
+    const { names: placed } = placeSettlementLabels(markers, 200, 36, 'c', row => row.id, () => 44)
     expect(placed.map(item => item.text)).toEqual(['c', 'a'])
     expect(placed[0].left).toBeGreaterThan(placed[1].right)
-    expect(placeSettlementLabels(markers, 120, 100, 'c', row => row.id, () => 44)
+    expect(placeSettlementLabels(markers, 120, 36, 'c', row => row.id, () => 44).names
       .map(item => item.text)).toEqual(['c'])
   })
 
@@ -239,4 +239,40 @@ describe('settlementLayer', () => {
     expect(settlementLabelMarkers(markers, 5, 'c3').map((m) => m.record.id)).toEqual(['c1', 'c2', 'c3'])
     expect(settlementLabelMarkers(markers, 1, null, 2).map((m) => m.record.id)).toEqual(['c1', 'c2'])
   })
+})
+
+
+it('sizes and measures all five tiers with the font used to paint them', () => {
+  const styles = SETTLEMENT_TIER_ORDER.map(settlementLabelStyle)
+  expect(styles.map(s => s.size)).toEqual([18, 15, 13, 12, 11])
+  expect(new Set(styles.map(s => s.color)).size).toBe(5)
+  const markers = SETTLEMENT_TIER_ORDER.map((tier, i) => ({
+    record: record(String(i), tier, 0), x: 50, y: i * 40 + 30, radius: 10, color: 'red',
+  }))
+  const { names } = placeSettlementLabels(markers, 260, 220, null, row => row.id === '1' ? '云华' : 'Longplace',
+    (text, font) => text.length * parseInt(font.split(' ')[1]))
+  expect(names).toHaveLength(5)
+  expect(names[0].right - names[0].left).toBe(162)
+  expect(names[1].right - names[1].left).toBe(30)
+  expect(nearestSettlementMarker(markers, 210, 30, 10, names)).toBe(markers[0])
+  expect(nearestSettlementMarker(markers, 210, 45, 10, names)).toBeNull()
+})
+
+it('flips away from unlabelled symbols and accounts for the height of both names', () => {
+  const city = { record: record('1', 'city', 0), x: 100, y: 30, radius: 7, color: 'red' }
+  const town = { ...city, record: record('2', 'town', 0), y: 48 }
+  const hidden = { ...city, record: record('3', 'village', 0), x: 140, radius: 3 }
+  const { names } = placeSettlementLabels([city, town], 250, 100, null, row => row.id, () => 48, [city, town, hidden])
+  expect(names[0].right).toBeLessThan(city.x)
+  expect(names[1].left).toBeGreaterThan(town.x)
+})
+
+it('keeps a major name in a dense belt and removes only the displaced symbol from picking', () => {
+  const metro = { record: record('a', 'metropolis', 0), x: 100, y: 20, radius: 12, color: 'red' }
+  const left = { ...metro, record: record('b', 'village', 0), x: 60 }
+  const right = { ...metro, record: record('c', 'town', 0), x: 140 }
+  const { names, markers } = placeSettlementLabels([metro, right, left], 200, 40, null, r => r.id, () => 50)
+  expect(markers).toEqual([metro, left])
+  expect(names[0].marker).toBe(metro)
+  expect(nearestSettlementMarker(markers, 140, 20, 10, names)).toBe(metro)
 })

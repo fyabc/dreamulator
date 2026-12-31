@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { cityDisplayName, type CityCatalogEntry } from '../../api/city'
 import { useSettlements } from '../map/useSettlements'
 import type { ExploreCameraController } from './exploreCamera'
+import { labelMeasure, settlementLabelStyle } from '../map/settlementLayer'
 import { guidance, markerAt, navigationPlaces, visibleMarkers, type Location, type Marker, type MarkerBounds, type Place } from './navigationModel'
 import './exploreNavigation.css'
 
@@ -104,13 +105,12 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
     const { scene, camera, canvas } = viewer
     const pool: HTMLButtonElement[] = []
     const labels = new Map<Place, { text: string; width: number }>()
-    const measure = document.createElement('canvas').getContext('2d')!
-    measure.font = '600 12px system-ui'
+    const measure = labelMeasure()
     const widthFor = (place: Place) => {
       const cached = labels.get(place)
       if (cached) return cached.width
       const text = label(place)
-      const width = Math.min(160, Math.ceil(measure.measureText(text).width) + 32)
+      const width = Math.min(220, Math.ceil(w * 0.6), measure(text, settlementLabelStyle(place.tier).font) + 32)
       labels.set(place, { text, width })
       return width
     }
@@ -149,11 +149,12 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
       Matrix4.multiply(camera.frustum.projectionMatrix, camera.viewMatrix, current)
       if (w === canvas.clientWidth && h === canvas.clientHeight && Matrix4.equals(last, current)) return
       Matrix4.clone(current, last)
+      if (w !== canvas.clientWidth) labels.clear()
       w = canvas.clientWidth
       h = canvas.clientHeight
       const layout = visibleMarkers(places, camera.positionWC, radiusM, w, h, project, widthFor, obstacles, coarse.matches)
       for (let i = 0; i < layout.length; i++) {
-        const { place, left, width, x, y } = layout[i]
+        const { place, left, width, x, y, halfHeight } = layout[i]
         if (!pool[i]) {
           const button = document.createElement('button')
           button.type = 'button'
@@ -167,13 +168,18 @@ export default function ExploreNavigation({ view, world, planet, branch, radiusK
         if (button.dataset.place !== place.id) {
           button.classList.remove('hovered')
           button.dataset.place = place.id
+          const style = settlementLabelStyle(place.tier)
+          button.dataset.tier = place.tier
+          button.style.font = style.font
+          button.style.height = button.style.lineHeight = 2 * halfHeight + 'px'
+          button.style.color = style.color
           button.dataset.city = String(place.city)
           button.textContent = labels.get(place)!.text
           button.setAttribute('aria-label', button.textContent + (place.city ? ' · ' + t('explore.nav.blocks') : ''))
-          button.style.width = width + 'px'
         }
+        button.style.width = width + 'px'
         button.classList.toggle('flipped', x - left > width / 2)
-        button.style.transform = `translate(${left}px,${y - 12}px)`
+        button.style.transform = `translate(${left}px,${y - halfHeight}px)`
       }
       for (let i = layout.length; i < pool.length; i++) pool[i].hidden = true
       markers.current = layout

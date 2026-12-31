@@ -53,6 +53,7 @@ import { usePaletteStore } from '../../stores/paletteStore'
 import { climateDownloads } from './mapDownloads'
 import { useMonthlyClimate } from './useMonthlyClimate'
 import { isScalarLayer } from './scalarLayers'
+import { canWarmKoppen } from './mapIdle'
 import { useClimateClassDownscale } from './useClimateClassDownscale'
 import { koppenProductFor } from './observedKoppen'
 import { useObservedKoppen } from './useObservedKoppen'
@@ -749,8 +750,14 @@ export function usePlanetViewState(
   const yearlyProduct = ebm ? ebm.result.yearly : officialYearly
   const yearlyData = yearlyProduct && cvtMesh && yearlyProduct.numCells === cvtMesh.cells.length ? yearlyProduct : null
   const classification = uccActive ? 'ucc'
-    : koppenActive && koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
-  const climateClass = useClimateClassDownscale(classification, downscale, monthlyData, yearlyData,
+    : koppenProduct.source === 'model' && koppenProduct.same_grid_monthly ? 'koppen' : null
+  // Reuse already decoded data only. A speculative job must not enable downloads,
+  // change the active layer, or expose a busy state on another map.
+  const warmKoppen = canWarmKoppen(desktopLayout, navigator) && !!native && !!cvtMesh?.grid &&
+    !monthlyLoading && !scalarPending && !waitingForCube && !ebm
+  const climateClass = useClimateClassDownscale(classification, (koppenActive || uccActive) && downscale,
+    warmKoppen, monthlyData, yearlyData,
+    JSON.stringify([worldName, selectedBranch, selectedPlanet]),
     cvtMesh ?? null, cellIdMap, meshTextureSize.width, meshTextureSize.height, seaLevelM, native,
     climateTextureSize.width, climateTextureSize.height)
   const koppenTexture = observedKoppen.texture ?? (koppenActive ? climateClass.texture : null)

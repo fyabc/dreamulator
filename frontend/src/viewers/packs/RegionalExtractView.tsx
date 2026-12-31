@@ -1,6 +1,6 @@
 import { simulationCells } from '../../api/resultContract'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useWorkflowTutorial } from '../../tutorial/tutorialProgress'
 import { useCrossScaleZoomStore } from '../../stores/crossScaleZoomSettings'
 import { spanToHeightKm } from '../map/crossScaleZoom'
@@ -17,7 +17,7 @@ import { getProject, persistBrowserRegionResult, projectKey, projectRegionPath }
 import { importedRasterSpacingKm, rasterRowSpacingKm, rasterTier } from '../map/elevationSource'
 import TerrainCompute, { type BrowserTerrainResult, type RefinementElevation } from './TerrainCompute'
 import RefinementRepoPanel from './RefinementRepoPanel'
-import { encodeRegionWindow, regionPackWindow, type RegionWindow } from '../map/regionWindow'
+import { encodeRegionWindow, REGION_WINDOW_PARAM, regionPackWindow, type RegionWindow } from '../map/regionWindow'
 import { overlayPictureInWindow, snapshotTerrainConditions } from './terrainConditions'
 import { browser30mPublished, coarseKmForTier } from './terrainModelSource'
 import type { RepositoryTile } from '../../td-core/tdWindow'
@@ -84,14 +84,71 @@ function localRecipe(plan: RegionRefinementPlan): TerrainRecipe {
     : { method: 'redraw', seed: plan.seed, residualGain: plan.residual_gain }
 }
 
-export default function RegionalExtractView({ world, planet, branch, meta, radiusKm, selection, globalReturn, regionParams, onSelectionChange }: Props) {
+// Keep the source and its worker mounted across the one-time URL replacement.
+// The first preview then samples the same decoded raster that found the land.
+export default function RegionalExtractView(props: Omit<Props, 'selection'> & { selection: RegionWindow | null }) {
+  const { world, planet, branch, meta, radiusKm, selection, regionParams } = props
+  const { state } = useLocation()
+  const { t } = useTranslation('map')
+  const elevationSource = useRegionElevationSource(meta.data, world, planet, branch)
+  const elevation = elevationSource.source
+  const settlements = useSettlements(world, branch, meta.data?.static_layers?.settlements !== false)
+  const doc = settlements.data?.planet.id === planet ? settlements.data : null
+  const mask = doc?.sitingWater
+  const water = !selection && mask && !mask.stale && !doc?.water_update_available &&
+    (mask.revision ?? null) === (meta.data?.water_overview ?? null) ? mask : undefined
+  const locating = !selection
+  const waiting = locating && settlements.isEnabled && settlements.isPending
+  const lat = selection?.lat ?? 0, lon = selection?.lon ?? 0
+  const spanKm = selection?.spanKm ?? Math.min(120, radiusKm)
+  const spanKmY = selection?.spanKmY
+  const window = useMemo(() => regionPackWindow({ lat, lon, spanKm, spanKmY }, radiusKm),
+    [lat, lon, spanKm, spanKmY, radiusKm])
+  const decoded = useMemo<ElevationInput | null>(() => elevation && !waiting
+    ? { kind: 'global', ...elevation, window, cacheKey: elevationBlobKey(elevation.blob),
+      locate: locating ? { sea: elevation.sea, water } : undefined } : null,
+    [elevation, waiting, window, locating, water])
+  const height = useRegionElevation(decoded)
+  if (selection) {
+    return <RegionView {...props} selection={selection} window={window} height={height} elevationSource={elevationSource}
+      settlementDoc={doc} noLand={state?.noLandWindow === encodeRegionWindow(selection)} />
+  }
+  if (meta.isError || (!elevation && !elevationSource.pending) || height.failed) {
+    return <div className="p-4 text-sm text-gray-300">
+      <p role="alert">{t('packs.export.previewFailed')}</p>
+      <button className="atlas-tool-button" onClick={() => {
+        if (meta.isError) void meta.refetch()
+        else if (!elevation) void elevationSource.retry()
+        else height.retry()
+      }}>{t('packs.export.retry')}</button>
+    </div>
+  }
+  if (height.ready?.kind !== 'landing') return <RegionLoading phase={elevation ? 'locating' : 'elevation'} />
+  const point = height.ready.point
+  const next = new URLSearchParams(regionParams)
+  const encoded = encodeRegionWindow({ lat: point?.lat ?? 0, lon: point?.lon ?? 0, spanKm })
+  next.set('planet', planet)
+  next.set('radius', String(radiusKm))
+  next.set(REGION_WINDOW_PARAM, encoded)
+  return <Navigate to={{ search: next.toString() }} replace
+    state={{ ...state, noLandWindow: point ? undefined : encoded }} />
+}
+
+interface ViewProps extends Props {
+  window: ReturnType<typeof regionPackWindow>
+  height: ReturnType<typeof useRegionElevation>
+  elevationSource: ReturnType<typeof useRegionElevationSource>
+  settlementDoc: ReturnType<typeof useSettlements>['data']
+  noLand: boolean
+}
+
+function RegionView({ world, planet, branch, meta, radiusKm, selection, globalReturn, regionParams, onSelectionChange,
+  window, height, elevationSource, settlementDoc, noLand }: ViewProps) {
   const { t } = useTranslation('map')
   const navigate = useNavigate()
   const regionToGlobal = useCrossScaleZoomStore((s) => s.regionToGlobal)
   const regionToExplore = useCrossScaleZoomStore((s) => s.regionToExplore)
   const staticMode = isStaticMode()
-  const settlementsQuery = useSettlements(world, branch)
-  const settlementDoc = settlementsQuery.data ?? null
   const [showSettlements, setShowSettlements] = useState(true)
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
   const settlementFunctions = useMapDisplaySettings((state) => state.settlementFunctions)
@@ -102,23 +159,14 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedTier = searchParams.get('tier') ?? 'truth'
   const conditioningCoarseKm = selectedTier === '30m' || selectedTier === 'cond-30m' ? 7.86 : 23
-  const window = useMemo(() => regionPackWindow({ lat, lon, spanKm, spanKmY }, radiusKm), [lat, lon, spanKm, spanKmY, radiusKm])
   const contextWindow = useMemo(() => regionContextWindow(window), [window])
   const { enabled: developerMode } = useDeveloperMode()
   const nativeTerrain = developerMode && !searchParams.get('climateResult') ? meta.data?.native_refinement : undefined
-  // Sample the elevation truth (8K) when the world has one; the 4K exchange
-  // raster repeats the model grid and is only the fallback.
-  const elevationSource = useRegionElevationSource(meta.data, world, planet, branch)
   const { source: elevation } = elevationSource
   const min = elevation?.min ?? 0
   const max = elevation?.max ?? 0
   const sea = elevation?.sea ?? meta.data?.sea_level_m ?? 0
   const pixelCentres = Boolean(elevation?.pixelCentres)
-  const decoded = useMemo<ElevationInput | null>(() => elevation
-    ? { kind: 'global', blob: elevation.blob, min, max, window, pixelCentres,
-      cacheKey: elevationBlobKey(elevation.blob) } : null,
-    [elevation, min, max, window, pixelCentres])
-  const height = useRegionElevation(decoded)
   // A moved selection is sampled in the background. Until its pictures arrive,
   // the previous selection's ones stay on the map, each registered on the
   // selection it was cut from.
@@ -215,14 +263,15 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
   const conditionWindow = result?.conditioning ? window : conditionQueryWindow
   const refined = result?.raster
   // Tier and layer live in the address so a view can be copied and reopened.
-  const syncParams = useCallback((patch: Record<string, string | null>) => setSearchParams(previous => {
-    const next = new URLSearchParams(previous)
+  const syncParams = useCallback((patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams)
     for (const [key, value] of Object.entries(patch)) {
       if (value === null) next.delete(key)
       else next.set(key, value)
     }
-    return next
-  }, { replace: true }), [setSearchParams])
+    // A no-op replacement would discard the landing notice and return state.
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
   const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
 
   const { raster: repoRaster, preferBrowser, inventory, native } = useRefinementWindow(
@@ -827,9 +876,9 @@ export default function RegionalExtractView({ world, planet, branch, meta, radiu
           onZoomInPastMax={regionToExplore ? () => navigate(explorePath) : undefined}
           onSelectionChange={desk.editing?update:undefined} selectionLocked={refining}
           onScaleChange={setKmPerPx} />
-          {elevationSource.fallback && !saved && shown && !fieldLayer && !showingResult && !tierRaster &&
+          {(noLand || elevationSource.fallback) && !saved && shown && !fieldLayer && !showingResult && !tierRaster &&
             <p role="status" className="pointer-events-none absolute inset-x-3 top-3 z-[470] mx-auto w-fit max-w-[82%] rounded-lg border border-space-border bg-space-bar/95 px-3 py-2 text-xs text-space-warning">
-              {t('packs.loading.fallback')}
+              {noLand && t('packs.entry.noLand')} {elevationSource.fallback && t('packs.loading.fallback')}
             </p>}
           {savedRasters.isError && <p role="alert" className="absolute left-3 top-3 z-[500] rounded border border-space-border bg-space-bg px-2 py-1 text-xs text-red-300">
             {t('packs.results.unreadable')}

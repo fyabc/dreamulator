@@ -1,3 +1,6 @@
+import type { SitingWater } from '../api/settlements'
+import type { LonLat } from '../viewers/map/utils/mapCoords'
+import { regionLanding } from '../viewers/packs/regionLanding'
 import {
   elevationPng, elevationTiff, readElevationNpy, readElevationPng, resizeElevation, sampleGlobalElevation,
   type ElevationFormat, type ElevationRaster,
@@ -14,6 +17,7 @@ export type ElevationWorkerRequest =
     kind: 'global'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean; context?: PackWindow | null
     /** Identifies the blob across requests, so the decoded form can be reused. */
     cacheKey?: number
+    locate?: { sea: number; water?: SitingWater }
   }
   | { kind: 'context'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean }
   | { kind: 'project-png'; blob: Blob; min: number; max: number; maxSide: number }
@@ -25,6 +29,7 @@ export type ElevationWorkerRequestEnvelope = ElevationWorkerRequest & { requestI
 type SampleRequest = { tile?: { x: number; y: number; span: number }; kind: 'sample'; size: number; window: PackWindow; cacheKey: number; port: MessagePort }
 
 export type ElevationWorkerResult =
+  | { kind: 'landing'; point: LonLat | null; requestId?: number }
   /** `coarse` marks a quick first picture of a selection, replaced by the full one that follows. */
   | { kind: 'preview'; raster: ElevationRaster; sourceWidth: number; sourceHeight: number; coarse: boolean; requestId?: number }
   | { kind: 'context'; raster: ElevationRaster; requestId?: number }
@@ -68,6 +73,11 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope | 
       }
       window = data.window
       pixelCentres = data.pixelCentres
+      if (data.locate) {
+        const { sea, water } = data.locate
+        reply({ kind: 'landing', point: regionLanding(source, window, pixelCentres, sea, water) })
+        return
+      }
       const rowPitch = Math.PI * window.radiusKm / (pixelCentres ? source.height : Math.max(1, source.height - 1))
       const previewSize = Math.min(1024, Math.max(384, Math.ceil(window.extentKmY / rowPitch)))
       // The quick picture comes first, so that a moved selection shows the

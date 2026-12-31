@@ -26,7 +26,7 @@
  */
 
 import { useMemo, useReducer, useEffect, useCallback, useRef } from 'react'
-import { useCubeCategories } from './cubeCategories'
+import { cubeTheme, useCubeCategories } from './cubeCategories'
 import { categoryGLSL, categoryUniforms, cubeGLSL, cubeUniforms, type CubeLayer } from './cubeShader'
 import type { CubeTerrain } from './cubeTerrain'
 import type { TerrainSource } from './elevationSource'
@@ -383,16 +383,17 @@ export default function useGPUTerrain({
   useEffect(() => () => baseImage?.dispose(), [baseImage])
 
   // --- Bake per-layer textures (DATA-driven only; opacity-independent) ---
-  const categories = useCubeCategories(cvtMesh, layers, seaLevel,
-    !!((layers.koppen && koppenTexture) || (layers.ucc && uccTexture)), yearlyData, namingRegions)
+  const rasterClass = !!((layers.koppen && koppenTexture) || (layers.ucc && uccTexture))
+  const grid = !!cvtMesh?.grid
   const needed = useMemo(() => {
     const result = new Set(neededOverlays(layers))
-    if (categories) {
+    if (koppenTexture) result.delete('koppen')
+    if (grid) {
       result.delete('plates')
       result.delete('boundaries')
     }
     return result
-  }, [layers, categories])
+  }, [layers, grid, koppenTexture])
   const showWater = useMapDisplaySettings(s => s.showSitingWater)
   const visibleWater = showWater && layers.settlements > 0 ? sitingWater : undefined
   // While the grid downloads, the terrain cube already provides the whole base.
@@ -400,7 +401,7 @@ export default function useGPUTerrain({
   const legacyOverlay = cvtMesh && !cvtMesh.grid && (layers.plates || layers.boundaries || visibleWater)
   const scalar = scalarThematic?.cubeField
   const scalarOpacity = scalar && scalarThematic ? layers[scalarThematic.layer] : 0
-  const cubeOnly = !!scalar || !!categories?.standalone || (!!cube && !legacyOverlay)
+  const cubeOnly = !!scalar || (grid && !rasterClass && !!cubeTheme(layers)) || (!!cube && !legacyOverlay)
   const cubeLayer = useMemo(() => cube ? { cube, coast: !!layers.coastlines,
     relief: hillshade, landsea: !!layers.landsea } : null, [cube, layers.coastlines, layers.landsea, hillshade])
   const inputs = useMemo(() => {
@@ -417,6 +418,9 @@ export default function useGPUTerrain({
   useEffect(() => inputs ? prepareBase(inputs, refresh) : undefined, [inputs])
   const baked = useMemo(() => inputs ? cachedLayers(inputs, needed) : null, [inputs, needed, revision])
 
+  // Keep the native grid mounted while the raster coast mask is baking.
+  // Swapping to a null base here would tear down the globe and its camera.
+  const categories = useCubeCategories(cvtMesh, layers, seaLevel, rasterClass && !!baked, yearlyData, namingRegions)
   const water = useMemo(() => visibleWater ? waterTexture(visibleWater) : null, [visibleWater])
   useEffect(() => () => water?.texture.dispose(), [water])
   const namingView = useMapDisplaySettings(s => s.namingView)
@@ -477,7 +481,7 @@ export default function useGPUTerrain({
   const bakedWidth = baked?.terrainThematic.image.width ?? 0
   const bakedHeight = baked?.terrainThematic.image.height ?? 0
   const hasBaked = baked !== null
-  const direct = cubeOnly || (!hasBaked && !!cubeLayer)
+  const direct = cubeOnly || (!hasBaked && (!!cubeLayer || !!categories?.standalone))
   const directCube = useMemo<CubeLayer | null>(() => {
     if (!categories && !direct) return null
     return {
