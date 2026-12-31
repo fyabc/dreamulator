@@ -27,6 +27,7 @@ import { Line, OrbitControls, Stars } from '@react-three/drei'
 import * as THREE from 'three'
 
 import { latitudeGuides } from './map/latitudeGuides'
+import { useNightLights, type LightSites } from './map/nightLights'
 import { sunDirection } from './utils/solar'
 import { measureFromStart } from '../utils/perf'
 import CrossScaleZoomHint from '../components/map/CrossScaleZoomHint'
@@ -114,6 +115,7 @@ interface GlobeViewerProps {
   solarDeclinationDeg?: number
   /** Enable directional sun lighting (day/night terminator). Off = evenly lit. */
   dayNight?: boolean
+  lightSites?: LightSites
   /** Slow continuous camera orbit for video recording (?spin=1). Pauses while
    *  the user drags or during the N-key north-pole fly animation. */
   autoSpin?: boolean
@@ -399,6 +401,7 @@ interface GlobeSceneProps {
   sunLongitudeDeg?: number
   solarDeclinationDeg?: number
   dayNight?: boolean
+  lightSites?: LightSites
   autoSpin?: boolean
   axialTiltDeg?: number
   chrome?: boolean
@@ -426,10 +429,11 @@ function GlobeScene({
   texture, onReady, renderComposite, distanceRef, cameraLonLatRef, onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision = 0, onHoverOut,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, comparing, scalePreview = false, regionFlight, regionDetail,
-  sunLongitudeDeg, solarDeclinationDeg, dayNight,
+  sunLongitudeDeg, solarDeclinationDeg, dayNight, lightSites,
   autoSpin = false, axialTiltDeg, chrome = true, interactive = true,
   globeProjectRef, globePointProjectRef,
 }: GlobeSceneProps) {
+  const lights = useNightLights(lightSites, true, sunLongitudeDeg, solarDeclinationDeg)
   const camera = useThree((state) => state.camera)
   const { width, height } = useThree((state) => state.size)
   const controlsRef = useRef<any>(null)
@@ -841,7 +845,7 @@ function GlobeScene({
   return (
     <>
       <Stars radius={50} depth={30} count={2000} factor={4} saturation={0} fade speed={0.2} />
-      <ambientLight intensity={dayNight ? 0.25 : 1.0} />
+      <ambientLight color={lights ? '#b0cfff' : '#ffffff'} intensity={lights ? .165 : dayNight ? .25 : 1.0} />
       {dayNight && (
         <SunLight sunLongitudeDeg={sunLongitudeDeg} solarDeclinationDeg={solarDeclinationDeg} />
       )}
@@ -933,6 +937,7 @@ function GlobeScene({
         )}
       </mesh>
 
+      {lights && <primitive object={lights} />}
       {/* Cell polygon highlights */}
       {HoverHighlight}
       {SelectionHighlights}
@@ -965,7 +970,7 @@ export default function GlobeViewer({
   onCellHover, onCellClick, onPickPoint, migration, candidatePlates, lakeLayer, cubeLayer, viewResetRevision, onHoverOut, onDistanceChange,
   vertices, regions, hoveredCellId, selectedCellIds, regionBoundary, regionFocus,
   regionMoveRevision, focusPoint, comparing, scalePreview = false, regionFlight, regionDetail,
-  sunLongitudeDeg, solarDeclinationDeg, dayNight,
+  sunLongitudeDeg, solarDeclinationDeg, dayNight, lightSites,
   autoSpin = false, axialTiltDeg, chrome = true, interactive = true, frameless = false,
   globeProjectRef, globePointProjectRef,
 }: GlobeViewerProps) {
@@ -1068,7 +1073,7 @@ export default function GlobeViewer({
             regionFlight={regionFlight}
             regionDetail={regionDetail}
             sunLongitudeDeg={sunLongitudeDeg} solarDeclinationDeg={solarDeclinationDeg}
-            dayNight={dayNight}
+            dayNight={dayNight} lightSites={lightSites}
             autoSpin={autoSpin}
             axialTiltDeg={axialTiltDeg} chrome={chrome} interactive={interactive}
             globeProjectRef={globeProjectRef}

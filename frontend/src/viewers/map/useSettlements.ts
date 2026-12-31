@@ -20,7 +20,7 @@ export function useSettlements(world: string | undefined, branch: string | null 
   })
 }
 
-function useGeometry(world: string | undefined, branch: string | null | undefined, kind: 'roads' | 'shipping' | 'districts',
+export function useGeometry(world: string | undefined, branch: string | null | undefined, kind: 'roads' | 'shipping' | 'districts',
   key: string | null | undefined, alpha: number) {
   return useQuery({
     queryKey: ['civilization', world, branch, kind, key],

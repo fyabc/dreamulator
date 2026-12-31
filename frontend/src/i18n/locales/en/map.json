@@ -1188,6 +1188,12 @@
   "sun": {
     "title": "Lighting",
     "titleHint": "Adjust the time and season for lighting without changing the data month.",
+    "lights": "City lights",
+    "lightsHint": "Developer preview. Lights follow settlement populations and roads after sunset. They illustrate settlement patterns, not actual buildings or electricity use.",
+    "noLights": "No settlements",
+    "lightsFailed": "Load failed",
+    "loadingLights": "Loading…",
+    "illustration": "Illustration",
     "toggleOff": "Turn off day/night lighting (GPU shading)",
     "toggleOn": "Turn on day/night lighting (GPU shading)",
     "timeOfDay": "Time of day (diurnal)",

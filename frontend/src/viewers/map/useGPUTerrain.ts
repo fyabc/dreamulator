@@ -213,6 +213,7 @@ void main() {
     // Twilight smoothstep + cool night tint — mirrors solar.ts constants.
     float t = smoothstep(-0.1, 0.1, cz);
     vec3 night = color.rgb * vec3(0.16, 0.20, 0.34);
+    if (u_dayNight > 1.5) night = night * vec3(.10, .16, .26) + vec3(.001, .002, .005);
     color.rgb = mix(night, color.rgb, t);
   }
   gl_FragColor = color;
@@ -279,7 +280,7 @@ interface UseGPUTerrainOptions {
   sunLonRad?: number
   /** Solar declination in radians — drives the day/night overlay. */
   sunDecRad?: number
-  /** 1 = enable day/night overlay, 0 = off. */
+  /** 2 = dim the night behind settlement lights, 1 = ordinary twilight, 0 = off. */
   dayNight?: number
   /** Phone layout: smaller textures and no full-resolution coastline bake. */
   lowMemory?: boolean

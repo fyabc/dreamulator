@@ -1,7 +1,7 @@
 /**
  * SunControl — lighting controls for the globe and map, independent of the data month.
  *
- * On the 3D globe lighting is always on. On the 2D map the day/night overlay is
+ * On both the globe and the flat map the day/night overlay is
  * optional — pass `enabled` / `onEnabledChange` to render an on/off toggle;
  * omit them for always-on.
  */
@@ -9,6 +9,7 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import type { useNightLighting } from '../../viewers/map/nightLights'
 
 interface SunControlProps {
   sunLongitudeDeg: number
@@ -17,8 +18,9 @@ interface SunControlProps {
   onSeasonChange: (deg: number) => void
   solarDeclination: number
   axialTiltDeg: number
-  /** When provided (2D map), renders an on/off toggle for the overlay. */
+  /** When provided, renders an on/off toggle for the overlay. */
   enabled?: boolean
+  lights?: ReturnType<typeof useNightLighting>
   onEnabledChange?: (enabled: boolean) => void
 }
 
@@ -59,7 +61,7 @@ export default function SunControl({
   onSeasonChange,
   solarDeclination,
   axialTiltDeg,
-  enabled = true,
+  enabled = true, lights,
   onEnabledChange,
 }: SunControlProps) {
   const { t } = useTranslation('map')
@@ -71,6 +73,8 @@ export default function SunControl({
 
   const hasToggle = onEnabledChange != null
   const active = hasToggle ? enabled : true
+  const lightHint = lights?.failed ? 'sun.lightsFailed' : lights?.unavailable ? 'sun.noLights'
+    : lights?.enabled && lights.loading ? 'sun.loadingLights' : 'sun.illustration'
   const absoluteDeclination = Math.abs(solarDeclination)
   const declination = absoluteDeclination < 0.05 ? `0° (${t('sun.equator')})`
     : `${absoluteDeclination.toFixed(1)}°${solarDeclination > 0 ? 'N' : 'S'}`
@@ -111,6 +115,17 @@ export default function SunControl({
       </div>
 
       <div className={`space-y-3 ${active ? '' : 'opacity-40'}`}>
+        {active && lights && (
+          <label className="flex items-center gap-2 text-xs text-gray-300" title={t('sun.lightsHint')}>
+            <input type="checkbox" aria-label={t('sun.lights')} checked={lights.enabled && !lights.unavailable}
+              className="accent-amber-300" disabled={lights.unavailable}
+              onChange={e => lights.toggle(e.target.checked)} />
+            <span>{t('sun.lights')}</span>
+            <span className="ml-auto text-[10px] text-gray-400">
+              {t(lightHint)}
+            </span>
+          </label>
+        )}
         {/* Time of day (sun longitude) */}
         <div className="space-y-1">
           <div className="flex items-center justify-between">

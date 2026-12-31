@@ -40,7 +40,7 @@ export function isTemperatureParams(value: unknown): value is PlanetParams {
 
 type TrialMapView = { kind: 'map' | 'globe'; search: URLSearchParams }
 
-const mapSearchKeys = ['window', 'layer', 'monthly', 'play', 'terrain', 'particles', 'sun', 'season', 'night', 'spin', 'zoomPreview']
+const mapSearchKeys = ['window', 'layer', 'monthly', 'play', 'terrain', 'particles', 'sun', 'season', 'night', 'lights', 'spin', 'zoomPreview']
 
 function trialMapSearch(source: URLSearchParams) {
   const result = new URLSearchParams()

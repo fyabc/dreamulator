@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { WebGLRenderer } from 'three'
 import type { CellIdMap } from '../../viewers/map/useCellIdMap'
+import { useNightLights, type LightSites } from '../../viewers/map/nightLights'
 import useGPUTerrain from '../../viewers/map/useGPUTerrain'
 import { useTranslation } from 'react-i18next'
 import type { TrialTerrain } from '../../playground/temperaturePreview'
@@ -133,6 +134,7 @@ interface MapViewerProps {
   solarDeclinationDeg?: number
   /** Enable the day/night overlay. */
   dayNight?: boolean
+  lightSites?: LightSites
   trialTemperature?: THREE.DataTexture | null
   trialTerrain?: TrialTerrain | null
   scalarThematic?: import('../../viewers/map/useMonthlyClimate').ScalarTexture | null
@@ -228,7 +230,7 @@ export default function MapViewer({
   regionMoveRevision,
   sunLongitudeDeg = 0,
   solarDeclinationDeg = 0,
-  dayNight = false,
+  dayNight = false, lightSites,
   trialTemperature = null,
   trialTerrain = null,
   scalarThematic = null,
@@ -411,7 +413,7 @@ export default function MapViewer({
   // --- Day/night sun params (radians for the shaders / CPU pass) ---
   const sunLonRad = (sunLongitudeDeg * Math.PI) / 180
   const sunDecRad = (solarDeclinationDeg * Math.PI) / 180
-  const dayNightNum = dayNight ? 1 : 0
+  const dayNightNum = dayNight ? (lightSites ? 2 : 1) : 0
 
   // --- GPU materials ---
   // Cell hover/selection highlights are drawn by the SVG overlay (not baked
@@ -552,6 +554,22 @@ export default function MapViewer({
       }
     }
   }, [rendererReady, useGPU, gpuMaterial, mapW, mapH, containerSize])
+
+  const lights = useNightLights(lightSites, false, sunLongitudeDeg, solarDeclinationDeg)
+  useEffect(() => {
+    if (!lights || !rendererReady || !gpuMaterial) return
+    // Attach to the moving planes so wrapping and panning use the same transform.
+    const copies = [meshRef, ghostLeftRef, ghostRightRef].flatMap(({ current: plane }) => {
+      if (!plane) return []
+      const { width, height } = (plane.geometry as THREE.PlaneGeometry).parameters
+      const copy = lights.clone()
+      copy.onBeforeRender = lights.onBeforeRender
+      copy.scale.set(width, height, 1)
+      plane.add(copy)
+      return [copy]
+    })
+    return () => { for (const copy of copies) copy.removeFromParent() }
+  }, [lights, rendererReady, gpuMaterial, mapW, mapH, containerSize])
 
   const vp = containerSize
   const { insetX, insetY } = mapFrame(vp, zoom)

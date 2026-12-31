@@ -23,6 +23,8 @@
  * the same season/time controls drive the 3D globe and every 2D projection.
  */
 
+import { lonLatToGlobePosition } from '../map/utils/globeCoords'
+
 export const DEG2RAD = Math.PI / 180
 
 // ---------------------------------------------------------------------------
@@ -54,8 +56,7 @@ export function solarDeclinationDeg(seasonDeg: number, axialTiltDeg: number): nu
  * subsolar point — in globe coordinates where +Y is the north pole and the
  * equator lies in the XZ plane.
  *
- * Matches the existing longitude convention: at declination 0 the light comes
- * from (−cos λ, 0, −sin λ).
+ * Use the same prime meridian as the globe's UVs and surface markers.
  *
  * @param sunLongitudeDeg - Subsolar longitude (hour angle), degrees.
  * @param declinationDeg - Subsolar latitude (solar declination), degrees.
@@ -64,10 +65,7 @@ export function sunDirection(
   sunLongitudeDeg: number,
   declinationDeg: number,
 ): [number, number, number] {
-  const lon = sunLongitudeDeg * DEG2RAD
-  const dec = declinationDeg * DEG2RAD
-  const cosDec = Math.cos(dec)
-  return [-cosDec * Math.cos(lon), Math.sin(dec), -cosDec * Math.sin(lon)]
+  return lonLatToGlobePosition({ lon: sunLongitudeDeg, lat: declinationDeg }, 1)
 }
 
 /**

@@ -41,6 +41,7 @@ import { useNetwork, useSettlements } from '../viewers/map/useSettlements'
 import useSettlementDeepLink from '../viewers/map/useSettlementDeepLink'
 import type { SettlementFunction } from '../api/settlements'
 import { GlobalMapInspector } from '../components/map/MapInspectorFields'
+import { useNightLighting } from '../viewers/map/nightLights'
 import SunControl from '../components/map/SunControl'
 import { MapTimeControl } from '../components/map/TimeControl'
 import { FormalMapViewControls } from '../components/map/MapFieldSelect'
@@ -125,6 +126,7 @@ export default function GlobeViewerPage() {
   const settlementsQuery = useSettlements(worldName, selectedBranch, vs.loadSettlements || trial.climateLabOpen,
     cvtMesh ? cvtMesh.grid?.id ?? null : undefined)
   const settlementDoc = settlementsQuery.data ?? null
+  const lights = useNightLighting(worldName, vs, settlementsQuery)
   const settlementCount = settlementDoc?.settlements.length ?? 0
   const settlementMinTier = useMapDisplaySettings((state) => state.settlementMinTier)
   const settlementMinTierRank = settlementTierRank(settlementMinTier)
@@ -661,6 +663,7 @@ export default function GlobeViewerPage() {
                 sunLongitudeDeg={sunLongitudeDeg}
                 solarDeclinationDeg={solarDeclination}
                 dayNight={dayNightEnabled}
+                lightSites={lights?.sites}
                 autoSpin={autoSpin && !inspectingPath}
                 axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
                 interactive={!cleanMode}
@@ -714,7 +717,7 @@ export default function GlobeViewerPage() {
                 onLongitudeChange={setSunLongitudeDeg}
                 seasonDeg={seasonDeg} onSeasonChange={setSeasonDeg} solarDeclination={solarDeclination} axialTiltDeg={axialTiltDeg}
                 enabled={dayNightEnabled}
-                onEnabledChange={setDayNightEnabled}
+                onEnabledChange={setDayNightEnabled} lights={lights}
               />
             </div>
           </MapLayerDrawer>
@@ -735,7 +738,7 @@ export default function GlobeViewerPage() {
                   onLongitudeChange={setSunLongitudeDeg}
                   seasonDeg={seasonDeg} onSeasonChange={setSeasonDeg} solarDeclination={solarDeclination} axialTiltDeg={axialTiltDeg}
                   enabled={dayNightEnabled}
-                  onEnabledChange={setDayNightEnabled}
+                  onEnabledChange={setDayNightEnabled} lights={lights}
                 />
             </div>
             </div>
@@ -774,6 +777,7 @@ export default function GlobeViewerPage() {
             sunLongitudeDeg={sunLongitudeDeg}
             solarDeclinationDeg={solarDeclination}
             dayNight={dayNightEnabled}
+            lightSites={lights?.sites}
             autoSpin={autoSpin && !inspectingPath}
             axialTiltDeg={axialTiltDeg} chrome={!cleanMode}
             interactive={!cleanMode}

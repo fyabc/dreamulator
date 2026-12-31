@@ -1187,6 +1187,12 @@
   "sun": {
     "title": "光照",
     "titleHint": "调整昼夜光照的时刻与季节，不改变地图数据月份。",
+    "lights": "聚落夜灯",
+    "lightsHint": "开发者预览按聚落人口和道路分布描绘夜景。灯光仅作示意，不代表实际街区或用电量。",
+    "noLights": "无聚落",
+    "lightsFailed": "加载失败",
+    "loadingLights": "加载中…",
+    "illustration": "示意",
     "toggleOff": "关闭昼夜光照（GPU 明暗着色）",
     "toggleOn": "开启昼夜光照（GPU 明暗着色）",
     "timeOfDay": "时刻（周日）",

@@ -63,6 +63,7 @@ import { useYearlyClimate } from './useYearlyClimate'
 import { useUccLayer } from './useUccLayer'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
 import { useExperimentalStore } from '../../stores/experimentalStore'
+import { useDeveloperMode } from '../../stores/devModeStore'
 import { getProject, projectKey } from '../../projects/projectStore'
 import type { EbmMapView } from './useTemperatureTrialPreview'
 import type { ColorMode, CVTMesh, MapMetadata, VoronoiCell } from './types'
@@ -136,6 +137,9 @@ export interface PlanetViewState {
   setSeasonDeg: React.Dispatch<React.SetStateAction<number>>
   dayNightEnabled: boolean
   setDayNightEnabled: (v: boolean) => void
+  /** Undefined outside developer mode, including on shared preview links. */
+  nightLights: boolean | undefined
+  setNightLights: (enabled: boolean) => void
   solarDeclination: number
 
   // --- Planet identity + catalogs ---
@@ -699,6 +703,9 @@ export function usePlanetViewState(
     return Number.isFinite(v) ? v : 0
   })
   const [dayNightEnabled, setDayNightEnabled] = useState(() => searchParams.get('night') === '1')
+  const { enabled: developerMode } = useDeveloperMode()
+  const [requestedLights, setNightLights] = useState(() => developerMode && searchParams.get('lights') === '1')
+  const nightLights = developerMode ? requestedLights : undefined
 
   // --- Monthly/UCC climate products ---
   const koppenActive = activeMainLayer === 'koppen'
@@ -718,7 +725,8 @@ export function usePlanetViewState(
   const demand = climateDownloads(layerIndex, activeMainLayer, windsVisible ? 'winds' : activeColorMode,
     monthlyMode, inspectCell, experimental)
   const loadSettlements = !staticMode || browserWorld || !!saved || searchParams.has('settlement') ||
-    layerState.layers.roads > 0 || layerState.layers.shipping > 0 || layerState.layers.districts > 0 || layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 || (formalMeta != null && (!layerIndex || (layerIndex.settlements && inspectCell)))
+    layerState.layers.roads > 0 || layerState.layers.shipping > 0 || layerState.layers.districts > 0 || layerState.layers.namingRegions > 0 || layerState.layers.settlements > 0 ||
+    (formalMeta != null && (!layerIndex || (layerIndex.settlements && (inspectCell || (dayNightEnabled && nightLights === true)))))
   const { texture: scalarThematic, pending: scalarPending, data: monthlyData, loading: monthlyLoading, failed: monthlyFailed, displayingMonthly } = useMonthlyClimate({
     worldName: loadOfficialMap && officialMesh ? worldName : undefined,
     planetId: selectedPlanet, branch: selectedBranch, month: monthlyMonth,
@@ -774,6 +782,8 @@ export function usePlanetViewState(
       else next.delete('season')
       if (dayNightEnabled) next.set('night', '1')
       else next.delete('night')
+      if (nightLights) next.set('lights', '1')
+      else next.delete('lights')
       if (officialMonthlyMode) next.set('monthly', '1')
       else next.delete('monthly')
       if (officialMonthlyMode || officialMonth !== 0) next.set('month', String(officialMonth))
@@ -781,7 +791,7 @@ export function usePlanetViewState(
       next.delete('play')
       return next
     }, { replace: true })
-  }, [officialMainLayer, defaultMainLayer, overlays, sunLongitudeDeg, seasonDeg, dayNightEnabled,
+  }, [officialMainLayer, defaultMainLayer, overlays, sunLongitudeDeg, seasonDeg, dayNightEnabled, nightLights,
     officialMonthlyMode, officialMonth, setSearchParams])
 
   // Let focused controls and dialogs consume Escape before dismissing map selections.
@@ -940,7 +950,7 @@ export function usePlanetViewState(
     koppenObserved: koppenActive && koppenProduct.source === 'observed', koppenObservedRaster: observedRaster,
     particleMode, setParticleMode, hillshade, setHillshade, showCoastlines,
     sunLongitudeDeg, setSunLongitudeDeg, seasonDeg, setSeasonDeg,
-    dayNightEnabled, setDayNightEnabled, solarDeclination,
+    dayNightEnabled, setDayNightEnabled, nightLights, setNightLights, solarDeclination,
     selectedPlanet, mapPlanets, meta, mapLoadError, emptyMap, browserWorld, monthlyFailed, retryMap,
     awaitingNativePicture: waitingForMeshPicture || (showingSurface && waitingForCube) || (!!cvtMesh?.grid && !!scalarLayer && !scalarThematic && monthlyLoading),
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
