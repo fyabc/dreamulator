@@ -728,6 +728,15 @@ function GlobeScene({
         out.y = (-(clipY / clipW) * 0.5 + 0.5) * h
         return true
       }) as PointProjector
+      projector.unproject = (x, y) => {
+        const ray = new THREE.Raycaster()
+        ray.setFromCamera(new THREE.Vector2(2 * x / w - 1, 1 - 2 * y / h), frameCamera)
+        const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), r), new THREE.Vector3())
+        return hit ? {
+          lon: Math.atan2(-hit.z, hit.x) * 180 / Math.PI,
+          lat: Math.atan2(hit.y, Math.hypot(hit.x, hit.z)) * 180 / Math.PI,
+        } : null
+      }
       projector.epoch = epoch
       projector.pixelsPerRadian = h * projM[5] * r / (2 * Math.max(1e-6, camPos.length() - r))
       globePointProjectRef.current = projector

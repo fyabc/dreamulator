@@ -180,6 +180,7 @@ export interface ProjectedDirection {
  * screen-space trails instead of smearing them across a moved globe.
  */
 export interface PointProjector {
+  unproject?: (x: number, y: number) => { lon: number; lat: number } | null
   (lon: number, lat: number, out: ScreenPoint, direction?: ProjectedDirection): boolean
   epoch: number
   /** CSS pixels per radian at the centre of the visible globe. */

@@ -1,0 +1,35 @@
+.map-measure {font-size:.82rem;line-height:1.55;color:#b6c7d0;font-variant-numeric:tabular-nums}
+.map-measure header,.measure-summary>div {display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.map-measure strong {color:#edf6fb;font-size:.95rem}
+.map-measure button {cursor:pointer;color:#9be7d8;min-height:32px;border-radius:6px;padding:0 .4rem}
+.map-measure button:disabled {opacity:.42;cursor:default}
+.map-measure button:hover:enabled {background:#264344}
+.measure-summary {padding:.6rem .7rem;background:#0b171e;border:1px solid #2a4247;border-radius:.55rem;margin:.6rem 0}
+.measure-summary b {font-size:1rem;color:#9cebdc;overflow-wrap:anywhere}
+.measure-actions {display:flex;gap:.28rem;flex-wrap:wrap;margin:.6rem 0}
+.measure-actions button {border:1px solid #354852;flex:auto}
+.measure-actions button:first-child:enabled {color:#0a292a;background:#95dfd0}
+.measure-legs {max-height:35vh;overflow:auto}
+.measure-legs>div {display:grid;grid-template-columns:auto 1fr auto;text-align:right;gap:.4rem;padding:.34rem 0;border-bottom:1px solid #2b3b44}
+.measure-legs>div:first-child {position:sticky;top:0;background:#18252e;color:#a0b4be;font-size:.74rem}
+.measure-legs>div:nth-child(2) {color:#ffe1a5}
+.measure-legs span:first-child {text-align:left;min-width:3rem}
+.measure-legs span:last-child {min-width:4rem}
+.measure-copy {margin:.35rem 0}
+.measure-hint {font-size:.75rem;color:#98adb8}
+.measure-overlay {position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:10}
+.measure-overlay button {position:absolute;inset:0 auto auto 0;width:28px;height:28px;pointer-events:auto;touch-action:none;cursor:grab;display:grid;place-items:center}
+.measure-overlay button:active {cursor:grabbing}
+.measure-overlay span {font:bold 11px/17px system-ui;min-width:19px;padding:0 2px;background:#ffdc8a;color:#10242b;border:1.5px solid #09232b;border-radius:11px;box-shadow:0 0 0 1.5px #fff9}
+.measure-overlay button:first-of-type span {background:#7ff1dd}
+@media (max-width:1023px) {
+  .map-measure {padding:4px 12px;flex:none;height:min(290px, 38dvh);overflow:auto;background:#122029}
+  .measure-actions,.measure-summary {margin:.25rem 0}
+  .measure-summary {padding:.25rem .5rem}
+  .measure-legs {max-height:90px}
+  .map-measure button {min-height:36px}
+}
+.measure-summary .measure-land {margin:.25rem 0;padding:.25rem 0;border-block:1px solid #294047}
+.measure-land b {color:#c2e790}
+.measure-land small {font-size:.74rem;color:#c2e790}
+.measure-hint+p {margin-top:.25rem}

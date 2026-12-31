@@ -17,6 +17,8 @@ import useIsDesktop from '../hooks/useIsDesktop'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import ImportElevationButton from '../components/map/ImportElevationButton'
+import { useMeasurement } from '../viewers/map/useMeasurement'
+import { MeasureButton, MeasurementPanel } from '../components/map/MeasurementPanel'
 import MapExportButton from '../components/map/MapExportButton'
 import LayerSourceSelect from '../components/map/LayerSourceSelect'
 import { useLayerSource } from '../hooks/useLayerSource'
@@ -237,7 +239,10 @@ export default function MapViewerPage() {
   const comparison = useComparison(worldName ?? '', vs, true,
     !cleanMode && !epsDemo && !trial.ebm && !trial.open && !regionPicking && !searchParams.has('climateResult'),
     settlementDoc, selectedSettlement)
-  const comparisonPanel = comparison.pair && <ComparisonPanel comparison={comparison} vs={vs} flat={true} mobile={!desktopLayout} />
+  const tool = useMeasurement(worldName ?? '', vs, !cleanMode && !regionPicking && !trial.open && !comparison.pair)
+  const measuring = !!tool.path
+  const inspectingPath = !!comparison.pair || measuring
+  const toolPanel = measuring ? <MeasurementPanel tool={tool} /> : comparison.pair && <ComparisonPanel comparison={comparison} vs={vs} flat={true} mobile={!desktopLayout} />
   const showTimeControl = !!vs.timeLayer
   const { leftPanelCollapsed, setLeftPanelCollapsed, inspector, placeInspector } = useMapPanelCollapse(
     selectedCells.size > 0 || Boolean(selectedSettlement), showTimeControl || Boolean(epsDemo || trial.ebm), preference,
@@ -354,6 +359,7 @@ export default function MapViewerPage() {
           if (trialOpen) trial.closePanels()
           setLeftPanelOpen(open => !open)
         }}>
+        {selectedPlanet && !emptyMap && <MeasureButton tool={tool} />}
         {selectedPlanet && worldName && !emptyMap &&
           <MapExportButton key={JSON.stringify([worldName, selectedPlanet, selectedBranch])} world={worldName} vs={vs}
             trial={Boolean(epsDemo || trial.ebm || searchParams.has('climateResult'))} />}
@@ -436,11 +442,11 @@ export default function MapViewerPage() {
                     windGridColumns={epsMap.windGridColumns}
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
-                    onCellClick={comparison.click} comparison={comparison.pair}
+                    onCellClick={measuring ? undefined : comparison.click} measurement={measuring ? tool : undefined} comparison={comparison.pair}
                     candidatePlates={geology.overlay} migration={migration.scene}
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
-                    onClearSelection={comparison.pair ? undefined : clearSelection}
+                    onClearSelection={inspectingPath ? undefined : clearSelection}
                     onReady={() => setPaintedDesktop(desktopLayout)}
                     hoveredCell={cleanMode ? null : hoveredCell}
                     selectedCells={cleanMode ? emptySelection : selectedCells}
@@ -463,7 +469,7 @@ export default function MapViewerPage() {
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}
-                    settlementFocus={comparison.focus ?? focusPoint}
+                    settlementFocus={tool.focus ?? comparison.focus ?? focusPoint}
                     selectedSettlementId={selectedSettlement?.id ?? null}
                     onSettlementClick={comparison.pair ? comparison.pickSite : selectSettlement}
                     onSettlementHover={setHoveredSettlement}
@@ -477,7 +483,7 @@ export default function MapViewerPage() {
                   {legend()}
                 </div>
                 {!cleanMode && !desktopLayout && (
-                  comparisonPanel || <MobileCellCard
+                  toolPanel || <MobileCellCard
                     seaLevelM={meta?.sea_level_m}
                     cell={selectedCells.size === 1 ? selectedCellData : null}
                     cursor={cursor}
@@ -564,11 +570,11 @@ export default function MapViewerPage() {
                     windGridColumns={epsMap.windGridColumns}
                     onScalarFrameRendered={epsMap.countRenderedFrame}
                     onCellHover={handleCellHover}
-                    onCellClick={comparison.click} comparison={comparison.pair}
+                    onCellClick={measuring ? undefined : comparison.click} measurement={measuring ? tool : undefined} comparison={comparison.pair}
                     candidatePlates={geology.overlay} migration={migration.scene}
                     onPickPoint={regionPicking ? setRegionPickedPoint : migration.point
                       ? ({ lon, lat }) => migration.point?.(lon, lat) : undefined}
-                    onClearSelection={comparison.pair ? undefined : clearSelection}
+                    onClearSelection={inspectingPath ? undefined : clearSelection}
                     onReady={() => setPaintedDesktop(desktopLayout)}
                     hoveredCell={cleanMode ? null : hoveredCell}
                     selectedCells={cleanMode ? emptySelection : selectedCells}
@@ -591,7 +597,7 @@ export default function MapViewerPage() {
                     settlementMinTierRank={settlementMinTierRank}
                     settlementFunctions={settlementFunctions}
                     settlementLabels={settlementLabels}
-                    settlementFocus={comparison.focus ?? focusPoint}
+                    settlementFocus={tool.focus ?? comparison.focus ?? focusPoint}
                     selectedSettlementId={selectedSettlement?.id ?? null}
                     onSettlementClick={comparison.pair ? comparison.pickSite : selectSettlement}
                     onSettlementHover={setHoveredSettlement}
@@ -605,7 +611,7 @@ export default function MapViewerPage() {
                   {!cleanMode && (
                     <MapPanelExpandButtons
                       leftCollapsed={showLayerButton}
-                      inspectorLabel rightCollapsed={!comparison.pair && inspector.layout === 'hidden' && !trial.climateLabOpen}
+                      inspectorLabel rightCollapsed={!inspectingPath && inspector.layout === 'hidden' && !trial.climateLabOpen}
                       onExpandLeft={() => setLeftPanelCollapsed(false)}
                       onExpandRight={inspector.pin}
                     />
@@ -628,7 +634,7 @@ export default function MapViewerPage() {
                 </div>
                 {!cleanMode && (
                   <MapStatusBar cursor={cursor} zoom={displayZoom} hoveredCell={hoveredCellData}
-                    selectedSettlement={regionPicking || migration.point ? null : selectedSettlement}
+                    selectedSettlement={measuring || regionPicking || migration.point ? null : selectedSettlement}
                     legend={legend(true)} onResetView={() => setViewResetRevision(revision => revision + 1)} />
                 )}
               </>
@@ -637,7 +643,7 @@ export default function MapViewerPage() {
 
           {/* Right panel: cell inspector + minimap */}
           {!cleanMode && desktopLayout && (
-          <GlobalMapInspector comparing={!!comparison.pair} inspector={comparison.pair ? { ...inspector, layout: 'docked' } : inspector} covered={trial.climateLabOpen} footer={!comparison.pair && elevation && (
+          <GlobalMapInspector comparing={inspectingPath} inspector={inspectingPath ? { ...inspector, layout: 'docked' } : inspector} covered={trial.climateLabOpen} footer={!inspectingPath && elevation && (
               <div className="shrink-0 border-t border-space-border">
                 <div className="flex items-center justify-between gap-2 px-2">
                   <h3 className="text-xs font-semibold uppercase leading-none tracking-wide text-gray-500">
@@ -668,7 +674,7 @@ export default function MapViewerPage() {
                 </div>}
               </div>
             )}>
-            {comparisonPanel || inspection}
+            {toolPanel || inspection}
             {selectedCells.size > 1 && (
               <p className="text-[10px] text-gray-600 mt-2 text-center">
                 {t('msg.escClearSelection')}

@@ -1,4 +1,6 @@
 import ComparisonPins from './ComparisonPins'
+import type { Measurement } from '../../viewers/map/useMeasurement'
+import { MeasurementOverlay } from './MeasurementOverlay'
 import type { Pair, Focus } from '../../viewers/map/comparison'
 /**
  * MapViewer — main map container combining Three.js terrain + SVG overlay.
@@ -95,6 +97,7 @@ interface MapViewerProps {
   inspectTerrainOnTap?: boolean
   onCellHover?: (cellId: number | null) => void
   onCellClick?: (cellId: number, ctrlKey: boolean, ll: LonLat) => void
+  measurement?: Measurement
   comparison?: Pair | null
   /** Fills a form with the clicked point (region centre). Takes precedence over
    *  cell selection while set, including on plain clicks and taps. */
@@ -207,7 +210,7 @@ export default function MapViewer({
   onCursorMove,
   inspectTerrainOnTap = false,
   onCellHover,
-  onCellClick, comparison,
+  onCellClick, comparison, measurement,
   onPickPoint,
   onClearSelection,
   onReady,
@@ -594,7 +597,7 @@ export default function MapViewer({
   // Particle projector: screen positions are CSS pixels relative to the view
   // container.  The epoch changes with the view, letting the trail canvas clear
   // on pan/zoom instead of smearing old screen-space segments.
-  if (comparison || particleMode || platePoles || migration || network?.visible || waterScene?.visible) {
+  if (measurement || comparison || particleMode || platePoles || migration || network?.visible || waterScene?.visible) {
     const projector = ((lon, lat, out, direction) => {
       const p = project(lon, lat)
       out.x = p.x
@@ -610,6 +613,7 @@ export default function MapViewer({
     projector.epoch = hashViewKey(
       `${mapCenter.lon}|${mapCenter.lat}|${zoom}|${containerSize.width}x${containerSize.height}`,
     )
+    projector.unproject = unproject
     mapPointProjectRef.current = projector
   }
 
@@ -936,6 +940,11 @@ export default function MapViewer({
       const px = e.clientX - rect.left
       const py = e.clientY - rect.top
       const ctrl = e.ctrlKey || e.metaKey
+      if (measurement) {
+        const point = unproject(px, py)
+        if (point) measurement.add(point)
+        return
+      }
       if (onSettlementClick && !onPickPoint && !ctrl) {
         const hit = nearestSettlementMarker(settlementMarkers, px, py, 10, labelLayout)
         if (hit || selectedSettlementId) onSettlementClick(hit?.record ?? null)
@@ -973,7 +982,7 @@ export default function MapViewer({
         onCellHover?.(cellId >= 0 ? cellId : null)
       }
     },
-    [comparing, canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, labelLayout, onSettlementClick, selectedSettlementId],
+    [measurement, comparing, canPickCell, cellAtLonLat, trialTemperature, inspectTerrainOnTap, unproject, onCellClick, onPickPoint, readoutData, readW, readH, readMin, readMax, cube, readout, onCursorMove, onCellHover, terrainSource, voronoiCells, settlementMarkers, labelLayout, onSettlementClick, selectedSettlementId],
   )
 
   const handleDoubleClick = useCallback(
@@ -1108,6 +1117,7 @@ export default function MapViewer({
           />
         )}
 
+        {measurement && <MeasurementOverlay tool={measurement} projectRef={mapPointProjectRef} wrap={mapFrame(vp, zoom).width} />}
         {comparison && <ComparisonPins pair={comparison} projectRef={mapPointProjectRef} />}
         {waterScene?.visible && <RiverOverlay scene={waterScene} projectRef={mapPointProjectRef} wrap={mapFrame(vp, zoom).width} />}
         {network?.visible && <NetworkOverlay scene={network} projectRef={mapPointProjectRef}

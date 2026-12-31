@@ -5,7 +5,7 @@ import { REGION_WINDOW_PARAM } from './regionWindow'
  *  draft, climate result and selected settlement belong to the body being left. */
 export function bodySwitchQuery(searchParams: URLSearchParams): string {
   const next = new URLSearchParams(searchParams)
-  for (const key of [REGION_WINDOW_PARAM, 'draft', 'climateResult', 'settlement', 'compare']) next.delete(key)
+  for (const key of [REGION_WINDOW_PARAM, 'draft', 'climateResult', 'settlement', 'compare', 'measure']) next.delete(key)
   const query = next.toString()
   return query ? `?${query}` : ''
 }

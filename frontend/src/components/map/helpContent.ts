@@ -439,6 +439,7 @@ export const CONTROL_HELP: ControlHelpEntry[] = [
   { action: 'help:control.dblClickPlanet.action', description: 'help:control.dblClickPlanet.description' },
   { action: 'help:control.clean.action', description: 'help:control.clean.description' },
   { action: 'help:control.spin.action', description: 'help:control.spin.description' },
+  { action: 'help:control.measure.action', description: 'help:control.measure.description' },
   { action: 'help:control.switchBody.action', description: 'help:control.switchBody.description' },
 ]
 

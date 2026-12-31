@@ -24,7 +24,16 @@ export function decodeSitingMask(source: SitingWater) {
   return { bytes, stride, width, height, frames, cube }
 }
 
+// Dry sites exclude all water. Geographic land area excludes only the sea.
 export function sitingDryLand(source?: SitingWater) {
+  return landMask(source, false)
+}
+
+export function landIncludingLakes(source?: SitingWater) {
+  return landMask(source, true)
+}
+
+function landMask(source: SitingWater | undefined, includeInland: boolean) {
   const mask = source && decodeSitingMask(source)
   if (!mask) return undefined
   const { bytes, width, height, frames, cube } = mask
@@ -34,6 +43,7 @@ export function sitingDryLand(source?: SitingWater) {
     const x = Math.max(0, Math.min(width - 1, Math.floor(u * width)))
     const y = Math.max(0, Math.min(height - 1, Math.floor(v * height)))
     const id = (face * height + y) * width + x
-    return ((bytes[id >> 2] >> (2 * (id & 3))) & 3) === 0
+    const kind = (bytes[id >> 2] >> (2 * (id & 3))) & 3
+    return includeInland ? kind !== 1 : kind === 0
   }
 }

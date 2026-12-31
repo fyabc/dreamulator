@@ -271,6 +271,10 @@
       "action": "Auto rotate (3D)",
       "description": "Slow continuous orbit of the 3D globe (~120s per revolution). Pauses while dragging or during the N-key north-pole fly, resumes on release. Also reachable via ?spin=1; combined with clean view (?clean=1&spin=1) it is the standard recording posture."
     },
+    "measure": {
+      "action": "Distance and area",
+      "description": "Open Map tools and choose Distance & area. Tap to draw, then finish the line or tap the first of at least three points to measure the smaller enclosed area. Drag points to adjust. Press Esc to exit. Measurements use the current body’s sphere and ignore relief. Closing the path shows total area and estimated land area separately. Inland lakes count as land."
+    },
     "switchBody": {
       "action": "Switch body",
       "description": "On the flat map and globe, the body name in the top bar is a dropdown (hover for a hint). Choose another planet or moon to switch; layer, time and lighting settings are kept. On phones, tap the down arrow next to Layers at the top to open Map tools and select a body."
