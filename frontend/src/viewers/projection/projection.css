@@ -1,0 +1,63 @@
+.project-map {
+  --rule:#2d424b;--accent:#95e5d3;
+  max-width:1780px;margin:auto;padding:clamp(14px,2vw,36px);color:#eff7f8;font-size:14px;
+}
+.project-map h1 {font-size:1.55rem;font-weight:650;letter-spacing:.02em}
+.project-map h2 {font-weight:600;font-size:.92rem}
+.project-map p,.project-stage footer,.project-stage small {color:#9fb3bf;font-size:.825rem;line-height:1.65}
+.project-map>header,.project-head,.project-stage header,.project-stage footer,.project-files {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.project-map>header {margin-bottom:1.25rem;flex-wrap:wrap}
+.project-map>header p {margin-top:.25rem}
+.project-map button {cursor:pointer}
+.project-map button:disabled {opacity:.52;cursor:default}
+.project-work {display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}
+.project-work aside,.project-stage {border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+.project-stage {display:flex;flex-direction:column;background:radial-gradient(ellipse at center,#182d38,#09141d 78%);min-height:min(68vh,780px)}
+.project-stage header,.project-stage footer {padding:14px 20px;background:#122029ad}
+.project-stage header span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.project-stage small {flex-shrink:0;font-variant-numeric:tabular-nums}
+.project-stage footer span:first-child {color:var(--accent)}
+.project-picture {position:relative;flex:1;min-height:380px;margin:18px}
+.project-picture canvas {position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;width:auto;height:auto;cursor:grab;touch-action:none}
+.project-picture canvas:active {cursor:grabbing}
+.project-message,.project-picture>strong {position:absolute;inset:0;display:grid;justify-items:center;align-content:center;text-align:center;padding:16px;background:#09141de8}
+.project-stage.is-over {border-color:var(--accent)}
+.project-picture>strong {color:var(--accent);pointer-events:none}
+.project-work aside {display:flex;flex-direction:column;background:#15232c}
+.project-work fieldset,.project-output {padding:14px 18px 18px;min-width:0}
+.project-head {margin-bottom:12px}
+.project-choices {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.project-choices button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px solid var(--rule);border-radius:8px;background:#101d25;color:#b4c5cd;padding:8px 3px;font-size:.825rem}
+.project-choices button:hover {border-color:#567981}
+.project-choices button[aria-pressed=true] {color:var(--accent);border-color:#6abdab;background:#193938}
+.project-description {margin-top:12px;min-height:3.4em}
+.project-angle {display:grid;grid-template-columns:auto auto;align-items:center;gap:8px;margin-top:16px}
+.project-angle output {text-align:right;color:var(--accent);font-variant-numeric:tabular-nums}
+.project-angle input {grid-column:1/-1;width:100%;accent-color:var(--accent);cursor:pointer}
+.project-grid {display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:20px}
+.project-grid input {width:16px;height:16px;accent-color:var(--accent)}
+.project-output {margin-top:auto;border-top:1px solid var(--rule)}
+.project-output select {background:#0c1921;border:1px solid #3d555d;border-radius:6px;padding:6px}
+.project-output>button {display:flex;width:100%;justify-content:center;margin-top:8px;min-height:39px}
+.project-output>span {display:block;text-align:center;color:var(--accent);margin-top:8px;font-size:12px}
+.project-output p,.project-help {margin-top:12px}
+.project-map .project-warning {color:#ffd287;margin-top:12px}
+@media(max-width:900px) {
+  .project-work {grid-template-columns:1fr;gap:10px}
+  .project-stage {min-height:0}
+  .project-picture {height:clamp(205px,33dvh,400px);flex:none;min-height:0;margin:8px}
+  .project-stage header,.project-stage footer {padding:8px 12px;font-size:.8rem}
+  .project-choices {grid-template-columns:repeat(4,1fr);gap:5px}
+  .project-choices button {font-size:.735rem;overflow-wrap:anywhere}
+  .project-description {min-height:0}
+  .project-map fieldset,.project-output {padding:10px 12px 16px}
+  .project-map h1 {font-size:1.25rem}
+  .project-map>header {margin-bottom:10px}
+  .project-map>header p {display:none}
+  .project-files {gap:5px}
+  .project-angle {gap:4px;margin-top:10px}
+  .project-angle input {height:26px}
+  .project-grid {margin-top:10px}
+}

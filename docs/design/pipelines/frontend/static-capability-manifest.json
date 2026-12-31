@@ -145,6 +145,18 @@
       "static_client": ["checkUpgrade", "createUpgradeCopy"]
     },
     {
+      "id": "map-projection",
+      "name": "地图投影小工具",
+      "static": "无需创建世界，可用示例或本地全球等距圆柱图预览四种投影，下载地图和透明经纬网 PNG。",
+      "api": "本机版沿用浏览器绘图工具，图片只在本机处理。",
+      "cli": "该小工具不提供独立命令。",
+      "notes": "浏览器需要支持 OffscreenCanvas。桌面导出宽度最高为 4096 像素，小屏触控设备或低内存设备为 2048 像素。工具不写入世界。",
+      "ui": ["map2d"],
+      "files": ["frontend/src/pages/ProjectionPage.tsx", "frontend/src/viewers/projection/projection.ts", "frontend/src/viewers/projection/source.ts", "frontend/src/viewers/projection/useProjection.ts"],
+      "static_evidence": ["frontend/src/viewers/projection/project.worker.ts", "frontend/src/App.tsx"],
+      "tests": ["frontend/src/viewers/projection/projection.test.ts"]
+    },
+    {
       "id": "map-measurement",
       "name": "球面测距与面积",
       "static": "静态示例与浏览器自建世界可在全球地图画线、测距、闭合测面积和复制结果。",

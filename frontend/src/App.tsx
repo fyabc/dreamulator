@@ -22,6 +22,7 @@ const MapViewerPage = lazy(loadMap)
 const StellarSystemViewerPage = lazy(() => import('./pages/StellarSystemViewerPage'))
 const loadGlobe = () => import('./pages/GlobeViewerPage')
 const GlobeViewerPage = lazy(loadGlobe)
+const ProjectionPage = lazy(() => import('./pages/ProjectionPage'))
 const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
@@ -101,6 +102,7 @@ function App() {
           <Route path="/" element={<Layout />}>
             <Route index element={<HomePage />} />
             <Route path="world-info" element={<Navigate to="/worlds" replace />} />
+            <Route path="projection" element={<ProjectionPage />} />
             <Route path="new-world" element={<NewWorldPage />} />
             <Route path="worlds" element={<WorldList />} />
             {staticMode && <>
@@ -114,6 +116,7 @@ function App() {
               <Route path="worlds/:worldName/map/:planetId" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/globe/:planetId?" element={<WebGLView view="map"><GlobeViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/viewer3d" element={<WebGLView view="viewer3d"><StellarSystemViewerPage /></WebGLView>} />
+              <Route path="worlds/:worldName/projection" element={<ProjectionPage />} />
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
               <Route path="worlds/:worldName/explore/:planetId?" element={<WebGLView view="explore"><ExplorePage /></WebGLView>} />
