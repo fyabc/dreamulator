@@ -74,7 +74,7 @@ export function useComparison(world: string, vs: PlanetViewState, flat: boolean,
   const click = useCallback((id: number, ctrl: boolean, ll: { lon: number; lat: number }) => {
     if (pair) return add({ lon: ll.lon, lat: ll.lat })
     lastClick.current = { scope, id, ...ll }
-    selectCell(id, ctrl)
+    selectCell(id, ctrl, ll)
   }, [pair, add, scope, selectCell])
   const points = useMemo(() => pair?.map(p => {
     if (!p) return null

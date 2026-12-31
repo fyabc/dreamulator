@@ -436,6 +436,7 @@ export default function MapViewerPage() {
                     cvtMesh={cvtMesh} cellIdMap={vs.cellIdMap} textureSize={vs.meshTextureSize} yearlyData={yearlyData}
                     layers={effectiveLayers}
                     platePoles={visiblePoles}
+                    nativePlates={vs.nativePlates}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}
@@ -565,6 +566,7 @@ export default function MapViewerPage() {
                     cvtMesh={cvtMesh} cellIdMap={vs.cellIdMap} textureSize={vs.meshTextureSize} yearlyData={yearlyData}
                     layers={effectiveLayers}
                     platePoles={visiblePoles}
+                    nativePlates={vs.nativePlates}
 
                     onCursorMove={setCursor}
                     inspectTerrainOnTap={Boolean(epsDemo)}

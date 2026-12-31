@@ -834,7 +834,7 @@ function GlobeScene({
     migration?.field.uuid, lakeLayer?.texture.uuid, lakeLayer?.opacity, cubeLayer?.cube?.tex.uuid, cubeLayer?.cube?.surface?.tex.uuid,
     cubeLayer?.scalar?.tex.uuid, cubeLayer?.scalar?.smooth, cubeLayer?.scalarOpacity,
     cubeLayer?.water?.texture.uuid, cubeLayer?.categories?.tex.uuid, cubeLayer?.categories?.opacity.toArray().join(','),
-    cubeLayer?.coast, cubeLayer?.relief, cubeLayer?.landsea].join(':')
+    cubeLayer?.nativePlates?.tex.uuid, cubeLayer?.coast, cubeLayer?.relief, cubeLayer?.landsea].join(':')
   function applyOverlays(shader: THREE.WebGLProgramParametersWithUniforms) {
     if (lakeLayer) tintLakeGlobe(shader, lakeLayer)
     if (candidatePlates) tintPlateGlobe(shader, candidatePlates)

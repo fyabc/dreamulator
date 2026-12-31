@@ -2,6 +2,7 @@ import type { PointProjector, VoronoiCell } from './types'
 
 export interface PlateRotation {
   id: string
+  surface?: { grid: string; xyz_f32le: string; triangles_u16le: string }
   euler_pole?: { x: number; y: number; z: number; omega_rad_yr: number } | null
 }
 

@@ -262,6 +262,7 @@ interface UseGPUTerrainOptions {
   hillshadeStrength?: number
   waterDepthFactor?: number
   cvtMesh?: CVTMesh | null
+  nativePlates?: CubeLayer['nativePlates']
   cellIdMap?: CellIdMap | null
   yearlyData?: import('../../api/yearlyClimate').YearlyClimateData | null
   scalarThematic?: ScalarTexture | null
@@ -360,6 +361,7 @@ export default function useGPUTerrain({
     temperatureRange: 0, driestMonthPrecipitation: 0, epsClouds: 0, epsMoisture: 0, epsIce: 0, epsRadiation: 0, epsSurfaceEnergy: 0 },
   waterDepthFactor = DEFAULT_WATER_DEPTH_FACTOR,
   cvtMesh,
+  nativePlates,
   cellIdMap, yearlyData,
   scalarThematic = null,
   namingRegions,
@@ -487,10 +489,10 @@ export default function useGPUTerrain({
     if (!categories && !direct) return null
     return {
       cube: direct && !categories?.standalone ? cube : null,
-      categories, scalar, scalarOpacity, coast: !!layers.coastlines, relief: hillshade,
+      categories, nativePlates, scalar, scalarOpacity, coast: !!layers.coastlines, relief: hillshade,
       landsea: !!layers.landsea, water: direct ? water : null,
     }
-  }, [categories, scalar, scalarOpacity, direct, cube, layers.coastlines, layers.landsea, hillshade, water])
+  }, [categories, nativePlates, scalar, scalarOpacity, direct, cube, layers.coastlines, layers.landsea, hillshade, water])
   const smoothEps = Boolean(scalarThematic?.epsSmooth)
   const targetWidth = smoothEps ? epsSmoothWidth : Math.max(bakedWidth, overrideWidth)
   const targetHeight = smoothEps ? epsSmoothHeight : Math.max(bakedHeight, overrideHeight)

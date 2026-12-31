@@ -75,6 +75,7 @@ interface MapViewerProps {
   migration?: MigrationScene
   candidatePlates?: PlateOverlay
   platePoles?: PlatePoles
+  nativePlates?: import('../../viewers/map/nativePlates').NativePlates
   metadata: MapMetadata | null
   elevation: Float32Array | null
   terrainSource?: TerrainSource
@@ -202,6 +203,7 @@ export default function MapViewer({
   voronoiCells,
   migration, candidatePlates,
   platePoles,
+  nativePlates,
   cvtMesh, cellIdMap = null, yearlyData, textureSize,
   layers,
   windCells,
@@ -427,7 +429,7 @@ export default function MapViewer({
     elevation, width: mapW, height: mapH, seaLevel,
     terrainSource, meshWidth: meshSize.width, meshHeight: meshSize.height,
     elevMinM: elevMin, elevMaxM: elevMax,
-    layers: renderLayers, cvtMesh, cellIdMap, yearlyData,
+    layers: renderLayers, cvtMesh, nativePlates, cellIdMap, yearlyData,
     namingRegions: settlements?.naming?.regions,
     sitingWater: settlements?.sitingWater,
     scalarThematic, koppenTexture,

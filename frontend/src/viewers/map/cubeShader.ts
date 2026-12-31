@@ -6,12 +6,14 @@ import { surfaceGLSL } from './cubeSurface'
 import { scalarGLSL } from './cubeScalarShader'
 import type { CubeCategories } from './cubeCategories'
 import type { CubeTerrain } from './cubeTerrain'
+import { nativePlateGLSL, type NativePlates } from './nativePlates'
 
 export type CubeLayer = {
   scalar?: CubeScalar
   scalarOpacity?: number
   cube: CubeTerrain | null
   categories?: CubeCategories | null
+  nativePlates?: NativePlates
   water?: ReturnType<typeof waterTexture> | null
   coast: boolean
   relief: boolean
@@ -110,6 +112,7 @@ vec3 cubeColor(vec2 uv) {
 export const categoryGLSL = `
 ${scalarGLSL}
 ${sitingGLSL}
+${nativePlateGLSL}
 uniform highp sampler2DArray uCategoryTex;
 uniform vec3 uCategoryAxes[18], uCategoryOpacity;
 uniform int uCategoryCount;
@@ -131,6 +134,7 @@ vec3 categoryColor(vec2 uv, vec3 background) {
   for (int i = 0; i < 3; i++) {
     if (i >= uCategoryCount) break;
     vec4 value = texelFetch(uCategoryTex, cell + ivec3(0,0,6*i), 0);
+    if (i == uPlateSlice) value = vec4(plateColor(p, value.rgb), 1.);
     float valid = mod(floor(value.a*3.+.5),2.);
     color = mix(color, value.rgb, valid * uCategoryOpacity[i]);
   }
@@ -163,6 +167,8 @@ export function categoryUniforms(layer?: CubeLayer | null) {
       u_waterBasis: { value: layer.water.basis },
     } : sitingUniforms()),
     uCategoryTex: { value: data?.tex ?? null },
+    uPlateGeometry: { value: layer?.nativePlates?.tex ?? null },
+    uPlateSlice: { value: layer?.nativePlates && data ? data.fields.indexOf('plates') : -1 },
     uCategoryAxes: { value: data?.axes ?? new Float32Array(54) },
     uCategoryCount: { value: data?.fields.length ?? 0 },
     uCategoryOpacity: { value: data?.opacity ?? new THREE.Vector3() },

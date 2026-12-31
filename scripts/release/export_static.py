@@ -86,6 +86,7 @@ from dreamulator.map.manager import MapManager  # noqa: E402
 from dreamulator.map.mesh_columns import CUBE_FORMAT, MESH_FORMAT, column_surface  # noqa: E402
 from dreamulator.map.models import map_metadata_result, sanitize_nonfinite  # noqa: E402
 from dreamulator.map.pipeline_types import TerrainPipelineConfig  # noqa: E402
+from dreamulator.map.plate_display import display_plates  # noqa: E402
 from dreamulator.map.plate_io import encode_plates, read_plate_records  # noqa: E402
 from dreamulator.map.td_world_source import (  # noqa: E402
     TerrainInputs,
@@ -1233,7 +1234,8 @@ def _export_map_data(
         # catalog, or explicitly override it with an empty heightmap catalog.
         plates = _inherit("plates_json")
         if plates is not None or branch is None:
-            payload = encode_plates(read_plate_records(plates) if plates is not None else [])
+            rows = read_plate_records(plates) if plates is not None else []
+            payload = encode_plates(display_plates(rows, plates))
             if _write_map_bytes(
                 payload,
                 planet_out / "plates.json",

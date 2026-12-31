@@ -32,7 +32,7 @@
     "plates": {
       "label": "Plates",
       "desc": "Color by tectonic plate",
-      "detail": "Color assignment prioritizes contrast between neighboring plates. The Earth-like template uses Material to generate plates and continental crust together by default. The faster Cortial 2019 option divides a spherical grid into plates. Plates can overlay base and thematic maps. Each arrow matches its plate’s color and shows the direction of motion at a representative point. Longer arrows indicate faster movement. You can hide the arrows independently. Open Geology in the global map lab to infer candidate plates from elevation, adjust partition detail and download a ZIP. This experiment does not change the world or infer motion."
+      "detail": "Color assignment prioritizes contrast between neighboring plates. The Earth-like template uses Material to generate plates and continental crust together by default. The faster Cortial 2019 option divides a spherical grid into plates. Plates can overlay base and thematic maps. Colors and point identification follow matching native plate outlines when available. Otherwise they follow simulation cells. Each arrow matches its plate’s color and shows the direction of motion at a representative point. Longer arrows indicate faster movement. You can hide the arrows independently. Open Geology in the global map lab to infer candidate plates from elevation, adjust partition detail and download a ZIP. This experiment does not change the world or infer motion."
     },
     "boundaries": {
       "label": "Crust & Boundaries",

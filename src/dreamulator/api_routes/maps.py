@@ -395,9 +395,13 @@ def get_plates(
     branch: str | None = None,
 ) -> list[dict[str, Any]]:
     """Get tectonic plate definitions for a planet."""
+    from dreamulator.map.plate_display import display_plates
+
     mgr = _get_map_manager(world_name, branch)
     plates = mgr.get_plates(planet_id)
-    return [p.model_dump(mode="json") for p in plates]
+    return display_plates(
+        [p.model_dump(mode="json") for p in plates], mgr.find_map_artifact(planet_id, "plates_json")
+    )
 
 
 @router.get("/{world_name}/maps/{planet_id}/cvt-mesh")

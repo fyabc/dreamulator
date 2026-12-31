@@ -251,6 +251,7 @@ export default function GlobeViewerPage() {
     seaLevel, elevMinM: elevMin, elevMaxM: elevMax,
     layers: renderLayers,
     cvtMesh,
+    nativePlates: vs.nativePlates,
     cellIdMap, yearlyData,
     scalarThematic: epsDemo ? epsMap.thematic : scalarThematic,
     namingRegions: settlementDoc?.naming?.regions,

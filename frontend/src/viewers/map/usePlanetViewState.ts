@@ -24,6 +24,8 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { movingPlates } from './plateMotion'
+import { nativePlates, type NativePlates } from './nativePlates'
+import { plateColors } from './plateColors'
 import { worldBranchesKey } from '../../api/worldBranches'
 import { api, ApiError } from '../../api/client'
 import { buildPlanKey } from '../../api/buildJobs'
@@ -154,6 +156,7 @@ export interface PlanetViewState {
   currentPlanetName: string | null
   axialTiltDeg: number
   platePoles: ReturnType<typeof movingPlates>
+  nativePlates: NativePlates
   showPlateMotion: boolean
   setShowPlateMotion: (enabled: boolean) => void
   platesError: boolean
@@ -213,7 +216,7 @@ export interface PlanetViewState {
   lastCell: number | null
   selectedCells: Set<number>
   /** Shared selection semantics: Ctrl = toggle-in-place, plain = replace. */
-  selectCell: (cellId: number, ctrlKey: boolean) => void
+  selectCell: (cellId: number, ctrlKey: boolean, point?: { lon: number; lat: number }) => void
   clearSelection: () => void
   selectedCellData: VoronoiCell | null
   hoveredCellData: VoronoiCell | null
@@ -358,6 +361,7 @@ export function usePlanetViewState(
   /** Last hovered cell — retained so the inspector doesn't reset on mouse-leave. */
   const [lastCell, setLastCell] = useState<number | null>(null)
   const [selectedCells, setSelectedCells] = useState<Set<number>>(new Set())
+  const [pick, setPick] = useState<{ id: number; lon: number; lat: number } | null>(null)
 
   const handleCellHover = useCallback((cellId: number | null) => {
     setHoveredCell(cellId)
@@ -366,7 +370,8 @@ export function usePlanetViewState(
 
   /** Shared selection semantics (2D and 3D): Ctrl+click toggles in place,
    * plain click replaces the selection. */
-  const selectCell = useCallback((cellId: number, ctrlKey: boolean) => {
+  const selectCell = useCallback((cellId: number, ctrlKey: boolean, point?: { lon: number; lat: number }) => {
+    setPick(point ? { id: cellId, ...point } : null)
     setSelectedCells((prev) => {
       const alreadySelected = prev.has(cellId)
       if (ctrlKey) {
@@ -517,6 +522,12 @@ export function usePlanetViewState(
     retry: false,
   })
   const [showPlateMotion, setShowPlateMotion] = useState(true)
+  const showPlates = layerState.layers.plates > 0 && !ebm
+  const surface = useMemo(() => {
+    if (!showPlates || !plates?.some(p => p.surface) || !cvtMesh?.grid) return null
+    return nativePlates(plates, cvtMesh.grid.id, plateColors(cvtMesh.cells))
+  }, [showPlates, plates, cvtMesh])
+  useEffect(() => () => surface?.tex.dispose(), [surface])
   const platePoles = useMemo(() => movingPlates(loadOfficialMap && !ebm ? plates ?? [] : []),
     [loadOfficialMap, ebm, plates])
   const platesError = loadOfficialMap && Boolean(officialMesh) && officialPlatesError
@@ -834,11 +845,16 @@ export function usePlanetViewState(
     return voronoiCells.find((c) => c.id === lastCell) ?? null
   }, [voronoiCells, lastCell])
 
+  const pointPlate = useCallback((cell: VoronoiCell | null, position?: { lon: number; lat: number } | null) => {
+    if (!cell || !position || !surface) return cell
+    const id = surface.pick(position.lon, position.lat)
+    return id && id !== cell.plate_id ? { ...cell, plate_id: id } : cell
+  }, [surface])
   const inspectorCell = selectedCells.size === 1
-    ? selectedCellData
+    ? pointPlate(selectedCellData, pick?.id === selectedCellData?.id ? pick : null)
     : selectedCells.size > 1
       ? null  // triggers MultiCellStats
-      : lastCellData
+      : pointPlate(lastCellData, cursor)
 
   const selectedCellObjects = useMemo(() => {
     if (selectedCells.size === 0) return undefined
@@ -956,7 +972,7 @@ export function usePlanetViewState(
     meshLoading: (loadOfficialMesh && meshPending) || (loadLegacyVoronoi && voronoiPending),
     awaitingBuild: !ebm && useOfficialMap && !!elevation && meshNotBuilt,
     bodyByName, currentPlanetName, planetRadiusM, axialTiltDeg,
-    platesError, platePoles, showPlateMotion, setShowPlateMotion,
+    platesError, platePoles, nativePlates: surface, showPlateMotion, setShowPlateMotion,
     elevation, elevationDims, elevationBlob, nativeTerrain: native, satelliteAvailable,
     terrainSource, baseSource, baseSourceOptions, setBaseSource, cubeTerrain,
     truthRaster: truthWanted ? truthBase?.raster ?? null : null, truthImage,
@@ -967,7 +983,7 @@ export function usePlanetViewState(
     hasUcc: !!uccTexture || !!(experimental && cvtMesh?.grid && yearlyData?.uccThermal && yearlyData.uccSupply),
     cursor, setCursor, hoveredCell, handleCellHover, lastCell, selectedCells,
     selectCell, clearSelection,
-    selectedCellData, hoveredCellData, inspectorCell, selectedCellObjects,
+    selectedCellData, hoveredCellData: pointPlate(hoveredCellData, cursor), inspectorCell, selectedCellObjects,
     importMsg, setImportMsg, handleImported,
   }
 }
