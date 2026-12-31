@@ -147,14 +147,14 @@
     {
       "id": "map-projection",
       "name": "地图投影小工具",
-      "static": "无需创建世界，可用示例或本地全球等距圆柱图预览四种投影，下载地图和透明经纬网 PNG。",
-      "api": "本机版沿用浏览器绘图工具，图片只在本机处理。",
+      "static": "可直接投影世界地形、海陆蒙版及具备六面数据的遥感底图，也可独立导入图片。可下载地图和透明经纬网 PNG。",
+      "api": "本机版按当前分支和天体读取正式地图，与静态站共用投影工具。",
       "cli": "该小工具不提供独立命令。",
       "notes": "浏览器需要支持 OffscreenCanvas。桌面导出宽度最高为 4096 像素，小屏触控设备或低内存设备为 2048 像素。工具不写入世界。",
       "ui": ["map2d"],
-      "files": ["frontend/src/pages/ProjectionPage.tsx", "frontend/src/viewers/projection/projection.ts", "frontend/src/viewers/projection/source.ts", "frontend/src/viewers/projection/useProjection.ts"],
+      "files": ["frontend/src/pages/WorldProjectionPage.tsx", "frontend/src/pages/ProjectionPage.tsx", "frontend/src/viewers/projection/projection.ts", "frontend/src/viewers/projection/source.ts", "frontend/src/viewers/projection/useProjection.ts"],
       "static_evidence": ["frontend/src/viewers/projection/project.worker.ts", "frontend/src/App.tsx"],
-      "tests": ["frontend/src/viewers/projection/projection.test.ts"]
+      "tests": ["frontend/src/viewers/projection/projection.test.ts", "frontend/src/viewers/map/mapExport.test.ts"]
     },
     {
       "id": "map-measurement",

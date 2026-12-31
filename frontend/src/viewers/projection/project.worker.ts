@@ -1,8 +1,8 @@
-import { createProjection, finishMap, paintRows } from './projection'
-import { loadSource } from './source'
+import { createProjection, finishMap, paintRows, type Raster } from './projection'
+import { loadSource, worldImage } from './source'
 import type { Request, Reply } from './types'
 
-let source: ImageData | undefined
+let source: Raster | undefined
 let latest = 0
 function send(message: Reply, transfers: Transferable[] = []) {
   self.postMessage(message, { transfer: transfers })
@@ -13,12 +13,13 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     send({ task: 'error', message: 'unsupported' })
     return
   }
-  if (data.task === 'load') {
+  if (data.task === 'load' || data.task === 'world') {
     try {
-      source = await loadSource(data.file, data.limited)
+      source = data.task === 'load' ? await loadSource(data.file, data.limited)
+        : await worldImage(data.raster, data.width)
       send({ task: 'source', width: source.width, height: source.height })
     } catch (error) {
-      send({ task: 'error', message: error instanceof RangeError ? 'size' : 'decode' })
+      send({ task: 'error', message: data.task === 'world' ? 'render' : error instanceof RangeError ? 'size' : 'decode' })
     }
     return
   }

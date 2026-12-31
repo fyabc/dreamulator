@@ -22,6 +22,7 @@ const MapViewerPage = lazy(loadMap)
 const StellarSystemViewerPage = lazy(() => import('./pages/StellarSystemViewerPage'))
 const loadGlobe = () => import('./pages/GlobeViewerPage')
 const GlobeViewerPage = lazy(loadGlobe)
+const WorldProjectionPage = lazy(() => import('./pages/WorldProjectionPage'))
 const ProjectionPage = lazy(() => import('./pages/ProjectionPage'))
 const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
@@ -116,7 +117,7 @@ function App() {
               <Route path="worlds/:worldName/map/:planetId" element={<WebGLView view="map"><MapViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/globe/:planetId?" element={<WebGLView view="map"><GlobeViewerPage /></WebGLView>} />
               <Route path="worlds/:worldName/viewer3d" element={<WebGLView view="viewer3d"><StellarSystemViewerPage /></WebGLView>} />
-              <Route path="worlds/:worldName/projection" element={<ProjectionPage />} />
+              <Route path="worlds/:worldName/projection" element={<WorldProjectionPage />} />
               <Route path="worlds/:worldName/sky/:bodyId?" element={<SkyViewerPage />} />
               <Route path="packs" element={<PackViewerPage />} />
               <Route path="worlds/:worldName/explore/:planetId?" element={<WebGLView view="explore"><ExplorePage /></WebGLView>} />

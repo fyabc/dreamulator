@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createProjection, paintRows } from './projection'
 import { projections, type Kind } from './types'
-import { imageSize } from './source'
+import { imageSize, worldImage } from './source'
 
 function frame(kind: Kind, lon = 0, lat = 0, width = 1024) {
   return createProjection({ kind, lon, lat, grid: false }, width)
@@ -69,5 +69,32 @@ describe('source header validation', () => {
     bytes.set(new TextEncoder().encode('RIFF....WEBPVP8X'))
     bytes.set([255, 31, 0, 255, 15, 0], 24)
     expect(imageSize(new DataView(bytes.buffer))).toEqual([8192, 4096])
+  })
+})
+
+describe('world base layers', () => {
+  it('converts the south-first satellite readback to north-first once', async () => {
+    const data = new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255])
+    const raster = await worldImage({ kind: 'satellite', image: { width: 1, height: 2, data } }, 1)
+    expect([...raster.data]).toEqual([4, 5, 6, 255, 1, 2, 3, 255])
+  })
+
+  it('keeps the north-first elevation order and uses the selected world sea level', async () => {
+    const decoder = await import('../packs/elevationRaster')
+    const decode = vi.spyOn(decoder, 'readElevationPng').mockResolvedValue({
+      width: 4, height: 2, depth: 16, values: new Float32Array([1, 1, 1, 1, 0.75, 0.5, 0.25, 0]),
+    })
+    try {
+      const terrain = { blob: new Blob(), minM: -100, maxM: 300, seaLevelM: 200 }
+      const mask = await worldImage({ ...terrain, kind: 'landsea' }, 4)
+      expect([...mask.data.slice(0, 16)]).toEqual(Array(16).fill(255))
+      expect([...mask.data.slice(16)]).toEqual(Array(16).fill(0))
+      const surface = await worldImage({ ...terrain, kind: 'terrain' }, 4)
+      expect(surface.data[31]).toBe(255)
+      expect(surface.data.slice(0, 4)).not.toEqual(surface.data.slice(28))
+      expect(decode).toHaveBeenCalledWith(terrain.blob, 0, 1)
+    } finally {
+      decode.mockRestore()
+    }
   })
 })

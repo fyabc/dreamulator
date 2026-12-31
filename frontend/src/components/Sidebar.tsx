@@ -186,7 +186,10 @@ export default function Sidebar({
     { path: `${worldPath}/sky${branchQuery}`, label: t('nav.sky'), icon: 'stars' as const },
   ] : []
 
-  toolNavItems.push({ path: scope ? `${worldPath}/projection${branchQuery}` : '/projection', label: t('nav.projection'), icon: 'projection' })
+  const projectionParams = new URLSearchParams(branchQuery)
+  if (addressPlanet) projectionParams.set('planet', addressPlanet)
+  const projectionQuery = projectionParams.size ? `?${projectionParams}` : ''
+  toolNavItems.push({ path: scope ? `${worldPath}/projection${projectionQuery}` : '/projection', label: t('nav.projection'), icon: 'projection' })
 
   const revealHint = (label: string, anchor: HTMLElement, iconOnly: boolean) => {
     if (!collapsed && !iconOnly) return

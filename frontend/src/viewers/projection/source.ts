@@ -1,3 +1,5 @@
+import { northFirst, terrainPixels } from '../map/mapExport'
+import type { WorldRaster } from './types'
 import { readElevationPng } from '../packs/elevationRaster'
 import { sampleScale } from '../../tutorial/terrainSample'
 import sampleUrl from '../../tutorial/bay-height.png'
@@ -67,4 +69,19 @@ async function sampleMap() {
     image.data[i * 4 + 3] = 255
   }
   return image
+}
+
+// Match the layer archive's pixel centres, colour scale and transparent sea.
+// WebGL readback starts at the south pole. Elevation PNGs start at the north.
+export async function worldImage(raster: WorldRaster, width: number) {
+  if (raster.kind === 'satellite') {
+    const { image } = raster
+    return { data: northFirst(image), width: image.width, height: image.height }
+  }
+  const decoded = await readElevationPng(raster.blob, 0, 1)
+  const pixels = terrainPixels(raster.kind, {
+    elevation: decoded.values, width: decoded.width, height: decoded.height,
+    minM: raster.minM, maxM: raster.maxM, seaLevelM: raster.seaLevelM,
+  }, width)
+  return { data: pixels, width, height: width / 2 }
 }

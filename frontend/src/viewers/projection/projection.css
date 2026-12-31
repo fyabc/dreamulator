@@ -61,3 +61,18 @@
   .project-angle input {height:26px}
   .project-grid {margin-top:10px}
 }
+
+.project-world {display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-bottom:16px;min-width:0}
+.project-world label {display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap;max-width:100%}
+.project-world select {background:#101d25;color:#eff7f8;border:1px solid var(--rule);border-radius:8px;padding:8px;max-width:320px;min-width:0}
+.project-world div {display:flex;background:#101d25;border:1px solid var(--rule);border-radius:8px;padding:3px;gap:3px}
+.project-world button {padding:6px 12px;border-radius:5px;color:#b4c5cd}
+.project-world button[aria-pressed=true] {background:#235451;color:var(--accent);font-weight:600}
+.project-world button:enabled:hover {color:white}
+.project-world small {color:#9fb3bf}
+@media(max-width:900px) {
+  .project-world {margin-bottom:10px}
+  .project-world label,.project-world div {width:100%}
+  .project-world select,.project-world button {flex:1}
+  .project-world button {padding:6px 2px;font-size:.8rem}
+}

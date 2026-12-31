@@ -1,8 +1,8 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import AtlasIcon from '../components/AtlasIcon'
 import { initialView, useProjection } from '../viewers/projection/useProjection'
-import { projections, type Kind } from '../viewers/projection/types'
+import { projections, type Kind, type ProjectionInput } from '../viewers/projection/types'
 import '../viewers/projection/projection.css'
 
 function ProjectionIcon({ kind }: { kind: Kind }) {
@@ -17,14 +17,37 @@ function ProjectionIcon({ kind }: { kind: Kind }) {
 }
 
 export default function ProjectionPage() {
+  const [file, setFile] = useState<File | null>(null)
+  return <ProjectionEditor input={file} load={setFile} />
+}
+
+type WorldControls = {
+  label: string
+  basename: string
+  controls: ReactNode
+  message?: 'empty' | 'missing' | 'noSatellite' | 'failed' | 'loadingSurface'
+  retry?: () => void
+  restore: () => void
+}
+
+export function ProjectionEditor({ input, load, world }: {
+  input: ProjectionInput | undefined
+  load: (file: File | null) => void
+  world?: WorldControls
+}) {
   const { t } = useTranslation('map', { keyPrefix: 'projectionTool' })
-  const { file, source, view, setView, canvas, error, limited, width, setWidth, progress, ready, complete, load, save } = useProjection()
+  const local = input === null || input instanceof File
+  const file = input instanceof File ? input : null
+  const label = local ? file?.name || t('sample') : world?.label
+  const basename = local ? file?.name.replace(/\.[^.]+$/, '') : world?.basename
+  const { source, view, setView, canvas, error, limited, width, setWidth, progress, ready, complete, restart, save } =
+    useProjection(input, basename || 'dreamulator')
   const upload = useRef<HTMLInputElement>(null)
   const start = useRef<{ x: number; y: number; lon: number; lat: number } | null>(null)
   const [drop, setDrop] = useState(false)
   const globe = view.kind === 'orthographic'
   const busy = progress !== null
-  const warning = source && Math.abs(source.width / source.height - 2) > .01
+  const warning = local && source && Math.abs(source.width / source.height - 2) > .01
   function drag(e: PointerEvent<HTMLCanvasElement>) {
     if (!start.current || busy || !e.currentTarget.hasPointerCapture(e.pointerId)) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -51,11 +74,13 @@ export default function ProjectionPage() {
             if (input) load(input)
             e.target.value = ''
           }} />
-        {file && <button className="atlas-tool-button" disabled={busy} onClick={() => load(null)}>{t('example')}</button>}
+        {world && local && <button className="atlas-tool-button" disabled={busy} onClick={world.restore}>{t('backToWorld')}</button>}
+        {(file || !local) && <button className="atlas-tool-button" disabled={busy} onClick={() => load(null)}>{t('example')}</button>}
         <button className="atlas-tool-button" disabled={busy} onClick={() => upload.current?.click()}>
           <AtlasIcon name="import" className="size-4" />{t('open')}</button>
       </div>
     </header>
+    {world && !local && <fieldset className="project-world" disabled={busy}>{world.controls}</fieldset>}
     <div className="project-work">
       <section className={'project-stage' + (drop ? ' is-over' : '')}
         onDragOver={e => { e.preventDefault(); if (!busy) setDrop(true) }}
@@ -65,7 +90,7 @@ export default function ProjectionPage() {
           setDrop(false)
           if (!busy && e.dataTransfer.files[0]) load(e.dataTransfer.files[0])
         }}>
-        <header><span title={file?.name}>{file?.name || t('sample')}</span>
+        <header><span title={label}>{label}</span>
           {source && <small>{source.width} × {source.height} px</small>}</header>
         <div className="project-picture">
           <canvas ref={canvas} hidden={!source} aria-label={t('preview')}
@@ -77,7 +102,9 @@ export default function ProjectionPage() {
             onPointerMove={drag} onLostPointerCapture={() => { start.current = null }} />
           {(!source || error) && <div className="project-message" role="status">
             {error ? <><p>{t(error, { max: limited ? 4096 : 8192 })}</p>
-              <button className="atlas-text-action" onClick={() => load(file)}>{t('retry')}</button></> : t('loading')}
+              <button className="atlas-text-action" onClick={restart}>{t('retry')}</button></> :
+              world?.message && !local ? <><p>{t(world.message)}</p>
+                {world.retry && <button className="atlas-text-action" onClick={world.retry}>{t('retry')}</button>}</> : t('loading')}
           </div>}
           {drop && <strong>{t('drop')}</strong>}
         </div>
@@ -108,7 +135,7 @@ export default function ProjectionPage() {
           </div>
           {busy ? <div role="status">
             <div className="project-head">{t(progress < 96 ? 'rendering' : 'encoding')}
-              <button className="atlas-text-action" onClick={() => load(file)}>{t('cancel')}</button></div>
+              <button className="atlas-text-action" onClick={restart}>{t('cancel')}</button></div>
             <progress value={progress} max="100" className="w-full" />
           </div> : <>
             <button disabled={!ready} className="atlas-primary" onClick={() => save('map')}>
@@ -121,6 +148,6 @@ export default function ProjectionPage() {
       </aside>
     </div>
     {warning && <p role="alert" className="project-warning">{t('ratio')}</p>}
-    <p className="project-help">{t('format', { max: limited ? 4096 : 8192 })}</p>
+    <p className="project-help">{local ? t('format', { max: limited ? 4096 : 8192 }) : t('worldHint')}</p>
   </article>
 }

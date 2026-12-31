@@ -1,5 +1,20 @@
 {
   "projectionTool": {
+    "world": "World map",
+    "backToWorld": "Back to world map",
+    "choose": "Choose a body",
+    "layer": "Base layer",
+    "base": {
+      "terrain": "Terrain",
+      "landsea": "Land mask",
+      "satellite": "Satellite"
+    },
+    "empty": "No maps yet. Generate a map or open a local image.",
+    "missing": "No map for this body on this branch. Select another body.",
+    "failed": "Could not load the world map. Try again or open a local image.",
+    "loadingSurface": "Loading cube terrain and ecology to compose the satellite image…",
+    "noSatellite": "This map lacks the cube data required for satellite imagery.",
+    "worldHint": "Uses the current branch’s saved map without roads or labels. The land mask shows white land over a transparent ocean. For separate layers, hide the grid before downloading the map and graticule.",
     "title": "Map projections",
     "intro": "Reproject a world map and export a matching graticule.",
     "open": "Open image",
