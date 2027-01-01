@@ -1,8 +1,15 @@
 import { expect, it, vi } from 'vitest'
-import { IMAGERY_MAX_LEVEL, makeEllipsoid, makeTerrainProvider, makeTilingScheme } from './cesiumProviders'
+import { IMAGERY_MAX_LEVEL, makeEllipsoid, makeTerrainProvider, makeTilingScheme, terrainWaterMask } from './cesiumProviders'
 import type { ExploreTileClient } from './exploreTileClient'
 
 vi.mock('./cesiumBase', () => ({}))
+
+it('keeps dry tiles uniformly dry and preserves water and shoreline masks', () => {
+  expect(terrainWaterMask(Uint8Array.of(0))).toEqual(new Uint8Array(4))
+  for (const mask of [Uint8Array.of(255), Uint8Array.of(0, 20, 128, 255)]) {
+    expect(terrainWaterMask(mask)).toBe(mask)
+  }
+})
 
 function providerFor(radiusKm: number) {
   const ellipsoid = makeEllipsoid(radiusKm)

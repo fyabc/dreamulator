@@ -124,6 +124,14 @@ function octEncodeByte(x: number, y: number, z: number, out: Uint8Array, offset:
   out[offset + 1] = Math.round((Math.max(-1, Math.min(1, py)) * 0.5 + 0.5) * 255)
 }
 
+// Cesium treats a single zero as "no texture", which links a second set of
+// globe and shadow programs as soon as an inland tile enters a coastal view.
+// A constant 2x2 texture samples exactly zero, including at the tile edges.
+const dryMask = new Uint8Array(4)
+export function terrainWaterMask(mask: Uint8Array) {
+  return mask.length === 1 && mask[0] === 0 ? dryMask : mask
+}
+
 /** Terrain provider returning QuantizedMeshTerrainData with per-vertex normals and water mask
  *  so Cesium's vertex-lighting path shades relief with the real sun direction
  *  (the worker builds the mesh and normals; this provider wraps it in Cesium's
@@ -223,7 +231,7 @@ class ExploreTerrainProvider {
       boundingSphere: new BoundingSphere(new Cartesian3(bs.center[0], bs.center[1], bs.center[2]), bs.radius),
       orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, mesh.minHeight, mesh.maxHeight, this.ellipsoid),
       horizonOcclusionPoint: new Cartesian3(h[0], h[1], h[2]),
-      waterMask: mesh.waterMask,
+      waterMask: terrainWaterMask(mesh.waterMask),
     })
   }
 
@@ -275,7 +283,7 @@ class ExploreTerrainProvider {
       boundingSphere: new BoundingSphere(center, radius),
       orientedBoundingBox: OrientedBoundingBox.fromRectangle(rect, 0, 0, this.ellipsoid),
       horizonOcclusionPoint: horizon,
-      waterMask: new Uint8Array([0]),
+      waterMask: dryMask,
     })
   }
 }

@@ -40,6 +40,7 @@ import ExploreTouchControls from './ExploreTouchControls'
 import ExploreDebugHud, { type ExploreHudData } from './ExploreDebugHud'
 import { ExploreCameraController, type ExploreCameraCommand, type ExploreRegime } from './exploreCamera'
 import { createFilmCamera } from './exploreFilm'
+import { MotionResolution } from './motionResolution'
 import { installClouds } from './exploreClouds'
 import { ExploreSkyRenderer, type ExploreSkyBodyStyle, type ExploreSkyPayload } from './exploreSky'
 import { FOG_TOP_M, SCATTER_FULL_M, nearHaze, stableGroundScattering, sunDirectionAtElevation, twilightAtmosphere } from './exploreAtmosphere'
@@ -534,10 +535,11 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       // into the sky-lit haze. The FOG shader variant compiles during the hidden
       // low-altitude warm-up render, so later landing/detail tiles reuse it.
       scene.fog.enabled = hasAir
+      let clearHorizon = false
       const updateHaze = () => {
         const density = hasAir ? nearHaze(scene.camera.positionCartographic.height) : 0
         scene.fog.visualDensityScalar = density
-        scene.fog.renderable = density > 0
+        scene.fog.renderable = density > 0 && !clearHorizon
       }
       updateHaze()
       cleanupExtras.push(scene.preUpdate.addEventListener(updateHaze))
@@ -605,6 +607,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
           finishLightingWarmup = skyRenderer.warmTerrainLighting()
         }
       }
+      if (town) viewer.canvas.style.opacity = '0'
       if (entryHeightM > 5000 && !street) {
         // Hide the canvas during the low-altitude shader warm-up so the user
         // does not see a momentary ground flash before the entry view returns.
@@ -677,24 +680,26 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         warmTreePrims.length = 0
       }
       cleanupExtras.push(clearWarmTreePrims)
-      if (entryHeightM > 5000 && !street) {
-        const aheadLat = entry.lat + 120 / 111320
-        const warmPos = Cartesian3.fromDegrees(entry.lon, aheadLat, Math.max(0, warmupGroundM + 2), ellipsoid)
-        const warmBills = new BillboardCollection({ scene })
-        treeImageUrls.forEach((image, i) => {
-          const isCluster = i >= TREE_CLUSTER_SPRITE_OFFSET
-          const hUnits = isCluster ? CLUSTER_BILLBOARD_H : TREE_BILLBOARD_H
-          warmBills.add({
-            image, position: warmPos,
-            width: isCluster ? CLUSTER_BILLBOARD_W : TREE_BILLBOARD_W, height: hUnits,
-            sizeInMeters: true, scale: (isCluster ? 22 : 12) / hUnits,
+      if (entryHeightM > 5000 || town || street) {
+        // Put the warm-up cards inside the hidden view even for oblique
+        // entries. Ground cover and tree clusters use different programs.
+        const warmPos = Cartesian3.multiplyByScalar(viewer.camera.directionWC, 100, new Cartesian3())
+        Cartesian3.add(viewer.camera.positionWC, warmPos, warmPos)
+        const up = ellipsoid.geodeticSurfaceNormal(warmPos)
+        for (const cluster of [false, true]) {
+          const bills = new BillboardCollection({ scene })
+          bills.add({
+            image: treeImageUrls[cluster ? TREE_CLUSTER_SPRITE_OFFSET : 0], position: warmPos,
+            width: TREE_BILLBOARD_W, height: TREE_BILLBOARD_H,
+            sizeInMeters: true, scale: 12 / TREE_BILLBOARD_H,
             verticalOrigin: VerticalOrigin.BOTTOM, horizontalOrigin: HorizontalOrigin.CENTER,
-            color: new Color(1, 1, 1, 1), rotation: 0.03,
+            alignedAxis: up, rotation: 0.03,
+            scaleByDistance: cluster ? new NearFarScalar(500, 1, 4000, 1.35) : undefined,
             distanceDisplayCondition: new DistanceDisplayCondition(0, 5000),
             translucencyByDistance: new NearFarScalar(500, 1, 4000, 0.1),
           })
-        })
-        warmTreePrims.push(scene.primitives.add(warmBills))
+          warmTreePrims.push(scene.primitives.add(bills))
+        }
       }
       const cameraController = new ExploreCameraController(viewer)
       // Long command flights cruise above the world's highest terrain; the
@@ -1808,11 +1813,15 @@ export default function CesiumExplore(props: CesiumExploreProps) {
       let lastRegime: ExploreRegime = 'space'
       // Loading warm-up: render fine tiles at low altitude first to compile the
       // quantized globe shader variant, then restore the entry view and reveal.
-      let shaderWarmup: 'low' | 'hide' | 'restore' | 'street' | 'horizon' | 'near' | 'done' = street ? 'street' : 'low'
+      let shaderWarmup: 'low' | 'hide' | 'restore' | 'street' | 'horizon' | 'near' | 'orbit' | 'done' = street ? 'street' : 'low'
+      let restoreImagery: (() => void) | undefined
       let turnAngle = 0
       let warmupFrames = 0
       let lastEmit = 0
       let lastFrame = performance.now()
+      const resolution = new MotionResolution()
+      const lastPosition = new Cartesian3()
+      const lastDirection = new Cartesian3()
       let prevLat = entry.lat
       let prevLon = entry.lon
       let prevAlt = entry.heightKm
@@ -1843,26 +1852,39 @@ export default function CesiumExplore(props: CesiumExploreProps) {
               return
             }
             if (!scene.globe.tilesLoaded) return
+            globe.loadingDescendantLimit = defaultLimit
             // Once the street is populated, let the hidden turns fetch the
             // coarser coastal horizon. Otherwise the first visible turn can
             // synchronously link the fogged ocean programs.
-            if (street && street.hydrology.ocean?.polygon_count !== 0) globe.preloadAncestors = defaultPreload
-            // The first look around brings in fogged horizon tiles and nearby
-            // fill tiles without imagery. Exercise both shader paths while the
-            // canvas is hidden, one frame each, without moving the observer.
+            globe.preloadAncestors = defaultPreload
+            // Allow the coarser horizon tiles to pick up imagery before
+            // turning back towards nearby fill tiles.
             const camera = viewer!.camera
             const frustum = camera.frustum
+            if (!filming) viewer!.resolutionScale = MotionResolution.scaleFor(canvas.clientWidth * canvas.clientHeight)
             turnAngle = 'fov' in frustum && typeof frustum.fov === 'number' ? frustum.fov / 2 : 0
             if (turnAngle) {
               camera.setView({ orientation: { heading: entryOrientation.heading - turnAngle, pitch: 0, roll: 0 } })
             }
             shaderWarmup = turnAngle ? 'horizon' : 'near'
+            warmupFrames = 0
           } else if (shaderWarmup === 'horizon') {
+            // Let the oblique view draw its textured parents before changing
+            // fog. Stop after a few frames even if a remote tile is delayed.
+            warmupFrames++
+            if (warmupFrames < 3 || (!globe.tilesLoaded && warmupFrames < 12)) return
+            if (!clearHorizon) {
+              clearHorizon = true
+              return
+            }
+            clearHorizon = false
             viewer!.camera.setView({ orientation: {
               heading: entryOrientation.heading + turnAngle, pitch: -turnAngle, roll: 0,
             } })
             shaderWarmup = 'near'
           } else if (shaderWarmup === 'near') {
+            viewer!.resolutionScale = 1
+            clearWarmTreePrims()
             finishLightingWarmup?.()
             globe.undergroundColor = undergroundColor
             cameraController.update(0)
@@ -1870,6 +1892,17 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             warmupFrames = 0
           } else if (shaderWarmup === 'low') {
             if (scene.globe.tilesLoaded) {
+              // An orbit immediately exposes coarser, unquantized tiles at
+              // the horizon. Exercise them with imagery before the first turn.
+              if (town && !resume && !filming) {
+                viewer!.camera.setView({
+                  destination: entryDestination,
+                  orientation: { ...entryOrientation, pitch: CesiumMath.toRadians(-13) },
+                })
+                shaderWarmup = 'orbit'
+                warmupFrames = 3
+                return
+              }
               const layer = viewer!.imageryLayers.get(0)
               if (layer) {
                 layer.show = false
@@ -1881,12 +1914,37 @@ export default function CesiumExplore(props: CesiumExploreProps) {
                 warmupFrames = 0
               }
             }
+          } else if (shaderWarmup === 'orbit') {
+            // The same coarse tiles render without fog when they get closer.
+            clearHorizon = warmupFrames === 2
+            if (--warmupFrames <= 0) {
+              // Exercise untextured fill tiles at the entry angle, without
+              // unloading the imagery needed for the first visible frame.
+              viewer!.camera.setView({ destination: entryDestination, orientation: entryOrientation })
+              // The city inlay is a second imagery layer. Muting only the
+              // base leaves a texture on every tile inside the city bounds.
+              const layers = viewer!.imageryLayers
+              const saved = Array.from({ length: layers.length }, (_, i) => {
+                const layer = layers.get(i)
+                const alpha = layer.alpha
+                layer.alpha = 0
+                return { layer, alpha }
+              })
+              restoreImagery = () => {
+                for (const { layer, alpha } of saved) if (layers.contains(layer)) layer.alpha = alpha
+              }
+              shaderWarmup = 'hide'
+              warmupFrames = 2
+            }
           } else if (shaderWarmup === 'hide') {
             if (--warmupFrames <= 0) {
               const layer = viewer!.imageryLayers.get(0)
-              if (layer) layer.show = true
+              if (restoreImagery) {
+                restoreImagery()
+                restoreImagery = undefined
+              } else if (layer) layer.show = true
               clearWarmTreePrims()
-              viewer!.canvas.style.opacity = ''
+              if (!town) viewer!.canvas.style.opacity = ''
               viewer!.camera.setView({ destination: entryDestination, orientation: entryOrientation })
               shaderWarmup = 'restore'
               warmupFrames = 0
@@ -1897,7 +1955,7 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             if (warmupFrames >= 2 && scene.globe.tilesLoaded) {
               shaderWarmup = 'done'
               globe.loadingDescendantLimit = defaultLimit
-              if (street) viewer!.canvas.style.opacity = ''
+              if (street || town) viewer!.canvas.style.opacity = ''
               if (resume) cameraController.restore(resume)
               resumePose.current = null
               acceptingInput = true
@@ -1925,7 +1983,15 @@ export default function CesiumExplore(props: CesiumExploreProps) {
             },
           }))
         }
-        if (!filming) cameraController.update(Math.min(0.1, delta / 1000))
+        if (!filming) {
+          cameraController.update(Math.min(0.1, delta / 1000))
+          const { positionWC, directionWC } = viewer!.camera
+          const moving = !Cartesian3.equalsEpsilon(positionWC, lastPosition, 0, 0.01)
+            || !Cartesian3.equalsEpsilon(directionWC, lastDirection, 0, 1e-5)
+          Cartesian3.clone(positionWC, lastPosition)
+          Cartesian3.clone(directionWC, lastDirection)
+          viewer!.resolutionScale = resolution.update(delta, moving, canvas.clientWidth * canvas.clientHeight)
+        }
         skyRendererRef.current?.updateFrame(skyTimeRef.current.liveAtRef.current, filming ? filmSeconds : undefined)
         if (entryRef.current.infoOpen && entryRef.current.onPlaceProbe
           && (cameraController.regime === 'ground' || cameraController.regime === 'fly')
