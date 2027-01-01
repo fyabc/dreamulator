@@ -2032,6 +2032,152 @@ def test_simple_coastal_pool_stores_water_before_spilling() -> None:
     np.testing.assert_allclose(result["net_loss_m3s"], 0.1)
 
 
+def test_simple_repair_reassigns_drowned_lake_and_tributary_without_new_water() -> None:
+    from types import SimpleNamespace
+
+    from dreamulator.map.cube_drainage import CubeDrainage
+    from dreamulator.map.cube_grid import CubeLevel, pixel_directions, pixel_stencils
+    from dreamulator.map.cube_simple import repair
+    from dreamulator.map.cube_topology import sparse_indices
+
+    level = CubeLevel(32, 2, 1, (0, 32))
+    root = SimpleNamespace(
+        grid=SimpleNamespace(level=lambda depth: level),
+        meta={"sea_level_m": 0.0},
+        water=SimpleNamespace(
+            bodies=np.full(6 * 16**2, OCEAN),
+            lake_outlets=np.empty(0, int),
+            lake_outflow_m3s=np.empty(0),
+            lake_basins=None,
+        ),
+    )
+    pixels = (np.arange(10, 17)[:, None] * level.size + np.arange(10, 17)).ravel()
+    graph = sparse_indices(pixels, pixel_stencils(pixels, level.size).reshape(-1, 9))
+    bed = np.full(49, -10.0)
+    bed[23] = -1.0
+    codes = np.full(49, OCEAN)
+    codes[[23, 24]] = [0, -1]
+    levels = np.zeros(49)
+    levels[[23, 24]] = [-1.0, -3.0]
+    receiver = np.full(49, -1)
+    receiver[23] = 24
+    monthly = np.zeros((49, 12))
+    monthly[[23, 24]] = np.arange(12) / 1000
+    areas = np.ones(49)
+    data = CubeDrainage(
+        root="test",
+        generator="test",
+        depth=2,
+        pixels=pixels,
+        ground_m=bed,
+        filled_m=levels,
+        receiver=receiver,
+        outside_parent=np.full(49, -1),
+        return_index=np.full(49, -1),
+        receiving_body=codes,
+        runoff_m3s=np.where(codes == 0, monthly.mean(axis=1), 0),
+        imports_m3s=np.zeros(49),
+        discharge_m3s=monthly.mean(axis=1),
+        catchment_km2=areas + (codes == -1),
+        monthly_m3s=monthly,
+        exterior_pixels=np.empty(0, int),
+        exterior_delta_m3s=np.empty(0),
+        audit={"uphill_river_pixels": 0, "local_lakes": {"-1": {"level_m": -3.0}}},
+    )
+    result = repair(
+        root,
+        data,
+        None,
+        graph,
+        pixel_directions(pixels, level.size),
+        areas,
+        np.zeros(49, bool),
+        np.empty((0, 12)),
+    )
+    assert np.all(result.receiving_body == OCEAN) and np.all(result.receiver == -1)
+    assert np.all(result.filled_m == 0) and not result.audit["local_lakes"]
+    assert result.audit["repair"]["coast"]["marine_lake_pixels"] == 1
+    np.testing.assert_allclose(result.monthly_m3s.sum(axis=0), monthly[23])
+    np.testing.assert_allclose(result.catchment_km2, areas)
+    np.testing.assert_allclose(result.audit["monthly_residual_m3s"], 0, atol=1e-12)
+
+
+def test_simple_sea_requires_four_connected_low_ground_and_proven_open_water() -> None:
+    from dreamulator.map.cube_simple import marine_contact
+
+    grid = np.arange(49).reshape(7, 7)
+    graph = np.lib.stride_tricks.sliding_window_view(np.pad(grid, 1, constant_values=-1), (3, 3))
+    graph = graph.reshape(-1, 9)
+    bed = np.full(49, 6.0)
+    bed[[21, 22, 23, 24, 26, 32, 16, 9]] = [0, 5, 1, 2, 1, 1, 2, 2]
+    codes = np.zeros(49, dtype=int)
+    codes[21] = OCEAN
+    codes[[23, 24, 26, 32, 9]] = -2
+    excluded = grid.ravel() == 16
+    proven = codes == OCEAN
+    wet = codes < 0
+    joined = marine_contact(bed, graph, 5.0, proven, excluded, wet, codes)
+    assert np.flatnonzero(joined).tolist() == [22, 23, 24]
+    assert not marine_contact(bed, graph, 5.0, np.zeros(49, bool), excluded, wet, codes).any()
+    assert not marine_contact(bed, graph, 4.9, proven, excluded, wet, codes).any()
+
+
+@pytest.mark.parametrize(("initial", "expected"), [(14.0, 0.0), (-3.0, -3.0)])
+def test_simple_shore_stops_at_water_surface_not_the_other_bed(
+    initial: float, expected: float
+) -> None:
+    from dreamulator.map.cube_simple import fit_shores
+
+    grid = np.arange(25).reshape(5, 5)
+    graph = np.lib.stride_tricks.sliding_window_view(np.pad(grid, 1, constant_values=-1), (3, 3))
+    bed = np.full(25, 20.0)
+    bed[[11, 12]] = [-40, -30]
+    levels = bed.copy()
+    levels[[11, 12]] = [initial, 0]
+    codes = np.zeros(25, dtype=int)
+    codes[[11, 12]] = [-2, OCEAN]
+    fit_shores(
+        bed,
+        graph.reshape(-1, 9),
+        np.zeros((25, 3)),
+        codes < 0,
+        codes,
+        levels,
+        np.full(25, -1),
+        np.full(25, -1),
+        np.zeros(25, bool),
+        codes == -2,
+    )
+    assert levels[11] == expected and levels[12] == 0
+    assert bed[12] == -30
+
+
+def test_simple_seasonal_spills_share_a_channel_with_less_fall_than_the_grade() -> None:
+    from dreamulator.map.cube_simple import accounting, cap_spill, profile, spill_paths
+
+    receiver = np.array([2, 2, 3, 4, -1, -1])
+    wet = np.array([False, False, False, False, True, False])
+    bed = np.array([-7.0, 2.0, -2.0, 4.0, -16.0, 10.0])
+    levels = np.where(wet, 0.0, bed)
+    caps = np.array([0.01, 2.0, np.inf, np.inf, np.inf, np.inf])
+    sources = np.zeros((6, 12))
+    sources[:2, 6] = [0.02, 0.03]
+    monthly, _, _, area, visible = accounting(
+        receiver, np.full(6, -1), sources, np.ones(6), np.full(6, -1), [], wet, "90m"
+    )
+    assert not visible.any()
+    np.testing.assert_allclose(monthly[4], sources.sum(axis=0))
+    assert area[4] == 5
+    stages = levels.copy()
+    paths = spill_paths(receiver, wet, [0, 1], stages)
+    assert np.flatnonzero(paths).tolist() == [0, 1, 2, 3]
+    np.testing.assert_array_equal(stages[:5], [4, 4, 4, 4, 0])
+    fitted = profile(levels, receiver, paths, wet, caps, 0.01)
+    cap_spill(fitted, receiver, wet, 0, caps[0])
+    assert fitted[0] <= caps[0] and fitted[4] == 0
+    assert np.all(fitted[paths] >= fitted[receiver[paths]])
+
+
 def test_simple_lake_follows_low_banks_and_releases_high_shore_at_pass() -> None:
     from dreamulator.map.cube_simple import endpoints, fit_shores
 
