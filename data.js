@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798812074221,
+  "lastUpdate": 1798847240669,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2892,6 +2892,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0000588070028513291",
             "extra": "mean: 7.761880799978371 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "c73e159a6ad0dc960727a18c16a08d21a41712a5",
+          "message": "merge(terrain): 合并 D11 区域细化与浏览器完整构建\n\n保留六面原生地形、eac-d8-v3 全球水文及选址校验，合入父面引导、E3 细化、湖海处理与无损存储优化。统一区域能力说明并重建静态能力矩阵。",
+          "timestamp": "2027-01-02T07:26:44+08:00",
+          "tree_id": "f7de69ae18df31a428563b05c58c9bd6e5754923",
+          "url": "https://github.com/fyabc/dreamulator/commit/c73e159a6ad0dc960727a18c16a08d21a41712a5"
+        },
+        "date": 1798847240256,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 2.318059532059413,
+            "unit": "iter/sec",
+            "range": "stddev: 0.4326638474413616",
+            "extra": "mean: 431.39530550001837 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.0351961614050635,
+            "unit": "iter/sec",
+            "range": "stddev: 0.7626295182727706",
+            "extra": "mean: 491.3531280000143 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 385.16587553714356,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00004432231538880453",
+            "extra": "mean: 2.5962839999920106 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 67.93106947415424,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0024378705817317443",
+            "extra": "mean: 14.720804600028714 msec\nrounds: 5"
           }
         ]
       }
