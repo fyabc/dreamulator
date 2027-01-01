@@ -12,6 +12,7 @@ from dreamulator.map.cube_grid import (
     CubeGrid,
     Edge,
     Tile,
+    area_block,
     direction,
     edge_indices,
     face_areas_km2,
@@ -77,6 +78,18 @@ def test_mixed_faces_only_rotate_border_stencils():
             expected[face] += weight[:, None] * values[(side * size + row) * size + col]
     actual = interpolate(faces, coordinates, size, values.__getitem__, channels=2)
     np.testing.assert_array_equal(expected, actual)
+
+
+@pytest.mark.parametrize("size", [37, 12800, 307200])
+def test_fine_centres_and_shared_area_corners_are_exact(size: int) -> None:
+    cols = np.arange(size - 17, size)
+    rows = np.arange(13)[:, None]
+    expected = solid_angle(cols, rows, size)
+    assert area_block(size - 17, 0, size, 13, size).tobytes() == expected.tobytes()
+    for face in range(6):
+        pixels = ((face * size + rows) * size + cols).ravel()
+        reference = direction(face, (cols + 0.5) / size, (rows + 0.5) / size)
+        assert pixel_directions(pixels, size).tobytes() == reference.tobytes()
 
 
 def test_indexed_centres_and_multichannel_stencils_are_exact():

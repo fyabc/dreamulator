@@ -31,7 +31,14 @@ from .terrain_truth import (
     read_truth,
     truth_pixel_sha256,
 )
-from .water_columns import column_path, read_column, write_columns
+from .water_columns import (
+    column_buffer,
+    column_digest,
+    column_path,
+    read_column,
+    release_pages,
+    write_columns,
+)
 from .water_snapshot import SCHEMA
 from .window_catalog import registered, revision_dir
 from .world_hydrology import OCEAN, RIVER_AREA_KM2, RIVER_Q_M3S, WorldWater, solve_world_water
@@ -134,6 +141,33 @@ def _native_identity(meta: dict[str, Any]) -> str:
     return hashlib.sha256(_encode(identity)).hexdigest()
 
 
+@lru_cache(maxsize=4)
+def _mesh_identity(
+    path: Path, checksum: str, source: str | None
+) -> tuple[str | None, str, str | None]:
+    from .export import load_surface_grid
+    from .models import CubeSurfaceGrid
+    from .truth_sampling import truth_mesh_sha256
+
+    mesh = load_surface_grid(path)
+    if file_sha256(path) != checksum:
+        raise ValueError("Climate simulation grid changed while reading")
+    if isinstance(mesh, CubeSurfaceGrid):
+        bound = truth_mesh_sha256(mesh, source=source) if source else None
+        return mesh.grid_id, truth_mesh_sha256(mesh), bound
+    positions = hashlib.sha256(np.ascontiguousarray(mesh.cell_xyz, dtype="<f8").tobytes())
+    return None, positions.hexdigest(), None
+
+
+def _native_ground(planet: Path, meta: dict[str, Any], *, regional: bool = False) -> np.ndarray:
+    codes = read_cube_codes(planet, meta)
+    ground = column_buffer(np.dtype("<f4"), codes.shape[1], regional)
+    for face, values in enumerate(codes):
+        ground[face] = decode_metres(values, meta)
+    ground.setflags(write=False)
+    return ground
+
+
 def _sources(
     planet: Path, registered: dict[str, str] | None = None, *, cube_target: bool = False
 ) -> dict[str, str]:
@@ -148,29 +182,23 @@ def _sources(
             raise FileNotFoundError(f"Missing {key}; build geology and monthly climate first")
         if key == "mesh_combined" and (registered is None or "mesh_combined" not in registered):
             from .cube_grid import GEOMETRY_DIGEST
-            from .export import load_surface_grid
-            from .models import CubeSurfaceGrid
-            from .truth_sampling import truth_mesh_sha256
 
-            mesh = load_surface_grid(path)
-            if isinstance(mesh, CubeSurfaceGrid):
-                result["climate_grid"] = mesh.grid_id
+            manifest = layout.read_path("truth_json")
+            assert manifest is not None
+            terrain = json.loads(manifest.read_bytes())
+            source = terrain.get("cube", terrain).get("sha256")
+            grid_id, identity, bound = _mesh_identity(path, file_sha256(path), source)
+            if grid_id is not None:
+                result["climate_grid"] = grid_id
                 result["climate_geometry"] = GEOMETRY_DIGEST
-                result["climate_terrain"] = truth_mesh_sha256(mesh)
+                result["climate_terrain"] = identity
                 result["climate_overlap"] = "eac-area-v1" if cube_target else "eac-center-v1"
-                if registered is None:
-                    manifest = layout.read_path("truth_json")
-                    assert manifest is not None
-                    terrain = json.loads(manifest.read_bytes())
-                    source = terrain.get("cube", terrain).get("sha256")
-                    if not source or terrain.get("derived", {}).get("mesh") != truth_mesh_sha256(
-                        mesh, source=source
-                    ):
-                        raise ValueError("Climate simulation grid does not match native terrain")
+                if registered is None and (
+                    not source or terrain.get("derived", {}).get("mesh") != bound
+                ):
+                    raise ValueError("Climate simulation grid does not match native terrain")
             else:
-                result["climate_positions"] = hashlib.sha256(
-                    np.ascontiguousarray(mesh.cell_xyz, dtype="<f8").tobytes()
-                ).hexdigest()
+                result["climate_positions"] = identity
         elif key.endswith("_json"):
             meta = json.loads(path.read_bytes())
             if key == "climate_metadata_json":
@@ -321,11 +349,13 @@ def build_world_hydrology(
             assert truth is not None
             ground = remap_truth(truth, cube_size)
         else:
-            ground = decode_metres(read_cube_codes(planet, meta), meta).astype("<f4")
-        water, _, months = solve_cube_water(ground, radius, climate, sea)
+            ground = _native_ground(planet, meta)
+        water, areas, months = solve_cube_water(ground, radius, climate, sea)
+        del areas
         for name in _CUBE_FIELDS:
             extra[name] = getattr(water, name)
-        extra["elevation_m"] = ground
+        if native is None:
+            extra["elevation_m"] = ground
         layout = {
             "schema": CUBE_SCHEMA,
             "routing": CUBE_ROUTING,
@@ -347,6 +377,9 @@ def build_world_hydrology(
         hashes = write_columns(
             staging, {**channels, "links": links, **extra}, native=native is not None
         )
+        if native is not None:
+            hashes["elevation_m"] = column_digest(ground)
+            del ground
         manifest = {
             **layout,
             "planet": meta["planet_id"],
@@ -374,6 +407,11 @@ def build_world_hydrology(
             if manifest_path.exists() and manifest_path.read_bytes() != payload:
                 raise ValueError("Conflicting hydrology root at the same revision path")
             for name, expected in hashes.items():
+                if native is not None and name == "elevation_m":
+                    cached = column_path(target, name)
+                    if cached.is_file() and file_sha256(cached) != expected:
+                        cached.unlink()
+                    continue
                 try:
                     read_column(target, name, expected, cube_size or 0)
                 except (FileNotFoundError, ValueError):
@@ -408,11 +446,14 @@ def _root_paths(directory: Path) -> list[Path]:
         directory / "manifest.json",
         *(column_path(directory, key) for key in (*_FIELDS, "links")),
     ]
-    if (directory / "elevation_m.npy").exists():
-        catchment = column_path(directory, "catchment_km2")
+    catchment = column_path(directory, "catchment_km2")
+    elevation = directory / "elevation_m.npy"
+    if elevation.exists() or catchment.exists():
         if not catchment.is_file():
             raise ValueError("Missing cube catchments; run region hydrology-build")
-        paths.extend((directory / "elevation_m.npy", catchment))
+        paths.append(catchment)
+        if elevation.exists():
+            paths.append(elevation)
         paths.extend(
             directory / f"{key}.npy"
             for key in _CUBE_FIELDS[1:]
@@ -503,7 +544,9 @@ class TerrainPyramid:
         water = cls(planet, revision).water
         return water.bodies, water.lake_outflow_m3s
 
-    def __init__(self, planet: Path, revision: str | None = None) -> None:
+    def __init__(
+        self, planet: Path, revision: str | None = None, *, regional: bool = False
+    ) -> None:
         root = pyramid_root(planet)
         if revision is None:
             if not (root / "current").is_file():
@@ -539,9 +582,21 @@ class TerrainPyramid:
         if cube and not 2 <= size <= DEFAULT_FACE_PIXELS:
             raise ValueError("Unsupported cube face size")
         stamps = _stamps(_root_paths(directory)) if native is not None else None
+        regional = regional and size >= 256 and native is not None
 
         def load(name: str) -> tuple[str, np.ndarray]:
-            return name, read_column(directory, name, self.meta["files"][name], size)
+            if (
+                name == "elevation_m"
+                and native is not None
+                and not column_path(directory, name).exists()
+            ):
+                ground = _native_ground(planet, terrain, regional=regional)
+                if column_digest(ground) != self.meta["files"][name]:
+                    raise ValueError("Corrupt hydrology data: elevation_m")
+                return name, ground
+            return name, read_column(
+                directory, name, self.meta["files"][name], size, regional=regional
+            )
 
         if size >= 256 and cpu_quota() > 1:
             with ThreadPoolExecutor(max_workers=min(4, cpu_quota())) as pool:
@@ -563,10 +618,18 @@ class TerrainPyramid:
             tiles = _tile_index(truth, self.water)
         if self.meta["tiles"] != tiles:
             raise ValueError("Corrupt terrain and water tile index")
+        self._scratch = (self.elevation_m, *arrays.values()) if regional else ()
+        self.release_root_pages()
         if stamps is not None and stamps == _stamps(_root_paths(directory)):
             _verified_native.set((revision, stamps))
         self.directory = directory
         self.planet = planet
+
+    def release_root_pages(self) -> None:
+        """Discard resident file pages after whole-world verification or catchment replay."""
+        for values in self._scratch:
+            if isinstance(values, np.ndarray):
+                release_pages(values)
 
     @property
     def truth(self) -> TruthRaster:

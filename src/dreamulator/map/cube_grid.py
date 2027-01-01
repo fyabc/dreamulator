@@ -60,9 +60,10 @@ def direction(face: int, col: float | np.ndarray, row: float | np.ndarray) -> np
     if not 0 <= face < 6:
         raise ValueError("Invalid cube face")
     normal, right, down = FRAMES[face]
-    position = np.stack(np.broadcast_arrays(col, row), axis=-1) - 0.5
-    tangent = _face_tangent(position)
-    vector = normal + tangent[..., 0, None] * right + tangent[..., 1, None] * down
+    dtype = np.result_type(np.asarray(col), np.asarray(row))
+    horizontal = _face_tangent(np.asarray(col, dtype=dtype) - 0.5)
+    vertical = _face_tangent(np.asarray(row, dtype=dtype) - 0.5)
+    vector = normal + horizontal[..., None] * right + vertical[..., None] * down
     return np.asarray(vector / np.linalg.norm(vector, axis=-1, keepdims=True))
 
 
@@ -135,6 +136,14 @@ def _quadrilateral(
     )
 
 
+def area_block(left: int, top: int, right: int, bottom: int, size: int) -> np.ndarray:
+    """Evaluate the shared corners of a face-aligned rectangle only once."""
+    nodes = direction(
+        0, np.arange(left, right + 1) / size, np.arange(top, bottom + 1)[:, None] / size
+    )
+    return _quadrilateral(nodes[:-1, :-1], nodes[:-1, 1:], nodes[1:, :-1], nodes[1:, 1:])
+
+
 def solid_angle(col: int | np.ndarray, row: int | np.ndarray, size: int) -> np.ndarray:
     """Cell areas in steradians, identical on each face. Multiply by radius squared."""
     if (
@@ -172,15 +181,10 @@ def face_areas_km2(size: int, radius: float) -> np.ndarray:
     key = (size, radius)
     if tables is not None and key in tables:
         return tables[key]
-    columns = np.arange(size + 1) / size
     areas = np.empty((size, size))
     for start in range(0, size, 64):
         stop = min(size, start + 64)
-        nodes = direction(0, columns, np.arange(start, stop + 1)[:, None] / size)
-        areas[start:stop] = (
-            _quadrilateral(nodes[:-1, :-1], nodes[:-1, 1:], nodes[1:, :-1], nodes[1:, 1:])
-            * radius**2
-        )
+        areas[start:stop] = area_block(0, start, size, stop, size) * radius**2
     if not abs(areas.sum() * 6 / (4 * np.pi * radius**2) - 1) < 1e-12:
         raise ValueError("Invalid cube surface area")
     if tables is not None:
@@ -364,7 +368,7 @@ def _directions(ids: np.ndarray, tangent: np.ndarray) -> np.ndarray:
 if sys.platform != "emscripten":
     from numba import njit
 
-    _directions = njit(cache=True)(_directions)
+    _directions = njit(cache=True, nogil=True)(_directions)
 
 
 def pixel_directions(ids: np.ndarray, size: int) -> np.ndarray:
@@ -376,7 +380,7 @@ def pixel_directions(ids: np.ndarray, size: int) -> np.ndarray:
         or np.any((ids < 0) | (ids >= 6 * size**2))
     ):
         raise ValueError("Invalid cube pixel addresses")
-    if size > DEFAULT_FACE_PIXELS or sys.platform == "emscripten":
+    if size > 2**20 or sys.platform == "emscripten":
         faces, local = np.divmod(ids, size**2)
         rows, cols = np.divmod(local, size)
         vectors = np.empty((len(ids), 3))

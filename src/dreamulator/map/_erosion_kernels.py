@@ -53,7 +53,7 @@ def _pop(heap: np.ndarray, heap_len: int) -> tuple[int, float, float]:
     return heap_len, prio, cell
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _priority_flood_numba(
     dem: np.ndarray,
     land: np.ndarray,
@@ -288,7 +288,7 @@ def _pf_core(
         receiver[cell] = best
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _accumulate_numba(order: np.ndarray, receiver: np.ndarray, weight: np.ndarray) -> np.ndarray:
     out = weight.copy()
     flat = out.reshape(-1)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +14,7 @@ from dreamulator.utils.resources import worker_budget
 from .cube_grid import (
     CubeGrid,
     Tile,
+    area_block,
     pixel_directions,
     pixel_stencils,
     solid_angle,
@@ -31,8 +34,9 @@ from .native_spline import NativeSpline
 from .world_hydrology import OCEAN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
+    from .native_e3 import E3Field
     from .native_td import TDField
     from .terrain_pyramid import TerrainPyramid
     from .world_hydrology import WorldWater
@@ -70,6 +74,9 @@ def _imports(water: WorldWater, padded: np.ndarray) -> np.ndarray:
 def tile_areas(grid: CubeGrid, tile: Tile, margin: int = 0) -> np.ndarray:
     face, left, top, right, bottom = grid.bounds(tile)
     size = grid.level(tile.depth).size
+    if min(left, top, size - right, size - bottom) >= margin:
+        areas = area_block(left - margin, top - margin, right + margin, bottom + margin, size)
+        return areas * grid.radius_km**2
     _, cols, rows = unfolded_pixels(
         face,
         size,
@@ -153,7 +160,7 @@ class CubeTerrain:
         store: TerrainPyramid,
         method: Terrain720m = DEFAULT_TERRAIN_720M,
         *,
-        fields: dict[int, TDField] | None = None,
+        fields: Mapping[int, TDField | E3Field] | None = None,
         valley_recipe: ValleyRecipe | None = DEFAULT_VALLEY_RECIPE,
         water_mode: WaterMode = DEFAULT_CUBE_WATER,
     ) -> None:
@@ -177,7 +184,19 @@ class CubeTerrain:
         self.cache: dict[Tile, np.ndarray] = {}
         self.pinned: set[Tile] = set()
         self.adoption: dict[Tile, list[tuple[int, int]]] = {}
-        self._domain = lru_cache(maxsize=32)(self._solve)
+        self._domain = lru_cache(maxsize=64)(self._solve)
+
+    def spline_context(self) -> CubeTerrain:
+        """Share fixed erosion domains, not the fine model or its provisional terrain."""
+        spline = CubeTerrain(
+            self.store, self.method, valley_recipe=self.valley_recipe, water_mode=self.water_mode
+        )
+        spline._domain = self._domain
+        spline.cache.update((tile, grid) for tile, grid in self.cache.items() if tile.depth == 2)
+        spline.adoption.update(
+            (tile, mask) for tile, mask in self.adoption.items() if tile.depth == 2
+        )
+        return spline
 
     def cover(self, cores: Iterable[Tile]) -> tuple[Tile, ...]:
         """Prepare one routed level, discarding stale transition and finer surfaces."""
@@ -260,17 +279,24 @@ class CubeTerrain:
             return conserve(self._blend(tile, factor))
         spline = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape).astype(float)
         surface = spline
-        if tile.depth in self.fields:
+        from .native_e3 import E3Field
+
+        model = self.fields.get(tile.depth)
+        if model is not None and not isinstance(model, E3Field):
             from .native_td import transfer
 
             lat, lon = td_coordinates(self.grid, tile)
-            donor, record = self.fields[tile.depth].sample(lat, lon)
+            donor, record = model.sample(lat, lon)
             surface = transfer(parent, surface, donor, weights).astype(float)
             self.records[tile] = record
         if valleys:
             surface = spline.copy()
             surface[rim:-rim, rim:-rim] = self._blend(tile, factor)
         surface = crop(conserve(surface))
+        if isinstance(model, E3Field):
+            detail, self.records[tile] = model.detail(self, tile)
+            correction = aggregate(detail, crop(areas), factor)
+            surface = surface + detail - correction.repeat(factor, 0).repeat(factor, 1)
         if corners is not None and transition and (valleys or tile.depth in self.fields):
             field = corner_field(surface.shape[0], surface.shape[1], corners)
             margin_parent = parent[margin:-margin, margin:-margin]
@@ -333,6 +359,24 @@ class CubeTerrain:
             + sea
         )
 
+    def _domains(self, keys: list[tuple[int, int, int]], factor: int) -> list[np.ndarray]:
+        """Solve independent patches in parallel only with a thread-safe Numba backend."""
+        workers = worker_budget(4096 * ((SIDE + 2 * HALO) * factor) ** 2, cap=min(len(keys), 6))
+        if workers > 1 and sys.platform != "emscripten":
+            import numba
+            from numba.np.ufunc.parallel import threading_layer
+
+            thread_count: Callable[[], int] = numba.get_num_threads
+            backend: Callable[[], str] = threading_layer
+            thread_count()
+            if backend() in ("omp", "tbb"):
+                with ThreadPoolExecutor(
+                    max_workers=workers, initializer=numba.set_num_threads, initargs=(1,)
+                ) as pool:
+                    futures = [pool.submit(self._domain, *key) for key in keys]
+                    return [future.result() for future in futures]
+        return [self._domain(*key) for key in keys]
+
     def _blend(self, tile: Tile, factor: int) -> np.ndarray:
         """Overlap complete domains across face joins before restoring the parent means."""
         face, left, top, right, bottom = self.grid.bounds(tile)
@@ -351,6 +395,7 @@ class CubeTerrain:
             distance = np.minimum(position, count - position)
             return np.asarray(np.sin(np.minimum(distance / (2 * width), 1) * np.pi / 2) ** 2)
 
+        requests = []
         for side, block_row, block_col in np.unique(blocks.reshape(-1, 3), axis=0):
             north, west = int(block_row) * SIDE, int(block_col) * SIDE
             south, east = min(size, north + SIDE), min(size, west + SIDE)
@@ -370,11 +415,15 @@ class CubeTerrain:
             )
             if not keep.any():
                 continue
-            crop = (HALO - overlap) * factor
-            patch = self._domain(int(side), north, west)[crop:-crop, crop:-crop]
             weight = (window(len(vertical))[:, None] * window(len(horizontal)))[keep]
             destination = (down[keep] - top, across[keep] - left)
-            output[destination] += weight * patch[keep]
+            requests.append(((int(side), north, west), np.nonzero(keep), weight, destination))
+
+        crop = (HALO - overlap) * factor
+        patches = self._domains([request[0] for request in requests], factor)
+        for domain, (_, source, weight, destination) in zip(patches, requests, strict=True):
+            patch = domain[crop:-crop, crop:-crop]
+            output[destination] += weight * patch[source]
             total[destination] += weight
         if np.any(total <= 0):
             raise ValueError("Missing erosion domain")

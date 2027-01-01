@@ -45,7 +45,6 @@ if TYPE_CHECKING:
 DEFAULT_WIDTH = 16_384
 DEFAULT_HEIGHT = 8_192
 BLOCK_PX = 2_048
-HALO_PX = 2
 STRIP_PX = 128
 COARSE_WIDTH = 1_024
 COARSE_HEIGHT = 512
@@ -654,20 +653,14 @@ def elevation_block(
     idx = {name: i for i, name in enumerate(channel_names)}
     n_channels = len(channel_names)
     x0 = col * block_px
-    xs = np.arange(x0 - HALO_PX, x0 + block_px + HALO_PX) % width
+    xs = np.arange(x0, x0 + block_px)
     lon = (-180.0 + (xs + 0.5) * (360.0 / width))[None, :]
-    padded_cols = block_px + 2 * HALO_PX
     dem = np.empty((block_px, block_px), dtype=np.uint16)
     for start in range(0, block_px, STRIP_PX):
         stop = min(start + STRIP_PX, block_px)
         rows = stop - start
-        ys = np.clip(
-            np.arange(row * block_px + start - HALO_PX, row * block_px + stop + HALO_PX),
-            0,
-            height - 1,
-        )
+        ys = np.arange(row * block_px + start, row * block_px + stop)
         lat = (90.0 - (ys + 0.5) * (180.0 / height))[:, None]
-        height_px = rows + 2 * HALO_PX
         if cube_size:
             from .cube_grid import pixel_directions, to_engine_xyz
 
@@ -710,12 +703,7 @@ def elevation_block(
             final[land] += detail
             if not fields.material_surface:
                 final[land] = np.maximum(final[land], fields.sea_level_m + 1.0)
-        final = final.reshape(height_px, padded_cols)
-        interior = (
-            slice(HALO_PX, HALO_PX + rows),
-            slice(HALO_PX, HALO_PX + block_px),
-        )
-        dem[start:stop] = _encode_dem(final[interior], fields)
+        dem[start:stop] = _encode_dem(final.reshape(rows, block_px), fields)
     return dem
 
 

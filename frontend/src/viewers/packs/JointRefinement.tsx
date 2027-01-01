@@ -96,7 +96,7 @@ export default function JointRefinement({ world, planet, branch, desk, selection
           <option value="display">{t('desk.display')}</option><option value="strict">{t('joint.strict')}</option>
         </select>
         {tier !== '720m' && !inherited && <select aria-label={t('joint.method')} value={request.detail} onChange={e => setTd(e.target.value === 'td')}>
-          <option value="spline">{t('joint.spline')}</option><option value="td">TerrainDiffusion</option>
+          <option value="spline">{t('joint.spline')}</option><option value="td">{t('joint.learned')}</option>
         </select>}
       </div>
     </fieldset>
@@ -128,7 +128,7 @@ export default function JointRefinement({ world, planet, branch, desk, selection
         </button>}
         <details>
           <summary>{t('joint.grid')}</summary>
-          {plan.levels.map(l => <p key={l.tier}>{l.tier} · {l.generator} · {t('joint.faces', { faces: l.faces.join(', ') })}<br/>
+          {plan.levels.map(l => <p key={l.tier}>{l.tier} · {l.generator === 'e3' ? 'E3' : l.generator} · {t('joint.faces', { faces: l.faces.join(', ') })}<br/>
             {t('joint.tiles', l)} · {l.pixels.toLocaleString()} px</p>)}
           <p>{t('joint.budget', { limit: bytes(plan.limit_bytes), free: bytes(plan.free_bytes) })}</p>
         </details>

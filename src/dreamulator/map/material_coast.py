@@ -24,23 +24,22 @@ def _rock_amplitude(
     size = len(area) // 10
     coarse_area, centres = cube_hydrology.geometry(size, radius_km)
 
-    def restrict(values: np.ndarray) -> np.ndarray:
+    def restrict(power: int) -> np.ndarray:
         result = np.empty((6, size, size))
-        for face, plane in enumerate(values):
-            total = (plane * area).reshape(size, 10, size, 10).sum((1, 3))
+        for face, plane in enumerate(initial):
+            values = plane > 0 if power == 0 else np.maximum(plane, 0)
+            if power == 2:
+                np.square(values, out=values)
+            total = (values * area).reshape(size, 10, size, 10).sum((1, 3))
             result[face] = total / coarse_area
         return result.ravel()
 
-    dry = restrict(initial > 0)
+    dry = restrict(0)
     labels, totals = cube_hydrology.components(
         (dry < 0.5).reshape(6, size, size), coarse_area, False
     )
     ocean = labels.ravel() == totals.argmax()
-    rock = np.maximum(initial, 0)
-    mean = restrict(rock)
-    np.square(rock, out=rock)
-    moments = np.column_stack([ocean, dry, mean, restrict(rock)])
-    del rock
+    moments = np.column_stack([ocean, dry, restrict(1), restrict(2)])
     wet, mass, first, second = _regional_mean(
         centres, np.tile(coarse_area.ravel(), 6), moments, radius_km, workers
     ).T
@@ -96,6 +95,7 @@ def coastal_relief(
     config: TerrainPipelineConfig,
     *,
     workers: int = 1,
+    reuse_level: bool = False,
 ) -> np.ndarray:
     """Balance exposed and nearshore contributions separately, sharing the same phase."""
     radius = config.radius_km
@@ -116,7 +116,7 @@ def coastal_relief(
     addition = np.zeros_like(amplitude)
     signal = np.zeros_like(amplitude)
 
-    def evaluate(block: slice) -> None:
+    def evaluate(block: slice, shelf_weights: np.ndarray = shelf) -> None:
         pixel = active[block]
         points = cube_grid.pixel_directions(pixel, size)
         strength = sample_fields(envelope[:, None], points, size // 10).ravel()
@@ -128,31 +128,45 @@ def coastal_relief(
         exposed = np.tanh(np.maximum(level.flat[pixel], 0) / depth)
         amplitude[block][used] = strength * exposed
         rock = strength**2 / (strength**2 + depth**2)
-        addition[block][used] = strength * (1 - exposed) * rock * shelf[block][used]
+        addition[block][used] = strength * (1 - exposed) * rock * shelf_weights[block][used]
         signal[block][used] = _signal(points, axes, radius, config.seed)
 
-    relief_blocks(len(active), workers, evaluate)
-    field = np.zeros_like(initial, order="C")
+    relief_blocks(len(active), workers, evaluate, size=65536)
+    del evaluate, shelf
+    if reuse_level:
+        field = level
+        field.fill(0)
+    else:
+        field = np.zeros_like(initial, order="C")
     weights = field.ravel().astype(area.dtype, copy=False)
-    pixel_area = area.ravel()[active % area.size]
-    weights[active] = amplitude * pixel_area
+
+    def weigh(block: slice, values: np.ndarray = amplitude) -> None:
+        pixel = active[block]
+        weights[pixel] = values[block] * area.ravel()[pixel % area.size]
+
+    relief_blocks(len(active), workers, weigh)
     mass = weights.sum()
     if not mass:
         return field
-    weights[active] *= signal
+
+    def phase(block: slice) -> None:
+        weights[active[block]] *= signal[block]
+
+    relief_blocks(len(active), workers, phase)
     signal -= weights.sum() / mass
 
     def variance(block: slice) -> None:
-        weights[active[block]] = amplitude[block] * pixel_area[block] * signal[block] ** 2
+        weigh(block)
+        weights[active[block]] *= signal[block] ** 2
 
     relief_blocks(len(active), workers, variance)
     rms = np.sqrt(weights.sum() / mass)
     if rms <= np.finfo(float).eps:
         field.fill(0)
         return field
-    weights[active] = addition * pixel_area
+    relief_blocks(len(active), workers, lambda block: weigh(block, addition))
     mass = weights.sum()
-    weights[active] *= signal
+    relief_blocks(len(active), workers, phase)
     offset = weights.sum() / mass if mass else 0.0
 
     def combine(block: slice) -> None:

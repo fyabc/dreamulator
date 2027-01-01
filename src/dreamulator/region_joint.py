@@ -16,6 +16,8 @@ from dreamulator.map.cube_refinement import CubeTerrain, adoption_tiles, td_coor
 from dreamulator.map.cube_snapshot import TIERS, WindowSizeError
 from dreamulator.map.cube_view import window_tiles
 from dreamulator.map.models import DEFAULT_TERRAIN_720M, FineTerrain, Terrain720m, WaterMode
+from dreamulator.map.native_e3 import E3Field, load_weights
+from dreamulator.map.native_td import cube_generator
 from dreamulator.map.published_terrain import pyramid_root
 from dreamulator.map.terrain_pyramid import TerrainPyramid
 from dreamulator.map.window_catalog import registered, revision_dir
@@ -99,6 +101,8 @@ def _levels(
             method = "td" if "td" in inherited[depth] else "spline"
         else:
             method = source.detail
+        if method == "td" and cube_generator(grid, TIERS[depth - 1], base) == E3Field.GENERATOR:
+            method = "e3"
         levels.append(
             LevelCost(
                 tier=TIERS[depth - 1],
@@ -158,16 +162,29 @@ def plan_joint(planet: Path, source: JointRequest, limit: int) -> tuple[JointPla
             * 100
         )
         td = None
-        if not reuse and any(level.generator == "td" for level in levels):
+        if not reuse and any(level.generator == "e3" for level in levels):
+            try:
+                load_weights()
+            except ValueError:
+                plan.reason = "model"
+                return plan, None
+        external = [
+            level
+            for index, level in enumerate(levels)
+            if level.generator == "td"
+            and (
+                source.water_mode != WaterMode.SIMPLE
+                or any(parent.retained != parent.cores for parent in levels[: index + 1])
+            )
+        ]
+        if not reuse and external:
             from dreamulator.map.native_td import check_td_domain
             from dreamulator.map.refinement_grid import make_global_grid
             from dreamulator.map.refinement_tiers import get_tier
             from dreamulator.media.terrain_refine import TdUnavailableError, td_checkout
 
             try:
-                for level in levels:
-                    if level.generator != "td":
-                        continue
+                for level in external:
                     depth = TIERS.index(level.tier) + 1
                     belt = make_global_grid(
                         store.grid.radius_km, coarse_km=get_tier(level.tier).coarse_km
@@ -204,7 +221,7 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
     source = plan.source
     _check_writer(planet, source)
     check_root(planet, source.root)
-    store = TerrainPyramid(planet, source.root)
+    store = TerrainPyramid(planet, source.root, regional=True)
     if store.grid is None:
         raise ValueError("Missing cube root")
     base = CubePair.open(store, source.parent) if source.parent else None
@@ -227,9 +244,9 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
         pair = base
     else:
         fields = {
-            TIERS.index(level.tier) + 1: TDField(store, level.tier, td, staging)
+            TIERS.index(level.tier) + 1: TDField.for_cube(store, level.tier, td, staging, base)
             for level in plan.levels
-            if level.generator == "td"
+            if level.generator in ("td", "e3")
         }
         terrain = CubeTerrain(
             store,

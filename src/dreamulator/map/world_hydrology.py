@@ -526,6 +526,17 @@ class RunoffSeries:
         return cls(float(values.sum()), lambda month: values[:, month])
 
 
+@njit(cache=True)
+def _record_month(monthly: np.ndarray, flow: np.ndarray, active: np.ndarray) -> None:
+    """Accumulate the observed month and clear only populated cells for the next pass."""
+    threshold = REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
+    for pixel, amount in enumerate(monthly):
+        if amount != 0:
+            flow[pixel] += amount
+            active[pixel] += amount >= threshold
+            monthly[pixel] = 0.0
+
+
 def route_world_water(
     ocean: np.ndarray,
     order: np.ndarray,
@@ -550,7 +561,7 @@ def route_world_water(
     for start in range(0, len(submerged), 131072):
         batch = slice(start, start + 131072)
         add_lake_volumes(demand, lake_ids[batch], volumes_m3(submerged[batch], True))
-    land = np.flatnonzero(~ocean.ravel() & (lakes == 0))
+    land = np.flatnonzero(~ocean.ravel() & (lakes == 0)).astype(order.dtype, copy=False)
     inflow = np.zeros_like(demand)
     destination = first[land]
     downstream = first[exits]
@@ -565,6 +576,20 @@ def route_world_water(
     spill = outflow.sum(axis=1)
     lake_loss = lakes_monthly.annual_loss_m3
     receiver[submerged] = -1
+    flow = np.zeros(ocean.size)
+    active = np.zeros(ocean.size, dtype=np.uint8)
+    monthly = np.zeros_like(flow)
+    for month in range(12):
+        runoff = volumes.month_m3(month)
+        monthly[land] = runoff
+        np.add.at(monthly, exits, outflow[:, month])
+        _accumulate_into(order, receiver, monthly)
+        if observe_month is not None:
+            observe_month(month, monthly, runoff, lakes_monthly)
+        del runoff
+        _record_month(monthly, flow, active)
+    source = volumes.total_m3
+    del volumes, monthly
     catchment = None
     if cell_areas_km2 is not None:
         catchment = np.broadcast_to(cell_areas_km2, ocean.shape).astype(float, order="C")
@@ -577,23 +602,7 @@ def route_world_water(
                 if downstream[lake] >= 0:
                     basin[downstream[lake]] += basin[lake]
         _accumulate_into(order, receiver, catchment)
-    del destination
-    flow = np.zeros(ocean.size)
-    active = np.zeros(ocean.size, dtype=np.uint8)
-    monthly = np.empty_like(flow)
-    for month in range(12):
-        monthly.fill(0)
-        runoff = volumes.month_m3(month)
-        monthly[land] = runoff
-        np.add.at(monthly, exits, outflow[:, month])
-        _accumulate_into(order, receiver, monthly)
-        if observe_month is not None:
-            observe_month(month, monthly, runoff, lakes_monthly)
-        del runoff
-        flow += monthly
-        active += monthly >= REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
-    source = volumes.total_m3
-    del volumes, monthly, land
+    del destination, land
     sea = float(flow[ocean.ravel()].sum())
     loss = float(lake_loss.sum())
     residual = source - loss - sea

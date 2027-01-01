@@ -15,7 +15,9 @@ def sparse_indices(sorted_ids: np.ndarray, query: np.ndarray) -> np.ndarray:
 
 def halo(size: int) -> np.ndarray:
     table = np.full((6, size + 2, size + 2), -1, np.int32)
-    table[:, 1:-1, 1:-1] = np.arange(6 * size**2, dtype=np.int32).reshape(6, size, size)
+    plane = np.arange(size**2, dtype=np.int32).reshape(size, size)
+    for face, padded in enumerate(table):
+        np.add(plane, face * size**2, out=padded[1:-1, 1:-1])
     across = edge_indices(size)
     table[:, 1:-1, 0] = across[:, Edge.WEST]
     table[:, 1:-1, -1] = across[:, Edge.EAST]
@@ -30,11 +32,12 @@ def components(
     size = mask.shape[1]
     labels = np.empty(mask.shape, np.int32)
     count = 0
+    structure = ndimage.generate_binary_structure(2, 2 if diagonal else 1)
     for face, region in enumerate(mask):
-        part, found = ndimage.label(
-            region, ndimage.generate_binary_structure(2, 2 if diagonal else 1)
-        )
-        labels[face] = np.where(part, part + count, 0)
+        part = labels[face]
+        found = ndimage.label(region, structure, output=part)
+        if count:
+            np.add(part, count, out=part, where=part != 0)
         count += found
     parent = np.arange(count + 1, dtype=np.int32)
 

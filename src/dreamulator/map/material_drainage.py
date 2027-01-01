@@ -155,6 +155,7 @@ def reconnect(
     np.subtract(inherited, source, out=inherited, where=~terminals)
     bed = codes.ravel()
     order, parent, graded = _paths(bed, terminals, table, 0)
+    del table, terminals
     graded[:] = bed
     area = face_areas_km2(size, radius_km).ravel()
     _grade(graded, order, parent.copy(), area)

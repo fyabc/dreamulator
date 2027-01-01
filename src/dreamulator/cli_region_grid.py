@@ -715,7 +715,8 @@ def region_hydrology_refine(
         FineTerrain | None,
         typer.Option(
             "--terrain-30m",
-            help="New inland 30m detail generator (default: spline; inherit existing cube tiers).",
+            help="New 30m detail (default: spline). td selects bundled E3 on threefold cube "
+            "grids, otherwise Terrain Diffusion. Existing tiers keep their model.",
         ),
     ] = None,
     td_repo: Annotated[
@@ -736,7 +737,7 @@ def region_hydrology_refine(
         world, planet=planet, branch=branch, data_dir=data_dir, writing=True
     )
     try:
-        store = TerrainPyramid(directory, revision)
+        store = TerrainPyramid(directory, revision, regional=True)
         levels = tuple(
             name
             for name, method in (("90m", terrain_90m), ("30m", terrain_30m))
@@ -786,7 +787,9 @@ def region_hydrology_refine(
                     if enabled:
                         if depth > max(max(existing, default=1), parts[0].depth):
                             raise ValueError("TD selection exceeds the requested tier")
-                        fields[depth] = TDField(store, name, td_repo, Path(temporary))
+                        fields[depth] = TDField.for_cube(
+                            store, name, td_repo, Path(temporary), base
+                        )
                 if td_repo and not fields:
                     raise ValueError("--td requires a TD tier")
                 terrain = CubeTerrain(

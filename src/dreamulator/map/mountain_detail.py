@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 def _valleys(height: np.ndarray, area: np.ndarray, radius: float, workers: int = 1) -> np.ndarray:
     """Use contributing area on the settled surface, not the later climate water budget."""
     size = height.shape[1] // 2
-    areas, directions = cube_hydrology.geometry(size, radius)
+    areas = cube_grid.face_areas_km2(size, radius)
     if sys.platform == "emscripten":
         level = (reduce_cube(height * area, 2) / areas).ravel()
     else:
@@ -30,10 +30,8 @@ def _valleys(height: np.ndarray, area: np.ndarray, radius: float, workers: int =
     ocean = level <= 0
     if not ocean.any() or ocean.all():
         return np.full((6, size, size), SPACING_KM, np.float32)
-    filled, order, receiver = cube_hydrology.flood(
-        level, ocean, cube_hydrology.halo(size), directions
-    )
-    del directions, level, filled
+    filled, order, receiver = cube_hydrology._root_flood(level, ocean, size, 0.0, workers=workers)
+    del level, filled
     flux = flow_accumulation(order, receiver, np.tile(areas.ravel(), 6) * ~ocean)
     channels = ((flux >= (SPACING_KM / 2) ** 2) & ~ocean).reshape(6, size, size)
     del order, receiver, flux, ocean
@@ -301,7 +299,10 @@ def delineate(
     distance = expand(_valleys(height, area, radius, workers))
     ground = np.maximum(height, 0)
     trend = blur(ground, sigma, workers=workers)
-    rms = np.sqrt(blur((ground - trend) ** 2, sigma, workers=workers))
+    ground -= trend
+    np.square(ground, out=ground)
+    rms = blur(ground, sigma, workers=workers)
+    np.sqrt(rms, out=rms)
     del ground
     ids, broad, fine, gain = _requests(
         height, area, fields, seed, radius, distance, trend, rms, workers
@@ -328,8 +329,13 @@ def delineate(
     delta = contrast + budget.balance(missing * (ravines - contrast))
     moved = budget.apply(codes, ids, delta, step)
     del contrast, ravines, delta, budget, ids, remaining, missing
-    shoulders = trend - blur(trend, SPACING_KM / (2 * pitch), workers=workers)
-    local = np.sqrt(rms**2 + blur(shoulders**2, sigma, workers=workers))
+    shoulders = blur(trend, SPACING_KM / (2 * pitch), workers=workers)
+    np.subtract(trend, shoulders, out=shoulders)
+    np.square(shoulders, out=shoulders)
+    np.square(rms, out=rms)
+    local = blur(shoulders, sigma, workers=workers)
+    local += rms
+    np.sqrt(local, out=local)
     del rms, shoulders
 
     def support(relief: np.ndarray, ground: np.ndarray, drains: np.ndarray) -> np.ndarray:
