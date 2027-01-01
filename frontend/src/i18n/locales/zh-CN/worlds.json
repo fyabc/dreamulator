@@ -1122,6 +1122,7 @@
     },
     "fullScope": "在本机运行当前构建目标的完整世界管线。",
     "savedMap": "已有地图结果",
+    "importedInput": "高度图已保存。首次构建完成后，这里会显示推演结果。",
     "savedGrid": "{{cells}} 个单元",
     "referenceRoot": "参照世界的根版本只读。请选择一个分支进行构建。",
     "gridLoading": "正在读取构建网格…",

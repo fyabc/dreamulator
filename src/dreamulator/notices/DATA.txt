@@ -25,8 +25,15 @@ Earth
 * Surface temperature uses NCEP/NCAR Reanalysis 1. Precipitation uses the
   GPCP monthly product v2.3. Data provided by NOAA PSL, Boulder, Colorado,
   USA, https://psl.noaa.gov/data/gridded/ . Monthly fields are regridded,
-  aggregated and converted to the displayed units. Surface current climatology
-  uses SODA 3.15.2 via APDRC, https://apdrc.soest.hawaii.edu/ .
+  aggregated and converted to the displayed units.
+* Surface currents use SODA 3.15.2 (Carton et al., 2018,
+  https://doi.org/10.1175/JCLI-D-18-0149.1 ). The Earth reference layer
+  averages monthly surface currents at about 5 m depth for 1993-2022 from
+  the University of Maryland DSRS regridded monthly archive,
+  https://dsrs.atmos.umd.edu/DATA/soda3.15.2/REGRIDED/ocean/ .
+  For December 2020 through December 2022, monthly filenames in the
+  concatenation history determine the month order. The validation downloader
+  also supports APDRC, https://apdrc.soest.hawaii.edu/ .
 * The observed Koeppen-Geiger layer samples the 2018 classification by
   Beck et al., https://doi.org/10.6084/m9.figshare.6396959 (file 12407516).
   The classification was resampled to the world grid. CC BY 4.0,

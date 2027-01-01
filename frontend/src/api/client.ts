@@ -188,6 +188,16 @@ export class ApiError extends Error {
   }
 }
 
+async function responseError(response: Response): Promise<ApiError> {
+  const status = response.status
+  const body = await response.json().catch(() => null)
+  const message = body?.detail || body?.error
+  const unavailable = status >= 500 || status === 429
+  return new ApiError(status, message || (unavailable
+    ? i18n.t('worlds:status.staticData.unavailable', { status })
+    : `HTTP ${status}`))
+}
+
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${url}`, {
     headers: {
@@ -198,8 +208,7 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new ApiError(response.status, error.detail || error.error || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
 
   // Handle 204 No Content
@@ -266,10 +275,7 @@ export function narrateWorldStream(
       })
 
       if (!response.ok) {
-        const error = await response
-          .json()
-          .catch(() => ({ detail: 'Unknown error' }))
-        onError(error.detail || `HTTP ${response.status}`)
+        onError((await responseError(response)).message)
         return
       }
 
@@ -322,8 +328,7 @@ export function narrateWorldStream(
 async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(`${API_BASE}${url}`, { signal })
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new ApiError(response.status, error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return response.blob()
 }
@@ -1136,8 +1141,7 @@ async function getSkyBackground(name: string, branch?: string | null): Promise<S
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/sky/background${qs}`)
   if (response.status === 404) return null
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return (await response.json()) as SkyBackground | null
 }
@@ -1151,8 +1155,7 @@ async function getSkyCulture(name: string, branch?: string | null): Promise<SkyC
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/sky/culture${qs}`)
   if (response.status === 404) return null
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return (await response.json()) as SkyCulture | null
 }
@@ -1167,8 +1170,7 @@ async function getCities(
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/cities${qs}`)
   if (response.status === 404) return { schema: 'city-catalog-v1', cities: [] }
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return (await response.json()) as CityCatalog
 }
@@ -1186,8 +1188,7 @@ async function getCityPlan(
   )
   if (response.status === 404) return null
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return (await response.json()) as CityPlan
 }
@@ -1210,8 +1211,7 @@ async function getSettlements(
   const response = await fetch(`${API_BASE}/worlds/${encodeURIComponent(name)}/settlements${qs}`)
   if (response.status === 404) return null
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return settlementDocument(await response.json() as SettlementPayload | null)
 }
@@ -1227,8 +1227,7 @@ export async function fetchSkyFast(
     { signal, headers: { 'Content-Type': 'application/json' } },
   )
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    throw await responseError(response)
   }
   return (await response.json()) as SkyEphemerisResult
 }

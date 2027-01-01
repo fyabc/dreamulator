@@ -1122,6 +1122,7 @@
     },
     "fullScope": "Run the full world pipeline locally for the selected build target.",
     "savedMap": "Map results available",
+    "importedInput": "Heightmap saved. Results will appear here after the first build.",
     "savedGrid": "{{cells}} cells",
     "referenceRoot": "This reference world is read-only. Select a branch to build.",
     "gridLoading": "Reading the build grid…",

@@ -104,6 +104,25 @@ def test_branch_overrides_only_owned_geology_and_preserves_yaml(workspace: tuple
     assert not (late / "layers/geological/input/terrain_config.yaml").exists()
 
 
+def test_inherited_mesh_uses_metadata_for_the_same_planet(workspace: tuple[TestClient, Path]):
+    client, world = workspace
+    branch = BranchManager(world).create_branch("climate-only", Layer.CLIMATE)
+    url = f"{ROOT}?branch=climate-only"
+    planet = world / "maps/planet_terra"
+    planet.mkdir(parents=True)
+    (planet / "map.yaml").write_text("simulation_grid: {num_cells: 153600}", encoding="utf-8")
+    local = branch / "maps/planet_terra"
+    (local / "mesh").mkdir(parents=True)
+    (local / "mesh/cvt_mesh.msgpack.gz").touch()
+    assert client.get(url).json()["built_cells"] is None
+    (planet / "mesh").mkdir()
+    (planet / "mesh/cvt_mesh.msgpack.gz").touch()
+    grid = client.get(url).json()
+    assert grid["built_cells"] == grid["num_cells"] == 153_600
+    assert grid["read_only"] == "inherited"
+    assert not (local / "map.yaml").exists()
+
+
 def test_revision_validation_busy_and_reference_protection(workspace: tuple[TestClient, Path]):
     client, world = workspace
     settings = client.get(ROOT).json()

@@ -303,7 +303,8 @@ def _read_world_grid(
     engine: GeologicalEngine, *, inherited: bool, reference: bool, published: bool
 ) -> WorldGrid:
     cells, reuses_mesh = engine.preview_mesh_cells(inherited=inherited)
-    built = _built_grid(engine)
+    # An inherited grid is read from the selected mesh, never a target preset.
+    built = cells if inherited else _built_grid(engine)
     path = None if reuses_mesh else _authored_source(engine)
     reason = (
         "published"

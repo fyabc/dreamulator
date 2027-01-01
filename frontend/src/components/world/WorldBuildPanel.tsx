@@ -47,6 +47,12 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
     retry: false,
   })
   const plannedClimate = plan.data?.climate_build
+  const origin = plan.data?.build_origin
+  // The uploaded heightmap is already visible in the map list before the
+  // first run. Keep existing receipts and protection notices authoritative.
+  const inputOnly = grid.data?.precision?.mode === 'imported' && grid.data.built_cells == null
+    && origin?.versions.length === 0 && !origin.protected_layers.length
+  const savedMap = hasMap && (readOnly || (!grid.isPending && !plan.isPending && !inputOnly))
   const lastClimate = job?.result?.climate_build
   const sameClimate = plannedClimate && lastClimate &&
     plannedClimate.solver === lastClimate.solver && plannedClimate.reason === lastClimate.reason && !plannedClimate.blocked
@@ -81,7 +87,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
   return (
     <WorldBuildCard branch={branch} visible={visible} buildingAnchor={snapshotWaiting}
       summary={!readOnly && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} />}
-      savedMap={hasMap ? { cells: grid.data?.built_cells ?? undefined } : undefined}
+      savedMap={savedMap ? { cells: grid.data?.built_cells ?? undefined } : undefined}
       checkSettings={() => api.validateWorld(world)}
       backup={snapshotHost ? createPortal(snapshot, snapshotHost) : snapshot}
       actions={!readOnly && (
@@ -99,7 +105,8 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
       )}>
       {readOnly ? <p className="text-sm text-gray-400">{t('build.referenceRoot')}</p> : (
         <>
-          {(hasMap || !!plan.data?.build_origin?.protected_layers.length) && <BuildOriginNotice origin={plan.data?.build_origin} local={{ world, branch }} />}
+          {inputOnly && <p className="text-sm text-space-muted">{t('build.importedInput')}</p>}
+          {(savedMap || !!origin?.protected_layers.length) && <BuildOriginNotice origin={origin} local={{ world, branch }} />}
           {plan.data?.terrain_error && !grid.data?.precision && <p role="alert" className="text-amber-200">
             {t('parameters.precision.invalid', { error: plan.data.terrain_error })}
           </p>}

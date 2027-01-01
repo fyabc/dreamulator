@@ -572,23 +572,31 @@ class GeologicalEngine(BaseEngine):
         from dreamulator.map.layout import planet_root_for
 
         metadata_paths = [planet_root_for(mesh_path) / "map.yaml"]
-        if inherited and self._branch_name() and mesh_path.is_relative_to(self.maps_output_dir):
-            planet_root = planet_root_for(mesh_path)
-            root_mesh = (
-                self.world_dir / "maps" / planet_root.name / mesh_path.relative_to(planet_root)
-            )
-            if root_mesh.is_file():
-                metadata_paths.append(planet_root_for(root_mesh) / "map.yaml")
+        if (
+            inherited
+            and self._branch_name()
+            and mesh_path.is_relative_to(self.maps_output_dir / planet_id)
+        ):
+            # Climate branches materialize the writable mesh without map.yaml.
+            # Its immediate parent can be the mesh/ artifact directory.
+            from dreamulator.map.export import find_mesh_file
+
+            parent = self.world_dir / "maps" / planet_id
+            if find_mesh_file(parent) is not None:
+                metadata_paths.append(parent / "map.yaml")
         for metadata_path in metadata_paths:
             if metadata_path.is_file():
                 with metadata_path.open(encoding="utf-8") as stream:
                     metadata = yaml.safe_load(stream)
                 if isinstance(metadata, dict):
                     grid = metadata.get("simulation_grid")
-                    if isinstance(grid, dict):
-                        return grid["num_cells"], True
-                    if "voronoi_num_cells" in metadata:
-                        return metadata["voronoi_num_cells"], True
+                    count = (
+                        grid.get("num_cells")
+                        if isinstance(grid, dict)
+                        else metadata.get("voronoi_num_cells")
+                    )
+                    if type(count) is int and count > 0:
+                        return count, True
         return None, True
 
     def _load_terrain_config(self) -> tuple[TerrainPipelineConfig, bool]:
