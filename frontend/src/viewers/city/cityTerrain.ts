@@ -22,7 +22,7 @@ export function cityTerrain(plan: CityPlan, terrain: RegionGround, origin?: { x:
     if (!alpha[i]) continue
     const col = i % width, row = Math.floor(i / width)
     const u = (col + .5) / width, v = (row + .5) / height
-    const wet = grid.seaAt?.(u, v) || grid.lakeAt?.(u, v)
+    const wet = !!grid.waterAt?.(u, v)
     const east = col + 1 < width && alpha[i + 1] ? values[i + 1] : values[i]
     const south = row + 1 < height && alpha[i + width] ? values[i + width] : values[i]
     const slope = (east + south - 2 * values[i]) * quantum / step

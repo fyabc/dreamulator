@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import { riverHighlight, riverSegments } from './regionPackLayers'
-import { displayRelief, displayRivers, shoreline } from './waterDisplay'
+import { displayRelief, displayRivers, shoreline, waterSource } from './waterDisplay'
 import type { Sheet } from './regionSheet'
+import { paintRelief } from './regionRelief'
 
 const rivers = {
   segs: [
@@ -12,6 +13,56 @@ const rivers = {
   regimes: [1, 0, 0, 0, 0],
   flowMax: 7,
 }
+
+it('rounds an inland lake even without a coast and preserves narrow islands and channels', () => {
+  const sheet: Sheet = {
+    mask: Uint8Array.of(2,2,2,2,2, 2,0,2,2,0, 2,2,2,0,0, 2,2,0,0,0, 2,0,0,0,2),
+    raster: { width: 5, height: 5, values: new Float32Array(25) },
+    spacing: 30, sea: 0, rivers,
+    frame: { centerLon: 0, centerLat: 0, extentKmX: 0.15, extentKmY: 0.15, radiusKm: 6371 },
+  }
+  const original = sheet.mask.slice()
+  const display = displayRelief(sheet)
+  expect(display.raster.width).toBe(20)
+  const source = waterSource(sheet)!
+  for (let i = 0; i < 25; i++) {
+    expect(source((i % 5 + .5) / 5, (Math.floor(i / 5) + .5) / 5)).toBe(original[i] ? i : -1)
+  }
+  let expanded = false, contracted = false
+  display.mask.forEach((m, i) => {
+    const x = i % 20, y = Math.floor(i / 20)
+    const k = source((x + .5) / 20, (y + .5) / 20)
+    expect(m).toBe(k < 0 ? 0 : original[k])
+    const raw = original[Math.floor(y / 4) * 5 + Math.floor(x / 4)]
+    if (m > raw) expanded = true
+    if (m < raw) contracted = true
+  })
+  expect([expanded, contracted]).toEqual([true, true])
+  expect(sheet.mask).toEqual(original)
+})
+
+it('does not invent a dry seam between touching lake and sea or flood the single-cell barrier', () => {
+  const mask = Uint8Array.of(1, 2, 0, 2, 1, 2, 0, 2)
+  const source = waterSource({ mask, raster: { width: 4, height: 2 } })!
+  for (let j = 0; j <= 20; j++) {
+    expect(source(j / 50, j / 20)).toBeGreaterThanOrEqual(0)
+    expect(source(.625, j / 20)).toBe(-1)
+  }
+})
+
+it('antialiases the shore overlay without changing the class at the pointer', () => {
+  const data = new Uint8ClampedArray(12)
+  const canvas = {
+    getContext: () => ({ createImageData: () => ({ data }), putImageData: () => {} }),
+  } as unknown as HTMLCanvasElement
+  const water = Uint8Array.of(2, 0, 0)
+  paintRelief(canvas, { width: 3, height: 1, values: new Float32Array(3) }, -1, 1, 0, {
+    water, waterAt: u => u < 5 / 12 ? 2 : 0, overlayOnly: true, contours: false, shade: false,
+  })
+  expect(Array.from(data.slice(0, 8))).toEqual([91, 160, 184, 255, 91, 160, 184, 64])
+  expect(data[11]).toBe(0)
+  expect(water).toEqual(Uint8Array.of(2, 0, 0))
+})
 
 it('rounds bends without changing source attributes, forks, endpoints or the hit index', () => {
   const before = structuredClone(rivers)

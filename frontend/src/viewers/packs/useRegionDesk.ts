@@ -119,7 +119,9 @@ export function useRegionDesk({ world, planet, branch, enabled, request, selecti
   // When the cut is small on screen, use one continuous land surface under
   // the registered lakes, coastline and contours, with no rectangle of local colour.
   const overlayOnly = !!(terrain && !editing && kmPerPx && Math.max(frame.extentKmX, frame.extentKmY) < 512 * kmPerPx)
-  const style = useMemo(() => ({ shade, contours, water: relief?.mask, overlayOnly }), [shade, contours, relief, overlayOnly])
+  const style = useMemo(() => ({
+    shade, contours, water: relief?.mask, waterAt: relief?.waterAt, overlayOnly,
+  }), [shade, contours, relief, overlayOnly])
   const image = useElevationPreview(relief?.raster ?? null, -1, 1, cut?.sea ?? 0, false, cut, style)
   const picture = cut && image?.tag === cut ? (context.reduced ? { ...image, opacity: 0 } : image) : null
   const preview = useMemo(

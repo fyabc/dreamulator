@@ -1,5 +1,5 @@
 import RBush from 'rbush'
-import { displayRivers, nearestOnReach, reachBox, shoreline } from '../packs/waterDisplay'
+import { displayRivers, nearestOnReach, reachBox, waterSource } from '../packs/waterDisplay'
 import type { WindowEntry } from '../../projects/windowIndex'
 import { windowBounds } from '../../projects/windowIndex'
 import { regionPackWindow } from '../map/regionWindow'
@@ -37,14 +37,16 @@ export function flightField(sheet: Sheet) {
   const { frame, mask, raster, surround, lakeLevels, surroundWater } = sheet
   const widths = (surroundWater ?? sheet).widths
   const rivers = displayRivers(surroundWater ? { ...surroundWater, spacing: sheet.spacing } : sheet)
-  const seaAt = !surroundWater && shoreline(sheet)
   const tree = new RBush<Reach>()
   tree.load(rivers.segs.map((line, index) => reachBox(line, index, widths![index] / 2000)))
   const values = surround ?? raster.values
   const scale = surround ? Math.sqrt(surround.length / raster.values.length) : 1
   const width = raster.width * scale,
     height = raster.height * scale
-  const outerSea = surroundWater && shoreline({ mask: surroundWater.mask, raster: { width, height } })
+  // Filter through the cut edge when the core and collar share cell centres.
+  // Older double-width packets can have a half-cell offset.
+  const aligned = (width - raster.width) % 2 === 0 && (height - raster.height) % 2 === 0
+  const outerMask = surroundWater?.mask.slice()
   // The sparse lake levels are in scan order. Bake them into the height field
   // so a large lake needs no per-pixel lookup table in the tile worker.
   if (surroundWater) {
@@ -61,13 +63,18 @@ export function flightField(sheet: Sheet) {
       x = i % raster.width
     const col = x + Math.floor((width - raster.width) / 2),
       row = y + Math.floor((height - raster.height) / 2)
-    if (mask[i] === 2) levels.set(i, lakeLevels![next++])
-    if ((width - raster.width) % 2 === 0 && (height - raster.height) % 2 === 0) {
+    const level = mask[i] === 2 ? lakeLevels![next++] : undefined
+    if (aligned) {
       const k = row * width + col
-      const sea = (surroundWater ? surroundWater.mask[k] : mask[i]) === 1
-      values[k] = levels.get(i) ?? (sea ? Math.min(sheet.sea, raster.values[i]) : raster.values[i])
+      // The collar carries the terrain-intersected coast even inside the cut.
+      const sea = (outerMask ? outerMask[k] : mask[i]) === 1
+      if (outerMask) outerMask[k] = level !== undefined ? 2 : Number(sea)
+      values[k] = level ?? (sea ? Math.min(sheet.sea, raster.values[i]) : raster.values[i])
     }
+    if (level !== undefined && !(aligned && outerMask)) levels.set(i, level)
   }
+  const coreSource = aligned && outerMask ? undefined : waterSource(sheet)
+  const outerSource = outerMask && waterSource({ mask: outerMask, raster: { width, height } })
   const land: LocalWater = { kind: 'land' },
     ocean: LocalWater = { kind: 'sea', level: sheet.sea }
   function water(lon: number, lat: number, footprint = 0): LocalWater | undefined {
@@ -76,19 +83,15 @@ export function flightField(sheet: Sheet) {
     const u = x / frame.extentKmX + 0.5,
       v = 0.5 - y / frame.extentKmY
     const core = u >= 0 && u < 1 && v >= 0 && v < 1
-    if (core) {
-      const k = Math.floor(v * raster.height) * raster.width + Math.floor(u * raster.width)
-      if (mask[k] === 2) return { kind: 'lake', level: levels.get(k) }
-    }
-    if (surroundWater) {
+    if (outerMask && (aligned || !core)) {
       const a = (u - 0.5) / scale + 0.5, b = (v - 0.5) / scale + 0.5
       if (a < 0 || a >= 1 || b < 0 || b >= 1) return
-      const k = Math.floor(b * height) * width + Math.floor(a * width)
-      if (!core && surroundWater.mask[k] === 2) return { kind: 'lake', level: values[k] }
-      if (outerSea?.(a, b)) return ocean
+      const k = outerSource?.(a, b) ?? -1
+      if (k >= 0) return outerMask[k] === 2 ? { kind: 'lake', level: values[k] } : ocean
     } else {
       if (!core) return
-      if (seaAt && seaAt(u, v)) return ocean
+      const k = coreSource?.(u, v) ?? -1
+      if (k >= 0) return mask[k] === 2 ? { kind: 'lake', level: levels.get(k) } : ocean
     }
     if (footprint < 0) return land
     const filter = footprint / 2

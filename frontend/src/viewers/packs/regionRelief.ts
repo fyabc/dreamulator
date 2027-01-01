@@ -20,7 +20,32 @@ export function reliefRange(values: Float32Array) {
 }
 
 export type ReliefContext = { low: number; range: number; slopeScale: number; weights: Float32Array; coast: Float32Array; lakes: Uint8Array }
-export type ReliefStyle = { overlayOnly?: boolean; context?: ReliefContext; shade: boolean; contours: boolean; water?: Uint8Array; cellM?: number; halo?: number }
+export type ReliefStyle = {
+  overlayOnly?: boolean
+  context?: ReliefContext
+  shade: boolean
+  contours: boolean
+  water?: Uint8Array
+  waterAt?: (u: number, v: number) => number
+  cellM?: number
+  halo?: number
+}
+
+// Only supersample pixels straddling a shoreline. Keep the binary probe mask
+// and the relief raster independent of the fractional colour coverage.
+function edgeCoverage(mask: Uint8Array, i: number, width: number, height: number,
+  waterAt: NonNullable<ReliefStyle['waterAt']>) {
+  const x = i % width, y = Math.floor(i / width), m = mask[i]
+  if ((!x || mask[i - 1] === m) && (x + 1 === width || mask[i + 1] === m) &&
+      (!y || mask[i - width] === m) && (y + 1 === height || mask[i + width] === m)) return
+  let sea = 0, lake = 0
+  for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
+    const kind = waterAt((x + (dx + .5) / 4) / width, (y + (dy + .5) / 4) / height)
+    if (kind === 1) sea++
+    if (kind === 2) lake++
+  }
+  return { sea: sea / 16, lake: lake / 16 }
+}
 
 // Local contrast affects the picture only. Probe and Carto keep the original metres.
 export function paintRelief(
@@ -55,14 +80,11 @@ export function paintRelief(
     const coast = context?.coast[i] ?? 0
     const water = local ? local[i] : context?.lakes[i] ? 2 : Number(Math.abs(coast) >= .5 ? coast > 0 : z < sea)
     const amount = local ? 1 : context?.weights[i] ?? 0
-    if (water) {
-      // Use one sea colour across the entire chart, including the outer global tiles.
-      if (local || context) {
-        r = water === 1 ? 51 : 91
-        g = water === 1 ? 111 : 160
-        b = 184
-      }
-    } else if (amount || style?.shade) {
+    const edge = local && style?.waterAt && edgeCoverage(local, i, width, height, style.waterAt)
+    const ocean = edge?.sea ?? Number(water === 1)
+    const lake = edge?.lake ?? Number(water === 2)
+    const wet = ocean + lake
+    if (wet < 1 && (amount || style?.shade)) {
       const localTint = Math.max(0, (z - low) / range)
       const worldTint = Math.sqrt(Math.min(1, Math.max(0, (z - sea) / Math.max(1, max - sea))))
       const t = Math.min(1, amount * localTint + (1 - amount) * worldTint) * (reliefStops.length - 1)
@@ -73,7 +95,7 @@ export function paintRelief(
       g += (reliefStops[j][1] * (1 - f) + reliefStops[j + 1][1] * f - g) * strength
       b += (reliefStops[j][2] * (1 - f) + reliefStops[j + 1][2] * f - b) * strength
     }
-    if (!water && style?.shade) {
+    if (wet < 1 && style?.shade) {
       const cellM = style.cellM ?? (max - min) / width
       const localScale = context ? context.slopeScale * cellM : Math.max(1, range * 4 / width)
       const gradient = (2 * z - left - top) / (amount * localScale + (1 - amount) * Math.max(1, cellM * .3))
@@ -89,10 +111,17 @@ export function paintRelief(
       g *= 0.86
       b *= 0.86
     }
+    const transparent = style?.overlayOnly && !contourLine
+    if (wet && (local || context)) {
+      const alpha = transparent ? wet : 1
+      r = (r * (alpha - wet) + 51 * ocean + 91 * lake) / alpha
+      g = (g * (alpha - wet) + 111 * ocean + 160 * lake) / alpha
+      b = (b * (alpha - wet) + 184 * wet) / alpha
+    }
     image.data[4 * i] = r
     image.data[4 * i + 1] = g
     image.data[4 * i + 2] = b
-    image.data[4 * i + 3] = style?.overlayOnly && !water && !contourLine ? 0 : 255
+    image.data[4 * i + 3] = transparent ? wet * 255 : 255
   }
   ctx.putImageData(image, -halo, -halo)
 }

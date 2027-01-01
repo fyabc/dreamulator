@@ -10,6 +10,41 @@ const frame = {
   extentKmY: 6,
   projection: 'azimuthal_equidistant' as const,
 }
+
+it('samples the rounded lake from its own water level through the core and collar', () => {
+  const rivers = { segs: [], flows: [], regimes: [], flowMax: 0 }
+  const mask = new Uint8Array(81)
+  for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) {
+    if (x + y < 9) mask[y * 9 + x] = 2
+  }
+  const levels = new Float32Array(45).fill(17)
+  const field = flightField({
+    frame, spacing: 30, sea: 0, rivers, widths: [],
+    raster: { width: 3, height: 3, values: new Float32Array(9).fill(90) },
+    surround: new Float32Array(81).fill(90),
+    mask: Uint8Array.of(2,2,2, 2,2,0, 2,0,2),
+    lakeLevels: Float32Array.of(17,17,17,17,17,17,-24),
+    surroundWater: { rivers, widths: [], mask, lakeLevels: levels },
+  })
+  function sample(x: number, y: number) {
+    const { lon, lat } = kmToLonLat(x, y, frame)
+    return field.water(lon, lat, -1)
+  }
+  expect(sample(2, -2)).toEqual({ kind: 'lake', level: -24 })
+  expect(mask[5 * 9 + 5]).toBe(0)
+  expect(sample(2, 0)?.kind).toBe('land')
+  for (const x of [2.99, 3.01]) expect(sample(x, 2.8)?.level).toBe(17)
+  // A sloping bank cuts into the nearest dry cell. No adjacent bed height
+  // or mean between two distinct registered water levels can become a lake.
+  let extended = false
+  for (let y = 3.1; y <= 6.9; y += .2) for (let x = 3.1; x <= 6.9; x += .2) {
+    const water = sample(x, y)
+    if (water?.kind !== 'lake') continue
+    expect(water.level).toBe(17)
+    if (Math.round(x / 2) > Math.round(y / 2)) extended = true
+  }
+  expect(extended).toBe(true)
+})
 it('keeps a metre-scale bank across the date line and does not extend water into the skirt', () => {
   const field = flightField({
     frame,

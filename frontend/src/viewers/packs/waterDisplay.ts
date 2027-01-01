@@ -2,12 +2,14 @@ import { interpolate, resizeElevation } from './elevationRaster'
 import type { Sheet } from './regionSheet'
 import type { RiverData } from './types'
 
-// Draw the zero contour of a filtered land/sea field. Keep the sign at every
-// source centre, including narrow islands and isolated below-datum basins.
-export function shoreline({ mask, raster: { width, height } }: { mask: Uint8Array; raster: { width: number; height: number } }) {
-  if (!mask.includes(1)) return
+type WaterGrid = { mask: Uint8Array; raster: { width: number; height: number } }
+
+// Keep the sign at every source centre, including narrow islands and basins.
+export function shoreline({ mask, raster: { width, height } }: WaterGrid, includeLakes = false) {
+  if (!mask.includes(1) && !(includeLakes && mask.includes(2))) return
+  const wet = (i: number) => mask[i] === 1 || (includeLakes && mask[i] === 2)
   const values = new Float32Array(mask.length)
-  for (let i = 0; i < mask.length; i++) values[i] = mask[i] === 1 ? -1 : 1
+  for (let i = 0; i < mask.length; i++) values[i] = wet(i) ? -1 : 1
   const temp = new Float32Array(values.length)
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < values.length; i++) {
@@ -19,16 +21,45 @@ export function shoreline({ mask, raster: { width, height } }: { mask: Uint8Arra
     }
   }
   for (let i = 0; i < mask.length; i++) {
-    values[i] = mask[i] === 1 ? Math.min(-0.125, values[i]) : Math.max(0.125, values[i])
+    values[i] = wet(i) ? Math.min(-0.125, values[i]) : Math.max(0.125, values[i])
   }
   const field = { values, width, height }
   return (u: number, v: number) => interpolate(field, u * width - 0.5, v * height - 0.5) < 0
 }
 
+// Classify wet/dry once so two independently rounded banks cannot create a
+// strip of land between touching waters. Return the nearest contributing wet
+// centre of the selected kind, never an interpolated lake level or a dry bed.
+export function waterSource(grid: WaterGrid) {
+  const { mask, raster: { width, height } } = grid
+  const wet = shoreline(grid, true)
+  if (!wet) return
+  const sea = mask.includes(2) ? shoreline(grid) : wet
+  return (u: number, v: number) => {
+    if (!wet(u, v)) return -1
+    const kind = sea === wet || sea?.(u, v) ? 1 : 2
+    const x = Math.min(width - 1, Math.max(0, u * width - 0.5))
+    const y = Math.min(height - 1, Math.max(0, v * height - 0.5))
+    const col = Math.round(x), row = Math.round(y)
+    const i = row * width + col
+    if (mask[i] === kind) return i
+    const dx = Math.sign(x - col), dy = Math.sign(y - row) * width
+    const nearX = Math.abs(x - col) >= Math.abs(y - row)
+    const a = i + (nearX ? dx : dy), b = i + (nearX ? dy : dx)
+    if (mask[a] === kind) return a
+    if (mask[b] === kind) return b
+    const c = i + dx + dy
+    if (mask[c] === kind) return c
+    // A lake just outside this stencil can influence the filtered field.
+    return mask[i] ? i : mask[a] ? a : mask[b] ? b : c
+  }
+}
+
 export function displayRelief(sheet: Sheet) {
-  const seaAt = shoreline(sheet)
+  const source = waterSource(sheet)
   const { raster, mask } = sheet
-  if (!seaAt) return { raster, mask }
+  if (!source) return { raster, mask }
+  const waterAt = (u: number, v: number) => mask[source(u, v)] ?? 0
   // Bound the extra canvas, independently of map zoom and screen density.
   const scale = Math.min(4, 1536 / Math.max(raster.width, raster.height))
   const width = Math.round(raster.width * scale), height = Math.round(raster.height * scale)
@@ -37,11 +68,10 @@ export function displayRelief(sheet: Sheet) {
     const v = (row + 0.5) / height
     for (let col = 0; col < width; col++) {
       const u = (col + 0.5) / width
-      const k = Math.floor(v * raster.height) * raster.width + Math.floor(u * raster.width)
-      water[row * width + col] = mask[k] === 2 ? 2 : Number(seaAt(u, v))
+      water[row * width + col] = waterAt(u, v)
     }
   }
-  return { raster: resizeElevation(raster, width, height), mask: water }
+  return { raster: resizeElevation(raster, width, height), mask: water, waterAt }
 }
 
 // One polyline per original directed edge. Keep endpoints and forks fixed,

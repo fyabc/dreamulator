@@ -2,7 +2,7 @@ import { decode } from '@msgpack/msgpack'
 import type { WindowEntry } from '../../projects/windowIndex'
 import type { LonLat } from '../map/utils/mapCoords'
 import { regionPackWindow } from '../map/regionWindow'
-import { displayRivers, shoreline } from './waterDisplay'
+import { displayRivers, shoreline, waterSource } from './waterDisplay'
 import { decodeRiverLines, projectRiverLines, sheetRegion, type RiverPacket } from './regionSheet'
 import { kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
 import type { ElevationRaster } from './elevationRaster'
@@ -18,12 +18,11 @@ interface Layer {
   step: number
   low: number
   quantum: number
-  lakeAt?: (u: number, v: number) => boolean
-  seaAt?: (u: number, v: number) => boolean
+  waterAt?: (u: number, v: number) => number
   alpha: Uint8Array
   values: Uint16Array
 }
-type Packed = Omit<Layer, 'values' | 'seaAt' | 'lakeAt'> & { values: Uint8Array; marine: Uint8Array; lakes?: Uint8Array }
+type Packed = Omit<Layer, 'values' | 'waterAt'> & { values: Uint8Array; marine: Uint8Array; lakes?: Uint8Array }
 interface GroundPacket {
   lod?: JointTier
   version: number
@@ -46,17 +45,16 @@ export type RegionGround = {
 }
 export const bands: JointTier[] = ['720m', '90m', '30m']
 
-function lakeSurface(bits: Uint8Array, width: number, height: number, marine?: Uint8Array) {
-  if (!(bits instanceof Uint8Array) || (bits.length && bits.length !== Math.ceil(width * height / 8))) {
+function addLakes(mask: Uint8Array, bits: Uint8Array) {
+  if (!(bits instanceof Uint8Array) || (bits.length && bits.length !== Math.ceil(mask.length / 8))) {
     throw new Error('Invalid lake mask')
   }
   if (!bits.length) return
-  const mask = new Uint8Array(width * height)
   for (let i = 0; i < mask.length; i++) {
-    mask[i] = (bits[i >> 3] >> (i & 7)) & 1
-    if (mask[i] && marine?.[i]) throw new Error('Overlapping water masks')
+    if (!((bits[i >> 3] >> (i & 7)) & 1)) continue
+    if (mask[i]) throw new Error('Overlapping water masks')
+    mask[i] = 2
   }
-  return shoreline({ mask, raster: { width, height } })
 }
 
 function rootSurface(root: GroundPacket['root_lakes']) {
@@ -65,7 +63,9 @@ function rootSurface(root: GroundPacket['root_lakes']) {
   if (!Number.isInteger(size) || size < 1 || size > 1024 || !Number.isFinite(step) || step <= 0) {
     throw new Error('Invalid lake grid')
   }
-  const lake = lakeSurface(bits, size, size)
+  const mask = new Uint8Array(size * size)
+  addLakes(mask, bits)
+  const lake = shoreline({ mask, raster: { width: size, height: size } }, true)
   const span = size * step
   if (lake) return (x: number, y: number) =>
     x * x + y * y <= span * span / 4 && lake(.5 + x / span, .5 - y / span)
@@ -93,9 +93,10 @@ export function decodeGround(bytes: ArrayBuffer, parent: string, entry: WindowEn
     }
     const mask = new Uint8Array(alpha.length)
     for (let j = 0; j < mask.length; j++) mask[j] = (layer.marine[j >> 3] >> (j & 7)) & 1
-    const seaAt = shoreline({ mask, raster: { width, height } })
-    const lakeAt = layer.lakes === undefined ? undefined : lakeSurface(layer.lakes, width, height, mask)
-    return { tier: layer.tier, width, height, step, left, top, low, quantum, alpha, seaAt, lakeAt,
+    if (layer.lakes !== undefined) addLakes(mask, layer.lakes)
+    const source = waterSource({ mask, raster: { width, height } })
+    const waterAt = source && ((u: number, v: number) => mask[source(u, v)] ?? 0)
+    return { tier: layer.tier, width, height, step, left, top, low, quantum, alpha, waterAt,
       values: new Uint16Array(values.slice().buffer) }
   })
   const frame = regionPackWindow(sheetRegion(entry), radius)
@@ -170,8 +171,9 @@ function sample(ground: RegionGround, x: number, y: number, base: number, result
     // Wet/dry membership is categorical. A valid finer bed supersedes the
     // parent even where the elevation still feathers into the coarser level.
     const s = (u + .5) / l.width, t = (v + .5) / l.height
-    result.lake = l.lakeAt?.(s, t) ?? false
-    if (alpha >= .5 || !result.tier) result.marine = l.seaAt?.(s, t) ?? false
+    const water = l.waterAt?.(s, t)
+    result.lake = water === 2
+    if (result.lake || alpha >= .5 || !result.tier) result.marine = water === 1
     result.tier = l.tier
   }
 }

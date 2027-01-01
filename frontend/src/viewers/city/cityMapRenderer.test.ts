@@ -240,12 +240,12 @@ it('aligns a north-up regional band with the displaced anchor and honors water m
       projection: 'azimuthal_equidistant' as const },
     levels: [{ width: 2, height: 2, left: -2, top: 0, tier: '90m' as const, step: .09,
       low: -5, quantum: 1, values: new Uint16Array(4), alpha: Uint8Array.of(255, 255, 255, 0),
-      seaAt: (u: number) => u < .5 }],
+      waterAt: (u: number, v: number) => u >= .5 ? 0 : v < .5 ? 1 : 2 }],
   }
   const plane = cityTerrain(city, band)!
   expect(plane.mesh.position.toArray()).toEqual([-10, -110, 0])
   const pixels = plane.mesh.material.map!.image.data
-  expect([pixels[0], pixels[4], pixels[15]]).toEqual([255, 0, 0])
+  expect([pixels[0], pixels[4], pixels[8], pixels[15]]).toEqual([255, 0, 255, 0])
   const scene = cityTerrain(city, band, { x: 40, y: 20 })!
   expect(scene.mesh.position.toArray()).toEqual([-50, 0, 130])
   expect(cityTerrain(plan(), band)).toBeUndefined()
