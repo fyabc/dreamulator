@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798804577567,
+  "lastUpdate": 1798812074221,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2840,6 +2840,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.000023750093556796175",
             "extra": "mean: 7.884497200001306 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "a7133460239748d0d089c64ed66296a81e3eded1",
+          "message": "fix(map): smooth lake shores across regional maps and explorer while preserving water levels",
+          "timestamp": "2027-01-01T21:56:38+08:00",
+          "tree_id": "6686c6afc8b59dff79c1db16fcd4468e31ed969e",
+          "url": "https://github.com/fyabc/dreamulator/commit/a7133460239748d0d089c64ed66296a81e3eded1"
+        },
+        "date": 1798812073538,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 3.6087857093426026,
+            "unit": "iter/sec",
+            "range": "stddev: 0.29056194759611403",
+            "extra": "mean: 277.1015185000181 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 3.8408489738826828,
+            "unit": "iter/sec",
+            "range": "stddev: 0.40098505282938146",
+            "extra": "mean: 260.3591046666717 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 690.1438894790688,
+            "unit": "iter/sec",
+            "range": "stddev: 0.000030995383270061945",
+            "extra": "mean: 1.4489732000015465 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 128.83475355648164,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000588070028513291",
+            "extra": "mean: 7.761880799978371 msec\nrounds: 5"
           }
         ]
       }
