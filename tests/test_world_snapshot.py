@@ -136,6 +136,10 @@ def test_browser_build_marks_maps_and_writes_trial_manifest(
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
 
     world = WorldManager(tmp_path).create_world("browser-world", template="earthlike", seed=42)
+    with pytest.raises(ValueError, match="browser_native_grid_limit"):
+        build_world(world, lambda *_: None, lambda _: None, 200_000)
+    with (world / "layers/geological/input/terrain_config.yaml").open("a", encoding="utf-8") as f:
+        f.write("\ntruth_face_pixels: 320\n")
     planet = "planet_gaia"
     mesh = world / "maps" / planet / "mesh" / "cvt_mesh.msgpack.gz"
     mesh.parent.mkdir(parents=True)
@@ -156,6 +160,7 @@ def test_browser_build_marks_maps_and_writes_trial_manifest(
     (world / "layers/astronomy/derived").mkdir(parents=True)
 
     def fake_pipeline(*_, **__):
+        assert "geological" not in __.get("engine_parameters", {})
         return [
             SimpleNamespace(success=True, engine_name=name, warnings=[])
             for name in ("astronomy", "geological", "climate", "ecology", "civilization")

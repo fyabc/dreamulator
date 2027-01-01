@@ -18,6 +18,7 @@ from dreamulator.engine.climate_physics import koppen_classify
 from dreamulator.engine.climate_seasonality import seasonal_precip_extremes, warm_cold_half_precip
 from dreamulator.gcm.to_mesh import band_ocean_anomaly
 
+from .cube_grid import area_fraction
 from .export import build_export_tree
 from .grid_columns import cell_column, set_cell_column
 from .models import CubeSurfaceGrid, CVTMesh
@@ -165,7 +166,7 @@ def solve_fast_climate(
     land_height = np.asarray(footprints.T @ (above_sea_km * is_land)).ravel()
     surface = np.stack(
         (
-            np.clip(land_area / area, 0, 1),
+            area_fraction(land_area, area),
             np.divide(land_height, land_area, out=np.zeros_like(land_area), where=land_area > 0),
             land_height / area,
         )
@@ -296,6 +297,16 @@ def simulate_fast_climate(
     return timings
 
 
+def write_coast_distance(
+    mesh: SurfaceGrid, config: TerrainPipelineConfig, is_land: np.ndarray | None = None
+) -> None:
+    """Populate the geographic input used by civilization for any climate source."""
+    if is_land is None:
+        is_land = resolve_land_mask(mesh.cells, config.sea_level_offset_m)
+    coast, _ = graph_distance_to_coast(mesh.cells, is_land, radius_km=config.radius_km)
+    set_cell_column(mesh.cells, "distance_to_coast_km", np.where(np.isfinite(coast), coast, np.nan))
+
+
 def _write_mesh_fields(
     mesh: SurfaceGrid,
     config: TerrainPipelineConfig,
@@ -330,7 +341,6 @@ def _write_mesh_fields(
         is_land=is_land,
         t_months_ge10=(t >= 10).sum(axis=1),
     )
-    coast, _ = graph_distance_to_coast(mesh.cells, is_land, radius_km=config.radius_km)
     for key, value in (
         ("temperature_C", mean),
         ("precipitation_mm", annual),
@@ -346,7 +356,7 @@ def _write_mesh_fields(
     ):
         set_cell_column(mesh.cells, key, value)
     set_cell_column(mesh.cells, "koppen_class", np.asarray(codes, dtype=str))
-    set_cell_column(mesh.cells, "distance_to_coast_km", np.where(np.isfinite(coast), coast, np.nan))
+    write_coast_distance(mesh, config, is_land)
     for key, field in (
         ("_t_monthly_c", t),
         ("_p_monthly_mm", p),

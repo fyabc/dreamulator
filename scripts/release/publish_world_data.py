@@ -399,6 +399,30 @@ def collect_generated(worlds_dir: Path) -> list[Path]:
     return files
 
 
+def _check_release_siting(world: Path, branch: str | None) -> None:
+    """Reject stale settlement evidence even without city plans or selected windows."""
+    from dreamulator.engine.civilization_water import with_water_status
+    from dreamulator.map.published_terrain import overview_revision
+
+    scope = world / "branches" / branch if branch else world
+    path = scope / "layers/civilization/derived/settlements.json"
+    if not path.is_file():
+        return
+    document = json.loads(path.read_bytes())
+    if with_water_status(document, world, branch).get("water_update_available"):
+        raise ValueError(f"Stale settlement hydrology; rebuild before packaging: {scope}")
+    planet = document.get("planet", {}).get("id")
+    if world.name != "demo" or branch is not None or not planet:
+        return
+    if (
+        not isinstance(planet, str)
+        or Path(planet).name != planet
+        or planet in (".", "..")
+        or not overview_revision(scope / "maps" / planet)
+    ):
+        raise ValueError(f"Missing global hydrology overview for demo: {scope}")
+
+
 def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, ...]) -> int:
     from featured_windows import DIRECTORY, city_pins, package_assets
 
@@ -416,6 +440,7 @@ def _add_featured(tar: tarfile.TarFile, worlds_dir: Path, selected: tuple[str, .
             continue
         for branch in [None, *_published_branches(worlds_dir, name)]:
             scope = world / "branches" / branch if branch else world
+            _check_release_siting(world, branch)
             pins = city_pins(scope)
             if pins and _stale_city_siting(scope):
                 raise ValueError(f"Settlements do not use the pinned city hydrology: {scope}")

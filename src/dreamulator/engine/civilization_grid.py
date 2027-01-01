@@ -261,6 +261,7 @@ def _cube_evidence(
     manifest = manager.find_map_artifact(planet, "truth_json") if manager else None
     source = "mesh"
     dry_pixels = None
+    requires_water = False
     n = size
     if manifest and manager:
         from dreamulator.map.layout import planet_root_for
@@ -268,6 +269,7 @@ def _cube_evidence(
         from dreamulator.map.truth_sampling import truth_mesh_sha256
 
         info = json.loads(manifest.read_bytes())
+        requires_water = "cube" in info or "water_face_pixels" in info
         if "cube" in info:
             raw = read_cube_codes(planet_root_for(manifest), info)
             expected = truth_mesh_sha256(mesh, source=info["cube"]["sha256"])
@@ -309,10 +311,12 @@ def _cube_evidence(
         else:
             raise ValueError("Missing native terrain for civilization")
         if raw is not None and raw.ndim == 2:
-            from dreamulator.map.cube_grid import DEFAULT_FACE_PIXELS
+            from dreamulator.map.elevation_input import imported_face_pixels
 
-            n = max(size, min(DEFAULT_FACE_PIXELS, raw.shape[0] // 2, raw.shape[1] // 4))
+            n = imported_face_pixels(raw.shape[1], raw.shape[0], size)
     water, stale = registered_water(manager, planet)
+    if requires_water and (stale or water is None or not water.cube):
+        raise ValueError("Missing or stale cube hydrology; rebuild climate before civilization")
     if water:
         expected_shape = (n, n) if water.cube else raw.shape if raw is not None else None
         if (water.height, water.width) != expected_shape:
@@ -370,6 +374,17 @@ def _cube_evidence(
     if not water.cube:
         meta["native"] = dict(water.spec, offset=len(blob))
         blob += water.packed
+        meta["evidence"] = [len(blob)]
+    if dry_pixels is not None:
+        from dreamulator.map.cube_grid import _ANGULAR_ROUNDOFF
+
+        meta["sourceLand"] = dict(
+            width=dry_pixels.shape[1],
+            height=dry_pixels.shape[0],
+            offset=len(blob),
+            tolerance=_ANGULAR_ROUNDOFF,
+        )
+        blob += np.packbits(dry_pixels, bitorder="little").tobytes()
         meta["evidence"] = [len(blob)]
     return blob, meta, water
 

@@ -262,6 +262,9 @@ class ClimateEngine(BaseEngine):
                             "Pinned EPS inputs changed. Run EPS for the current inputs.",
                         ],
                     )
+            from dreamulator.map.fast_climate import write_coast_distance
+
+            write_coast_distance(mesh, config)
             gcm_provenance = pinned
             phase_timings: dict[str, float] = {}
         else:
@@ -327,6 +330,15 @@ class ClimateEngine(BaseEngine):
         if climate_solver == "orogen":
             _console.print("  [dim]Export map layers and climate packs[/dim]")
         export_start = time.perf_counter()
+        geology = self.layer_derived_dirs.get("geological")
+        if (
+            geology
+            and geology.parent.name == "geological"
+            and geology.parent.parent.name == "layers"
+        ):
+            upstream = geology.parents[2] / "maps" / planet.id
+            if upstream != layout.root and upstream.is_dir():
+                _inherit_water_surface(upstream, layout.root)
         truth_meta_path = layout.read_path("truth_json")
         if truth_meta_path is None and mesh_source is not None:
             source_planet_dir = (
@@ -349,13 +361,7 @@ class ClimateEngine(BaseEngine):
             phase_timings["export_products"] = time.perf_counter() - export_start
 
         water_files: list[str] = []
-        # EPS adoption stages the terrain manifest for provenance, not the
-        # global root. As with fast trials, only publish climate products here.
-        staging = (
-            climate_source is ClimateSource.GCM
-            and (parameters or {}).get("stage_climate_only") is True
-        )
-        if not staging and self._needs_global_water(layout.read_path("truth_json")):
+        if self._needs_global_water(layout.read_path("truth_json")):
             from dreamulator.map.published_terrain import pyramid_root
             from dreamulator.map.terrain_pyramid import build_world_hydrology
 
@@ -438,11 +444,11 @@ class ClimateEngine(BaseEngine):
         )
 
     def _needs_global_water(self, truth: Path | None) -> bool:
-        """Only a local, generated terrain root can host the joint water product."""
-        if truth is None or self.fast_grid_solver is not None:
+        """Run the same drainage steps regardless of the climate runtime."""
+        if truth is None:
             return False
         meta = json.loads(truth.read_bytes())
-        return meta.get("source") == "generated" and int(meta["width"]) <= 8192
+        return meta.get("source") == "generated" or bool(meta.get("retained_path"))
 
     def outputs_exist(self) -> bool:
         """Climate outputs span two directories: maps/ and layers/climate/derived/."""
@@ -493,7 +499,7 @@ class ClimateEngine(BaseEngine):
             truth_meta = layout.read_path("truth_json")
             climate_meta = layout.read_path("climate_metadata_json")
             if truth_meta is None or climate_meta is None:
-                return True
+                return not summary.get("hydrology_revision")
             try:
                 truth_hash = json.loads(truth_meta.read_text(encoding="utf-8")).get("sha256")
                 recorded = json.loads(climate_meta.read_text(encoding="utf-8")).get(
@@ -808,6 +814,33 @@ def _is_reference_anchor(world_dir: Path) -> bool:
     except (OSError, yaml.YAMLError):
         return False
     return bool((data or {}).get("reference_anchor", False))
+
+
+def _inherit_water_surface(upstream: Path, planet: Path) -> None:
+    """Give a climate fork its own water root on the inherited elevation surface."""
+    from ..map.layout import PlanetLayout
+
+    source = PlanetLayout.for_planet(upstream)
+    target = PlanetLayout.for_planet(planet)
+    manifest = source.read_path("truth_json")
+    if manifest is None:
+        if target.exists("truth_json"):
+            raise ValueError("The inherited terrain is no longer registered")
+        return
+    terrain = json.loads(manifest.read_bytes())
+    if terrain.get("source") != "generated" and not terrain.get("retained_path"):
+        return
+    if not terrain.get("retained_path"):
+        key = "truth_cube" if "cube" in terrain else "truth_tif"
+        raster = source.read_path(key)
+        if raster is None:
+            raise ValueError("Missing inherited terrain")
+        destination = target.path(key, for_write=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(raster, destination)
+    path = target.path("truth_json", for_write=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest, path)
 
 
 def _materialize_writable_mesh(

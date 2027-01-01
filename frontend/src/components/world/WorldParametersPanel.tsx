@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
-import { GridPresetSelect, PrecisionHint } from './WorldGridFields'
-import { cubeGrids, precisionError } from '../../projects/worldCreation'
+import { GridPresetSelect, PrecisionHint, TerrainFaceSelect } from './WorldGridFields'
+import { cubeGrids, gridRules, precisionError } from '../../projects/worldCreation'
 import { isStaticMode } from '../../api/mode'
 import { worldParametersKey, type WorldParameters, type WorldParameterUpdate } from '../../api/worldParameters'
 import { projectKey } from '../../projects/projectStore'
@@ -96,19 +96,25 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
   const storageKey = `dreamulator-world-grid-draft-v1:${workspaceKey}`
   const editor = useParameterEdit({ world, branch }, settings.revision, storageKey)
   const value = editor.draft?.values.cells ?? String(settings.num_cells ?? '')
-  useEffect(() => { reportDraft('grid', value !== String(settings.num_cells ?? '') ? 1 : 0) },
-    [reportDraft, settings.num_cells, value])
+  const originalFace = settings.truth_face_pixels ?? settings.precision?.terrain_face_pixels ?? settings.precision?.material_face_pixels
+  const pixels = Number(editor.draft?.values.pixels ?? originalFace)
+  const faceChanged = !!originalFace && pixels !== originalFace
+  useEffect(() => { reportDraft('grid', Number(value !== String(settings.num_cells ?? '')) + Number(faceChanged)) },
+    [reportDraft, settings.num_cells, value, faceChanged])
   const cells = Number(value)
-  const native = !!(settings.direct_material_grid || settings.precision?.material_face_pixels)
+  const native = settings.material_grid ?? !!settings.precision?.material_face_pixels
   const validCells = (count: number) => (!native || cubeGrids.some(grid => grid.cells === count)) && Number.isSafeInteger(count) && count >= settings.min_cells && count <= settings.max_cells &&
     !precisionError(settings.precision, count, isStaticMode())
-  const valid = value.trim() !== '' && validCells(cells)
-  const changed = value !== String(settings.num_cells ?? '') && (value.trim() === '' || cells !== settings.num_cells)
+  const imported = settings.imported || settings.precision?.mode === 'imported'
+  const valid = value.trim() !== '' && validCells(cells) && (!originalFace || ((!faceChanged || gridRules.terrainFaces.includes(pixels)) &&
+    (!isStaticMode() || pixels <= gridRules.browserMaxTerrainFace)))
+  const changed = faceChanged || (value !== String(settings.num_cells ?? '') && (value.trim() === '' || cells !== settings.num_cells))
   const canSave = !locked && valid && !editor.changedElsewhere && changed && !editor.save.isPending
   useReportParameterDraft('terrain', changed && editor.revision ? {
     kind: 'grid', storageKey, revision: editor.revision, valid: valid && !editor.changedElsewhere && !settings.read_only,
     changes: [{ key: 'num_cells', label: t('parameters.grid'), before: settings.num_cells,
-      after: value.trim() && Number.isFinite(cells) ? cells : null }],
+      after: value.trim() && Number.isFinite(cells) ? cells : null },
+      ...(faceChanged ? [{ key: 'truth_face_pixels', label: t('parameters.precision.terrainFace'), before: originalFace, after: pixels }] : [])],
   } : null)
   const format = (count: number) => count.toLocaleString(i18n.resolvedLanguage)
   const title = t('parameters.groups.terrain')
@@ -142,7 +148,7 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
     <form id={formId} aria-labelledby="world-grid-title" className="space-y-2" onSubmit={event => {
       event.preventDefault()
       if (canSave && editor.revision) {
-        editor.save.mutate({ num_cells: cells, revision: editor.revision })
+        editor.save.mutate({ num_cells: cells, revision: editor.revision, ...(faceChanged && { truth_face_pixels: pixels }) })
       }
     }}>
       <WorkspaceSaveButton host={saveHost} form={formId} busy={editor.save.isPending} enabled={canSave} />
@@ -161,7 +167,9 @@ function GridEditor({ world, branch, settings, workspaceKey, reportDraft, locked
             data-parameter-modified={changed || undefined}
             onChange={event => editor.change('cells', event.target.value)} className={inputClass} />
         </ParameterRow>}
-        <PrecisionHint native={native} cells={cells} profile={settings.precision} imported={settings.imported} />
+        {originalFace && <TerrainFaceSelect imported={imported} pixels={pixels} disabled={locked || editor.save.isPending}
+          onChange={next => editor.change('pixels', String(next))} />}
+        <PrecisionHint native={native} cells={cells} pixels={pixels} profile={settings.precision} imported={settings.imported} />
       </div>
       {editor.draft !== null && value.trim() === '' && <p role="alert" className="text-sm text-amber-200">
         {t('parameters.emptyValue')}

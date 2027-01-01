@@ -1,9 +1,9 @@
 import { readBrowserSystem, writeStructure } from '../stellar/storage'
 import { describe, expect, it } from 'vitest'
-import { readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
+import { decompressBounded, readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
 import { exportStarterWorld, readStarterSnapshot, type StarterFiles, type StarterSettings } from './starterWorld'
 import { copyWorldBackup } from './worldImport'
-import { readWorldBackup, importWorldData, exportWorldData } from './worldDataArchive'
+import { readWorldBackup, importWorldData, exportWorldData, writeTar } from './worldDataArchive'
 import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
 
 const settings: StarterSettings = { template: 'minimal', id: 'terra-lab', title: '试验世界', seed: 0 }
@@ -15,6 +15,27 @@ const template: StarterFiles = {
 }
 
 describe('starter world snapshots', () => {
+  it('accepts CLI timestamps and tar record padding without accepting path overrides outside the world', async () => {
+    const { files } = await readCreationSnapshot(await exportStarterWorld(settings, template, created))
+    files.set('world.yaml', new Blob(['metadata:\n  name: terra-lab\n  description: Test\n  tags: [browser-starter]\nseed: {seed: 42}\nplanet_ids: [planet_terra]\n']))
+    const payload = await decompressBounded(await writeCreationSnapshot(settings.id, files), 65536)
+    const pack = async (record: string) => {
+      const header = new Uint8Array(await writeTar(new Map([['././@PaxHeader', new Blob([record])]]))
+        .slice(0, 1024).arrayBuffer())
+      header[156] = 120
+      header.fill(32, 148, 156)
+      const sum = header.subarray(0, 512).reduce((s, n) => s + n, 0)
+      header.set(new TextEncoder().encode(sum.toString(8).padStart(6, '0') + '\0 '), 148)
+      const body = new Blob([header, payload, new Uint8Array(2048)])
+      const zipped = await new Response(body.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+      return new File([zipped], 'cli.tar.gz')
+    }
+    const project = await readWorldBackup(await pack('28 mtime=1797625925.2585592\n'))
+    expect(project).toMatchObject({ id: 'terra-lab', name: 'Test', creationKind: 'starter' })
+    expect((await importWorldData(await exportWorldData(project))).name).toBe('Test')
+    await expect(readWorldBackup(await pack('14 path=../xx\n'))).rejects.toThrow()
+  })
+
   it('previews a standalone creation archive without saving and reopens the copy with its original inputs', async () => {
     const snapshot = await exportStarterWorld(settings, template, created)
     const source = await readWorldBackup(new File([snapshot], 'creation.tar.gz'))
@@ -126,9 +147,10 @@ describe('browser Material simulation presets', () => {
     const restored = await importWorldData(await exportWorldData(source))
     const snapshot = restored.creationSnapshot!
     expect(await readBrowserParameters(snapshot, defaults, 'v1')).toMatchObject({
-      num_cells: cells, min_cells: 55296, max_cells: 221184, direct_material_grid: true })
-    const edited = await writeBrowserParameters(snapshot, { num_cells: 221184, revision: 'v1' }, defaults)
-    expect((await readBrowserParameters(edited, defaults, 'v2')).num_cells).toBe(221184)
+      num_cells: cells, min_cells: 55296, max_cells: 221184, truth_face_pixels: 320 })
+    const edited = await writeBrowserParameters(snapshot, { num_cells: 221184, truth_face_pixels: 640, revision: 'v1' }, defaults)
+    expect(await readBrowserParameters(edited, defaults, 'v2')).toMatchObject({ num_cells: 221184, truth_face_pixels: 640 })
+    await expect(writeBrowserParameters(snapshot, { num_cells: cells, truth_face_pixels: 256, revision: 'v1' }, defaults)).rejects.toThrow()
     await expect(writeBrowserParameters(snapshot, { num_cells: 200000, revision: 'v1' }, defaults)).rejects.toThrow()
   })
   it('keeps custom sizes and the common fine preset limit for Cortial', async () => {

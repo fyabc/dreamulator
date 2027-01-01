@@ -9,7 +9,7 @@ import { resolveEpsMapForcing } from '../eps/mapForcing'
 import { EARTH_PARAMS, GRID_H, GRID_W } from '../playground/temperatureDraft'
 import { elevationPng, readElevationPng } from '../viewers/packs/elevationRaster'
 import { browserParameterLab, readBrowserParameters, writeBrowserParameters } from './worldParameters'
-import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
+import { climatePin, jsonBlob, pinMetadata, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { copyWorldBackup } from './worldImport'
 import { addChecksums } from './worldDataIntegrity'
 import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
@@ -32,6 +32,34 @@ async function fixture(real?: string): Promise<HeightmapWorld> {
   return { id: 'fixture-imported-world', title: '测试世界', created: '2026-11-21T00:00:00Z', seed: 42,
     meshCells: 256, heightmap, params, mapping, temperature }
 }
+
+it('edits only the drainage scale and retains the original heightmap', async () => {
+  const world = { ...await fixture(), meshCells: 55296, waterFacePixels: 320 }
+  const defaults = { min_cells: 100, max_cells: 221184, num_cells: 55296, planet: { rotation_period_days: 1, albedo: 0.3 } }
+  const archive = await exportHeightmapWorld(world)
+  const updated = await writeBrowserParameters(archive,
+    { revision: '1', num_cells: world.meshCells, truth_face_pixels: 640 }, defaults)
+  expect(await readBrowserParameters(updated, defaults, '2')).toMatchObject({
+    num_cells: world.meshCells, truth_face_pixels: 640, imported: true,
+  })
+  const reopened = await importHeightmapWorld(updated)
+  expect(reopened.waterFacePixels).toBe(640)
+  expect(reopened.heightmap.sha256).toBe(world.heightmap.sha256)
+  await expect((await readCreationSnapshot(updated)).parse('layers/geological/input/terrain_config.yaml'))
+    .resolves.toMatchObject({ truth_face_pixels: 640 })
+})
+
+it('keeps EPS provenance bound to its binary even with a new archive checksum', async () => {
+  const { id, files } = await readCreationSnapshot(await exportHeightmapWorld(await fixture()))
+  const binary = new Blob(['fields'])
+  files.set(climatePin, binary)
+  const reopen = async () => readCreationSnapshot(await writeCreationSnapshot(id, files))
+  await expect(reopen()).rejects.toThrow('Incomplete EPS')
+  files.set(pinMetadata, jsonBlob({ source: 'ourwebeps', sha256: await sha256(binary) }))
+  expect((await reopen()).files.has(climatePin)).toBe(true)
+  files.set(climatePin, new Blob(['changed']))
+  await expect(reopen()).rejects.toThrow('Invalid EPS')
+})
 
 it('preserves the settlement naming preset in a heightmap snapshot', async () => {
   const archive = await exportHeightmapWorld({ ...await fixture(), naming: 'syllabic', civilization_level: 2 })
@@ -241,6 +269,7 @@ describe('heightmap world snapshots', () => {
     const world = await fixture()
     const snapshot = await exportHeightmapWorld(world)
     const files = new Map([['build_profile.json', jsonBlob({ world: world.id, engines: [] })]])
+    files.set('layers/climate/derived/build-origin.json', jsonBlob({ algorithm: 1 }))
     for (const name of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
       'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) {
       files.set('maps/' + heightmapPlanet + '/' + name, new Blob(['data']))

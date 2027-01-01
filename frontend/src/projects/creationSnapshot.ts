@@ -1,9 +1,11 @@
-import { maxSourceBytes } from './elevationProject'
-import { isCreationWorldId } from './worldCreation'
+import { creationRules, isCreationWorldId } from './worldCreation'
 import { readTar, writeTar } from './worldDataArchive'
 
 const manifestPath = 'dreamulator-snapshot.json'
-export const maxSnapshotBytes = maxSourceBytes + 6 * 2 ** 20
+export const maxSnapshotBytes = creationRules.maxSnapshotMiB * 2 ** 20
+export const climatePin = 'layers/climate/input/gcm_fields.msgpack.gz'
+export const pinMetadata = climatePin + '.provenance.json'
+export const isPinFile = (name: string) => name === climatePin || name === pinMetadata
 
 export const jsonBlob = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' })
 export const sha256 = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
@@ -21,8 +23,8 @@ export async function writeCreationSnapshot(id: string, contents: Map<string, Bl
   return new Response(stream, { headers: { 'Content-Type': 'application/gzip' } }).blob()
 }
 
-async function decompressSnapshot(blob: Blob) {
-  if (!blob.size || blob.size > maxSnapshotBytes) throw new Error('Unsupported world snapshot size')
+export async function decompressBounded(blob: Blob, limit: number) {
+  if (!blob.size || blob.size > limit) throw new Error('Unsupported compressed file size')
   const stream = blob.stream().pipeThrough(new DecompressionStream('gzip')).getReader()
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let size = 0
@@ -31,7 +33,7 @@ async function decompressSnapshot(blob: Blob) {
       const { value, done } = await stream.read()
       if (done) break
       size += value.length
-      if (size > maxSnapshotBytes) throw new Error('Unsupported world snapshot size')
+      if (size > limit) throw new Error('Unsupported decompressed file size')
       chunks.push(value)
     }
   } finally { await stream.cancel() }
@@ -39,7 +41,7 @@ async function decompressSnapshot(blob: Blob) {
 }
 
 export async function readCreationSnapshot(blob: Blob) {
-  const archive = await readTar(await decompressSnapshot(blob), true)
+  const archive = await readTar(await decompressBounded(blob, maxSnapshotBytes), true, true)
   const header = archive.get(manifestPath)
   if (!header || header.size > 8192) throw new Error('Missing or oversized world snapshot manifest')
   const manifest = JSON.parse(await header.text())
@@ -52,6 +54,12 @@ export async function readCreationSnapshot(blob: Blob) {
     const file = archive.get(`${id}/${path}`)
     if (!file || await sha256(file) !== hash) throw new Error('Snapshot checksum mismatch')
     files.set(path, file)
+  }
+  if (files.has(climatePin) || files.has(pinMetadata)) {
+    const binary = files.get(climatePin), info = files.get(pinMetadata)
+    if (!binary || !info || info.size > 2 ** 20) throw new Error('Incomplete EPS climate inputs')
+    const meta = JSON.parse(await info.text())
+    if (meta?.source !== 'ourwebeps' || meta.sha256 !== await sha256(binary)) throw new Error('Invalid EPS field provenance')
   }
   const parse = async (path: string) => {
     const file = files.get(path)

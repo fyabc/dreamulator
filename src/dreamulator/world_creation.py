@@ -18,8 +18,11 @@ STARTER_TAG: str = _rules["starterTag"]
 SEED_MIN: int = _rules["seedMin"]
 SEED_MAX: int = _rules["seedMax"]
 HEIGHTMAP_TAG: str = _rules["heightmapTag"]
+MAX_CREATION_BYTES: int = _rules["maxSnapshotMiB"] * 1024**2
 MIN_BUILD_CELLS: int = _rules["grid"]["min"]
 GRID_FACES: dict[str, int] = _rules["grid"]["faces"]
+TERRAIN_FACES: tuple[int, ...] = tuple(_rules["grid"]["terrainFaces"])
+BROWSER_MAX_TERRAIN_FACE: int = _rules["grid"]["browserMaxTerrainFace"]
 GRID_PRESETS = {quality: 6 * face**2 for quality, face in GRID_FACES.items()}
 MAX_BUILD_CELLS = max(GRID_PRESETS.values())
 MAX_LOCAL_CELLS = MAX_BUILD_CELLS
@@ -49,6 +52,7 @@ class WorldCreateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=_rules["titleMaxLength"])
     seed: int | None = Field(default=None, ge=SEED_MIN, le=SEED_MAX)
     num_cells: GridCells | None = None
+    truth_face_pixels: int | None = None
     quality: GridPreset | None = None
     naming: NamingStyle | None = None
     civilization_level: Literal[1, 2] | None = None
@@ -69,6 +73,8 @@ class WorldCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def check_grid(self) -> Self:
+        if self.truth_face_pixels is not None and self.truth_face_pixels not in TERRAIN_FACES:
+            raise ValueError(f"Expected a native terrain face size in {TERRAIN_FACES}")
         if self.num_cells is not None and self.quality is not None:
             raise ValueError("Choose either a grid preset or a custom cell count")
         return self

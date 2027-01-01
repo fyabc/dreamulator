@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import yaml
 
@@ -17,6 +18,21 @@ from dreamulator.world_manager import WorldManager
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_ecology_uses_only_registered_inland_water_by_spherical_area() -> None:
+    from dreamulator.engine.ecology import _lake_cells
+    from dreamulator.map.world_hydrology import OCEAN
+
+    root = np.zeros((6, 8, 8), np.int32)
+    root[0] = OCEAN
+    root[1] = -1
+    root[2] = 1
+    root[3, :3, :3] = -4
+    lakes = _lake_cells(root, 2).reshape(6, 2, 2)
+    assert lakes[1].all()
+    assert lakes[3, 0, 0]
+    assert lakes.sum() == 5
 
 
 def test_build_registers_water_before_ecology_and_reuses_it(
@@ -69,6 +85,15 @@ def test_build_registers_water_before_ecology_and_reuses_it(
     rebuilt = run_pipeline(engines, world, seed=42)
     assert [result.engine_name for result in rebuilt] == ["climate", "ecology", "civilization"]
     assert terrain_pyramid.TerrainPyramid(planet).revision == revision
+
+    from dreamulator.branch_manager import BranchManager
+
+    BranchManager(world).create_branch("coast", "climate")
+    fork = world / "branches/coast/maps/planet_gaia"
+    branch_results = run_pipeline(engines, world, seed=42, branch="coast", force=True)
+    assert all(result.success for result in branch_results), branch_results
+    assert terrain_pyramid.TerrainPyramid(fork).revision == revision
+    assert pointer.read_text(encoding="utf-8") == revision
 
     def refuse(directory):
         raise MemoryError("insufficient memory for the water root")

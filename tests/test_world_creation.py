@@ -127,6 +127,8 @@ def test_title_length_in_unicode_code_points() -> None:
         ({"plate_algorithm": "cortial2019", "quality": "fine"}, 221184),
         ({"template": "minimal"}, 101400),
         ({"template": "minimal", "quality": "draft"}, 55296),
+        ({"template": "minimal", "quality": "draft", "truth_face_pixels": 320}, 55296),
+        ({"plate_algorithm": "material", "truth_face_pixels": 640}, 153600),
     ],
 )
 def test_grid_selection(
@@ -143,17 +145,21 @@ def test_grid_selection(
         args.extend(["--cells" if key == "num_cells" else "--" + key.replace("_", "-"), str(value)])
     cli = CliRunner().invoke(app, args)
     assert cli.exit_code == 0, cli.output
+    face = opts.get("truth_face_pixels", 2560)
+    assert f"{face} px per terrain face" in cli.output
     if "plate_algorithm" not in opts and "template" not in opts:
-        assert "2560 px per terrain face" in cli.output
         terrain = root / "api/grid/layers/geological/input/terrain_config.yaml"
         assert yaml.safe_load(terrain.read_text(encoding="utf-8"))["terrain"]["num_nodes"] == cells
-    else:
-        assert ("8192x4096" if cells >= 100000 else "exchange raster only") in cli.output
     assert grid_engine(LayerResolver(root / "cli/grid"), 0).preview_mesh_cells() == (cells, False)
     status = client.get("/api/worlds/grid/world-parameters").json()
     assert status["num_cells"] == cells
-    assert status["precision"]["truth_min_cells"] == 100000
-    assert status["precision"]["truth_width"] == 8192
+    profile = status["precision"]
+    assert profile["terrain_face_pixels"] == face
+    if not profile["material_face_pixels"] or "truth_face_pixels" in opts:
+        assert profile["truth_min_cells"] <= cells
+    if "truth_face_pixels" in opts:
+        assert profile["truth_min_cells"] == 0
+    assert profile["truth_width"] == {320: 1024, 640: 2048, 2560: 8192}[face]
 
 
 @pytest.mark.parametrize(
@@ -201,7 +207,8 @@ def test_build_rasters_checked_before_scheduling(creation: tuple[TestClient, Pat
     with pytest.raises(ValueError, match="truth"):
         precision.validate_grid(200000)
     precision.validate_grid(200000, allow_truth=False)
-    terrain_precision(cfg, browser=True).validate_grid(200000)
+    with pytest.raises(ValueError, match="truth"):
+        terrain_precision(cfg, browser=True).validate_grid(200000)
     terrain_precision(cfg, imported=True).validate_grid(200000)
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from pathlib import Path
 
 #: Share of the currently available memory a pool may plan to use.
@@ -17,6 +18,8 @@ MEMORY_FRACTION = 0.5
 
 def cpu_quota() -> int:
     """CPUs this process may use: affinity mask, capped by a cgroup CPU quota when one is set."""
+    if sys.platform == "emscripten":
+        return 1
     affinity = getattr(os, "sched_getaffinity", None)  # POSIX only
     try:
         n = len(affinity(0)) if affinity is not None else (os.cpu_count() or 1)

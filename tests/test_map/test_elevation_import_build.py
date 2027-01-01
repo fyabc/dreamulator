@@ -224,8 +224,17 @@ def test_full_climate_build_reads_imported_water_mask_and_sea_datum(imported_wor
         "fast_climate",
         "save_climate",
         "export_climate",
+        "global_hydrology",
         "summarize_climate",
     ]
+    from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+    root = TerrainPyramid(world / "maps/planet_gaia")
+    assert root.meta["routing"] == "eac-d8-v3"
+    assert root.meta["registration"] == "spherical-overlap-v1"
+    assert root.meta["sea_level_m"] == 2000
+    assert len(root.meta["monthly_routing"]) == 12
+    assert root.revision == results[-1].metadata["hydrology_revision"]
     mesh_path = find_mesh_file(world / "maps" / "planet_gaia")
     assert mesh_path is not None
     mesh = load_cvt_mesh(mesh_path)

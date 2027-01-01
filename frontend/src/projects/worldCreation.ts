@@ -11,6 +11,12 @@ export function cubeCells(quality: keyof typeof gridRules.faces) {
 }
 export const defaultHeightmapCells = cubeCells(gridRules.heightmapDefault as keyof typeof gridRules.faces)
 
+export function heightmapWaterFace(width: number, height: number, cells: number) {
+  const edge = Math.max(Math.sqrt(simulationCells(cells) / 6),
+    Math.min(Math.max(...gridRules.terrainFaces), Math.floor(width / 4), Math.floor(height / 2)))
+  return edge + edge % 2
+}
+
 // Convert requested budgets only. The archive's grid ID identifies stored data.
 export function simulationCells(budget: number) {
   const half = Math.max(budget >= gridRules.min ? 3 : 1, Math.round(Math.sqrt(budget / 24)))
@@ -23,10 +29,10 @@ export function validCells(cells: number, material = false) {
 }
 
 export function precisionError(profile: TerrainPrecision | null | undefined,
-  cells: number, browser: boolean) {
+  cells: number, _browser: boolean) {
   if (profile?.mode !== 'generated') return null
   if (profile.exchange_error) return profile.exchange_error
-  return !browser && profile.truth_min_cells !== null && (profile.material_face_pixels || cells >= profile.truth_min_cells) ? profile.truth_error : null
+  return profile.truth_min_cells !== null && (profile.material_face_pixels || cells >= profile.truth_min_cells) ? profile.truth_error : null
 }
 
 export function creationMetadata(id: string, title: string, created: string, tags: string[], tag: string) {
@@ -75,14 +81,17 @@ export type NamingStyle = typeof namingStyles[number]
 export const namingPath = 'layers/civilization/input/settlement_config.yaml'
 
 export type PlateAlgorithm = 'cortial2019' | 'material'
-export type StarterSettings = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
-export type StarterInput = { naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
+export type StarterSettings = { truth_face_pixels?: number; naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title: string; template: string; seed: number; num_cells?: number; parameters?: Record<string, number> }
+export type StarterInput = { truth_face_pixels?: number; naming?: NamingStyle; civilization_level?: 1 | 2; plate_algorithm?: PlateAlgorithm; id: string; title?: string | null; template?: string; seed?: number | null
   num_cells?: number; parameters?: Record<string, number>; quality?: keyof typeof gridRules.faces }
 
 export function resolveStarter(input: StarterInput, native = false): StarterSettings {
   const { id, template = rules.defaultTemplate } = input
   const title = input.title ?? id
   const seed = input.seed ?? randomSeed()
+  if (input.truth_face_pixels !== undefined && !gridRules.terrainFaces.includes(input.truth_face_pixels)) {
+    throw new Error('Invalid native terrain size')
+  }
   if (input.quality !== undefined && input.num_cells !== undefined) throw new Error('Conflicting grid settings')
   if (input.civilization_level !== undefined && ![1, 2].includes(input.civilization_level)) throw new Error('Invalid civilization grid')
   if (input.naming !== undefined && !namingStyles.includes(input.naming)) throw new Error('Invalid naming style')
@@ -95,6 +104,7 @@ export function resolveStarter(input: StarterInput, native = false): StarterSett
   if (!isCreationWorldId(id) || !isCreationTitle(title) || !isCreationSeed(seed) ||
       typeof template !== 'string' || !template) throw new Error('Invalid starter settings')
   return { id, title: trimTitle(title), seed, template, ...(cells !== undefined && { num_cells: simulationCells(cells) }),
+    ...(input.truth_face_pixels && { truth_face_pixels: input.truth_face_pixels }),
     ...(input.civilization_level && { civilization_level: input.civilization_level }),
     ...(input.naming && { naming: input.naming }),
     ...(input.plate_algorithm && { plate_algorithm: input.plate_algorithm }),

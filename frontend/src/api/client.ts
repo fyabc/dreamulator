@@ -354,10 +354,10 @@ async function fetchForm<T>(
 
 /** Write operations that are only available in API mode. */
 const liveOnlyApi = {
-  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>, plate_algorithm?: StarterInput['plate_algorithm'], naming?: StarterInput['naming'], civilization_level?: 1 | 2) =>
+  createWorld: (name: string, template?: string, seed?: number, title?: string, num_cells?: number, parameters?: Record<string, number>, plate_algorithm?: StarterInput['plate_algorithm'], naming?: StarterInput['naming'], civilization_level?: 1 | 2, truth_face_pixels?: number) =>
     fetchJson<any>('/worlds', {
       method: 'POST',
-      body: JSON.stringify({ name, template, seed, title, num_cells, parameters, plate_algorithm, naming, civilization_level }),
+      body: JSON.stringify({ name, template, seed, title, num_cells, parameters, plate_algorithm, naming, civilization_level, truth_face_pixels }),
     }),
 
   deleteWorld: (name: string) =>
@@ -1423,7 +1423,7 @@ export const api = {
   async saveStarterWorld(input: StarterInput) {
     const settings = resolveStarter(input, input.plate_algorithm === 'material')
     if (isStaticMode()) return staticApi.saveStarterWorld(settings)
-    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm, settings.naming, settings.civilization_level)
+    await liveOnlyApi.createWorld(settings.id, settings.template, settings.seed, settings.title, settings.num_cells, settings.parameters, settings.plate_algorithm, settings.naming, settings.civilization_level, settings.truth_face_pixels)
     return { id: settings.id }
   },
 

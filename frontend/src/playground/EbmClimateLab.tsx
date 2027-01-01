@@ -14,6 +14,8 @@ import { EbmTrialProgress } from './EbmTrialProgress'
 import { LabStartButton } from './LabStartButton'
 import { LabRunSection } from './LabRunSection'
 import { LabClimateMeans, LabReadoutRow } from './LabReadout'
+import { useTrialCopy } from '../projects/useTrialCopy'
+import { worldOverviewPath } from '../projects/worldRoutes'
 
 function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error)
@@ -119,7 +121,12 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   const retry = inputs.isError ? inputs.refetch : status.isError ? status.refetch : products.isError ? products.refetch : null
   const phase = start.isPending ? 'queued' : job?.state === 'succeeded' ? (products.data ? 'done' : 'loading') : job?.stage
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 })
-  const saving = save.isPending || adopting
+  const { builtHere, copyTask, copyTrial } = useTrialCopy(world, planet, browser && open && !branch && !!id,
+    async (job: string) => {
+      const { browserTrialForCopy } = await import('./browserEbm')
+      return browserTrialForCopy(job, world, planet)
+    })
+  const saving = save.isPending || adopting || copyTrial.isPending
   const state = error ? 'failed' : inputs.isPending ? 'reading' : busy ? 'running'
     : phase === 'done' ? 'done' : !valid || blocker ? 'unavailable' : 'ready'
   const saved = save.variables === id ? save.data : undefined
@@ -163,6 +170,12 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
           {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
         </button>
         {showButton}
+        {builtHere && ready && id && <button type="button" className={button} disabled={saving || Boolean(previousResult)}
+          title={t('ebm.browser.copyHelp')} onClick={() => copyTrial.mutate(id)}>
+          {t('ebm.browser.copy')}
+        </button>}
+        {copyTrial.isPending && copyTask?.cancel && <button type="button" className={button}
+          onClick={copyTask.cancel}>{t('ebm.browser.cancel')}</button>}
         {busy && <button type="button" onClick={() => {
           controller.current?.abort()
           start.reset()
@@ -191,6 +204,14 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
         })}
       </p>}
       {cancelled && <p role="status" className="text-xs text-gray-300">{t('ebm.browser.cancelled')}</p>}
+      {copyTrial.variables === id && copyTrial.isPending && <p role="status" className="text-xs text-gray-300">
+        {t('ebm.browser.copyHelp')}
+      </p>}
+      {copyTrial.variables === id && copyTrial.data && <Link className="text-sm text-neon-cyan underline"
+        to={worldOverviewPath(copyTrial.data)}>{t('ebm.browser.openCopy')}</Link>}
+      {copyTrial.variables === id && copyTrial.error && <p role="alert" className="text-xs text-amber-200">
+        {t('ebm.browser.copyFailed')} {errorCode(copyTrial.error)}
+      </p>}
       {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
       {reason && !shortfall && <div className="space-y-1 text-xs text-red-200">
         <p role="alert">{t(i18n.exists(errorKey, { ns: 'playground' }) ? errorKey : 'ebm.error.generic')}</p>

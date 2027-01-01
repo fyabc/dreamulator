@@ -80,6 +80,7 @@ class WorldGridUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     num_cells: GridCells
+    truth_face_pixels: int | None = Field(default=None, strict=True)
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -146,13 +147,23 @@ def _authored_source(engine: GeologicalEngine) -> Path | None:
 
 
 def grid_precision(engine: GeologicalEngine, *, browser: bool = False) -> TerrainPrecision:
-    from dreamulator.map.elevation_input import SOURCE_MANIFEST, load_elevation_sources
+    from dreamulator.build_precision import simulation_face_size
+    from dreamulator.map.elevation_input import (
+        SOURCE_MANIFEST,
+        imported_face_pixels,
+        load_elevation_sources,
+    )
 
     config, _ = engine._load_terrain_config()
     sources = load_elevation_sources(engine.find_input(SOURCE_MANIFEST))
-    return terrain_precision(
-        config, imported=engine._detect_planet_id() in sources, browser=browser
-    )
+    source = sources.get(engine._detect_planet_id())
+    precision = terrain_precision(config, imported=source is not None, browser=browser)
+    if source:
+        width, height = source.provenance.output_resolution
+        precision.terrain_face_pixels = config.truth_face_pixels or imported_face_pixels(
+            width, height, simulation_face_size(config.num_nodes)
+        )
+    return precision
 
 
 def validate_build_grid(
@@ -161,7 +172,7 @@ def validate_build_grid(
     if grid_inherited(resolver):
         return
     engine = grid_engine(resolver, seed)
-    cells, fixed = engine.preview_mesh_cells(allow_truth=allow_truth and not browser)
+    cells, fixed = engine.preview_mesh_cells(allow_truth=allow_truth)
     if not fixed and cells is not None:
         grid_precision(engine, browser=browser).validate_grid(cells, allow_truth=allow_truth)
 
@@ -258,10 +269,12 @@ def configure_creation_grid(
     if type(cells) is not int or not settings.min_cells <= cells <= settings.max_cells:
         raise ValueError("Template grid is outside the supported range")
     precision.validate_grid(cells)
-    if cells != settings.num_cells or (
-        request.num_cells is not None and cells != engine._load_terrain_config()[0].num_nodes
+    if (
+        request.truth_face_pixels is not None
+        or cells != settings.num_cells
+        or (request.num_cells is not None and cells != engine._load_terrain_config()[0].num_nodes)
     ):
-        write_world_grid(resolver, settings, cells)
+        write_world_grid(resolver, settings, cells, request.truth_face_pixels)
         if engine.preview_mesh_cells()[0] != cells:
             raise ValueError("Grid override did not reach the active terrain configuration")
 
@@ -451,11 +464,20 @@ def _input_editor(
     return source, path, editor
 
 
-def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -> None:
+def write_world_grid(
+    resolver: LayerResolver, settings: WorldGrid, cells: int, truth_face_pixels: int | None = None
+) -> None:
     if type(cells) is not int or not settings.min_cells <= cells <= settings.max_cells:
         raise ValueError("Invalid grid size")
     if settings.precision:
         settings.precision.validate_grid(cells)
+    if truth_face_pixels is not None:
+        from dreamulator.world_creation import TERRAIN_FACES
+
+        if not settings.precision or not settings.precision.terrain_face_pixels:
+            raise ValueError("Face size requires generated cube terrain or a retained heightmap")
+        if truth_face_pixels not in TERRAIN_FACES:
+            raise ValueError(f"Expected a native terrain face size in {TERRAIN_FACES}")
     from dreamulator.build_precision import simulation_face_size
 
     cells = 6 * simulation_face_size(cells) ** 2
@@ -469,11 +491,15 @@ def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -
         keys = _grid_path(source, data)
         target = data if len(keys) == 1 else data[keys[0]]
         target[keys[-1]] = cells
+        if truth_face_pixels is not None:
+            data["truth_face_pixels"] = truth_face_pixels
     else:
         planet = data["planets"][0]
         if not isinstance(planet.get("terrain"), dict):
             planet["terrain"] = {}
         planet["terrain"]["num_nodes"] = cells
+        if truth_face_pixels is not None:
+            planet["terrain"]["truth_face_pixels"] = truth_face_pixels
 
     _save_input(source, path, editor, data)
 

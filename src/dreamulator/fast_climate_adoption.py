@@ -166,16 +166,27 @@ def adopt_fast_climate(
 
         derived = climate / "derived"
         derived.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(output / "climate_summary.yaml", derived / "climate_summary.yaml")
+        from dreamulator.climate_publication import stage_water_surface
+
+        summary = derived / "climate_summary.yaml"
+        shutil.copyfile(output / "climate_summary.yaml", summary)
+        outputs = ["climate_summary.yaml"]
+        if stage_water_surface(world, parent, planet, layout.root):
+            from dreamulator.map.published_terrain import pyramid_root
+            from dreamulator.map.terrain_pyramid import build_world_hydrology
+
+            revision = build_world_hydrology(layout.root)
+            data = yaml.safe_load(summary.read_bytes())
+            data["hydrology_revision"] = revision
+            summary.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+            outputs.append((pyramid_root(layout.root) / "current").relative_to(staged).as_posix())
         engine = build_layer_engine(
             staging, Layer.CLIMATE, active_branch, load_world(world).seed.seed
         )
         assert engine is not None
         write_origin(
             engine,
-            EngineResult(
-                engine_name="climate", success=True, output_files=["climate_summary.yaml"]
-            ),
+            EngineResult(engine_name="climate", success=True, output_files=outputs),
         )
 
         current_mesh = source.mesh_path.stat()

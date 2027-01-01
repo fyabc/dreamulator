@@ -94,6 +94,13 @@ export function getBrowserEbmProducts(id: string): ClimateTrialProducts {
   return products
 }
 
+export function browserTrialForCopy(id: string, world: string, planet: string) {
+  const entry = jobs.get(id)
+  if (entry?.scope.world !== world || entry.scope.planet !== planet || entry.scope.branch ||
+      !entry.inputs || !entry.archive || entry.job.state !== 'succeeded') throw new Error('browser_expired')
+  return { planet, inputs: entry.inputs, monthly: entry.archive.monthly, yearly: entry.archive.yearly }
+}
+
 export async function saveBrowserEbm(id: string, scope: BrowserJob['scope'], loadSurface: () => Promise<[MapMetadata, Blob]>) {
   const entry = jobs.get(id)
   if (!entry?.archive || !entry.inputs || entry.scope.world !== scope.world ||

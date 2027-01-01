@@ -1,6 +1,6 @@
 import { identifyNote, maxNoteBytes, maxNotes, noteBytes, locations, type SettingsFiles } from './settingFiles'
 import { parse } from 'yaml'
-import { jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
+import { isPinFile, jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { maxProjectBytes, record, type LocalProject } from './elevationProject'
 import type { ReadOnlyFiles } from './projectReader'
 import { readStarterSnapshot } from './starterWorld'
@@ -49,7 +49,7 @@ function location(key: string, stale: boolean) {
 function inputPath(key: string) {
   parts(key)
   return key === config || key === 'browser-creation.json' ||
-    /^layers\/[a-z]+\/input\/(?:[\w-]+\.yaml|source-artwork\.bin|elevation_sources\/[a-f0-9]{64}\.bin)$/.test(key) ||
+    isPinFile(key) || /^layers\/[a-z]+\/input\/(?:[\w-]+\.yaml|source-artwork\.bin|elevation_sources\/[a-f0-9]{64}\.bin)$/.test(key) ||
     /^layers\/climate\/derived\/browser-temperature\/(metadata|temperature)\.json$/.test(key) ||
     /^maps\/[\w-]+\/(map\.yaml|terrain\/exchange\.png|elevation\.png)$/.test(key)
 }
@@ -170,8 +170,8 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
     }
     for await (const name of files.names(dir, 'file')) {
       if (name.startsWith('.') || identifyNote(dir + '/' + name)) continue
-      check(/^[a-z0-9_-]+\.yaml$/.test(name) && inputs.size < 20, 'unsupported')
       const path = dir + '/' + name
+      check((/^[a-z0-9_-]+\.yaml$/.test(name) || isPinFile(path)) && inputs.size < 20, 'unsupported')
       const file = await copyFile(files, path, available)
       available -= file.size
       inputs.set(path, file)

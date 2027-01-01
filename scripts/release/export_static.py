@@ -818,13 +818,21 @@ def _export_region_assets(
     if release or ((source / DIRECTORY).is_dir() and not (source / "refinement").exists()):
         windows, files = read_bundle(source, pins)
         # The full refinement store is intentionally absent in release archives.
-        # Only a verified index for this planet can supersede its missing-root warning.
-        if windows and settlements and settlements.get("planet", {}).get("id") == planet:
+        # A verified overview also identifies the parent when no windows were selected.
+        if settlements and settlements.get("planet", {}).get("id") == planet:
             from dreamulator.engine.civilization_water import with_water_revision
 
-            parent = json.loads(windows["windows/index.json"])["parent"]
-            settlements.pop("water_update_available", None)
-            settlements.update(with_water_revision(settlements, parent))
+            parent = (
+                json.loads(windows["windows/index.json"])["parent"]
+                if windows
+                else next((Path(k).stem for k in files if k.startswith("overview/")), None)
+            )
+            if parent or release:
+                checked = dict(settlements)
+                checked.pop("water_update_available", None)
+                if with_water_revision(checked, parent).get("water_update_available"):
+                    raise ValueError(f"Stale settlement hydrology in release: {source}")
+                settlements.pop("water_update_available", None)
         for name, path in files.items():
             _write_map_copy(path, directory / name, None)
             written.add(name)

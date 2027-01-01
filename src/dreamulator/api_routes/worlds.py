@@ -1665,8 +1665,10 @@ def save_world_parameters(
         _, resolver, _ = _resolve_build_target(world_name, branch)
         if isinstance(update, WorldPlanetUpdate) and planet is not None:
             write_world_planet(resolver, planet, update.planet)
-        elif isinstance(update, WorldGridUpdate) and settings.num_cells != update.num_cells:
-            write_world_grid(resolver, settings, update.num_cells)
+        elif isinstance(update, WorldGridUpdate) and (
+            settings.num_cells != update.num_cells or update.truth_face_pixels is not None
+        ):
+            write_world_grid(resolver, settings, update.num_cells, update.truth_face_pixels)
         return get_world_parameters(world_name, branch)
     except (ValueError, RoundTripYAMLError) as error:
         raise HTTPException(status_code=422, detail="Cannot update the world settings") from error

@@ -1,11 +1,12 @@
 import { busy, startBrowserBuild, useBrowserBuild } from './browserBuildTask'
 import { missingWorldFeatures } from './browserBuildSupport'
-import { readCreationSnapshot, sha256 } from './creationSnapshot'
+import { climatePin, jsonBlob, pinMetadata, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
+import type { browserTrialForCopy } from '../playground/browserEbm'
 import { maxProjectBytes, type LocalProject } from './elevationProject'
 import { terrainPinned, terrainPinPath } from './buildOrigin'
 import { copyRevision, getProject, updateProject } from './projectStore'
 import { browserBuildResources, runBuildWorker } from './runBrowserWorldBuild'
-import { trialCellLimit } from './worldCreation'
+import { gridRules, trialCellLimit } from './worldCreation'
 import { checkBuild } from './worldDataIntegrity'
 import { copyBuildInputs, publishReviewedCopy, type CopyIdentity } from './worldImport'
 import type { TerrainReuse } from './worldUpgrade'
@@ -37,8 +38,11 @@ export async function checkBrowserTerrain(source: LocalProject, signal: AbortSig
   if (!source.build || !source.build.files.has('layers/geological/derived/build-origin.json')) {
     return { status: 'unknown', step: 'origin' }
   }
+  const product = maps[0]?.terrain_product
+  const native = product?.authority === 'cube' && (product.face_pixels ?? Infinity) <= gridRules.browserMaxTerrainFace
   if (missingWorldFeatures(true).length || maps.length !== 1 || !maps[0].simulation_grid ||
-    maps[0].simulation_grid.num_cells > trialCellLimit || maps[0].terrain_product?.authority !== 'simulation') {
+    maps[0].simulation_grid.num_cells > trialCellLimit ||
+    (!native && product?.authority !== 'simulation' && product?.authority !== 'retained')) {
     return { status: 'unsupported', step: 'grid' }
   }
   if (busy(useBrowserBuild.getState().task)) throw new Error('busy')
@@ -67,7 +71,10 @@ export async function setBrowserTerrainPin(id: string, pinned: boolean, revision
   return { pinned }
 }
 
-export async function saveClimateCopy(source: LocalProject, identity: CopyIdentity, estimate: number) {
+type FastTrial = ReturnType<typeof browserTrialForCopy>
+type EpsTrial = { planet: string; archive: Blob }
+
+export async function saveClimateCopy(source: LocalProject, identity: CopyIdentity, estimate: number, trial?: FastTrial | EpsTrial) {
   const current = await getProject(source.id)
   if (!current || copyRevision(current) !== copyRevision(source)) throw new Error('stale')
   if (estimate > maxProjectBytes) throw new Error('capacity')
@@ -78,11 +85,34 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
       const copy = await copyBuildInputs(source, identity)
       const snapshot = await readCreationSnapshot(copy.creationSnapshot!)
       const terrain = await browserBaseline(source)
+      if (trial && source.build?.inputHash !== await sha256(source.creationSnapshot!)) throw new Error('stale')
+      if (trial && 'archive' in trial) {
+        const inputs = await runBuildWorker({ ...browserBuildResources(), ...terrain,
+          inputHash: '', prepareEps: trial }, signal, progress)
+        for (const [path, file] of inputs) snapshot.files.set(path, file)
+        copy.creationSnapshot = await writeCreationSnapshot(copy.id, snapshot.files)
+      } else if (trial) {
+        const mesh = terrain.files.get(`maps/${trial.planet}/mesh/cvt_mesh.msgpack.gz`)
+        if (!mesh || await sha256(mesh) !== trial.inputs.mesh_sha256) throw new Error('stale')
+        snapshot.files.delete(climatePin)
+        snapshot.files.delete(pinMetadata)
+        const { axial_tilt_deg, rotation_period_days } = trial.inputs.forcing
+        snapshot.files.set('layers/climate/input/climate_forcing.yaml',
+          jsonBlob({ solver: 'orogen', axial_tilt_deg, rotation_period_days }))
+        copy.creationSnapshot = await writeCreationSnapshot(copy.id, snapshot.files)
+      }
       const inputHash = await sha256(copy.creationSnapshot!)
       const build = await runBuildWorker({ ...browserBuildResources(),
         id: copy.id, files: snapshot.files, inputHash, terrain }, signal, progress)
       signal.throwIfAborted()
       await checkBuild(copy.id, build)
+      if (trial && 'inputs' in trial) {
+        for (const period of ['monthly', 'yearly'] as const) {
+          const result = build.files.get(`maps/${trial.planet}/climate/climate_${period}.msgpack`)
+          if (!result || await sha256(result) !== await sha256(trial[period])) throw new Error('trial_source_changed')
+        }
+        signal.throwIfAborted()
+      }
       await publishReviewedCopy(source, { ...copy, build })
       return build
     } catch (error) {

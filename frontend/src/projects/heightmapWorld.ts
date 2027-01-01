@@ -53,6 +53,7 @@ export type HeightmapWorld = {
   created: string
   seed: number
   meshCells: number
+  waterFacePixels?: number
   params: PlanetParams
   mapping: HeightmapMapping
   heightmap: HeightmapInput
@@ -407,7 +408,8 @@ function readTemperature(value: unknown): SavedTemperature {
   return { fingerprint: data.fingerprint, version: data.version, annual: data.annual, monthly: data.monthly }
 }
 
-function validateCreation({ civilization_level, naming, id, title, created, seed, meshCells, params, mapping }: HeightmapWorld) {
+function validateCreation({ civilization_level, naming, id, title, created, seed, meshCells, waterFacePixels, params, mapping }: HeightmapWorld) {
+  if (waterFacePixels !== undefined && !creationRules.grid.terrainFaces.includes(waterFacePixels)) throw new Error('Invalid drainage resolution')
   if (civilization_level !== undefined && ![1, 2].includes(civilization_level)) throw new Error('Invalid civilization grid')
   if ((naming !== undefined && !namingStyles.includes(naming)) || !isCreationWorldId(id) || !isCreationTitle(title) ||
     typeof created !== 'string' || !Number.isFinite(Date.parse(created)) ||
@@ -471,7 +473,7 @@ async function worldFiles(world: HeightmapWorld) {
     ...__EARTHLIKE_PLANET__, hydrosphere: undefined, id: heightmapPlanet, name: title, orbits: star,
     rotation_period_days: params.rotationDays, axial_tilt_deg: params.tiltDeg, albedo: params.albedo,
   }] })
-  put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed })
+  put(`${geologicalInput}/terrain_config.yaml`, { num_nodes: meshCells, seed, truth_face_pixels: world.waterFacePixels })
   put(`${geologicalInput}/elevation_imports.yaml`, { [heightmapPlanet]: { sha256: heightmap.sha256, provenance: {
     source_format: `png-${heightmap.raster.depth}bit`, source_filename: heightmap.filename, source_resolution: dimensions,
     output_resolution: dimensions, mapping, imported_at: created,
@@ -487,7 +489,7 @@ async function worldFiles(world: HeightmapWorld) {
   }
   if (heightmap.artwork) files.set(artworkPath, heightmap.artwork)
   put(heightmapCreationPath, { civilization_level: world.civilization_level, naming: world.naming, converted: heightmap.converted, outline: heightmap.outline,
-    artworkSha256: heightmap.artwork && await sha256(heightmap.artwork), version: 1, id, title, created, seed, meshCells, filename: heightmap.filename,
+    artworkSha256: heightmap.artwork && await sha256(heightmap.artwork), version: 1, id, title, created, seed, meshCells, waterFacePixels: world.waterFacePixels, filename: heightmap.filename,
     sha256: heightmap.sha256, params, mapping, temperature: Boolean(temperature) })
   if (temperature) {
     put(`${experimentDir}/metadata.json`, { model: 'browser-temperature', version: temperature.version,
@@ -554,7 +556,7 @@ export async function readHeightmapWorldParts(id: string, value: unknown,
   ])
   if (mapping.mode === 'threshold' && readElevation && !elevation) throw new Error('Derived elevation raster is missing')
   const world: HeightmapWorld = { id, civilization_level: data.civilization_level, naming: data.naming, title: data.title, created: data.created, seed: data.seed, meshCells: data.meshCells,
-    params: data.params, mapping, heightmap: await readHeightmapInput(original, data.filename), elevation, temperature }
+    waterFacePixels: data.waterFacePixels, params: data.params, mapping, heightmap: await readHeightmapInput(original, data.filename), elevation, temperature }
   if (data.outline === 'dark' || data.outline === 'light') world.heightmap.outline = data.outline
   if (data.converted === 'jpeg' || data.converted === 'rgb') world.heightmap.converted = data.converted
   validateCreation(world)

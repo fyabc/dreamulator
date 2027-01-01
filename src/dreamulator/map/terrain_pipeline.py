@@ -254,7 +254,6 @@ def run_terrain_pipeline(
     on_truth_block: Callable[[int, int], None] | None = None,
     root_only: bool = False,
     simulation_face_size: int | None = None,
-    direct_simulation: bool = False,
 ) -> TerrainPipelineResult:
     """Run the terrain generation pipeline.
 
@@ -281,7 +280,6 @@ def run_terrain_pipeline(
         on_progress: Observe the start of each computed stage, excluding cache hits.
         on_tectonic_step: Observe completed tectonic iterations and their total.
         on_truth_block: Observe completed truth blocks and their total.
-        direct_simulation: Run Material directly on the simulation grid without a terrain root.
         simulation_face_size: Override the native simulation size in an isolated Material build.
         root_only: Generate a standalone material root without the downstream simulation grid.
 
@@ -332,23 +330,7 @@ def run_terrain_pipeline(
     downstream = config
     from dreamulator.build_precision import simulation_face_size as budget_face_size
 
-    if direct_simulation and (
-        config.truth_enabled
-        or root_only
-        or tectonic_state is not None
-        or tuple(ordered) != TERRAIN_STAGES
-        or not material_profile(config, direct=True)
-    ):
-        raise ValueError("Direct simulation requires a complete Material build without a root")
-    work_face_size = (
-        WORK_FACE_SIZE
-        if independent
-        else (
-            material_face_size(config.num_nodes)
-            if direct_simulation
-            else budget_face_size(config.num_nodes)
-        )
-    )
+    work_face_size = WORK_FACE_SIZE if independent else budget_face_size(config.num_nodes)
     config = replace(config, num_nodes=6 * work_face_size**2)
     frozen_fingerprint = ""
     if tectonic_state is not None:
@@ -986,7 +968,9 @@ def run_terrain_pipeline(
         layout = PlanetLayout.for_planet(output_dir)
         _stage_begin("truth", on_progress)
         t = time.time()
-        cube_size = native_face_pixels(config.truth_width, config.truth_height)
+        cube_size = native_face_pixels(
+            config.truth_width, config.truth_height, config.truth_face_pixels
+        )
         truth_fp = build_stage_fingerprint("truth", config, upstream_fingerprints=upstream_fps)
         if simulation_face_size is not None:
             # Only the immutable root and its fold fields are shared between resolutions.
@@ -1060,6 +1044,15 @@ def run_terrain_pipeline(
 
             def _truth_stage(stage: str) -> None:
                 progress.update(task_id, description=f"  Truth: {stage_labels.get(stage, stage)}")
+                if on_progress and stage in {
+                    "contacts",
+                    "ranges",
+                    "landscape",
+                    "range_detail",
+                    "outlets",
+                    "write",
+                }:
+                    on_progress(f"truth_{stage}")
 
             def _truth_progress(done: int, total: int) -> None:
                 if on_truth_block is not None:
@@ -1101,7 +1094,7 @@ def run_terrain_pipeline(
                     height=config.truth_height,
                     block_px=config.truth_block_px,
                     cube_size=cube_size,
-                    write_tiff=simulation_face_size is None,
+                    write_tiff=cube_size is None,
                     on_progress=_truth_progress,
                     on_stage=_truth_stage,
                     ridge_surface=relief,
@@ -1132,6 +1125,12 @@ def run_terrain_pipeline(
                 stats = sample_cube_to_grid(
                     read_cube_codes(output_dir, meta), meta, result.mesh.face_size
                 )
+                meta["derived"]["simulation_grid"] = {
+                    "id": result.mesh.grid_id,
+                    "num_cells": result.mesh.num_cells,
+                    "source_sha256": meta["cube"]["sha256"],
+                    "resampler": "eac-overlap-v1",
+                }
             else:
                 stats = sample_truth_to_mesh(
                     result.mesh, truth, sea_level_m=config.sea_level_offset_m

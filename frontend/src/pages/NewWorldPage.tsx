@@ -26,7 +26,7 @@ import { isBinaryOutline, outlineRaster, prepareOutline, exportHeightmapWorld, h
   rangeMapping, readHeightmapInput, thresholdSeaLevel, type HeightmapInput,
   type HeightmapMapping } from '../projects/heightmapWorld'
 import { namingStyles, type NamingStyle, creationRules, isCreationSeed, isCreationTitle, isCreationWorldId, randomSeed,
-  defaultHeightmapCells, simulationCells, cubeCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
+  defaultHeightmapCells, heightmapWaterFace, simulationCells, cubeCells, precisionError, suggestCreationId, trimTitle, validCells } from '../projects/worldCreation'
 import { projectIds, projectsKey, storageIssue, worldOverviewPath } from '../projects/projectStore'
 import sampleUrl from '../tutorial/bay-height.png'
 import outlineUrl from '../tutorial/bay-outline.png'
@@ -72,6 +72,7 @@ function WorldForm() {
   const [level, setLevel] = useState<1 | 2>(1)
   const [naming, setNaming] = useState<NamingStyle>('regional')
   const [seed, setSeed] = useState(randomSeed)
+  const [pixels, setPixels] = useState(() => isStaticMode() ? creationRules.grid.terrainFaces[0] : Math.max(...creationRules.grid.terrainFaces))
   const [gridEdits, setGridEdits] = useState<Record<string, string>>({})
   const gridKey = starter ? 'template/' + templates.selected?.id : 'heightmap'
   const native = starter && templates.algorithm === 'material'
@@ -82,6 +83,7 @@ function WorldForm() {
   const grid = gridEdits[precisionKey] ?? String(defaultCells ?? '')
   const cells = Number(grid)
   const profile = starter ? templates.selected?.precision : undefined
+  const terrainFace = profile?.terrain_face_pixels || profile?.material_face_pixels
   const precision = profile?.material_face_pixels && !native
     ? { ...profile, material_face_pixels: null } : profile
   const [planetEdits, setPlanetEdits] = useState<Record<string, ParameterDraft>>({})
@@ -94,6 +96,9 @@ function WorldForm() {
     change={next => setPlanetEdits(previous => ({ ...previous, [gridKey]: next }))} />
   const [params, setParams] = useState(EARTH_PARAMS)
   const [input, setInput] = useState<HeightmapInput>()
+  const [waterFace, setWaterFace] = useState<number>()
+  const automaticWater = input && validCells(cells) ? heightmapWaterFace(input.raster.width, input.raster.height, cells) : undefined
+  const waterPixels = waterFace ?? automaticWater
   const [showSampleMapping, setShowSampleMapping] = useState(false)
   const [reviewed, setReviewed] = useState(false)
   const [mappingMode, setMappingMode] = useState<'range' | 'threshold' | 'outline'>('range')
@@ -135,18 +140,20 @@ function WorldForm() {
     setDarkLand(false)
     setParams({ ...EARTH_PARAMS, ...(loaded.sha256 === sampleHash ? sampleScale : mapping) })
     setInput(loaded)
+    setWaterFace(undefined)
     setThreshold(previous => ({ ...previous, sea_level: thresholdSeaLevel(loaded) }))
   } })
   function starterSettings(title: string) {
     if (!templates.selected || !changes) throw new Error(t('creation.starter.unavailable'))
     return { id, title, naming, civilization_level: level, template: templates.selected.id, seed, num_cells: cells,
+      ...(terrainFace && { truth_face_pixels: pixels }),
       ...(templates.algorithm && { plate_algorithm: templates.algorithm }), parameters: changes }
   }
   async function heightmapArchive(title: string) {
     if (!changes) throw new Error(t('creation.planet.invalid'))
     if (!input) throw new Error('No heightmap selected')
     return exportHeightmapWorld({ id, title, naming, civilization_level: level, created: new Date().toISOString(),
-      seed, meshCells: simulationCells(cells), params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? heightmapDefaults[tilt],
+      seed, meshCells: simulationCells(cells), waterFacePixels: waterFace, params: { ...(outline ? EARTH_PARAMS : params), tiltDeg: changes[tilt] ?? heightmapDefaults[tilt],
         rotationDays: changes[rotation] ?? heightmapDefaults[rotation] }, mapping,
       heightmap: mask ? await prepareOutline(input, mask, darkLand) : input })
   }
@@ -189,7 +196,8 @@ function WorldForm() {
   }, [preview, mapping, mappingValid, outline, calibrated])
   const valid = !!(isCreationTitle(name) && isCreationWorldId(id) &&
     changes && isCreationSeed(seed) && validCells(cells, native) && !precisionError(precision, cells, isStaticMode()) &&
-    (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid)) && !busy
+    (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid &&
+      (!isStaticMode() || (waterPixels ?? Infinity) <= creationRules.grid.browserMaxTerrainFace))) && !busy
   const canSave = valid && !storage.isError
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
   const changeMode = (next: typeof mappingMode) => {
@@ -231,8 +239,13 @@ function WorldForm() {
       {level === 2 && <span className="text-xs text-amber-200">{t('creation.gridBudget')}</span>}
     </label>
     {defaultCells !== undefined && <CreationGridFields value={grid} className={field}
+      pixels={starter ? (terrainFace ? pixels : undefined) : waterPixels} setPixels={starter ? setPixels : setWaterFace}
       onChange={value => setGridEdits(previous => ({ ...previous, [precisionKey]: value }))}
       seed={seed} setSeed={setSeed} profile={precision} imported={!starter} />}
+    {!starter && waterFace !== undefined && automaticWater !== undefined && <button type="button"
+      className="text-sm text-neon-cyan underline" onClick={() => setWaterFace(undefined)}>
+      {t('parameters.precision.autoWater', { pixels: automaticWater })}
+    </button>}
   </>
 
   const saveFooter = <>

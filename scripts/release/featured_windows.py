@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from dreamulator.map.manager import MapManager
 
 DIRECTORY = "_featured"
-SCHEMA = "featured-windows-v1"
+SCHEMA = "featured-windows-v2"
 DIGEST = re.compile("[0-9a-f]{64}")
 Pins = dict[str, tuple[str, str, str]]
 
@@ -132,6 +132,7 @@ def package_assets(
         schema=SCHEMA,
         planet=directory.name,
         parent=store.revision,
+        root_manifest=(store.directory / "manifest.json").read_text(encoding="utf-8"),
         inputs=store.meta["inputs"],
         grid_id=store.meta["grid_id"],
         windows=sorted(pins.keys() | extra),
@@ -142,7 +143,7 @@ def package_assets(
 
 def read_bundle(directory: Path, pins: Pins) -> tuple[dict[str, bytes], dict[str, Path]]:
     """Validate before replacing any output. Never copy an arbitrary archive path."""
-    from dreamulator.map.terrain_pyramid import _sources
+    from dreamulator.map.terrain_pyramid import CUBE_SCHEMA, _sources, checked_water_manifest
 
     source = directory / DIRECTORY
     manifest = source / "manifest.json"
@@ -152,13 +153,26 @@ def read_bundle(directory: Path, pins: Pins) -> tuple[dict[str, bytes], dict[str
         raise ValueError(f"Missing featured window manifest: {directory}")
     data = json.loads(manifest.read_bytes())
     parent = data["parent"]
+    proof = data.get("root_manifest")
+    if not isinstance(proof, str) or data.get("schema") != SCHEMA:
+        raise ValueError(f"Missing current hydrology manifest; rebuild the release: {directory}")
+    root = checked_water_manifest(proof.encode("utf-8"), parent)
     if (
-        data["schema"] != SCHEMA
+        root["schema"] != CUBE_SCHEMA
+        or root["planet"] != directory.name
+        or root["grid_id"] != data["grid_id"]
+        or not isinstance(root.get("inputs"), dict)
         or data["windows"] != sorted(set(data["windows"]))
         or data["planet"] != directory.name
         or not isinstance(data.get("inputs"), dict)
         # Featured windows and the standalone overview both come from a cube root.
         or data["inputs"] != _sources(directory, data["inputs"], cube_target=True)
+        # Older mesh receipts fingerprint the entire file instead of grid positions.
+        # When both representations occur, verify both against the actual inputs.
+        or (
+            root["inputs"] != data["inputs"]
+            and root["inputs"] != _sources(directory, root["inputs"], cube_target=True)
+        )
         or not DIGEST.fullmatch(parent)
         or not pins.keys() <= set(data["windows"])
     ):

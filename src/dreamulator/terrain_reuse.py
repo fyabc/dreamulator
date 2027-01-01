@@ -97,7 +97,7 @@ def record_surface(maps: Path, planet_id: str) -> dict[str, Any] | None:
         planet = maps / planet_id
         meta = _metadata(planet)
         product = meta.terrain_product
-        if not product or product.authority not in {"simulation", "cube"}:
+        if not product or product.authority not in {"simulation", "cube", "retained"}:
             return None
         return _surface(meta, *_grid(planet))
     except (
@@ -223,7 +223,15 @@ def inspect_terrain_reuse(world: Path, branch: str | None = None) -> dict[str, A
                 break
             candidate = scope / "maps" / planet_id
             if (candidate / "terrain/truth.json").exists():
-                return dict(report, status="unsupported")
+                if (
+                    _file(candidate, "terrain/truth.json").read_bytes()
+                    != _file(planet, "terrain/truth.json").read_bytes()
+                ):
+                    return dict(report, status="changed")
+                if surface["product"]["authority"] == "cube" and not _native(
+                    candidate, mesh, surface["product"], meta.sea_level_m
+                ):
+                    return dict(report, status="changed")
             archive = candidate / "mesh" / MESH_FILENAME
             if archive.exists():
                 _file(world, archive.relative_to(world).as_posix())
@@ -232,10 +240,14 @@ def inspect_terrain_reuse(world: Path, branch: str | None = None) -> dict[str, A
         report.update(planet=planet_id, face_size=mesh.face_size)
         product = surface["product"]
         authority = product["authority"]
-        if authority not in {"cube", "simulation"}:
+        if authority not in {"cube", "simulation", "retained"}:
             return dict(report, status="unsupported")
         report["step"] = "geological"
-        required = {"terrain/exchange.png", "geology/plates.json", "geology/continents.json"}
+        required = {"terrain/exchange.png", "geology/plates.json"}
+        if authority == "retained":
+            required.add("terrain/truth.json")
+        else:
+            required.add("geology/continents.json")
         if authority == "cube":
             required.update(("terrain/truth.json", "terrain/truth.cube.npy"))
         if not _outputs(dirs["geological"], geo, {f"maps/{planet_id}/{p}" for p in required}):
@@ -245,6 +257,20 @@ def inspect_terrain_reuse(world: Path, branch: str | None = None) -> dict[str, A
             if not _native(planet, mesh, product, meta.sea_level_m):
                 return dict(report, status="changed")
             report["face_pixels"] = product["face_pixels"]
+        if authority == "retained":
+            from dreamulator.map.terrain_pyramid import _checked_truth
+
+            report["step"] = "retained"
+            truth, raster = _checked_truth(planet)
+            if (
+                raster is None
+                or truth["planet_id"] != planet_id
+                or truth["radius_km"] != mesh.radius_km
+                or truth["sea_level_m"] != meta.sea_level_m
+                or truth["derived"]["mesh"] != truth_mesh_sha256(mesh, source=truth["sha256"])
+            ):
+                return dict(report, status="changed")
+            report["face_pixels"] = truth["water_face_pixels"]
         return dict(report, status="ready", step="complete")
     except FileNotFoundError:
         return report

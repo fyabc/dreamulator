@@ -13,9 +13,26 @@ from dreamulator.map.elevation_input import load_elevation_sources
 from dreamulator.map.models import MapMetadata
 from dreamulator.models.planet import Planet
 from dreamulator.models.stellar import StellarSystem
+from dreamulator.world_creation import MAX_CREATION_BYTES as MAX_CREATION_BYTES
 from dreamulator.world_creation import WorldCreateRequest, validate_creation_id
 
-MAX_CREATION_BYTES = 38 * 1024**2
+
+def browser_pin_files(staged: Path) -> set[str]:
+    """A projected EPS orbit and its provenance must travel together."""
+    from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, file_sha256, provenance_path
+
+    path = staged / "layers/climate/input" / GCM_FIELDS_FILENAME
+    info = provenance_path(path)
+    if not path.exists() and not info.exists():
+        return set()
+    if not path.is_file() or not info.is_file() or info.stat().st_size > 1024**2:
+        raise ValueError("Incomplete EPS climate inputs")
+    metadata = json.loads(info.read_bytes())
+    if metadata.get("source") != "ourwebeps" or metadata.get("sha256") != file_sha256(path):
+        raise ValueError("Invalid EPS field provenance")
+    return {p.relative_to(staged).as_posix() for p in (path, info)}
+
+
 PLANET = "planet_terra"
 CREATION = "browser-creation.json"
 GEO_INPUT = "layers/geological/input"
@@ -96,8 +113,15 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         original_path,
     }
     eps_path = "layers/climate/input/eps.yaml"
+    expected.update(browser_pin_files(staged))
     if (staged / eps_path).is_file():
         expected.add(eps_path)
+    forcing_path = "layers/climate/input/climate_forcing.yaml"
+    if (staged / forcing_path).is_file():
+        from dreamulator.climate_trial import BranchClimateForcing
+
+        BranchClimateForcing.model_validate_json((staged / forcing_path).read_bytes())
+        expected.add(forcing_path)
     naming_path = "layers/civilization/input/settlement_config.yaml"
     if "naming" in manifest or "civilization_level" in manifest:
         expected.add(naming_path)
@@ -140,6 +164,7 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
             title=manifest["title"],
             seed=manifest["seed"],
             num_cells=manifest["meshCells"],
+            truth_face_pixels=manifest.get("waterFacePixels"),
             naming=manifest.get("naming"),
             civilization_level=manifest.get("civilization_level"),
         )
@@ -152,7 +177,10 @@ def validate_browser_creation(staged: Path, world_id: str) -> None:
         terrain = TerrainPipelineConfig.from_yaml(
             staged / GEO_INPUT / "terrain_config.yaml", world_seed=request.seed
         )
-        if terrain.num_nodes != request.num_cells:
+        if (
+            terrain.num_nodes != request.num_cells
+            or terrain.truth_face_pixels != request.truth_face_pixels
+        ):
             raise ValueError("Heightmap grid does not match its manifest")
         config = load_world(staged)
         if (

@@ -31,7 +31,9 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 - 类地模板默认使用 `material` 联合生成板块和陆壳。若要缩短构建时间，可选择 `--plate-algorithm cortial2019`。网页在「板块生成方式」中选择，API 创建请求使用 `plate_algorithm`。该选项独立于网格精度，不适用于高度图导入。
 - `--heightmap` 接受长宽比为 2:1 的全球 PNG、TIFF 或 JPEG，最大尺寸为 4096 × 2048 像素，文件大小上限为 64 MiB。模板提供恒星与行星设定，高程来自图片，默认使用 153,600 格采样。可以用 `--mapping` 传入高程映射的 JSON 对象，例如 `'{"mode":"range","min_m":-5000,"max_m":6000,"sea_level_m":0}'`。省略时使用范围映射的默认值。图片和设定全部通过校验才会保存世界。
 
-网格单元数控制推演采样密度。默认类地模板在本机使用 Material 生成每面 2560 像素的六面地形和 8192 × 4096 像素的全球交换图。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器直接在所选六面模拟网格上生成 Material 地形。导入的高度图保留原始像素尺寸。
+网格单元数控制推演采样密度。默认类地模板在本机使用 Material 生成每面 2560 像素的六面地形和 8192 × 4096 像素的全球交换图。使用 `dreamulator build myworld --no-truth` 可单次跳过这一步。浏览器和本机都可明确指定六面高程的精度。导入的高度图保留原始像素尺寸。
+
+例如，运行 `dreamulator init archipelago --template earthlike --seed 42 --quality standard --truth-face-pixels 320`，再运行 `dreamulator build archipelago`。要与浏览器比较，须匹配模板、种子、行星参数、板块算法、环境模拟格数、地形宽度和文明细分阶数。单面宽度可选 320、640 或 2560 像素，浏览器默认使用 320 像素，最高支持 640 像素。导入图不指定该参数时，程序根据原图尺寸和模拟格数选取水文网格。若超出浏览器预算，可显式选择较小的水文网格，或在本机用相同输入构建。
 
 ### 检查已有世界的升级选项
 
@@ -171,7 +173,7 @@ advanced:
     erosion_my: 2.0
 ```
 
-这里把 720 米档的正式侵蚀缩短到 200 万年，保留默认的谷头退缩。重新构建后按新根版生成窗口。选择样条插值时不应用这组谷地参数。网页没有高级参数面板，浏览器自建世界也不执行原生六面根图和谷地细化步骤。
+这里把 720 米档的正式侵蚀缩短到 200 万年，保留默认的谷头退缩。重新构建后按新根版生成窗口。选择样条插值时不应用这组谷地参数。浏览器自建世界可以生成原生六面高程。要调整这组谷地细化参数，请使用命令行。
 
 ### 查看地形
 
@@ -469,9 +471,9 @@ dreamulator guard archive demo --limit 20
 
 新登记窗口会自动更新索引。旧工程可运行 `uv run dreamulator region index myworld --planet planet_gaia`，可用 `--branch` 指定分支，或用 `--data-dir` 指定世界目录的上级路径。该命令逐份读取快照并重新生成候选清单，不运行水文模拟，不更改原目录名。
 
-标准生成世界在构建地质时生成六面高程，每面为 2560 × 2560 像元。气候层在同一网格计算全球水文，通过校验后才切换当前根版。`layers/climate/derived/climate_summary.yaml` 中的 `hydrology_revision` 和对应星球的 `refinement/terrain-pyramid/root/current` 记录这个版本号。`build --only climate` 也会执行气候层的水文步骤，但不重算下游。
+标准生成世界在构建地质时生成六面高程。本机类地模板默认每面为 2560 × 2560 像元。气候层在同一网格计算全球水文，通过校验后才切换当前根版。`layers/climate/derived/climate_summary.yaml` 中的 `hydrology_revision` 和对应星球的 `refinement/terrain-pyramid/root/current` 记录这个版本号。`build --only climate` 也会执行气候层的水文步骤，但不重算下游。
 
-这个步骤需要当前构建目录有生成的全球高程和配套月气候。仅有模拟网格、仅保留导入原图、只继承父级高程而没有本地根图的分支，以及浏览器自建世界，不自动生成水文根版。浏览器可读取已发布的水文窗口。标准世界的水文计算失败时，构建在气候层停止，并报告原因。
+导入世界保留原图，按球面重叠面积采样到水文网格。浏览器自建世界与本机构建都使用全球高程和配套月气候计算全球河湖。水文计算失败时，构建在气候层停止并报告原因。已发布世界的局部水文窗口由发布者另行准备。
 
 切换全球水文版本不会移动已有聚落。要按当前湖海范围重新选址，在同一世界和分支运行 `uv run dreamulator build myworld --layer civilization --force`。该命令同时重算道路、航线和政区。若没有匹配的全球水文，文明层使用地形与模型湖泊，在地图上标明来源。
 若 `terrain/truth.json` 没有 `cube`，默认命令仍构建经纬度根版。显式加 `--cube` 可以从已有经纬度图另建六面版本，但不会切换当前根版，站点也不会自动读到该版的窗口。

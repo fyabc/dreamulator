@@ -322,7 +322,16 @@ def apply_field_set(mesh: SurfaceGrid, fs: GcmFieldSet) -> MeshMatch | None:
                 f"platform tolerance ({match.describe()}); the parent terrain changed, so "
                 "the GCM run is stale — rerun the GCM on the new mesh"
             )
+    from dreamulator.map.models import CubeSurfaceGrid
+
     annual = {k: fs.annual[k].astype(np.float64) for k in ANNUAL_FIELDS}
+    if isinstance(mesh, CubeSurfaceGrid):
+        # Downstream consumers verify the exact float32 reductions of the
+        # archived months. The projection's float64 totals precede that rounding.
+        t = np.ascontiguousarray(fs.monthly["t_monthly_c"], dtype=np.float32)
+        p = np.ascontiguousarray(fs.monthly["p_monthly_mm"], dtype=np.float32)
+        annual["temperature_C"] = t.mean(axis=1).astype(np.float64)
+        annual["precipitation_mm"] = p.sum(axis=1).astype(np.float64)
     annual.update(
         {k: fs.annual[k].astype(np.float64) for k in OPTIONAL_ANNUAL_FIELDS if k in fs.annual}
     )

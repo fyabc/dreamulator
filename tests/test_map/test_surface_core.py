@@ -66,3 +66,24 @@ def test_bounded_c1_stays_inside_face_ranges(mesh) -> None:
     ids, _ = field.linear.locate(query)
     assert np.all(clipped <= face_max[ids] + 1e-12)
     assert np.all(clipped >= face_min[ids] - 1e-12)
+
+
+def test_bounded_c1_clips_a_shared_edge_independently_of_face_order(monkeypatch):
+    from dreamulator.map.spherical_terrain import SphericalC1Field
+
+    points = np.concatenate([np.eye(3), -np.eye(3)])
+    values = np.array([[1, 4], [2, 3], [90, -90], [0, 0], [0, 0], [0, 0]])
+    field = SphericalC1Field(points, values)
+    faces = field.linear.faces
+    bounds = (values[faces].min(axis=1), values[faces].max(axis=1))
+    query = (points[:1] + points[1:2]) / np.sqrt(2)
+    # Force the same cubic overshoot from either valid locator choice.
+    monkeypatch.setattr(field, "evaluate_located", lambda *_: np.array([[10.0, -10.0]]))
+    adjacent = np.flatnonzero((faces < 2).sum(axis=1) == 2)
+    assert len(adjacent) == 2
+    for face in adjacent:
+        weights = np.where(faces[face] < 2, 0.5, np.finfo(float).eps)
+        monkeypatch.setattr(
+            field.linear, "locate", lambda _, f=face, w=weights: (np.array([f]), w[None])
+        )
+        np.testing.assert_array_equal(bounded_c1(field, query, *bounds), [[2, 3]])

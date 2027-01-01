@@ -46,27 +46,57 @@ export function writeTar(files: Map<string, Blob>) {
   return new Blob([...parts, new Uint8Array(2 * blockSize)], { type: 'application/x-tar' })
 }
 
-export async function readTar(file: Blob, allowPrefix = false) {
+export async function readTar(file: Blob, allowPrefix = false, creation = false) {
   if (file.size < 3 * blockSize || file.size > maxArchive || file.size % blockSize) throw new Error('Invalid world archive size')
   const files = new Map<string, Blob>()
+  let extended = false
+  let longPath: string | undefined
   for (let offset = 0; offset + 2 * blockSize <= file.size;) {
     const header = new Uint8Array(await file.slice(offset, offset + blockSize).arrayBuffer())
     if (header.every((byte) => byte === 0)) {
-      const tail = new Uint8Array(await file.slice(offset + blockSize, offset + 2 * blockSize).arrayBuffer())
-      if (offset + 2 * blockSize !== file.size || tail.some((byte) => byte !== 0)) throw new Error('Invalid archive end')
+      // Python's tar writer pads a complete archive to a 20-block record.
+      const padding = file.size - offset - 2 * blockSize
+      if (extended || padding > (creation ? 19 * blockSize : 0)) throw new Error('Invalid archive end')
+      const tail = new Uint8Array(await file.slice(offset + blockSize).arrayBuffer())
+      if (tail.some((byte) => byte !== 0)) throw new Error('Invalid archive end')
       return files
     }
     const field = (start: number, length: number) => decoder.decode(header.subarray(start, start + length)).split('\0')[0].trim()
     const prefix = field(345, 155)
-    const path = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
+    const path = longPath ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100))
     const size = field(124, 12)
     const checksum = field(148, 8)
+    const validChecksum = /^[0-7]{1,7}$/.test(checksum) &&
+      parseInt(checksum, 8) === header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0)
+    if (creation && !extended && header[156] === 120 && path === '././@PaxHeader') {
+      // Accept only the two records emitted for CLI input snapshots. An
+      // extended name still passes all regular path and duplicate checks.
+      const length = parseInt(size, 8)
+      if (!validChecksum || !/^[0-7]{1,11}$/.test(size) || !length || length > blockSize ||
+          field(257, 6) !== 'ustar') throw new Error('Invalid snapshot metadata')
+      const records = decoder.decode(await file.slice(offset + blockSize, offset + blockSize + length).arrayBuffer())
+      if (!records.endsWith('\n')) throw new Error('Invalid snapshot metadata')
+      const keys = new Set<string>()
+      for (const line of records.slice(0, -1).split('\n')) {
+        const match = /^(\d+) (mtime|path)=(.+)$/.exec(line)
+        if (!match || Number(match[1]) !== encoder.encode(line).length + 1 || keys.has(match[2])) {
+          throw new Error('Invalid snapshot metadata')
+        }
+        keys.add(match[2])
+        if (match[2] === 'path') longPath = match[3]
+        else if (!/^-?\d+(\.\d+)?$/.test(match[3])) throw new Error('Invalid snapshot time')
+      }
+      extended = true
+      offset += 2 * blockSize
+      continue
+    }
+    longPath = undefined
+    extended = false
     const document = identifyNote(path)
     if (files.size >= maxFiles || (!document && !(allowPrefix ? /^[a-zA-Z0-9_./-]{1,256}$/ : archivePath).test(path)) ||
       path.split('/').some((part) => !part || part === '.' || part === '..') ||
       files.has(path) || header[156] !== 48 || field(257, 6) !== 'ustar' || (!allowPrefix && !document && header.subarray(345, 500).some(Boolean)) ||
-      !/^[0-7]{1,11}$/.test(size) || !/^[0-7]{1,7}$/.test(checksum) ||
-      parseInt(checksum, 8) !== header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0)) {
+      !/^[0-7]{1,11}$/.test(size) || !validChecksum) {
       throw new Error('Invalid world archive entry')
     }
     const start = offset + blockSize
@@ -344,12 +374,21 @@ export async function readWorldBackup(file: File): Promise<LocalProject> {
     return file.name.toLowerCase().endsWith('.dreamulator') ? importProject(file) : importWorldData(file)
   }
   // A standalone creation snapshot must pass the same collision checks as a full backup.
-  const { readCreationSnapshot } = await import('./creationSnapshot')
+  const { readCreationSnapshot, writeCreationSnapshot, jsonBlob } = await import('./creationSnapshot')
   const { heightmapCreationPath, readHeightmapSnapshot } = await import('./heightmapWorld')
   const snapshot = await readCreationSnapshot(file)
+  let creationSnapshot: Blob = file
+  const root = snapshot.files.get('world.yaml')!
+  if (root.size > maxMetadata) throw new Error('World metadata is too large')
+  const text = await root.text()
+  if (!text.trimStart().startsWith('{')) {
+    const { parse } = await import('yaml')
+    snapshot.files.set('world.yaml', jsonBlob(parse(text, { maxAliasCount: 0 })))
+    creationSnapshot = await writeCreationSnapshot(snapshot.id, snapshot.files)
+  }
   const starter = !snapshot.files.has(heightmapCreationPath)
   const { id, title } = starter ? await (await import('./starterWorld')).readStarterSnapshot(snapshot)
     : await readHeightmapSnapshot(snapshot)
-  return { id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot: file,
+  return { id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot,
     ...(starter && { creationKind: 'starter' as const }) }
 }

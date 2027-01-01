@@ -70,13 +70,13 @@ export function WorldBuildGridStatus({ grid, loading, builtCells = grid?.built_c
   const needsRebuild = grid?.planet?.needs_rebuild ||
     (grid && !grid.reuses_mesh && builtCells != null && grid.num_cells != null && builtCells !== grid.num_cells)
   const hintedCells = grid && !grid.reuses_mesh && !grid.read_only ? grid.num_cells : null
-  const native = !!(grid?.direct_material_grid || grid?.precision?.material_face_pixels)
+  const native = grid?.material_grid ?? !!grid?.precision?.material_face_pixels
   const label = loading ? t('build.gridLoading') : cells != null
     ? t(grid?.reuses_mesh ? 'build.gridReused' : 'build.gridConfigured', { cells })
     : t(grid?.reuses_mesh ? 'build.gridReusedUnknown' : 'build.gridUnknown')
   return <>
     {(!native || hintedCells == null || loading) && <p className="text-sm text-gray-400" role="status">{label}</p>}
-    {grid && hintedCells != null && <PrecisionHint native={native} cells={hintedCells} profile={grid.precision} imported={grid.imported} />}
+    {grid && hintedCells != null && <PrecisionHint native={native} pixels={grid.truth_face_pixels ?? grid.precision?.terrain_face_pixels} cells={hintedCells} profile={grid.precision} imported={grid.imported} />}
     {needsRebuild && <p role="status" className="text-sm text-amber-200">{t('parameters.rebuild')}</p>}
   </>
 }

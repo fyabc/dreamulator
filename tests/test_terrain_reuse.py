@@ -104,7 +104,7 @@ def _snapshot(world: Path):
 def test_read_only_api_and_algorithm_upgrade(tmp_path, monkeypatch):
     world = _built(tmp_path)
     monkeypatch.setattr(worlds, "_manager", WorldManager(tmp_path))
-    monkeypatch.setitem(REVISIONS, "geological", 2)
+    monkeypatch.setitem(REVISIONS, "geological", REVISIONS["geological"] + 1)
     api = FastAPI()
     api.include_router(worlds.router)
     before = _snapshot(world)
@@ -114,7 +114,9 @@ def test_read_only_api_and_algorithm_upgrade(tmp_path, monkeypatch):
     assert data == dict(status="ready", step="complete", planet=PLANET, face_size=6, pinned=False)
     assert build_compatibility(LayerResolver(world))["protected_layers"] == ["geological"]
     assert _snapshot(world) == before
-    monkeypatch.setitem(CONTRACT["terrain_reuse"], "geological", 2)
+    monkeypatch.setitem(
+        CONTRACT["terrain_reuse"], "geological", CONTRACT["terrain_reuse"]["geological"] + 1
+    )
     assert inspect_terrain_reuse(world)["status"] == "unsupported"
 
 
@@ -150,14 +152,18 @@ def test_browser_stage_is_reusable_and_discards_all_downstream_data(tmp_path):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_browser_stage_refuses_grid_change_or_native_terrain(tmp_path, native):
+def test_browser_stage_preserves_grid_and_native_terrain(tmp_path, native):
     from dreamulator.climate_copy import stage_browser_terrain
 
     source = _built(tmp_path, native=native)
     staged = tmp_path / ".climate-copy-browser" / "new"
     with pytest.raises(ValueError, match="Unsupported browser terrain"):
-        stage_browser_terrain(source, staged, 6 * (6 if native else 8) ** 2)
+        stage_browser_terrain(source, staged, 6 * 8**2)
     assert not staged.exists()
+    stage_browser_terrain(source, staged, 6 * 6**2)
+    if native:
+        cube = MAP + "/terrain/truth.cube.npy"
+        assert (staged / cube).read_bytes() == (source / cube).read_bytes()
 
 
 def test_native_height_integrity(tmp_path):
@@ -274,7 +280,7 @@ def test_upgrade_from_older_producer_resets_grid_and_protects_copy(tmp_path, mon
     grid = load_surface_grid(world / GRID)
     set_cell_column(grid.cells, "temperature_C", np.full(grid.num_cells, 31.0))
     save_surface_grid(world / GRID, grid)
-    monkeypatch.setitem(REVISIONS, "geological", 2)
+    monkeypatch.setitem(REVISIONS, "geological", REVISIONS["geological"] + 1)
     calls = _mock_downstream(monkeypatch)
     before = _snapshot(world)
     copy = create_climate_copy(world, "fresh", "coast")
@@ -379,14 +385,15 @@ def test_base_lock_is_inherited_and_release_preserves_receipts(tmp_path, monkeyp
     revision = client.get(url).json()["pin_revision"]
     release = dict(pinned=False, revision=revision)
     assert client.put(url + "?branch=coast", json=release).status_code == 409
-    monkeypatch.setitem(REVISIONS, "geological", 2)
+    current = REVISIONS["geological"]
+    monkeypatch.setitem(REVISIONS, "geological", current + 1)
     assert client.put(url, json=release).json() == {"pinned": False}
     after = _snapshot(world)
     assert after.keys() == before.keys()
     assert all(after[p] == before[p] for p in before if p.is_file())
     with pytest.raises(ValueError, match="incompatible"):
         check_build_compatibility(LayerResolver(world))
-    monkeypatch.setitem(REVISIONS, "geological", 1)
+    monkeypatch.setitem(REVISIONS, "geological", current)
     check_build_compatibility(LayerResolver(world, "coast"))
 
 

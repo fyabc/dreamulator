@@ -148,7 +148,17 @@ def with_water_status(data: dict[str, Any], world: Path, branch: str | None) -> 
         or planet in (".", "..")
     ):
         return data
-    root = active_root(MapManager(world, branch), planet)
+    from dreamulator.map.terrain_pyramid import checked_water_manifest
+    from dreamulator.map.window_catalog import revision_dir
+
+    try:
+        root = active_root(MapManager(world, branch), planet)
+        if root:
+            directory, revision = root
+            manifest = revision_dir(pyramid_root(directory), revision) / "manifest.json"
+            checked_water_manifest(manifest.read_bytes(), revision)
+    except (OSError, ValueError):
+        return dict(data, water_update_available=True)
     return with_water_revision(data, root[1] if root else None)
 
 

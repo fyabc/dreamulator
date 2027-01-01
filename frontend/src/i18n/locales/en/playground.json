@@ -156,6 +156,7 @@
   "climateAdoption": {
     "label": "Use as official climate",
     "apiOnly": "Use the local API app to save official climate.",
+    "epsCopy": "The copy keeps the terrain, adopts the selected complete model year and trial settings, and rebuilds drainage, ecology and civilization. A complete year does not establish equilibrium.",
     "firstYear": "Complete one model year to use its result.",
     "parameterChanges": "Trial parameter changes",
     "saveParameters": "Also save these as the destination branch's climate parameters",
@@ -455,6 +456,11 @@
     "title": "Lab",
     "browser": {
       "cancel": "Cancel trial",
+      "copy": "Adopt in a new world",
+      "copySuffix": " (climate trial)",
+      "copyHelp": "Keep the terrain, apply the trial tilt and rotation, then rebuild climate, drainage, ecology and civilization. The copy is saved only if its monthly and annual fields match the trial.",
+      "copyFailed": "The copy was not saved. Check the source world and trial parameters.",
+      "openCopy": "Open the new climate world",
       "cancelled": "Trial cancelled. You can adjust the settings and run again."
     },
     "readingInputs": "Reading world parameters…",

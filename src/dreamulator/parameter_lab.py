@@ -20,7 +20,6 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 import yaml
-from ruamel.yaml import YAML
 
 from dreamulator.branch_manager import BranchManager
 from dreamulator.build_origin import CONTRACT, terrain_pinned
@@ -327,6 +326,8 @@ def _save_yaml(path: Path, mutate: Callable[[Any], None], source: Path | None = 
     source = source or path
     text = source.read_text(encoding="utf-8") if source.is_file() else "{}\n"
     newline = "\r\n" if "\r\n" in text else "\n"
+    from ruamel.yaml import YAML
+
     editor = YAML()
     editor.preserve_quotes = True
     data = editor.load(text) or {}
@@ -500,7 +501,12 @@ def save_as_branch(
             )
         if grid_update:
             resolver = LayerResolver(world_dir, name)
-            write_world_grid(resolver, read_world_parameters(resolver, seed), grid_update.num_cells)
+            write_world_grid(
+                resolver,
+                read_world_parameters(resolver, seed),
+                grid_update.num_cells,
+                grid_update.truth_face_pixels,
+            )
     except Exception:
         manager.delete_branch(name)
         raise

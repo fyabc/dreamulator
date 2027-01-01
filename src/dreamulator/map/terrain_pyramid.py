@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from dreamulator.build_origin import CONTRACT
 from dreamulator.utils.resources import cpu_quota, worker_budget
 
 from .cube_grid import DEFAULT_FACE_PIXELS, ROOT, CubeGrid, Tile
@@ -38,7 +39,7 @@ from .world_runoff import ClimateRunoff
 
 WORLD_SCHEMA = "terrain-pyramid-root-v1"
 CUBE_SCHEMA = "terrain-pyramid-cube-v1"
-CUBE_ROUTING = "eac-d8-v3"
+CUBE_ROUTING: str = CONTRACT["cube_routing"]
 ROUTING = "spherical-two-ring-v1"
 TILE_PX = 256
 _CUBE_FIELDS = ("catchment_km2", "lake_basins", "lake_shores")
@@ -104,7 +105,7 @@ def _cube_index(grid: CubeGrid, ground: np.ndarray, water: WorldWater) -> dict[s
         return tile_key(tile), digest.hexdigest()
 
     tiles = grid.children(ROOT)
-    if ground.nbytes < 2**20:
+    if ground.nbytes < 2**20 or cpu_quota() == 1:
         return dict(map(fingerprint, tiles))
     with ThreadPoolExecutor(max_workers=min(6, cpu_quota())) as pool:
         return dict(pool.map(fingerprint, tiles))
@@ -189,12 +190,35 @@ def _sources(
     return result
 
 
+def _retained_truth(planet: Path, meta: dict[str, Any]) -> TruthRaster:
+    """Use the author's image and mapping. Never treat the exchange PNG as elevation."""
+    from .elevation_input import read_elevation_source, world_elevation_source
+
+    world = planet.parent.parent
+    branch = None
+    if world.parent.name == "branches":
+        world, branch = world.parent.parent, world.name
+    original = world_elevation_source(world, branch, planet.name)
+    if original is None or original[0].sha256 != meta["sha256"]:
+        raise ValueError("Missing or changed source heightmap; rebuild geology")
+    mapping = original[0].provenance.mapping
+    if mapping is None or mapping.model_dump(mode="json") != meta.get("mapping"):
+        raise ValueError("Changed heightmap mapping; rebuild geology")
+    values = read_elevation_source(*original).metres
+    if values.shape != (meta["height"], meta["width"]):
+        raise ValueError("Changed heightmap dimensions; rebuild geology")
+    # The retained source decoder has already converted every sample to metres.
+    return TruthRaster(values, {**meta, "encoding": {"scale_m": 1.0, "offset_m": 0.0}})
+
+
 def _checked_truth(planet: Path) -> tuple[dict[str, Any], TruthRaster | None]:
     manifest = PlanetLayout.for_planet(planet).read_path("truth_json")
     if manifest is not None:
         meta = json.loads(manifest.read_bytes())
         if "cube" in meta:
             return meta, None
+        if meta.get("encoding", {}).get("kind") == "retained_source":
+            return meta, _retained_truth(planet, meta)
     truth = read_truth(planet)
     if (
         truth is None
@@ -244,6 +268,11 @@ def build_world_hydrology(
     """Publish nothing until all outputs and the original inputs have been checked."""
     meta, truth = _checked_truth(planet)
     native = meta.get("cube")
+    if meta.get("encoding", {}).get("kind") == "retained_source":
+        expected = meta.get("water_face_pixels")
+        if type(expected) is not int or (cube_size is not None and expected != cube_size):
+            raise ValueError("Expected the registered heightmap water grid; rebuild geology")
+        cube_size = expected
     if native is not None:
         if cube_size is not None and cube_size != native["face_pixels"]:
             raise ValueError("Native cube terrain cannot be resized during hydrology registration")
@@ -409,14 +438,16 @@ class StaleHydrologyError(ValueError):
     """A registered global solution no longer matches its source data."""
 
 
-def _registered_meta(planet: Path, directory: Path, revision: str) -> dict[str, Any]:
-    payload = (directory / "manifest.json").read_bytes()
+def checked_water_manifest(payload: bytes, revision: str) -> dict[str, Any]:
+    """Check the root identity and routing contract without reading the terrain or columns."""
     if hashlib.sha256(payload).hexdigest() != revision:
         raise ValueError("Corrupt hydrology manifest")
     meta: dict[str, Any] = json.loads(payload)
-    cube = meta["schema"] == CUBE_SCHEMA
+    if not isinstance(meta, dict):
+        raise ValueError("Invalid hydrology manifest")
+    cube = meta.get("schema") == CUBE_SCHEMA
     if (
-        meta["schema"] not in {WORLD_SCHEMA, CUBE_SCHEMA}
+        meta.get("schema") not in (WORLD_SCHEMA, CUBE_SCHEMA)
         or meta.get("routing") != (CUBE_ROUTING if cube else ROUTING)
         or (
             cube
@@ -425,8 +456,15 @@ def _registered_meta(planet: Path, directory: Path, revision: str) -> dict[str, 
                 or meta.get("river_q_m3s") != RIVER_Q_M3S
             )
         )
-        or meta["inputs"] != _sources(planet, meta["inputs"], cube_target=cube)
     ):
+        raise StaleHydrologyError("Stale hydrology: rebuild with the current routing algorithm")
+    return meta
+
+
+def _registered_meta(planet: Path, directory: Path, revision: str) -> dict[str, Any]:
+    meta = checked_water_manifest((directory / "manifest.json").read_bytes(), revision)
+    cube = meta["schema"] == CUBE_SCHEMA
+    if meta["inputs"] != _sources(planet, meta["inputs"], cube_target=cube):
         raise StaleHydrologyError("Stale hydrology: rebuild for the current terrain and climate")
     return meta
 
@@ -505,7 +543,7 @@ class TerrainPyramid:
         def load(name: str) -> tuple[str, np.ndarray]:
             return name, read_column(directory, name, self.meta["files"][name], size)
 
-        if size >= 256:
+        if size >= 256 and cpu_quota() > 1:
             with ThreadPoolExecutor(max_workers=min(4, cpu_quota())) as pool:
                 arrays = dict(pool.map(load, names))
         else:

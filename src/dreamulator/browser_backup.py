@@ -12,7 +12,11 @@ from tempfile import TemporaryDirectory
 from typing import IO, Any
 
 from dreamulator import setting_files
-from dreamulator.browser_creation import MAX_CREATION_BYTES, validate_browser_creation
+from dreamulator.browser_creation import (
+    MAX_CREATION_BYTES,
+    browser_pin_files,
+    validate_browser_creation,
+)
 from dreamulator.io.loader import load_world
 from dreamulator.world_creation import STARTER_TAG, validate_creation_id
 from dreamulator.world_snapshot import _SnapshotEntry, restore_snapshot
@@ -180,7 +184,7 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
                 <= paths
                 or any(
                     not re.fullmatch(r"layers/[a-z]+/input/[a-z0-9_-]+\.yaml", p)
-                    for p in paths - {"world.yaml"}
+                    for p in paths - {"world.yaml"} - browser_pin_files(staged)
                 )
             ):
                 raise ValueError("Invalid browser template snapshot")

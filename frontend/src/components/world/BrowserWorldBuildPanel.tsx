@@ -13,6 +13,7 @@ import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials
 import { maxWorldGridCells, worldParametersKey } from '../../api/worldParameters'
 import type { LocalProject } from '../../projects/elevationProject'
 import { projectsKey } from '../../projects/projectStore'
+import { gridRules } from '../../projects/worldCreation'
 import { busy, startBrowserBuild, useBrowserBuild } from '../../projects/browserBuildTask'
 import { readBrowserBuildTiming } from '../../projects/browserBuildTiming'
 import BrowserBackupButton from './BrowserBackupButton'
@@ -51,6 +52,17 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     enabled: visible && !task, gcTime: 0,
   })
   const checkpoint = !task && visible ? progress.data : undefined
+  const terrain = useQuery({
+    queryKey: ['build-terrain', project.id, project.updatedAt, task?.job.id, phase],
+    enabled: visible && !pending && !!archive, gcTime: 0,
+    queryFn: async () => {
+      const { terrainRecord } = await import('../../projects/buildCheckpointStore')
+      const record = await terrainRecord(project.id).catch(() => undefined)
+      if (!record || record.revision !== project.updatedAt || !archive) return false
+      const { sha256 } = await import('../../projects/creationSnapshot')
+      return record.inputs === await sha256(archive)
+    },
+  })
   const grid = useQuery({ queryKey: worldParametersKey(project.id, null), queryFn: () => api.getWorldParameters(project.id, null),
     enabled: Boolean(archive && visible && !missing.length), retry: false })
   const savedTiming = useQuery({
@@ -94,6 +106,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
   const map = Object.values(project.build?.maps ?? {})[0]
   const cells = simulationCells(map)
   const beyondLimit = (grid.data?.num_cells ?? 0) > (grid.data?.max_cells ?? maxWorldGridCells)
+  const terrainTooLarge = (grid.data?.truth_face_pixels ?? 0) > gridRules.browserMaxTerrainFace
 
   return <WorldBuildCard branch={null} visible={visible}
     summary={archive && !missing.length && <WorldBuildGridStatus grid={grid.data} loading={grid.isPending} builtCells={cells} />}
@@ -103,14 +116,22 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     actions={<>
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
-      <button type="button" disabled={protectedBuild || !!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
+      <button type="button" disabled={protectedBuild || !!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit || terrainTooLarge}
         className={buildPrimaryAction} data-tutorial-anchor={pending ? 'browserBuilding' : 'browserBuild'} title={t('browserBuild.scope')}
-        onClick={build}>{t(task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
+        onClick={build}>{t(terrain.data ? 'browserBuild.resume' : task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
     {missing.length > 0 && <BuildCompatibility missing={missing} />}
     {project.build && !pending && <BuildOriginNotice origin={origin.data} project={project} />}
     {origin.isError && <p role="alert">{t('build.originError')}</p>}
-    {archive && !project.build && !pending && !missing.length && !checkpoint && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
+    {archive && !project.build && !pending && !missing.length && !checkpoint && !terrain.data && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
+    {terrain.data && !pending && <div className="space-y-1 text-sm text-gray-300">
+      <p>{t('browserBuild.resumeHelp')}</p>
+      <button type="button" className={buildSecondaryAction} disabled={busy(current)} onClick={async () => {
+        const { discardTerrain } = await import('../../projects/buildCheckpointStore')
+        await discardTerrain(project.id, project.updatedAt)
+        await terrain.refetch()
+      }}>{t('browserBuild.discard')}</button>
+    </div>}
     {!archive && <p className="text-sm text-gray-400">{t('browserBuild.noSettings')}</p>}
     {beyondLimit && <p role="status" className="text-sm text-amber-200">{t('browserBuild.error.browser_grid_limit')}</p>}
     {grid.isError && <p role="alert" className="text-sm text-red-300">{grid.error.message}</p>}

@@ -1,5 +1,7 @@
 import { checkedMapResult, resultVersion, validTerrainProduct } from '../api/resultContract'
+import revisions from '../../../src/dreamulator/build_revisions.json'
 import { record, type BrowserWorldBuild } from './elevationProject'
+import { gridRules } from './worldCreation'
 
 export class BackupIntegrityError extends Error {
   constructor(readonly reason: 'missing' | 'changed' | 'extra' | 'invalid' | 'mismatch' | 'version',
@@ -74,6 +76,56 @@ function validReferences(kind: string, layer: Record<string, unknown>, ids: Set<
   return Array.isArray(layer.routes) && layer.routes.every(r => ids.has(r?.from) && ids.has(r?.to))
 }
 
+async function checkDrainage(files: Map<string, Blob>, planet: string, requireFile: (path: string) => Blob,
+  expected: boolean) {
+  const base = `maps/${planet}/`
+  const root = base + 'refinement/terrain-pyramid/root/'
+  const origin = 'layers/climate/derived/build-origin.json'
+  const pointer = root + 'current'
+  const truth = base + 'terrain/truth.json'
+  if (!expected && !files.has(pointer)) return
+  // Archives from earlier releases remain readable under their original contract.
+  if (!files.has(pointer)) {
+    const build = await readBackupJson(requireFile(origin), origin)
+    if (record(build) && build.algorithm !== revisions.algorithms.climate) return
+  }
+  const source = await readBackupJson(requireFile(truth), truth)
+  if (!record(source) || (!source.cube && !source.water_face_pixels)) throw new BackupIntegrityError('invalid', truth)
+  const revision = (await requireFile(pointer).text()).trim()
+  if (!digest.test(revision)) throw new BackupIntegrityError('invalid', pointer)
+  const dir = root + 'r-' + revision.slice(0, 24) + '/'
+  const path = dir + 'manifest.json'
+  const file = requireFile(path)
+  const { sha256, decompressBounded } = await import('./creationSnapshot')
+  if (file.size > 16 * 2 ** 20 || await sha256(file) !== revision) throw new BackupIntegrityError('changed', path)
+  const meta = await readBackupJson(file, path)
+  const native = record(source.cube) ? source.cube : null
+  if (!record(meta) || meta.planet !== planet || meta.schema !== 'terrain-pyramid-cube-v1' ||
+      meta.routing !== revisions.cube_routing || !record(meta.files) ||
+      meta.registration !== (native ? 'native-eac-v1' : 'spherical-overlap-v1') ||
+      meta.pixels_sha256 !== (native?.sha256 ?? source.sha256) ||
+      typeof meta.face_pixels !== 'number' || !Number.isSafeInteger(meta.face_pixels) || meta.face_pixels <= 0 ||
+      meta.face_pixels > Math.max(...gridRules.terrainFaces) ||
+      meta.face_pixels !== (native?.face_pixels ?? source.water_face_pixels) ||
+      !Array.isArray(meta.monthly_routing) || meta.monthly_routing.length !== 12) {
+    throw new BackupIntegrityError('mismatch', path)
+  }
+  for (const field of ['bodies', 'receiver', 'active_months', 'catchment_km2', 'discharge_m3s',
+    'lake_basins', 'lake_levels_m', 'lake_outflow_m3s', 'lake_outlets', 'lake_shores', 'links', 'elevation_m']) {
+    const key = dir + field + '.npy'
+    if (typeof meta.files[field] !== 'string' || !digest.test(meta.files[field])) throw new BackupIntegrityError('invalid', path)
+    const stored = files.has(key + '.gz') ? key + '.gz' : key
+    const data = requireFile(stored)
+    // The manifest hashes the original NPY stream. Bound decompression
+    // independently of the archive index, then check each column in turn.
+    const limit = 1024 + 6 * meta.face_pixels ** 2 * 8
+    const column = stored === key ? data : await decompressBounded(data, limit)
+      .catch(() => { throw new BackupIntegrityError('invalid', stored) })
+    if (await sha256(column) !== meta.files[field]) throw new BackupIntegrityError('changed', stored)
+  }
+  return revision
+}
+
 export async function checkBuild(world: string, build: BrowserWorldBuild) {
   const { files, maps } = build
   if (!record(maps) || !Object.keys(maps).length || typeof build.inputHash !== 'string' ||
@@ -86,6 +138,7 @@ export async function checkBuild(world: string, build: BrowserWorldBuild) {
     if (!file.size) throw new BackupIntegrityError('invalid', 'build/' + path)
     return file
   }
+  const water = new Map<string, string>()
   for (const [planet, map] of Object.entries(maps)) {
     if (!record(map) || map.planet_id !== planet || !/^[\w-]+$/.test(planet) ||
         !Number.isSafeInteger(map.simulation_grid?.num_cells ?? map.voronoi_num_cells)) {
@@ -118,6 +171,9 @@ export async function checkBuild(world: string, build: BrowserWorldBuild) {
     }
     for (const path of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
       'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) requireFile(`maps/${planet}/${path}`)
+    const authority = map.terrain_product?.authority
+    const revision = await checkDrainage(files, planet, requireFile, authority === 'cube' || authority === 'retained')
+    if (revision) water.set(planet, revision)
   }
 
   const profilePath = 'build_profile.json'
@@ -133,6 +189,11 @@ export async function checkBuild(world: string, build: BrowserWorldBuild) {
   if (!record(towns) || !record(towns.planet) || typeof towns.planet.id !== 'string' ||
       !Object.prototype.hasOwnProperty.call(maps, towns.planet.id) || !Array.isArray(towns.settlements) ||
       !record(towns.summary) || towns.summary.n_settlements !== towns.settlements.length) {
+    throw new BackupIntegrityError('mismatch', settlementsPath)
+  }
+  const revision = water.get(towns.planet.id)
+  if (revision && (!record(towns.inputs) || !Array.isArray(towns.inputs.hydrology) ||
+      !towns.inputs.hydrology.some(item => record(item) && item.revision === revision && !item.stale))) {
     throw new BackupIntegrityError('mismatch', settlementsPath)
   }
   if (typeof towns.schema !== 'string') throw new BackupIntegrityError('invalid', settlementsPath)

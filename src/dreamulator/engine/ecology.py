@@ -82,7 +82,7 @@ class EcologyEngine(BaseEngine):
         from dreamulator.map.layout import PlanetLayout
 
         try:
-            mesh, name, provenance = load_environment(self, planet_id)
+            mesh, name, provenance, geological_lakes = load_environment(self, planet_id)
         except (ValueError, OSError, KeyError) as error:
             return EngineResult(
                 engine_name=self.name, success=False, warnings=[*warnings, str(error)]
@@ -158,12 +158,14 @@ class EcologyEngine(BaseEngine):
         # ---- 6. Write the combined mesh only to the active build scope ----
         self.report_step("save_ecology")
         layout = PlanetLayout.for_planet(self.maps_output_dir / name, name)
-        save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
-
-        # ---- 7. Write summary YAML ----
         summary = _build_ecology_summary(
             mesh, biome_counts, planet_id, planet.name if planet else None, province_meta
         )
+        if geological_lakes is not None:
+            set_cell_column(mesh.cells, "is_lake", geological_lakes)
+        save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
+
+        # ---- 7. Write summary YAML ----
         summary.update(provenance)
         import yaml
 
@@ -201,17 +203,24 @@ def _planet_dir(path: Path) -> Path:
 
 def load_environment(
     engine: BaseEngine, planet_id: str | None
-) -> tuple[CVTMesh | CubeSurfaceGrid, str, dict[str, str]]:
+) -> tuple[CVTMesh | CubeSurfaceGrid, str, dict[str, str], np.ndarray | None]:
     """Resolve the active planet and verify native columns for both downstream engines."""
     from dreamulator.map.export import load_surface_grid
     from dreamulator.map.models import CubeSurfaceGrid
 
     source = _environment_source(engine, planet_id)
     mesh = load_surface_grid(source)
+    # The pre-climate closed-basin mask belongs to the fixed geological
+    # baseline. Use the routed lakes in memory only, for this downstream pass.
+    geological_lakes = (
+        cell_column(mesh.cells, "is_lake", bool).copy()
+        if isinstance(mesh, CubeSurfaceGrid)
+        else None
+    )
     provenance = (
         _verify_native_climate(engine, mesh, source) if isinstance(mesh, CubeSurfaceGrid) else {}
     )
-    return mesh, _planet_dir(source).name, provenance
+    return mesh, _planet_dir(source).name, provenance, geological_lakes
 
 
 def _environment_source(engine: BaseEngine, planet_id: str | None) -> Path:
@@ -276,11 +285,48 @@ def _verify_native_climate(
             raise ValueError(f"Stale annual climate field {column}. Rebuild climate first.")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {
+    provenance = {
         "grid_id": mesh.grid_id,
         "grid_terrain_sha256": truth_mesh_sha256(mesh),
         "source_monthly_sha256": digest,
     }
+    manifest = layout.read_path("truth_json")
+    if manifest is not None:
+        import json
+
+        terrain = json.loads(manifest.read_bytes())
+        if "cube" in terrain or terrain.get("retained_path"):
+            from dreamulator.map.published_terrain import pyramid_root
+            from dreamulator.map.terrain_pyramid import TerrainPyramid
+
+            revision = (pyramid_root(planet) / "current").read_text(encoding="utf-8").strip()
+            bodies, _ = TerrainPyramid.siting_columns(planet, revision)
+            lakes = _lake_cells(bodies, mesh.face_size)
+            set_cell_column(mesh.cells, "is_lake", lakes)
+            provenance["hydrology_revision"] = revision
+    return provenance
+
+
+def _lake_cells(bodies: np.ndarray, size: int) -> np.ndarray:
+    """Use the terrain remapper's majority convention for inland standing water.
+
+    The ocean mask remains geological. River reaches are lines, not submerged
+    pixels, and settlement points still use the full resolution bodies.
+    """
+    from dreamulator.map.cube_grid import area_fraction
+    from dreamulator.map.truth_sampling import _cube_overlaps
+    from dreamulator.map.world_hydrology import OCEAN
+
+    if bodies.ndim != 3 or bodies.shape != (6, bodies.shape[1], bodies.shape[1]):
+        raise ValueError("Expected six registered hydrology faces")
+    result = np.empty((6, size, size), dtype=bool)
+    for strip in _cube_overlaps(bodies.shape[1], size):
+        area = strip.reduce(strip.weight)
+        for face in range(6):
+            ids = bodies[face][strip.pixels]
+            wet = strip.reduce(strip.weight * ((ids < 0) & (ids != OCEAN)))
+            result[face, strip.rows] = area_fraction(wet, area) >= 0.5
+    return result.ravel()
 
 
 def _build_ecology_summary(

@@ -24,7 +24,7 @@ from dreamulator.io.loader import load_world
 from dreamulator.map.export import defer_cvt_mesh_packing
 from dreamulator.map.manager import MapManager
 from dreamulator.resolver import LayerResolver
-from dreamulator.world_creation import MIN_BUILD_CELLS
+from dreamulator.world_creation import BROWSER_MAX_TERRAIN_FACE, MIN_BUILD_CELLS
 from dreamulator.world_parameters import grid_engine, grid_precision, validate_build_grid
 
 if TYPE_CHECKING:
@@ -85,12 +85,12 @@ def build_world(
     producer_version: str = __version__,
     *,
     terrain_source: Path | None = None,
+    resume: bool = False,
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
     engine = grid_engine(LayerResolver(world), config.seed.seed)
     cells, reuses_mesh = engine.preview_mesh_cells()
-    native = bool(grid_precision(engine).material_face_pixels)
     requested = engine._load_terrain_config()[0].num_nodes
     if (
         cells is None
@@ -102,6 +102,14 @@ def build_world(
             f"Browser builds require a reproducible grid of at most {max_cells:,} cells"
         )
 
+    precision = grid_precision(engine)
+    if precision.mode == "generated" and (
+        not precision.terrain_face_pixels
+        or (not precision.material_face_pixels and cells < (precision.truth_min_cells or 0))
+    ):
+        raise ValueError("Choose a terrain resolution to build global hydrology")
+    if (precision.terrain_face_pixels or 0) > BROWSER_MAX_TERRAIN_FACE:
+        raise ValueError(f"browser_native_grid_limit: {BROWSER_MAX_TERRAIN_FACE}")
     validate_build_grid(LayerResolver(world), config.seed.seed, browser=True)
 
     class BrowserClimate(ClimateEngine):
@@ -115,6 +123,11 @@ def build_world(
     if {engine.name for engine in engines} != expected or len(engines) != len(expected):
         raise RuntimeError("The browser runtime could not load the complete world pipeline")
     pin = None
+    if resume:
+        from dreamulator.climate_copy import review_terrain_pin
+
+        if terrain_source or review_terrain_pin(world, browser=True)["status"] != "ready":
+            raise ValueError("Incomplete terrain checkpoint")
     if terrain_source is not None:
         from dreamulator.climate_copy import stage_browser_terrain
 
@@ -124,12 +137,11 @@ def build_world(
             [BrowserClimate if engine is ClimateEngine else engine for engine in engines],
             world,
             config.seed.seed,
-            start_layer="climate" if pin else None,
+            start_layer="climate" if pin or resume else None,
             staged_climate_copy=pin is not None,
             force=True,
             on_progress=progress,
             producer_version=producer_version,
-            engine_parameters={"geological": {"truth_enabled": False, "direct_simulation": native}},
         )
         for result in results:
             if not result.success:

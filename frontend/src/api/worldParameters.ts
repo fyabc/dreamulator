@@ -12,6 +12,7 @@ export interface TerrainPrecision {
   truth_height: number
   truth_min_cells: number | null
   material_face_pixels?: number | null
+  terrain_face_pixels?: number | null
   exchange_error: string | null
   truth_error: string | null
 }
@@ -43,13 +44,14 @@ export interface WorldParameters {
   revision: string | null
   min_cells: number
   max_cells: number
-  direct_material_grid?: boolean
+  material_grid?: boolean
+  truth_face_pixels?: number
   precision?: TerrainPrecision | null
   imported?: boolean
   planet: WorldPlanet | null
 }
 
-export type WorldGridUpdate = { num_cells: number; revision: string }
+export type WorldGridUpdate = { num_cells: number; revision: string; truth_face_pixels?: number }
 export type WorldPlanetUpdate = { planet: PlanetValues; revision: string }
 export type WorldParameterUpdate = WorldGridUpdate | WorldPlanetUpdate
 

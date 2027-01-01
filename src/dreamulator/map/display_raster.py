@@ -247,11 +247,24 @@ def bounded_c1(
     coastal face can push a land pixel below sea level or a trench above it,
     which would move the coastline and break the 16-bit encoding range.
     """
+    from .spherical_terrain import EDGE_WEIGHT_TOLERANCE
+
     ids, bary = field.linear.locate(xyz)
     value = np.asarray(field.evaluate_located(ids, bary, np.shape(xyz)[:-1]), dtype=np.float64)
     ids = np.asarray(ids).reshape(-1)
     flat = value.reshape(len(ids), -1)
     clipped = np.clip(flat, face_min[ids], face_max[ids])
+    # On a shared edge either adjacent triangle can win the point query.
+    # A zero-weight vertex must not change the clipping range on that edge.
+    support = bary.reshape(-1, 3) > EDGE_WEIGHT_TOLERANCE
+    boundary = np.flatnonzero(~support.all(axis=1))
+    if boundary.size:
+        vertices = field.linear.faces[ids[boundary]]
+        samples = field.linear.values[vertices].reshape(len(boundary), 3, -1)
+        active = support[boundary, :, None]
+        lower = np.min(samples, axis=1, where=active, initial=np.inf)
+        upper = np.max(samples, axis=1, where=active, initial=-np.inf)
+        clipped[boundary] = np.clip(flat[boundary], lower, upper)
     return clipped.reshape(value.shape)
 
 

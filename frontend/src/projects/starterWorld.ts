@@ -1,6 +1,6 @@
 import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
 import { carbonId, creationParameters, inParameterRange } from '../api/parameterRegistry'
-import { jsonBlob, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
+import { isPinFile, jsonBlob, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
 import { creationMetadata, creationRules, namingPath, isCreationSeed, isCreationTitle, precisionError, resolveStarter, type StarterSettings } from './worldCreation'
 import type { TerrainPrecision } from '../api/worldParameters'
 export type { StarterSettings } from './worldCreation'
@@ -71,7 +71,7 @@ async function applyPlanetValues(files: Map<string, Blob>, info: TemplateInfo | 
 export async function exportStarterWorld(settings: StarterSettings, template: StarterFiles, created: string) {
   const native = !!template.info?.precision?.material_face_pixels &&
     (settings.plate_algorithm ?? template.info.plate_algorithm) === 'material'
-  const { id, title, seed, num_cells } = resolveStarter(settings, native)
+  const { id, title, seed, num_cells, truth_face_pixels } = resolveStarter(settings, native)
   if (template.info) {
     const error = precisionError(template.info.precision, num_cells ?? template.info.num_nodes, true)
     if (error) throw new Error(error)
@@ -113,6 +113,10 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
   if (settings.parameters && Object.keys(settings.parameters).length) {
     await applyPlanetValues(files, template.info, settings.parameters)
   }
+  if (native || template.info?.precision?.terrain_face_pixels || truth_face_pixels !== undefined) {
+    const { updateTerrainFace } = await import('./worldParameters')
+    await updateTerrainFace(files, truth_face_pixels ?? creationRules.grid.terrainFaces[0])
+  }
   if (num_cells !== undefined && num_cells !== template.info?.num_nodes) {
     const { updateTerrainGrid } = await import('./worldParameters')
     await updateTerrainGrid(files, num_cells)
@@ -121,7 +125,7 @@ export async function exportStarterWorld(settings: StarterSettings, template: St
 }
 
 export async function readStarterSnapshot({ id, files, parse }: CreationSnapshot) {
-  if (files.size > 20 || [...files.keys()].some(path => path !== 'world.yaml' && !inputPath.test(path)) ||
+  if (files.size > 20 || [...files.keys()].some(path => path !== 'world.yaml' && !inputPath.test(path) && !isPinFile(path)) ||
     !files.has('layers/astronomy/input/stellar.yaml') || !files.has('layers/geological/input/planets.yaml')) {
     throw new Error('Unsupported starter snapshot')
   }

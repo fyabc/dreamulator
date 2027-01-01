@@ -232,7 +232,6 @@ class GeologicalEngine(BaseEngine):
                 config,
                 output_dir,
                 stages=stage_list,
-                direct_simulation=bool(pars.get("direct_simulation")),
                 geography_raster=raster,
                 cache=cache,
                 geography_hash=geography_hash,
@@ -282,7 +281,9 @@ class GeologicalEngine(BaseEngine):
             from dreamulator.map.terrain_truth import native_face_pixels
 
             output_files.append(f"maps/{planet_id}/terrain/truth.json")
-            if native_face_pixels(config.truth_width, config.truth_height):
+            if native_face_pixels(
+                config.truth_width, config.truth_height, config.truth_face_pixels
+            ):
                 output_files.append(f"maps/{planet_id}/terrain/truth.cube.npy")
             else:
                 output_files.append(f"maps/{planet_id}/terrain/truth.tif")
@@ -356,12 +357,26 @@ class GeologicalEngine(BaseEngine):
         ):
             return False
         if planet in sources:
-            return product.authority == "retained" and layout.exists("truth_json")
+            if product.authority != "retained" or not layout.exists("truth_json"):
+                return False
+            try:
+                manifest = json.loads(layout.path("truth_json").read_bytes())
+                return bool(
+                    manifest["sha256"] == sources[planet].sha256
+                    and manifest["derived"]["mesh"]
+                    and manifest["water_face_pixels"]
+                )
+            except (OSError, ValueError, TypeError, KeyError):
+                return False
         material = uses_material_plates(config)
         if product.source != ("material" if material else "cortial2019"):
             return False
         has_truth = native or (config.truth_enabled and grid.num_cells >= config.truth_min_nodes)
-        pixels = native_face_pixels(config.truth_width, config.truth_height) if has_truth else None
+        pixels = (
+            native_face_pixels(config.truth_width, config.truth_height, config.truth_face_pixels)
+            if has_truth
+            else None
+        )
         if product.authority != ("cube" if pixels else "raster" if has_truth else "simulation"):
             return False
         if has_truth:
@@ -412,6 +427,7 @@ class GeologicalEngine(BaseEngine):
         warnings: list[str],
     ) -> EngineResult:
         from dreamulator.map.elevation_input import (
+            imported_face_pixels,
             read_elevation_source,
             sample_elevation_import,
             validate_elevation_input_target,
@@ -456,6 +472,7 @@ class GeologicalEngine(BaseEngine):
         import json as _json
 
         from dreamulator.map.layout import LAYOUT_VERSION
+        from dreamulator.map.truth_sampling import truth_mesh_sha256
 
         truth_meta = {
             "version": 1,
@@ -473,7 +490,10 @@ class GeologicalEngine(BaseEngine):
             "parent_hash": None,
             "sha256": source.sha256,
             "retained_path": source.relative_path,
-            "derived": {},
+            "mapping": mapping.model_dump(mode="json"),
+            "water_face_pixels": config.truth_face_pixels
+            or imported_face_pixels(metadata.width, metadata.height, mesh.face_size),
+            "derived": {"mesh": truth_mesh_sha256(mesh, source=source.sha256)},
         }
         layout.path("truth_json", for_write=True).write_text(
             _json.dumps(truth_meta, indent=2), encoding="utf-8"
@@ -509,6 +529,7 @@ class GeologicalEngine(BaseEngine):
             success=True,
             output_files=[
                 f"maps/{planet_id}/terrain/exchange.png",
+                f"maps/{planet_id}/terrain/truth.json",
                 f"maps/{planet_id}/mesh/cvt_mesh.msgpack.gz",
                 f"maps/{planet_id}/geology/plates.json",
                 f"maps/{planet_id}/map.yaml",
@@ -633,6 +654,18 @@ class GeologicalEngine(BaseEngine):
                     cfg = TerrainPipelineConfig()
             else:
                 cfg = TerrainPipelineConfig()
+        from dreamulator.map.terrain_truth import native_face_pixels
+
+        size = native_face_pixels(cfg.truth_width, cfg.truth_height, cfg.truth_face_pixels)
+        if size is not None:
+            from dreamulator.map.cube_grid import DEFAULT_FACE_PIXELS
+
+            # Only legacy raster output is conditional on the environment
+            # grid budget. A native root also supplies global drainage.
+            cfg.truth_min_nodes = 0
+            if size != DEFAULT_FACE_PIXELS:
+                block = size * 4 // 5
+                cfg.truth_width, cfg.truth_height, cfg.truth_block_px = 4 * block, 2 * block, block
         return cfg, land_fraction_authored
 
     def _load_config(

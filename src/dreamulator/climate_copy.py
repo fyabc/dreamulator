@@ -20,7 +20,7 @@ from dreamulator.models.layers import LAYER_DEPENDENCIES, Layer
 from dreamulator.resolver import LayerResolver
 from dreamulator.terrain_reuse import _file, _grid, _outputs, inspect_terrain_reuse
 from dreamulator.world_copy import _digest, plan_copy
-from dreamulator.world_creation import validate_creation_id
+from dreamulator.world_creation import BROWSER_MAX_TERRAIN_FACE, validate_creation_id
 from dreamulator.world_snapshot import publish_staged_world, snapshot_world_id
 
 _STAGING = ".climate-copy-"
@@ -157,7 +157,10 @@ def stage_browser_terrain(source: Path, staged: Path, cells: int) -> dict[str, A
     resolver = LayerResolver(source)
     pin = _baseline(resolver)
     surface = pin["surface"]
-    if "face_pixels" in surface or 6 * surface["face_size"] ** 2 != cells:
+    if (
+        surface.get("face_pixels", 0) > BROWSER_MAX_TERRAIN_FACE
+        or 6 * surface["face_size"] ** 2 != cells
+    ):
         raise ValueError("Unsupported browser terrain resolution")
     _transfer(resolver, staged, pin)
     neighborhood = "layers/astronomy/derived/galaxy_neighborhood.json"

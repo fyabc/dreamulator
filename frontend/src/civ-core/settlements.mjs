@@ -1,4 +1,4 @@
-import { RAD, arc, parentOf, sample, workspace, INF } from './grid.mjs'
+import { RAD, arc, drySite, parentOf, workspace, INF } from './grid.mjs'
 
 // The water proxy and ranking are evaluated on the environmental grid.
 // Geometry, spacing and the partition of integer capacity use child cells.
@@ -15,7 +15,7 @@ export function allocate(t, orders) {
     if (!allowed[p]) continue
     const x = xy[i * 2],
       y = xy[i * 2 + 1]
-    if (sample(g, x, y) < 2) continue
+    if (!drySite(g, x, y)) continue
     const a = 3 * p
     offset[i] = arc(x, y, Math.atan2(g.centers[a + 2], g.centers[a]), Math.asin(g.centers[a + 1]))
     candidates.push(i)
@@ -28,7 +28,7 @@ export function allocate(t, orders) {
     blocked.fill(0)
     // Mark a radius once per selected site rather than querying the whole
     // neighborhood again for every candidate. Smaller orders reset it.
-    function mark({ node, index }) {
+    const mark = ({ node, index }) => {
       work.solve(t, [[[node, 0]]], { single: true, origin: index, limit: spacing - 1 })
       for (const i of work.touched) blocked[i] = 1
     }

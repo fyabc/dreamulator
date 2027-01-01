@@ -715,11 +715,10 @@ def volcano_cell_mean(mesh: SurfaceGrid, cat: IslandCatalog, radius_km: float) -
         nb = np.array(tree.query_ball_point(centre, v.base_radius_km / radius_km), dtype=int)
         if nb.size == 0:
             nb = np.array([v.cell])
-        if directed:
-            chord = np.linalg.norm(xyz[nb] - centre, axis=1)
-            d = 2 * radius_km * np.arcsin(np.minimum(chord / 2, 1))
-        else:
-            d = np.arccos(np.clip(xyz[nb] @ centre, -1.0, 1.0)) * radius_km
+        # A vent at its cell centre must have exactly zero distance. Near
+        # coincidence, acos(dot) amplifies rounding at one into a finite offset.
+        chord = np.linalg.norm(xyz[nb] - centre, axis=1)
+        d = 2 * radius_km * np.arcsin(np.minimum(chord / 2, 1))
         w = np.maximum(1.0 - d / max(v.base_radius_km, 1e-9), 0.0)
         if w.sum() <= 0.0:
             nb, w = np.array([v.cell]), np.array([1.0])

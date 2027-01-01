@@ -68,7 +68,7 @@ def test_repackage_preserves_producer_and_projected_inputs(tmp_path, built):
 def test_protection_precedes_first_write_even_with_force(built, monkeypatch, cause):
     record = built / "layers/geological/derived" / ORIGIN
     if cause == "algorithm":
-        monkeypatch.setitem(REVISIONS, "geological", 2)
+        monkeypatch.setitem(REVISIONS, "geological", REVISIONS["geological"] + 1)
     elif cause == "unknown":
         record.write_text(json.dumps({"format": 99}), encoding="utf-8")
     else:

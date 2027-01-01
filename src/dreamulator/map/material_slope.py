@@ -33,14 +33,15 @@ class ShelfSlope:
     base: np.ndarray
     shift_m: np.ndarray
     reach: float
+    block: int = 4
 
     def apply(self, codes: np.ndarray, step: float, sea_code: float, shelf_m: float) -> None:
         current = codes.flat[self.pixels].astype(float)
         water = (sea_code - current) * step
         relief = (current - self.base) * step
         weight = smoothstep(1 - abs(relief) / AXIS_DEFLECTION_M)
-        size = codes.shape[1] // 4
-        blocks = codes.reshape(6, size, 4, size, 4)
+        size = codes.shape[1] // self.block
+        blocks = codes.reshape(6, size, self.block, size, self.block)
         deep = sea_code + (_COAST_RING_FLOOR_M - AXIS_DEFLECTION_M / 4) / step
         guarded = (blocks.max((2, 4)) >= sea_code) | (blocks.min((2, 4)) <= deep)
         pad = min(size, int(np.ceil(self.reach)) + 1)
@@ -50,10 +51,17 @@ class ShelfSlope:
             if mask.any():
                 distance = distance_transform_edt(~mask)[pad:-pad, pad:-pad]
                 clearance[face] = smoothstep((distance - np.sqrt(2)) / self.reach)
-        weight *= expand(expand(clearance)).flat[self.pixels]
+        weight *= _upsample(clearance, self.block).flat[self.pixels]
         weight[(current >= sea_code) | (current <= deep)] = 0
         change = weight * np.minimum(self.shift_m, np.maximum(water - shelf_m, 0))
         codes.flat[self.pixels] = np.clip(current + np.rint(change / step), 0, 65535)
+
+
+def _upsample(values: np.ndarray, block: int) -> np.ndarray:
+    while block > 1:
+        values = expand(values)
+        block //= 2
+    return values
 
 
 def shelf_slope(
@@ -68,8 +76,18 @@ def shelf_slope(
     config = surface.config
     radius = config.radius_km
     lowstand = config.shelf_break_depth_m
-    size = codes.shape[1] // 4
-    if config.shelf_width_km <= 0 or lowstand <= 0 or size <= mesh.face_size or codes.shape[1] % 4:
+    # Resolve at least one sample between adjacent work-grid centers, even
+    # when the native product cannot afford four pixels per slope block.
+    block = 4
+    while block > 1 and codes.shape[1] // block <= mesh.face_size:
+        block //= 2
+    size = codes.shape[1] // block
+    if (
+        config.shelf_width_km <= 0
+        or lowstand <= 0
+        or size <= mesh.face_size
+        or codes.shape[1] % block
+    ):
         return None
     pitch = radius * np.sqrt(2 * np.pi / 3) / mesh.face_size
     shallow = (depth > 0) & (depth <= 2 * lowstand)
@@ -149,8 +167,8 @@ def shelf_slope(
     fraction = smoothstep(0.5 + (signed + pitch * bend / 2) * gradient / drop)
     target = np.zeros_like(support)
     target.flat[active] = support.flat[active] * (upper + drop * fraction)
-    support = expand(expand(support))
-    target = expand(expand(target))
+    support = _upsample(support, block)
+    target = _upsample(target, block)
     step = (fields.elevation_max_m - fields.elevation_min_m) / 65535
     sea = config.sea_level_offset_m
     pixels = np.flatnonzero(support).astype(np.int32)
@@ -159,5 +177,5 @@ def shelf_slope(
     delta = water * support.flat[pixels] - target.flat[pixels]
     keep = (water > 0) & (abs(delta) >= step / 2)
     return ShelfSlope(
-        pixels[keep], base[keep], delta[keep].astype(np.float32), size / mesh.face_size
+        pixels[keep], base[keep], delta[keep].astype(np.float32), size / mesh.face_size, block
     )

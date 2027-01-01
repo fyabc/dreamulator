@@ -36,8 +36,26 @@ function MobileGridHint({ cells }: { cells: number }) {
   </p>
 }
 
-export function PrecisionHint({ cells, profile, imported, native = !!profile?.material_face_pixels }: {
+export function TerrainFaceSelect({ pixels, onChange, disabled, imported }: {
+  pixels: number; onChange: (pixels: number) => void; disabled?: boolean; imported?: boolean
+}) {
+  const { t } = useTranslation('worlds')
+  const max = isStaticMode() ? gridRules.browserMaxTerrainFace : Infinity
+  return <label className="flex flex-col gap-1 text-sm text-gray-200">
+    {t(imported ? 'parameters.precision.waterFace' : 'parameters.precision.terrainFace')}
+    <select className="atlas-field w-full" value={pixels} disabled={disabled}
+      onChange={event => onChange(Number(event.target.value))}>
+      {!gridRules.terrainFaces.includes(pixels) && <option disabled value={pixels}>{pixels} × {pixels}</option>}
+      {gridRules.terrainFaces.map(size => <option key={size} value={size} disabled={size > max}>
+        {size} × {size}{size > max ? t('parameters.precision.localOnly') : ''}
+      </option>)}
+    </select>
+  </label>
+}
+
+export function PrecisionHint({ cells, profile, imported, native = !!profile?.material_face_pixels, pixels = profile?.material_face_pixels }: {
   native?: boolean
+  pixels?: number | null
   cells: number; profile?: TerrainPrecision | null; imported?: boolean
 }) {
   const { t, i18n } = useTranslation('worlds')
@@ -47,11 +65,14 @@ export function PrecisionHint({ cells, profile, imported, native = !!profile?.ma
   const error = precisionError(profile, cells, browser)
   if (error) return <p role="alert" className="text-sm text-amber-200">{t('parameters.precision.invalid', { error })}</p>
   let message
+  if (browser && pixels && pixels > gridRules.browserMaxTerrainFace) {
+    return <p role="alert" className="text-sm text-amber-200">{t('parameters.precision.terrainLimit', { pixels, max: gridRules.browserMaxTerrainFace })}</p>
+  }
   if (imported || profile?.mode === 'imported') message = t('parameters.precision.imported')
-  else if (browser && native) message = t('parameters.precision.browserCube', { cells: cells.toLocaleString(i18n.language) })
+  else if (browser && pixels) message = t('parameters.precision.browserCube', { cells: cells.toLocaleString(i18n.language), pixels })
   else if (browser) message = t('parameters.precision.browser', { max: gridRules.max.toLocaleString(i18n.language) })
   else if (!profile) return null
-  else if (native) message = t('parameters.precision.cube', { pixels: profile.material_face_pixels, cells: cells.toLocaleString(i18n.language) })
+  else if (pixels) message = t('parameters.precision.cube', { pixels, cells: cells.toLocaleString(i18n.language) })
   else if (profile.truth_min_cells !== null && cells >= profile.truth_min_cells) {
     message = t('parameters.precision.truth', { width: profile.truth_width, height: profile.truth_height })
   } else {
@@ -60,7 +81,8 @@ export function PrecisionHint({ cells, profile, imported, native = !!profile?.ma
   return <><p className="text-sm text-gray-400" aria-live="polite">{!native && t('parameters.cubeSize', { face: Math.sqrt(cells / 6), cells: cells.toLocaleString(i18n.language) })} {message}</p><MobileGridHint cells={cells} /></>
 }
 
-export function CreationGridFields({ value, onChange, className, seed, setSeed, profile, imported }: GridProps & {
+export function CreationGridFields({ value, onChange, className, seed, setSeed, profile, imported, pixels, setPixels }: GridProps & {
+  pixels?: number; setPixels?: (value: number) => void
   seed: number; setSeed: (value: number) => void; profile?: TerrainPrecision; imported: boolean
 }) {
   const { t, i18n } = useTranslation('worlds')
@@ -92,6 +114,7 @@ export function CreationGridFields({ value, onChange, className, seed, setSeed, 
     <p role={validCells(cells) ? undefined : 'alert'} className={validCells(cells) ? 'text-xs text-gray-400' : 'text-red-300'}>
       {t('parameters.range', bounds)}
     </p></>}
-    <PrecisionHint profile={profile} cells={cells} imported={imported} />
+    {pixels && setPixels && <TerrainFaceSelect imported={imported} pixels={pixels} onChange={setPixels} />}
+    <PrecisionHint profile={profile} cells={cells} imported={imported} pixels={pixels} />
   </div>
 }

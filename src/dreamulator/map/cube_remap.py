@@ -198,10 +198,13 @@ def transfer(
     truth: TruthRaster, size: int, *, half_shift: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, list[float]]:
     half = size // 2
-    rows = truth.height // 2
-    width = truth.width // 8
-    if truth.width % 8 or truth.width != 2 * truth.height or size < 2 or size % 2:
+    if truth.height < 1 or truth.width != 2 * truth.height or size < 2 or size % 2:
         raise ValueError("Invalid source or destination grid")
+    # Split source pixels only where necessary to put wedge boundaries on
+    # pixel edges. Index the original raster instead of allocating a larger one.
+    split = 8 // math.gcd(truth.width, 8)
+    rows = truth.height * split // 2
+    width = truth.width * split // 8
     subdivisions = 2 if half_shift else 1
     width *= subdivisions
     raw = weights(half, rows, subdivisions)
@@ -227,17 +230,17 @@ def transfer(
         for side in (-1, 1):
             cols = (
                 (
-                    truth.width // 2 * subdivisions
-                    + int(half_shift)
+                    truth.width // 2 * subdivisions * split
+                    + int(half_shift) * split
                     + face * 2 * width
                     + (np.arange(width) if side > 0 else -np.arange(width) - 1)
                 )
-                // subdivisions
+                // (subdivisions * split)
                 % truth.width
             )
             for north in (True, False):
-                sample = truth.values[rows - 1 :: -1] if north else truth.values[rows:]
-                ground = truth.metres(sample[:, cols]).ravel()
+                y = rows - 1 - np.arange(rows) if north else rows + np.arange(rows)
+                ground = truth.metres(truth.values[np.ix_(y // split, cols)]).ravel()
                 source_total += np.dot(source_area, ground.reshape(rows, width).sum(axis=1))
                 source_moment += np.dot(source_area, (ground**2).reshape(rows, width).sum(axis=1))
                 index = destination(half, major, minor, polar, face, side, north)

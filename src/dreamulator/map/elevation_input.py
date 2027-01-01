@@ -139,6 +139,14 @@ def read_elevation_source(
     )
 
 
+def imported_face_pixels(width: int, height: int, simulation_size: int) -> int:
+    """Use one even cube resolution for drainage and the settlement evidence."""
+    from .cube_grid import DEFAULT_FACE_PIXELS
+
+    edge = max(simulation_size, min(DEFAULT_FACE_PIXELS, height // 2, width // 4))
+    return edge + edge % 2
+
+
 def raster_indices(
     lon: np.ndarray, lat: np.ndarray, width: int, height: int
 ) -> tuple[np.ndarray, np.ndarray]:

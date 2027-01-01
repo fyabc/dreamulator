@@ -90,6 +90,25 @@ def material_grid(config: TerrainPipelineConfig, size: int = WORK_FACE_SIZE) -> 
     )
 
 
+def _nearest_shore(
+    middle: np.ndarray, land: np.ndarray, points: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Break equal unit-sphere chord distances by stable land cell ID."""
+    tree = cKDTree(middle)
+    chord, edges = tree.query(points, k=2)
+    # An absolute bound accounts for cancellation when subtracting nearby
+    # normalized vectors. Query all ties only for ambiguous edges.
+    tolerance = 16 * np.finfo(float).eps
+    tied = np.flatnonzero(chord[:, 1] <= chord[:, 0] + tolerance)
+    nearest = edges[:, 0]
+    if tied.size:
+        candidates = tree.query_ball_point(points[tied], chord[tied, 0] + tolerance)
+        for row, choices in zip(tied, candidates, strict=True):
+            nearest[row] = min(choices, key=lambda edge: (land[edge], edge))
+        chord[tied, 0] = np.linalg.norm(points[tied] - middle[nearest[tied]], axis=1)
+    return chord[:, 0], land[nearest]
+
+
 def coast_distance(
     mesh: CubeWorkGrid, ocean: np.ndarray, radius_km: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -102,9 +121,9 @@ def coast_distance(
     if len(land):
         middle = mesh.cell_xyz[land] + mesh.cell_xyz[sea]
         middle /= np.linalg.norm(middle, axis=1, keepdims=True)
-        chord, nearest = cKDTree(middle).query(mesh.cell_xyz[ocean])
+        chord, nearest = _nearest_shore(middle, land, mesh.cell_xyz[ocean])
         distance[ocean] = 2 * radius_km * np.arcsin(np.minimum(1, chord / 2))
-        source[ocean] = land[nearest]
+        source[ocean] = nearest
     return distance, source, np.unique(sea)
 
 

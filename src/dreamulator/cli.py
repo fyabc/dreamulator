@@ -454,6 +454,9 @@ def init(
     quality: GridPreset | None = typer.Option(
         None, help="Cube grid preset: draft, standard or fine"
     ),
+    truth_face_pixels: int | None = typer.Option(
+        None, help="Pixels per face edge for generated terrain or imported heightmap drainage"
+    ),
     cells: int | None = typer.Option(
         None,
         "--cells",
@@ -480,6 +483,7 @@ def init(
             title=title,
             num_cells=cells,
             quality=quality,
+            truth_face_pixels=truth_face_pixels,
             naming=naming,
             civilization_level=2
             if civilization_level == 2

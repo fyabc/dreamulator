@@ -50,7 +50,7 @@ def write_columns(
     def write(name: str) -> tuple[str, str]:
         return name, _write_column(directory, name, columns[name], native=native)
 
-    if not native:
+    if not native or cpu_quota() == 1:
         return dict(map(write, columns))
     with ThreadPoolExecutor(min(cpu_quota(), 4)) as pool:
         return dict(pool.map(write, columns))

@@ -3,8 +3,20 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import geometry from '../../../src/dreamulator/map/cube_geometry.json' with { type: 'json' }
 import {
+  largestRemainder,
   decode, degrees, RAD, arc, traverse, workspace, route, sample, travelCost, waterIndexAt, refinePasses, edgeCost,
 } from './grid.mjs'
+
+test('shares integer capacity in stable order only inside the area roundoff bound', () => {
+  const weights = [1, 1, 1, 1, 0]
+  for (const noise of [-1, 0, 1]) {
+    const rem = [0.42 + noise * 2 ** -37, 0.08, 0.08, 0.42, 0.99]
+    assert.equal(largestRemainder(weights, rem, 5, 98259), 0)
+    rem[0] = -1
+    assert.equal(largestRemainder(weights, rem, 5, 98259), 3)
+  }
+  assert.equal(largestRemainder(weights, [0.42, 0.08, 0.08, 0.420001], 4, 98259), 3)
+})
 
 test('serializes chart midpoints consistently across trig implementations', () => {
   for (const shift of [-Number.EPSILON * 4, 0, Number.EPSILON * 4]) {

@@ -2,9 +2,12 @@
   "defaultTemplate": "earthlike",
   "starterTag": "browser-starter",
   "heightmapTag": "browser-heightmap",
+  "maxSnapshotMiB": 128,
   "grid": {
     "min": 100,
     "faces": { "draft": 96, "standard": 160, "fine": 192 },
+    "terrainFaces": [320, 640, 2560],
+    "browserMaxTerrainFace": 640,
     "heightmapDefault": "standard"
   },
   "idPattern": "^[a-z0-9][a-z0-9_-]*$",

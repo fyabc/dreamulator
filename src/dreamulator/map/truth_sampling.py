@@ -136,6 +136,7 @@ def cube_area_mean(values: np.ndarray, size: int) -> np.ndarray:
 def sample_cube_to_grid(codes: np.ndarray, meta: dict[str, Any], size: int) -> TruthMeshStats:
     """Aggregate the native cube without an intermediate geographic raster."""
     from . import terrain_truth
+    from .cube_grid import area_fraction
 
     if codes.ndim != 3 or codes.shape[0] != 6 or codes.shape[1] != codes.shape[2]:
         raise ValueError("Expected six square faces")
@@ -150,7 +151,7 @@ def sample_cube_to_grid(codes: np.ndarray, meta: dict[str, Any], size: int) -> T
             dest[0] = mean
             dest[1] = np.sqrt(np.maximum(0, strip.reduce(z * z * w) / area - mean**2))
             dest[2] = strip.reduce(z, np.maximum)
-            dest[3] = strip.reduce((z <= meta["sea_level_m"]) * w) / area
+            dest[3] = area_fraction(strip.reduce((z <= meta["sea_level_m"]) * w), area)
             dest[4] = area
     return TruthMeshStats(*out.reshape(5, -1))
 

@@ -1,4 +1,5 @@
 import { changeNote, type NoteChange } from './settingFiles'
+import { discardTerrain } from './buildCheckpointStore'
 import { worldOverviewPath } from './worldRoutes'
 import { heightmapPlanet } from './heightmapWorld'
 import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
@@ -71,7 +72,7 @@ export function listProjects() {
     const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
     const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
     return { id: project.id, name: project.name, updatedAt: Math.max(project.updatedAt, project.documentsUpdatedAt ?? 0), published: project.published,
-      layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet }
+      layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet, builtPlanet }
   })
     .sort((left, right) => right.updatedAt - left.updatedAt))
 }
@@ -191,8 +192,9 @@ function copyLayers(world: LocalProject): LocalProject['layers'] {
     ...(layer.kind === 'elevation-result' && { sourceId: ids.get(layer.sourceId)! }) }))
 }
 
-export function deleteProject(id: string) {
-  return transact<void>('readwrite', (store) => { store.delete(id) })
+export async function deleteProject(id: string) {
+  await transact<void>('readwrite', (store) => { store.delete(id) })
+  await discardTerrain(id)
 }
 
 /** Saved browser refinement products of one planet/branch, in storage order; the

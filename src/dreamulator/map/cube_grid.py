@@ -86,6 +86,16 @@ def inverse(vector: np.ndarray, *, snap_faces: bool = False) -> tuple[np.ndarray
 _ANGULAR_ROUNDOFF = _GEOMETRY["roundoff_ulps"] * np.finfo(np.float64).eps
 
 
+def area_fraction(part: np.ndarray, area: np.ndarray) -> np.ndarray:
+    """Resolve roundoff at the interior quarter thresholds used by grid consumers."""
+    fraction = np.asarray(np.clip(part / area, 0, 1))
+    # Overlap weights, two sparse sums and a division round independently.
+    # Preserve slivers near 0 and 1, which can carry real coastal heights.
+    quarter = np.rint(4 * fraction) / 4
+    tie = (quarter > 0) & (quarter < 1) & (abs(quarter - fraction) <= 8 * np.finfo(float).eps)
+    return np.asarray(np.where(tie, quarter, fraction))
+
+
 def snap_pixel_edges(scaled: np.ndarray, size: int) -> np.ndarray:
     """Treat round-off at a shared edge as an exact integer before truncation."""
     nearest = np.rint(scaled)

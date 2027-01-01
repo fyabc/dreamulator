@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { RAD, traverse } from './grid.mjs'
+import { drySite, RAD, traverse } from './grid.mjs'
 import { backbone, islandService } from './network.mjs'
-import { shipping, seaTurns } from './shipping.mjs'
+import { flatWater, shipping, seaTurns } from './shipping.mjs'
 import { traffic } from './traffic.mjs'
 
 const port = (lon, lat) => ({ id: String(lon), lon, lat, ocean: true, major: true, population: 100 })
@@ -18,6 +18,36 @@ function sea() {
   }
   return { g, set }
 }
+
+it('checks the actual source pixel before allocating an otherwise dry site', () => {
+  const { g, set } = sea()
+  g.meta.sourceLand = { width: 4, height: 2, tolerance: 32 * Number.EPSILON }
+  g.sourceLand = Uint8Array.of(0b10010001)
+  set(0, 16, 2)
+  set(127, 16, 2)
+  set(0, 48, 2)
+  set(127, 48, 2)
+  expect(drySite(g, -179 * RAD, 45 * RAD)).toBe(true)
+  expect(drySite(g, 179 * RAD, 45 * RAD)).toBe(false)
+  expect(drySite(g, 179 * RAD, -45 * RAD)).toBe(true)
+  set(127, 48, 1)
+  expect(drySite(g, 179 * RAD, -45 * RAD)).toBe(false)
+})
+
+it('crosses exact pixel corners together and still detects a real coastal sliver', () => {
+  const { g, set } = sea()
+  const point = (x, y) => [(x - 64) * Math.PI / 64, (32 - y) * Math.PI / 64]
+  for (const x of [64, 128]) {
+    set(x % 128, 31, 1)
+    set(x - 1, 32, 2)
+    const a = point(x - 0.5, 31.5)
+    for (const offset of [-1e-14, 0, 1e-14, -1e-7, 1e-7]) {
+      const b = point((x + 0.5) % 128, 32.5 + offset)
+      expect(flatWater(g, a, b)).toBe(Math.abs(offset) < 1e-10)
+      expect(flatWater(g, b, a)).toBe(Math.abs(offset) < 1e-10)
+    }
+  }
+})
 
 it('rounds the shorter leg, wrapping the date line and shrinking turns around land and lakes', () => {
   const { g, set } = sea()

@@ -296,7 +296,7 @@ class CivilizationEngine(BaseEngine):
         planet_name = planet.name if planet is not None else None
 
         try:
-            mesh, name, provenance = load_environment(self, planet_id)
+            mesh, name, provenance, geological_lakes = load_environment(self, planet_id)
             if provenance:
                 path = self.find_input("ecology_summary.yaml")
                 ecology = yaml.safe_load(path.read_text(encoding="utf-8")) if path else None
@@ -483,6 +483,10 @@ class CivilizationEngine(BaseEngine):
         # ---- 5. Write habitability data back to the source mesh ----
         self.report_step("save_civilization")
         layout = PlanetLayout.for_planet(self.maps_output_dir / name, name)
+        if geological_lakes is not None:
+            from dreamulator.map.grid_columns import set_cell_column
+
+            set_cell_column(mesh.cells, "is_lake", geological_lakes)
         save_surface_grid(layout.path("mesh_combined", for_write=True), mesh)
 
         # ---- 6. Write summary + seed-candidate YAML ----

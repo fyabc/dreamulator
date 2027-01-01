@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import shutil
@@ -24,7 +25,7 @@ from dreamulator.climate_trial import (
 )
 from dreamulator.gcm.earth_evaluation import orbit_phase_weights
 from dreamulator.gcm.eps_raster import EpsTerrainError, FormalEpsRaster
-from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path, save_field_set
+from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, GcmFieldSet, provenance_path, save_field_set
 from dreamulator.gcm.to_mesh import (
     LAPSE_K_PER_M,
     SECONDS_PER_EARTH_MONTH,
@@ -38,6 +39,7 @@ from dreamulator.parameter_registry import load_registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from os import stat_result
 
     from dreamulator.climate_trial import TrialSource
     from dreamulator.engine.progress import PipelineEvent
@@ -269,62 +271,16 @@ def _aligned_fields(archive: EpsClimateArchive) -> tuple[int, np.ndarray]:
     return start, aligned[..., ::-1, :]
 
 
-def adopt_eps_climate(
+def _project_windows(
     world: Path,
     planet: str,
     parent: str | None,
-    branch: str | None,
-    archives: list[Path],
-    *,
-    keep_source_parameters: bool = False,
-    save_trial_parameters: bool = False,
-    on_progress: Callable[[PipelineEvent], None] | None = None,
-) -> Path:
-    """Build pinned climate privately. A missing new name updates the source branch."""
-    from dreamulator.engine import get_all_engines
-    from dreamulator.engine.pipeline import run_pipeline
-    from dreamulator.io.loader import load_world
+    source: TrialSource,
+    first: EpsClimateArchive,
+    additional: list[Path],
+) -> tuple[GcmFieldSet, FormalEpsRaster | None, stat_result]:
     from dreamulator.map.export import load_surface_grid
-    from dreamulator.map.layout import PlanetLayout, planet_root_for
-    from dreamulator.resolver import LayerResolver
 
-    if (
-        branch is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", branch)
-    ) or not archives:
-        raise ValueError("Supply a valid target and at least one EPS climate result")
-    if parent and not re.fullmatch(r"[\w-][\w.-]*", parent):
-        raise ValueError("Invalid source branch name")
-    if world.name == "earth" and parent is None:
-        raise ValueError("Choose a model branch of Earth as the source")
-    from dreamulator.build_origin import check_write
-
-    current_branch = branch is None
-    check_write(world, parent, "lab", fork=not current_branch)
-    apply_trial_spin = save_trial_parameters or (not current_branch and not keep_source_parameters)
-    active_branch = parent if current_branch else branch
-    branches = BranchManager(world).branches_dir
-    target = world if active_branch is None else branches / active_branch
-    if not current_branch and (target.exists() or target.is_symlink()):
-        raise FileExistsError("The selected climate branch already exists")
-    if branches.is_symlink() or target.is_symlink():
-        raise ValueError("Cannot write to the requested climate branch")
-    if current_branch:
-        fork = LayerResolver(world, parent).get_fork_layer()
-        if fork is not None and get_layer_index(fork) > get_layer_index(Layer.CLIMATE):
-            raise ValueError("The current branch inherits its climate")
-    source = resolve_trial_source(world, planet, parent)
-    if not source.primary:
-        raise ValueError("Only the primary planet can supply the formal climate layer")
-    first = EpsClimateArchive.read(archives[0])
-    original_surface = eps_surface_values(world, parent, planet)
-    surface_changes = {
-        f"eps.{key}": value
-        for key, value in first.forcing.eps_surface.items()
-        if original_surface[key] != value
-    }
-    if surface_changes and not apply_trial_spin:
-        raise ValueError("EPS surface settings differ from the source world")
-    override = _validate_source(first, source, apply_trial_spin=apply_trial_spin)
     start, mean = _aligned_fields(first)
     mesh_digest = first.source.mesh_sha256
     raster = None
@@ -362,7 +318,7 @@ def adopt_eps_climate(
             "The archive terrain and land mask do not match the source world's model grid",
         )
     starts = {start}
-    for path in archives[1:]:
+    for path in additional:
         archive = EpsClimateArchive.read(path)
         for name in (
             "run_id",
@@ -420,6 +376,87 @@ def adopt_eps_climate(
         provenance=provenance,
     )
 
+    return fields, raster, mesh_stat
+
+
+def prepare_browser_eps(world: Path, planet: str, archive: Path, output: Path) -> None:
+    """Project a closed orbit on a disposable baseline for an independent local copy."""
+    source = resolve_trial_source(world, planet, None)
+    if not source.primary:
+        raise ValueError("Only the primary planet can supply the formal climate layer")
+    first = EpsClimateArchive.read(archive)
+    _validate_source(first, source, apply_trial_spin=True)
+    fields, _, _ = _project_windows(world, planet, None, source, first, [])
+    output.mkdir(parents=True, exist_ok=True)
+    save_field_set(output / GCM_FIELDS_FILENAME, fields)
+    forcing = BranchClimateForcing(
+        axial_tilt_deg=source.config.axial_tilt_deg,
+        rotation_period_days=source.config.rotation_period_days,
+    )
+    (output / CLIMATE_FORCING_FILENAME).write_text(
+        forcing.model_dump_json(exclude_none=True), encoding="utf-8"
+    )
+    surface = {"planets": [{"id": planet, **first.forcing.eps_surface}]}
+    (output / "eps.yaml").write_text(json.dumps(surface), encoding="utf-8")
+
+
+def adopt_eps_climate(
+    world: Path,
+    planet: str,
+    parent: str | None,
+    branch: str | None,
+    archives: list[Path],
+    *,
+    keep_source_parameters: bool = False,
+    save_trial_parameters: bool = False,
+    on_progress: Callable[[PipelineEvent], None] | None = None,
+) -> Path:
+    """Build pinned climate privately. A missing new name updates the source branch."""
+    from dreamulator.engine import get_all_engines
+    from dreamulator.engine.pipeline import run_pipeline
+    from dreamulator.io.loader import load_world
+    from dreamulator.map.layout import PlanetLayout
+    from dreamulator.resolver import LayerResolver
+
+    if (
+        branch is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", branch)
+    ) or not archives:
+        raise ValueError("Supply a valid target and at least one EPS climate result")
+    if parent and not re.fullmatch(r"[\w-][\w.-]*", parent):
+        raise ValueError("Invalid source branch name")
+    if world.name == "earth" and parent is None:
+        raise ValueError("Choose a model branch of Earth as the source")
+    from dreamulator.build_origin import check_write
+
+    current_branch = branch is None
+    check_write(world, parent, "lab", fork=not current_branch)
+    apply_trial_spin = save_trial_parameters or (not current_branch and not keep_source_parameters)
+    active_branch = parent if current_branch else branch
+    branches = BranchManager(world).branches_dir
+    target = world if active_branch is None else branches / active_branch
+    if not current_branch and (target.exists() or target.is_symlink()):
+        raise FileExistsError("The selected climate branch already exists")
+    if branches.is_symlink() or target.is_symlink():
+        raise ValueError("Cannot write to the requested climate branch")
+    if current_branch:
+        fork = LayerResolver(world, parent).get_fork_layer()
+        if fork is not None and get_layer_index(fork) > get_layer_index(Layer.CLIMATE):
+            raise ValueError("The current branch inherits its climate")
+    source = resolve_trial_source(world, planet, parent)
+    if not source.primary:
+        raise ValueError("Only the primary planet can supply the formal climate layer")
+    first = EpsClimateArchive.read(archives[0])
+    original_surface = eps_surface_values(world, parent, planet)
+    surface_changes = {
+        f"eps.{key}": value
+        for key, value in first.forcing.eps_surface.items()
+        if original_surface[key] != value
+    }
+    if surface_changes and not apply_trial_spin:
+        raise ValueError("EPS surface settings differ from the source world")
+    override = _validate_source(first, source, apply_trial_spin=apply_trial_spin)
+    fields, raster, mesh_stat = _project_windows(world, planet, parent, source, first, archives[1:])
+
     branches.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix=".eps-adopt-", dir=branches) as temp:
         staging = Path(temp) / world.name
@@ -454,15 +491,13 @@ def adopt_eps_climate(
         field_path.unlink(missing_ok=True)
         provenance_path(field_path).unlink(missing_ok=True)
         save_field_set(field_path, fields)
-        del fields, mesh
+        del fields
         layout = PlanetLayout.for_planet(branch_dir / "maps" / planet, planet)
         mesh_target = layout.path("mesh_combined", for_write=True)
         shutil.copyfile(source.mesh_path, mesh_target)
-        truth = PlanetLayout.for_planet(planet_root_for(source.mesh_path), planet).read_path(
-            "truth_json"
-        )
-        if truth is not None:
-            shutil.copyfile(truth, layout.path("truth_json", for_write=True))
+        from dreamulator.climate_publication import stage_water_surface
+
+        stage_water_surface(world, parent, planet, layout.root)
         results = run_pipeline(
             get_all_engines(),
             staging,
@@ -472,7 +507,6 @@ def adopt_eps_climate(
             start_layer=Layer.CLIMATE,
             force=True,
             on_progress=on_progress,
-            engine_parameters={"climate": {"stage_climate_only": True}},
         )
         if not results or any(not result.success for result in results):
             raise ValueError(
@@ -516,6 +550,5 @@ def adopt_eps_climate(
         elif target.exists() or target.is_symlink():
             raise FileExistsError("The selected climate branch already exists")
         else:
-            layout.path("truth_json").unlink(missing_ok=True)
             branch_dir.rename(target)
     return target

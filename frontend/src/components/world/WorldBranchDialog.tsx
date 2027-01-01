@@ -50,7 +50,8 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
       const values = (draft?: WorkspaceDraft) => Object.fromEntries(draft?.changes.map(change => [change.key, change.after!]) ?? [])
       const created = await api.saveParameterLabBranch(world, planet, parent, name.trim(), values(worldDraft),
         { world: worldDraft?.revision }, {
-          grid: gridDraft ? { num_cells: gridDraft.changes[0].after!, revision: gridDraft.revision } : undefined,
+          grid: gridDraft ? { num_cells: gridDraft.changes[0].after!, revision: gridDraft.revision,
+            truth_face_pixels: values(gridDraft).truth_face_pixels } : undefined,
         })
       return { name: created.branch ?? name.trim() }
     },

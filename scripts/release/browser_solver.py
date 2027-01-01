@@ -16,6 +16,7 @@ _ENTRIES = (
     "climate_support",
     "climate_trial",
     "life_overview",
+    "gcm.eps_archive",
     "world_upgrade",
     "engine.astronomy",
     "engine.geological",

@@ -189,6 +189,23 @@ def test_only_catalogued_city_plans_ship(tmp_path: Path, monkeypatch: pytest.Mon
     assert archive.read_bytes() == previous
 
 
+def test_demo_without_water_cannot_replace_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts" / "release"))
+    publish = importlib.import_module("publish_world_data")
+    world = tmp_path / "worlds/demo"
+    (world / "maps/test").mkdir(parents=True)
+    path = world / "layers/civilization/derived/settlements.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"planet": {"id": "test"}, "settlements": []}), encoding="utf-8")
+    archive = tmp_path / "previous.tar.gz"
+    archive.write_bytes(b"previous")
+    with pytest.raises(ValueError, match="Missing global hydrology overview"):
+        publish._package(world.parent, archive)
+    assert archive.read_bytes() == b"previous"
+
+
 def test_city_window_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from dreamulator.city.plan import _content_sha256
 

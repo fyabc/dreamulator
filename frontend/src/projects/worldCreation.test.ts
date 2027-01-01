@@ -48,7 +48,7 @@ it('checks only the rasters the selected build produces', () => {
     exchange_width: 1536, exchange_height: 768, exchange_error: null, truth_error: 'truth' }
   expect(precisionError(profile, 99999, false)).toBeNull()
   expect(precisionError(profile, 100000, false)).toBe('truth')
-  expect(precisionError(profile, 200000, true)).toBeNull()
+  expect(precisionError(profile, 200000, true)).toBe('truth')
   expect(precisionError({ ...profile, exchange_error: 'exchange' }, 50000, true)).toBe('exchange')
   expect(precisionError({ ...profile, mode: 'imported' }, 200000, false)).toBeNull()
 })

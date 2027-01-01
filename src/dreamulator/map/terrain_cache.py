@@ -232,6 +232,7 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "truth_width",
             "truth_height",
             "truth_block_px",
+            "truth_face_pixels",
             "truth_min_nodes",
         ],
     }
@@ -278,6 +279,7 @@ _TERRAIN_FP_EXCLUDES = frozenset(
         "export_width",
         "export_height",
         "truth_enabled",
+        "truth_face_pixels",
         "truth_width",
         "truth_height",
         "truth_min_nodes",
@@ -523,8 +525,9 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v49: large-scale hillslope diffusion before the basin fill.
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
-    "terrain": 66,
-    "truth": 22,
+    # Shore segments use stable cell IDs when angular distances tie.
+    "terrain": 67,
+    "truth": 23,
 }
 
 

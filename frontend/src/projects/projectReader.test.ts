@@ -24,7 +24,7 @@ function source(blobs: Map<string, Blob>): ReadOnlyFiles {
 async function fixture(mode = 'display') {
   const blobs = new Map<string, Blob>()
   const manifest = jsonBlob({ planet, schema: 'terrain-pyramid-cube-v1', grid_id: grid, radius_km: 6371,
-    registration: 'native-eac-v1', face_pixels: 2560, pixels_sha256: pixels })
+    registration: 'native-eac-v1', routing: 'eac-d8-v3', face_pixels: 2560, pixels_sha256: pixels })
   const parent = await sha256(manifest)
   const dir = root + '/' + parent
   blobs.set(root + '/current', new Blob([parent]))

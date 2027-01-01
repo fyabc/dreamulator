@@ -4,8 +4,8 @@ const storeName = 'progress'
 
 // Android may defer localStorage writes past process termination. Keep small, durable
 // progress records separate from the large, atomic transaction that saves the world.
-export async function checkpointRecord(world: string,
-  update?: (prior?: Checkpoint) => Checkpoint | undefined): Promise<Checkpoint | undefined> {
+export async function checkpointRecord<T = Checkpoint>(world: string,
+  update?: (prior?: T) => T | undefined): Promise<T | undefined> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open('dreamulator-build-progress', 1)
     open.onupgradeneeded = () => open.result.createObjectStore(storeName)
@@ -13,7 +13,7 @@ export async function checkpointRecord(world: string,
     open.onsuccess = () => resolve(open.result)
   })
   try {
-    return await new Promise<Checkpoint | undefined>((resolve, reject) => {
+    return await new Promise<T | undefined>((resolve, reject) => {
       const tx = update ? db.transaction(storeName, 'readwrite', { durability: 'strict' })
         : db.transaction(storeName, 'readonly')
       const store = tx.objectStore(storeName)
@@ -28,4 +28,23 @@ export async function checkpointRecord(world: string,
       tx.onabort = () => reject(tx.error)
     })
   } finally { db.close() }
+}
+
+// These are disposable, uncommitted layers. A progress marker alone can never
+// authorize skipping a layer. Keys cannot collide with valid world IDs.
+export interface TerrainCheckpoint {
+  revision: number
+  inputs: string
+  producer: string
+  files: Map<string, Blob>
+  digests: Map<string, string>
+}
+
+export function terrainRecord(world: string, update?: (prior?: TerrainCheckpoint) => TerrainCheckpoint | undefined) {
+  return checkpointRecord<TerrainCheckpoint>('terrain:' + world, update)
+}
+
+export async function discardTerrain(world: string, revision?: number) {
+  await terrainRecord(world, prior => revision === undefined || prior?.revision === revision ? undefined : prior)
+    .catch(() => { /* An inaccessible checkpoint cannot block a complete build. */ })
 }

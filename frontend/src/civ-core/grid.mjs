@@ -28,9 +28,14 @@ export function decode(meta, mesh, raster) {
     twin = read(Int32Array, e),
     type = read(Uint8Array, n)
   if (k !== mesh.byteLength || raster.byteLength !== meta.evidence[0]) throw Error('输入长度不符')
+  const end = meta.sourceLand?.offset ?? raster.byteLength
   const tile = new Int32Array(raster, 0, meta.cube ? 0 : (width * height) / 256),
-    pixels = new Uint8Array(raster, tile.byteLength, (meta.native?.offset ?? raster.byteLength) - tile.byteLength)
-  const native = meta.native ? new Uint8Array(raster, meta.native.offset) : null
+    pixels = new Uint8Array(raster, tile.byteLength, (meta.native?.offset ?? end) - tile.byteLength)
+  const native = meta.native ? new Uint8Array(raster, meta.native.offset, end - meta.native.offset) : null
+  const sourceLand = meta.sourceLand ? new Uint8Array(raster, end) : null
+  if (sourceLand && sourceLand.length !== Math.ceil(meta.sourceLand.width * meta.sourceLand.height / 8)) {
+    throw Error('Invalid source heightmap mask')
+  }
   const side = meta.cube?.width
   if (side && pixels.length !== 6 * side * side) throw Error('Invalid cube terrain length')
   const cuts = side ? Float64Array.from({ length: side + 1 }, (_, i) =>
@@ -56,6 +61,7 @@ export function decode(meta, mesh, raster) {
     cuts,
     pixels,
     native,
+    sourceLand,
     heights,
     parent,
     bytes: k + raster.byteLength + heights.byteLength + parent.byteLength,
@@ -89,6 +95,23 @@ export function waterIndexAt(spec, lon, lat, tolerance = 0) {
     Math.floor((0.5 + Math.atan(dot(axis, vec) / best) * (2 / PI) + tolerance) * width)))
   return (face * width + address(frames[face][2])) * width + address(frames[face][1])
 }
+// Match elevation_input.raster_indices at the final site, including both
+// endpoints of the retained image. This mask must not redirect ship routes.
+export function drySite(g, lon, lat) {
+  if (sample(g, lon, lat) < 2) return false
+  if (!g.sourceLand) return true
+  const { width, height, tolerance } = g.meta.sourceLand
+  const pixelAt = (value, size) => {
+    const nearest = Math.round(value)
+    const cell = Math.abs(value - nearest) <= size * tolerance ? nearest : Math.floor(value)
+    return Math.min(size - 1, Math.max(0, cell))
+  }
+  const x = pixelAt((lon / RAD + 180) / 360 * width, width)
+  const y = pixelAt((90 - lat / RAD) / 180 * height, height)
+  const index = y * width + x
+  return Boolean(g.sourceLand[index >> 3] & (1 << (index & 7)))
+}
+
 export function sample(g, lon, lat, tolerance = 0) {
   const value = g.meta.cube
     ? g.heights[g.pixels[waterIndexAt(g.meta.cube, lon, lat, tolerance)]]
@@ -557,6 +580,19 @@ export function refinePasses(t) {
     length[j] = length[reverse] = BEND + via.length
   }
 }
+// Spherical areas, their sum and the division each introduce roundoff.
+// Compare fractional people at the scale of the parent budget. Equally
+// entitled children receive the spare person in stable triangle order.
+export function largestRemainder(weights, rem, count, budget) {
+  const tolerance = Number.EPSILON * (count + 8) * budget
+  let high = -1
+  for (let j = 0; j < count; j++) {
+    if (weights[j] && rem[j] >= 0 && (high < 0 || rem[j] - rem[high] > tolerance)) high = j
+  }
+  if (high < 0) throw Error('No eligible triangle for the remaining population')
+  return high
+}
+
 export function build(g, l) {
   const n = count(g, l),
     e = l ? 3 * n : g.meta.sides + 2 * (g.meta.extra?.length ?? 0)
@@ -702,8 +738,7 @@ export function build(g, l) {
       rem[i - start] = share - cap[i]
     }
     while (left > 0) {
-      let high = -1
-      for (let j = 0; j < end - start; j++) if (weights[j] && (high < 0 || rem[j] > rem[high])) high = j
+      const high = largestRemainder(weights, rem, end - start, g.budget[p])
       cap[start + high]++
       rem[high] = -1
       left--

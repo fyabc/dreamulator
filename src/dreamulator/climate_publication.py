@@ -46,6 +46,19 @@ def _link_or_copy(source: str, target: str) -> str:
     return target
 
 
+def stage_water_surface(world: Path, parent: str | None, planet: str, destination: Path) -> bool:
+    """Bind an adopted climate to all the inputs needed for monthly drainage."""
+    from dreamulator.engine.climate import _inherit_water_surface
+    from dreamulator.map.layout import planet_root_for
+    from dreamulator.map.manager import MapManager
+
+    manifest = MapManager(world, parent).find_map_artifact(planet, "truth_json")
+    if manifest is None:
+        return False
+    _inherit_water_surface(planet_root_for(manifest), destination)
+    return (destination / "terrain/truth.json").exists()
+
+
 def publish_current_climate(
     staged: Path,
     target: Path,
@@ -55,6 +68,8 @@ def publish_current_climate(
     removals: tuple[Path, ...] = (),
 ) -> None:
     """Install staged products, restoring prior files if a replace fails."""
+    from dreamulator.map.published_terrain import pyramid_root
+
     planet_dir = staged / "maps" / planet
     files = [
         *sorted((planet_dir / "mesh").iterdir()),
@@ -62,6 +77,17 @@ def publish_current_climate(
         *sorted((staged / "layers" / "climate" / "derived").iterdir()),
         *extra_inputs,
     ]
+    root = pyramid_root(planet_dir)
+    pointer = root / "current"
+    if pointer.is_file():
+        # Install every dependency before switching the active revision. Leave
+        # earlier revisions available for readers and for rollback.
+        revision = pointer.read_text(encoding="utf-8").strip()
+        product = root / ("r-" + revision[:24])
+        files.extend(sorted(product.iterdir()))
+        if target.parent.name == "branches":
+            files.extend(sorted((planet_dir / "terrain").glob("truth.*")))
+        files.append(pointer)
     published: list[tuple[Path, Path | None]] = []
     destinations: list[tuple[Path | None, Path, Path | None]] = []
     changes: list[tuple[Path | None, Path]] = [

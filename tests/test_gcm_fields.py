@@ -78,6 +78,8 @@ def test_cube_fields_bind_grid_and_survive_column_exchange(tmp_path) -> None:
     assert restored.grid_id == mesh.grid_id
     assert restored.cells[0].koppen_class == "Cfb"
     assert restored.cells[1].koppen_class is None
+    assert restored.cells[0].temperature_C == 5.5
+    assert restored.cells[0].precipitation_mm == 600
     assert mesh_fingerprint(restored) == fs.mesh_fingerprint
 
 

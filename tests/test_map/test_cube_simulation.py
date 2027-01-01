@@ -28,6 +28,33 @@ def grid(size=8, radius=6300.0):
     return material_grid(TerrainPipelineConfig(radius_km=radius, seed=42), size)
 
 
+def test_climate_fraction_preserves_real_slivers_and_resolves_shared_boundaries():
+    from dreamulator.map.cube_grid import area_fraction
+
+    cuts = np.array([0.25, 0.5, 0.75])
+    for sign in [-1, 1]:
+        near = cuts + sign * np.finfo(float).eps
+        np.testing.assert_array_equal(area_fraction(near, np.ones(3)), cuts)
+        distinct = cuts + sign * 1e-12
+        np.testing.assert_array_equal(area_fraction(distinct, np.ones(3)), distinct)
+    slivers = np.array([1e-16, 1 - 1e-16])
+    np.testing.assert_array_equal(area_fraction(slivers, np.ones(2)), slivers)
+
+
+def test_nearest_shore_ties_use_lowest_land_id_across_all_candidates():
+    from dreamulator.map.material_grid import _nearest_shore
+
+    shore = np.array([[1.0, 0, 0], [0, 1.0, 0], [-1.0, 0, 0], [0, -1.0, 0]])
+    land = np.array([18, 30, 7, 42])
+    points = np.array([[1e-16, 0, 1], [1e-9, 0, 1]])
+    for order in (np.arange(4), np.array([2, 3, 1, 0])):
+        distances, source = _nearest_shore(shore[order], land[order], points)
+        np.testing.assert_array_equal(source, [7, 18])
+        np.testing.assert_allclose(distances, np.linalg.norm(points - shore[[2, 0]], axis=1))
+    _, source = _nearest_shore(shore[:1], land[:1], points)
+    np.testing.assert_array_equal(source, [18, 18])
+
+
 def test_shared_browser_exchange():
     sample = json.loads(Path(__file__).with_name("cube_exchange.json").read_bytes())
     assert sample["geometry_sha256"] == cube.GEOMETRY_DIGEST
@@ -140,6 +167,28 @@ def test_native_aggregation_conserves_spherical_moments(size):
     if size == 3:
         # The last overlapping pixel of the first cell also contributes to the next cell.
         assert stats.peak[0] == z[0, 2, 2]
+
+
+@pytest.mark.parametrize("height,split", [(9, 4), (14, 2)])
+@pytest.mark.parametrize("shift", [False, True])
+def test_non_aligned_heightmap_preserves_pixel_support(height, split, shift):
+    from dreamulator.map.cube_remap import transfer
+    from dreamulator.map.terrain_truth import TruthRaster
+
+    def source(z):
+        return TruthRaster(
+            z,
+            {"width": z.shape[1], "height": z.shape[0], "encoding": {"scale_m": 1, "offset_m": 0}},
+        )
+
+    values = np.random.default_rng(17).normal(size=(height, 2 * height))
+    expanded = np.repeat(np.repeat(values, split, axis=0), split, axis=1)
+    if shift:
+        expanded = np.roll(expanded, -(split // 2), axis=1)
+    actual = transfer(source(values), 12, half_shift=shift)
+    expected = transfer(source(expanded), 12)
+    for a, b in zip(actual[:5], expected[:5], strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-10)
 
 
 @pytest.mark.parametrize("size", [160, 192])

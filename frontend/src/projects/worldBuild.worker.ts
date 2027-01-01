@@ -13,9 +13,11 @@ export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors
 type Inputs = { id: string; files: Map<string, Blob> }
 export type WorldBuildRequest = Inputs & {
   runtime: string; solver: string; inputHash: string
-  terrain?: Inputs; checkOnly?: boolean
+  checkpoint?: boolean; resume?: Map<string, Blob>
+  terrain?: Inputs; checkOnly?: boolean; prepareEps?: { planet: string; archive: Blob }
 }
-export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild } | { error: string } | { check: TerrainReuse }
+export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild }
+  | { error: string } | { check: TerrainReuse } | { projected: Map<string, Blob> } | { checkpoint: Map<string, Blob> }
 
 function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string, files: Map<string, Blob>) {
   for (const name of fs.readdir(directory)) {
@@ -43,8 +45,23 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
     const py = await loadBrowserSolver(data.runtime, data.solver)
     const root = data.terrain ? `/.climate-copy-browser/${data.id}` : `/worlds/${data.id}`
     await mount(py, root, data.files)
+    if (data.resume) await mount(py, root, data.resume)
+    py.globals.set('resume_build', !!data.resume)
     await installBrowserGridSolver(py, () => {})
     py.globals.set('world_root', root)
+    if (data.prepareEps) {
+      const { planet, archive } = data.prepareEps
+      py.globals.set('eps_planet', planet)
+      await mount(py, '/trial', new Map([['orbit.json', archive]]))
+      await py.runPythonAsync(`
+from dreamulator.gcm.eps_archive import prepare_browser_eps
+prepare_browser_eps(Path(world_root), eps_planet, Path('/trial/orbit.json'), Path('/projected/layers/climate/input'))
+`)
+      const projected = new Map<string, Blob>()
+      filesUnder(py.FS, '/projected', '/projected', projected)
+      send({ projected })
+      return
+    }
     if (data.checkOnly) {
       const check = JSON.parse(await py.runPythonAsync(`
 from dreamulator.climate_copy import review_terrain_pin
@@ -63,7 +80,17 @@ json.dumps(review_terrain_pin(Path(world_root), browser=True))
     })
     py.globals.set('max_cells', maxWorldGridCells)
     py.globals.set('producer_version', __APP_VERSION__)
-    py.globals.set('report_build', (event: string) => send({ event: JSON.parse(event) as BuildEvent }))
+    py.globals.set('report_build', (raw: string) => {
+      const event = JSON.parse(raw) as BuildEvent
+      send({ event })
+      if (data.checkpoint && event.engine === 'geological' && event.state === 'succeeded') {
+        const checkpoint = new Map<string, Blob>()
+        for (const path of ['layers/astronomy/derived', 'layers/geological/derived', 'maps']) {
+          filesUnder(py.FS, root, root + '/' + path, checkpoint)
+        }
+        send({ checkpoint })
+      }
+    })
     const maps = JSON.parse(await py.runPythonAsync(`
 from dreamulator.browser_build import build_world
 from dreamulator.engine.civilization_grid import install_grid_solver
@@ -73,7 +100,7 @@ def solve_civ(request, mesh, raster):
     return solve_civilization(request)
 install_grid_solver(solve_civ)
 build_world(Path(world_root), solve_grid, report_build, max_cells, producer_version,
-            terrain_source=Path(terrain_source) if terrain_source else None)
+            terrain_source=Path(terrain_source) if terrain_source else None, resume=resume_build)
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })

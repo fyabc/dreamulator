@@ -15,6 +15,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -44,9 +45,16 @@ DEFAULT_TRUTH_HEIGHT = 4_096
 TRUTH_CHANNELS = ("elevation_m", "relief_std_m", "continental", "coast_km")
 
 
-def native_face_pixels(width: int, height: int) -> int | None:
+def native_face_pixels(width: int, height: int, requested: int | None = None) -> int | None:
     """Use the product cube for standard generated worlds, not custom test rasters."""
     from .cube_grid import DEFAULT_FACE_PIXELS
+
+    if requested is not None:
+        from dreamulator.world_creation import TERRAIN_FACES
+
+        if type(requested) is not int or requested not in TERRAIN_FACES:
+            raise ValueError(f"Expected a native terrain face size in {TERRAIN_FACES}")
+        return requested
 
     return (
         DEFAULT_FACE_PIXELS
@@ -165,7 +173,8 @@ def _read_truth(planet_dir: Path) -> TruthRaster | None:
             or truth_pixel_sha256(values) != meta["sha256"]
         ):
             raise ValueError("Native projection disagrees with registered pixels; rebuild geology")
-        _write_exchange(layout.path("truth_tif", for_write=True), values)
+        if sys.platform != "emscripten":
+            _write_exchange(layout.path("truth_tif", for_write=True), values)
         return TruthRaster(values=values, meta=meta)
     import tifffile
 
@@ -380,6 +389,12 @@ def materialize_truth(
     attempt = pool_size
     while True:
         try:
+            if attempt == 1:
+                for completed, task in enumerate(tasks, start=1):
+                    render(raster, *task)
+                    if on_progress is not None:
+                        on_progress(completed, len(tasks))
+                break
             with ThreadPoolExecutor(max_workers=attempt) as pool:
                 futures = (pool.submit(render, raster, *task) for task in tasks)
                 for completed, future in enumerate(as_completed(futures), start=1):

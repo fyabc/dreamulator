@@ -185,8 +185,12 @@ def test_native_grid_requires_explicit_cell_override_version() -> None:
 
 
 @pytest.mark.parametrize("size", [8, 10])
-def test_native_terrain_evidence_uses_original_faces(tmp_path: Path, size: int) -> None:
+def test_native_terrain_evidence_uses_original_faces(
+    tmp_path: Path, size: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.engine import civilization_grid
     from dreamulator.engine.civilization_grid import prepare
+    from dreamulator.engine.civilization_water import WaterGrid
     from dreamulator.map.manager import MapManager
     from dreamulator.map.material_grid import material_grid
     from dreamulator.map.terrain_truth import truth_pixel_sha256
@@ -211,6 +215,13 @@ def test_native_terrain_evidence_uses_original_faces(tmp_path: Path, size: int) 
         "sea_level_m": 0.0,
     }
     (directory / "terrain/truth.json").write_text(json.dumps(info), encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing or stale cube hydrology"):
+        prepare(mesh, "test", MapManager(tmp_path), np.ones(n), 1)
+    packed = np.zeros(codes.size // 4, dtype="u1")
+    sea = int(np.flatnonzero(codes < 100)[0])
+    packed[sea // 4] = 1 << (2 * (sea % 4))
+    water = WaterGrid(32, 32, packed.tobytes(), "a" * 64, cube=True)
+    monkeypatch.setattr(civilization_grid, "registered_water", lambda *_: (water, False))
     inputs = prepare(mesh, "test", MapManager(tmp_path), np.ones(n), 1)
     assert inputs.meta["source"] == "truth" and inputs.water.cube
     np.testing.assert_array_equal(

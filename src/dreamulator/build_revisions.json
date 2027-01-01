@@ -1,6 +1,7 @@
 {
   "format": 1,
-  "terrain_reuse": {"astronomy": 1, "geological": 1},
+  "terrain_reuse": {"astronomy": 1, "geological": 2},
+  "cube_routing": "eac-d8-v3",
   "writers": {
     "region": {"revision": 1, "owner": "geological", "layers": ["astronomy", "geological", "climate"]},
     "city": {"revision": 1, "owner": "civilization", "layers": ["astronomy", "geological", "climate", "ecology", "civilization"], "requires": ["region"]},
@@ -9,9 +10,9 @@
   },
   "algorithms": {
     "astronomy": 1,
-    "geological": 1,
-    "climate": 1,
-    "ecology": 1,
-    "civilization": 1
+    "geological": 2,
+    "climate": 2,
+    "ecology": 2,
+    "civilization": 2
   }
 }

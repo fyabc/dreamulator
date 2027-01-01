@@ -727,6 +727,35 @@ def cube_store(planet: Path) -> TerrainPyramid:
     return TerrainPyramid(planet, build_world_hydrology(planet, cube_size=64))
 
 
+def test_matching_obsolete_root_is_not_current(cube_store: TerrainPyramid, tmp_path: Path) -> None:
+    from dreamulator.engine.civilization_water import SCHEMA, with_water_status
+    from dreamulator.map.published_terrain import pyramid_root
+    from dreamulator.map.window_catalog import revision_dir
+    from scripts.release.publish_world_data import _check_release_siting
+
+    root = pyramid_root(cube_store.planet)
+    path = tmp_path / "layers/civilization/derived/settlements.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    water = {"schema": SCHEMA, "revision": cube_store.revision}
+    doc = {"planet": {"id": "test"}, "inputs": {"hydrology": [water]}}
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    _check_release_siting(tmp_path, None)
+    payload = json.dumps(dict(cube_store.meta, routing="obsolete")).encode()
+    revision = hashlib.sha256(payload).hexdigest()
+    directory = revision_dir(root, revision)
+    directory.mkdir()
+    (root / "current").write_text(revision, encoding="utf-8")
+    water["revision"] = revision
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    for contents in (None, b"{}", payload):
+        if contents is not None:
+            (directory / "manifest.json").write_bytes(contents)
+        assert with_water_status(doc, tmp_path, None)["water_update_available"]
+        assert "water_update_available" not in doc
+        with pytest.raises(ValueError, match="Stale settlement hydrology"):
+            _check_release_siting(tmp_path, None)
+
+
 @pytest.mark.parametrize("native,legacy_mesh", [(False, False), (False, True), (True, False)])
 def test_global_water_without_windows(
     cube_store: TerrainPyramid,
@@ -772,8 +801,24 @@ def test_global_water_without_windows(
         target = planet / featured.DIRECTORY / name
         target.parent.mkdir(exist_ok=True, parents=True)
         target.write_bytes(body)
+    manifest = planet / featured.DIRECTORY / "manifest.json"
+    original = manifest.read_bytes()
+    data = json.loads(original)
+    proof = data.pop("root_manifest")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing current hydrology"):
+        featured.read_bundle(planet, {})
+    data["root_manifest"] = proof + " "
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Corrupt hydrology"):
+        featured.read_bundle(planet, {})
+    data["root_manifest"] = json.dumps(dict(json.loads(proof), routing="obsolete"))
+    data["parent"] = hashlib.sha256(data["root_manifest"].encode()).hexdigest()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Stale hydrology"):
+        featured.read_bundle(planet, {})
+    manifest.write_bytes(original)
     if legacy_mesh:
-        manifest = planet / featured.DIRECTORY / "manifest.json"
         data = json.loads(manifest.read_bytes())
         data["inputs"].pop("climate_positions")
         mesh = planet / "mesh/cvt_mesh.msgpack.gz"
@@ -784,9 +829,24 @@ def test_global_water_without_windows(
         data["inputs"]["mesh_combined"] = hashlib.sha256(mesh.read_bytes()).hexdigest()
         manifest.write_text(json.dumps(data), encoding="utf-8")
     meta.clear()
+    from dreamulator.engine.civilization_water import SCHEMA
+
+    water = {"schema": SCHEMA, "revision": "0" * 64}
+    doc = {
+        "planet": {"id": "test"},
+        "inputs": {"hydrology": [water]},
+        "water_update_available": True,
+    }
+    with pytest.raises(ValueError, match="Stale settlement"):
+        export._export_region_assets(
+            MapManager(restored), "test", remote, release=True, pins={}, settlements=doc
+        )
+    assert doc["water_update_available"] and not remote.exists()
+    water["revision"] = parent
     assert not export._export_region_assets(
-        MapManager(restored), "test", remote, release=True, pins={}, meta=meta
+        MapManager(restored), "test", remote, release=True, pins={}, meta=meta, settlements=doc
     )
+    assert "water_update_available" not in doc
     assert meta["water_overview"] == parent
     assert response.body == (local / key).read_bytes() == (remote / key).read_bytes()
     assert not (remote / "windows/index.json").exists()

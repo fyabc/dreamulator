@@ -34,6 +34,28 @@ def test_cone_keeps_volume_and_caps_relief() -> None:
     assert _cone(2.0e6, 2 * 9.80665)[0] == pytest.approx(4500.0)  # cap ∝ 1/g
 
 
+def test_cell_centred_vent_uses_zero_distance() -> None:
+    radius = 6371.0
+    angle = 0.001
+    cells = [
+        VoronoiCell(
+            id=i,
+            lon=math.degrees(theta),
+            lat=0,
+            area_km2=1000,
+            x=math.cos(theta),
+            y=math.sin(theta),
+            z=0,
+        )
+        for i, theta in enumerate((math.pi / 4, math.pi / 4 + angle))
+    ]
+    mesh = CVTMesh(seed=1, num_cells=2, cells=cells)
+    vent = Volcano("test", "hotspot", "source", 0, 45, 0, 0, 300, 2 * radius * angle, 4000)
+    # At half the cone radius the second cell carries half the centre weight.
+    heights = volcano_cell_mean(mesh, IslandCatalog([vent]), radius)
+    np.testing.assert_allclose(heights, [200, 100], rtol=1e-12)
+
+
 def test_edifice_subsidence() -> None:
     assert edifice_subsidence_m(0.0) == 0.0
     assert edifice_subsidence_m(0.1) / 0.1e6 * 1e3 == pytest.approx(2.4, abs=0.3)  # ~2.5 mm/yr

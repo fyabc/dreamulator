@@ -21,6 +21,9 @@ from dreamulator.map.terrane import triangle_edge_keys
 if TYPE_CHECKING:
     from ._spherical_index import TriangleIndex
 
+# Dimensionless barycentric tolerance for shared edges and vertices.
+EDGE_WEIGHT_TOLERANCE = 1e-10
+
 
 class SphericalPointTerrainField:
     """Fixed point values queried through positive spherical barycentric weights.
@@ -170,7 +173,7 @@ class SphericalPointTerrainField:
                         out=np.full_like(weights, -1),
                         where=sums[..., None] > 0,
                     )
-                valid = (weights >= -1e-10).all(axis=2) & (sums > 0)
+                valid = (weights >= -EDGE_WEIGHT_TOLERANCE).all(axis=2) & (sums > 0)
                 found = valid.any(axis=1)
                 rows = np.flatnonzero(found)
                 chosen = valid[found].argmax(axis=1)

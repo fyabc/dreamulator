@@ -1,4 +1,5 @@
 import { simulationCells } from '../api/resultContract'
+import revisions from '../../../src/dreamulator/build_revisions.json'
 import { parse } from 'yaml'
 import { readCreationSnapshot, sha256 } from './creationSnapshot'
 import { readWorldBackup } from './worldDataArchive'
@@ -160,14 +161,17 @@ export async function openCoverage(files: ReadOnlyFiles, map: ProjectMap) {
   const old = await files.file(legacy + '/manifest.json')
   const dir = old ? legacy : root + '/r-' + parent.slice(0, 24)
   const meta = await manifest(files, root, parent, old ?? await files.file(dir + '/manifest.json'))
-  requireValid(meta.schema === 'terrain-pyramid-cube-v1', 'legacy')
+  requireValid(meta.schema === 'terrain-pyramid-cube-v1' && meta.routing === revisions.cube_routing, 'legacy')
   const truth = await files.file(map.base + 'terrain/truth.json')
   requireValid(truth && truth.size <= 2 ** 20, 'stale')
   const source = JSON.parse(await truth.text())
+  const registered = meta.registration === 'native-eac-v1'
+    ? source.cube?.projection === 'eac-v1' && source.cube.face_pixels === meta.face_pixels &&
+      source.cube.sha256 === meta.pixels_sha256
+    : meta.registration === 'spherical-overlap-v1' && source.encoding?.kind === 'retained_source' &&
+      source.water_face_pixels === meta.face_pixels && source.sha256 === meta.pixels_sha256
   requireValid(meta.planet === map.planet && meta.radius_km === map.radius && digest.test(meta.grid_id) &&
-    meta.registration === 'native-eac-v1' && source.cube?.projection === 'eac-v1' &&
-    source.planet_id === map.planet && source.cube?.face_pixels === meta.face_pixels &&
-    source.cube?.sha256 === meta.pixels_sha256 && digest.test(meta.pixels_sha256), 'stale')
+    registered && source.planet_id === map.planet && digest.test(meta.pixels_sha256), 'stale')
   const scope = { planet: map.planet, parent, grid_id: meta.grid_id, radius: map.radius }
   const windows = dir + '/windows'
   async function read(hash: string) {

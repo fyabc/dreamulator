@@ -5,10 +5,10 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { applyGasChanges, closed, gasIds } from '../atmosphere/mixture'
 import { carbonBudget, carbonId, inParameterRange, parameterRegistry } from '../api/parameterRegistry'
 import type { ParameterLabState } from '../api/parameterLab'
-import { simulationCells, cubeCells, trialCellLimit, validCells } from './worldCreation'
+import { simulationCells, cubeCells, gridRules, heightmapWaterFace, trialCellLimit, validCells } from './worldCreation'
 import { validPlanetValues, type PlanetValues, type WorldParameters, type WorldParameterUpdate } from '../api/worldParameters'
 import { jsonBlob, readCreationSnapshot, writeCreationSnapshot, type CreationSnapshot } from './creationSnapshot'
-import { heightmapCreationPath } from './heightmapWorld'
+import { heightmapCreationPath, heightmapPlanet } from './heightmapWorld'
 
 export type ParameterDefaults = Pick<WorldParameters, 'min_cells' | 'max_cells'> & {
   num_cells: number
@@ -112,9 +112,23 @@ export async function readBrowserParameters(archive: Blob, defaults: ParameterDe
   const cube = native && !snapshot.files.has(heightmapCreationPath)
   if (cube && !validCells(value, true)) throw new Error('Invalid Material grid size')
   const cells = simulationCells(value)
-  return { ...defaults, max_cells: trialCellLimit, ...(cube && { direct_material_grid: true, min_cells: cubeCells('draft'), max_cells: trialCellLimit }),
+  const configured = document.get('truth_face_pixels') ?? document.getIn(['terrain', 'truth_face_pixels']) ??
+    document.getIn(['planets', 0, 'terrain', 'truth_face_pixels'])
+  if (configured != null && (typeof configured !== 'number' || !gridRules.terrainFaces.includes(configured))) {
+    throw new Error('Invalid native terrain size')
+  }
+  let face = configured
+  const imported = snapshot.files.has(heightmapCreationPath)
+  if (imported && !face) {
+    const manifest = await snapshot.parse('layers/geological/input/elevation_imports.yaml')
+    const size = manifest?.[heightmapPlanet]?.provenance?.output_resolution
+    if (Array.isArray(size) && size.length === 2) face = heightmapWaterFace(size[0], size[1], cells)
+  } else if (!face && !imported) {
+    face = Math.max(...gridRules.terrainFaces)
+  }
+  return { ...defaults, max_cells: trialCellLimit, ...(face && { truth_face_pixels: Number(face), material_grid: cube }), ...(cube && { min_cells: cubeCells('draft') }),
     num_cells: cells, grid_path: key, built_cells: null, reuses_mesh: false, source, read_only: null, revision,
-    imported: snapshot.files.has(heightmapCreationPath),
+    imported,
     planet: input ? { ...input.values, source: planetsPath, read_only: null, revision, needs_rebuild: false } : null }
 }
 
@@ -190,11 +204,23 @@ export async function writeBrowserParameters(archive: Blob, settings: WorldParam
   const cells = simulationCells(settings.num_cells)
   if (!Number.isSafeInteger(cells) || cells < defaults.min_cells || cells > trialCellLimit) throw new Error('Invalid grid size')
   await updateTerrainGrid(snapshot.files, cells)
+  if (settings.truth_face_pixels !== undefined) await updateTerrainFace(snapshot.files, settings.truth_face_pixels)
   if (snapshot.files.has(heightmapCreationPath)) {
     const creation = await snapshot.parse(heightmapCreationPath)
-    snapshot.files.set(heightmapCreationPath, jsonBlob({ ...creation, meshCells: cells }))
+    snapshot.files.set(heightmapCreationPath, jsonBlob({ ...creation, meshCells: cells,
+      ...(settings.truth_face_pixels !== undefined && { waterFacePixels: settings.truth_face_pixels }) }))
   }
   return writeCreationSnapshot(snapshot.id, snapshot.files)
+}
+
+export async function updateTerrainFace(files: Map<string, Blob>, face: number) {
+  const { document, source } = await gridInput({ files })
+  if (!gridRules.terrainFaces.includes(face)) {
+    throw new Error('Invalid native terrain size')
+  }
+  document.setIn(source === terrainPath ? ['truth_face_pixels'] : ['planets', 0, 'terrain', 'truth_face_pixels'], face)
+  files.set(source, files.has(heightmapCreationPath) ? jsonBlob(document.toJS()) :
+    new Blob([document.toString()], { type: 'application/yaml' }))
 }
 
 export async function updateTerrainGrid(files: Map<string, Blob>, cells: number) {

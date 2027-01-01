@@ -998,7 +998,9 @@ def test_standalone_root_and_changed_simulation_grid(tmp_path, monkeypatch, lega
     cache = CacheConfig(enabled=True)
     monkeypatch.setenv("DREAMULATOR_MESH_CACHE", "")
     monkeypatch.setattr(material_grid, "WORK_FACE_SIZE", 12)
-    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    monkeypatch.setattr(
+        terrain_truth, "native_face_pixels", lambda width, height, requested=None: 80
+    )
 
     def forbidden(*args, **kwargs):
         pytest.fail("Root generation and simulation projection must be independent")
@@ -1076,7 +1078,9 @@ def test_standalone_refuses_nonmaterial_world(tmp_path):
 
 def test_uncached_root_ignores_simulation_phase_and_order(tmp_path, monkeypatch):
     monkeypatch.setattr(material_grid, "WORK_FACE_SIZE", 12)
-    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    monkeypatch.setattr(
+        terrain_truth, "native_face_pixels", lambda width, height, requested=None: 80
+    )
     settings = config()
     first, second = tmp_path / "first", tmp_path / "second"
     monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 8)
@@ -1110,7 +1114,9 @@ def test_native_simulation_reuses_root_without_cvt_or_tiff(tmp_path, monkeypatch
 
     monkeypatch.setenv("DREAMULATOR_MESH_CACHE", "")
     monkeypatch.setattr(material_grid, "WORK_FACE_SIZE", 12)
-    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    monkeypatch.setattr(
+        terrain_truth, "native_face_pixels", lambda width, height, requested=None: 80
+    )
 
     def forbidden(*args, **kwargs):
         pytest.fail("Unexpected CVT, TIFF, or regeneration of the native root")
@@ -1141,7 +1147,9 @@ def test_native_simulation_reuses_root_without_cvt_or_tiff(tmp_path, monkeypatch
 
 
 def test_native_simulation_rejects_legacy_world_and_incompatible_modes(tmp_path, monkeypatch):
-    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
+    monkeypatch.setattr(
+        terrain_truth, "native_face_pixels", lambda width, height, requested=None: 80
+    )
     target = tmp_path / "map.yaml"
     target.write_text("pipeline_version: 2.0-cvt", encoding="utf-8")
     for options, match in (
@@ -1157,30 +1165,27 @@ def test_native_simulation_rejects_legacy_world_and_incompatible_modes(tmp_path,
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_browser_simulation_generates_on_the_requested_grid(tmp_path, monkeypatch):
+def test_automatic_material_grid_samples_the_native_root(tmp_path, monkeypatch):
     import yaml
 
     from dreamulator.map.export import find_mesh_file, load_surface_grid
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Browser terrain must not build a CVT or materialize native root rasters")
-
-    monkeypatch.setattr(terrain_truth, "native_face_pixels", lambda width, height: 80)
-    monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 12)
+    monkeypatch.setattr(material_grid, "WORK_FACE_SIZE", 12)
+    monkeypatch.setattr(
+        terrain_truth, "native_face_pixels", lambda width, height, requested=None: 80
+    )
+    monkeypatch.setattr("dreamulator.build_precision.material_face_size", lambda nodes: 8)
     assert not hasattr(terrain_pipeline, "generate_cvt_mesh")
-    monkeypatch.setattr(terrain_truth, "materialize_truth", forbidden)
-    settings = replace(config(), truth_enabled=False)
-    result = terrain_pipeline.run_terrain_pipeline(settings, tmp_path, direct_simulation=True)
+    settings = config()
+    result = terrain_pipeline.run_terrain_pipeline(settings, tmp_path)
     mesh = load_surface_grid(find_mesh_file(tmp_path))
-    assert mesh.grid_id == "eac-v1:face-row-column:12"
-    assert mesh.num_cells == 6 * 12**2
+    assert mesh.grid_id == "eac-v1:face-row-column:8"
+    assert mesh.num_cells == 6 * 8**2
     assert result.elevation_grid.shape == (settings.export_height, settings.export_width)
     meta = yaml.safe_load((tmp_path / "map.yaml").read_text(encoding="utf-8"))
     assert meta["simulation_grid"]["id"] == mesh.grid_id
-    assert not (tmp_path / "terrain/truth.json").exists()
-    for incompatible in (config(), replace(settings, plate_algorithm="cortial2019")):
-        with pytest.raises(ValueError, match="Direct simulation"):
-            terrain_pipeline.run_terrain_pipeline(incompatible, tmp_path, direct_simulation=True)
+    assert meta["terrain_product"]["authority"] == "cube"
+    assert np.load(tmp_path / "terrain/truth.cube.npy").shape == (6, 80, 80)
 
 
 def test_browser_cap_preserves_rotation_membership_and_order(monkeypatch):

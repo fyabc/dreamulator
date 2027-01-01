@@ -153,12 +153,19 @@ function course(graph, w, a, b, from, to) {
 
 // Walk each crossed pixel of the equirectangular chord as well. A
 // great circle can clear a cape while its projected chord clips it.
-function flatWater(g, a, b) {
+export function flatWater(g, a, b) {
   const scale = g.meta.height / PI
-  const x = (a[0] + PI) * scale,
-    y = (PI / 2 - a[1]) * scale
-  const dx = Math.atan2(Math.sin(b[0] - a[0]), Math.cos(b[0] - a[0])) * scale
-  const dy = (a[1] - b[1]) * scale
+  // Endpoint projection and longitude wrapping both round at map scale.
+  // Snap only arithmetic ties, keeping half-open pixel ownership on edges.
+  const eps = 8 * Number.EPSILON * g.meta.width
+  const snap = (v) => Math.abs(v - Math.round(v)) <= eps ? Math.round(v) : v
+  const x = snap((a[0] + PI) * scale),
+    y = snap((PI / 2 - a[1]) * scale)
+  const span = snap((b[0] + PI) * scale) - x
+  const dx = span > g.meta.height ? span - g.meta.width :
+    span < -g.meta.height ? span + g.meta.width : span
+  const dy = snap((PI / 2 - b[1]) * scale) - y
+  const cornerError = eps * (Math.abs(dx) + Math.abs(dy))
   let i = Math.floor(x),
     j = Math.floor(y)
   const sx = Math.sign(dx),
@@ -168,8 +175,12 @@ function flatWater(g, a, b) {
     const u = dx ? (i + Number(sx > 0) - x) / dx : Infinity
     const v = dy ? (j + Number(sy > 0) - y) / dy : Infinity
     if (Math.min(u, v) >= 1) return true
-    if (u <= v) i += sx
-    if (v <= u) j += sy
+    // A corner touch has zero length in either side pixel. Compare
+    // cross-products to avoid amplifying errors on nearly axial chords.
+    const corner = dx && dy && Math.abs((i + Number(sx > 0) - x) * dy -
+      (j + Number(sy > 0) - y) * dx) <= cornerError
+    if (corner || u <= v) i += sx
+    if (corner || v <= u) j += sy
   }
 }
 
