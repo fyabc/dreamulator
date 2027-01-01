@@ -155,8 +155,14 @@ def trial_upgrade(
     except FileNotFoundError as exc:
         raise HTTPException(404, "missing") from exc
     except (ValueError, yaml.YAMLError, RoundTripYAMLError) as exc:
-        if str(exc) == "stale":
-            raise HTTPException(409, "stale") from exc
+        if str(exc) in {"stale", "capacity"}:
+            raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(422, "invalid") from exc
+    except OSError as exc:
+        import errno
+
+        if exc.errno == errno.ENOSPC:
+            raise HTTPException(507, "capacity") from exc
         raise HTTPException(422, "invalid") from exc
     finally:
         local_compute_slot.release()

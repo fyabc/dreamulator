@@ -8,7 +8,13 @@ type Profile = {
   values: Record<string, number>; orientation: Record<string, number | null>
   observer: 'planet' | 'locked' | 'satellite' | 'noBody'
 }
+export type CopyImpact = {
+  documents: number; merged: number; bytes: number; available: number | null
+  regions: number; cities: number; trials: number; branches: number
+  origin: import('./buildOrigin').BuildOrigin
+}
 export type UpgradeReport = {
+  migration?: CopyImpact
   current: Profile; target: Profile; missing: Record<string, number>; options: UpgradeOption[]
   plates: 'same' | 'imported' | 'custom' | 'inactive' | 'optional' | 'unsupported'
   protected: boolean; revision: string

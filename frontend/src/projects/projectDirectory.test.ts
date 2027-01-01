@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBlob, sha256 } from './creationSnapshot'
 import { browserBuildOrigin } from './buildOrigin'
-import { copyBuildInputs } from './worldImport'
+import { browserCopyImpact, copyBuildInputs, saveReviewedCopy } from './worldImport'
 import { exportWorldData, importWorldData } from './worldDataArchive'
 import { exportStarterWorld } from './starterWorld'
 import { prepareDirectory, restoreDirectory, saveDirectory } from './projectDirectory'
@@ -62,6 +62,20 @@ function directory(entries = new Map<string, Blob>(), fail?: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('world project folders', () => {
+  it('reviews the authored files even when quota estimates are unavailable and rechecks before saving', async () => {
+    vi.stubGlobal('navigator', {})
+    const source = await project()
+    source.documents = { 'documents/coast.md': '# Coast', 'documents/trash/overview/test.md': '# Draft' }
+    const info = await browserCopyImpact(source)
+    expect(info.available).toBeNull()
+    expect(info.documents).toBe(1)
+    expect(info.bytes).toBeGreaterThan(0)
+    vi.stubGlobal('navigator', { storage: { estimate: async () => ({ quota: 12, usage: 12 }) } })
+    await expect(saveReviewedCopy(source, { id: 'terra-copy', name: 'New' })).rejects.toThrow('capacity')
+    expect(source.id).toBe(id)
+    expect(source.documents['documents/coast.md']).toBe('# Coast')
+  })
+
   it('keeps private Markdown in native locations and detects changes outside the editor', async () => {
     vi.stubGlobal('navigator', {})
     const original = await project()

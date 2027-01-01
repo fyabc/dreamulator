@@ -1,40 +1,15 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
-import { api } from '../../api/client'
 import type { BuildOrigin } from '../../projects/buildOrigin'
 import type { LocalProject } from '../../projects/elevationProject'
-import { addProject, projectsKey, projectIds } from '../../projects/projectStore'
 import { buildSecondaryAction } from './WorldBuildCard'
+import UpgradeImpactDialog from './UpgradeImpactDialog'
 
 export default function BuildOriginNotice({ origin, project, local }: {
   origin?: BuildOrigin | null; project?: LocalProject; local?: { world: string; branch: string | null }
 }) {
   const { t } = useTranslation('worlds')
-  const navigate = useNavigate()
-  const queries = useQueryClient()
-  const copy = useMutation({
-    mutationFn: async () => {
-      const { suggestCopy, copyBuildInputs } = await import('../../projects/worldImport')
-      const ids = await api.listWorlds()
-      if (local) {
-        const { world, branch } = local
-        const target = suggestCopy({ id: world, name: world }, new Set(ids.map(id => id.toLowerCase())), '')
-        const template = 'earthlike'
-        const report = await api.checkUpgrade(world, branch, template)
-        const request = { name: target.id, template, options: [], inputs_only: true, revision: report.revision }
-        return (await api.createUpgradeCopy(world, branch, request, report)).id
-      }
-      if (!project) throw new Error('Missing world')
-      const occupied = new Set([...ids, ...await projectIds()].map(id => id.toLowerCase()))
-      const target = suggestCopy(project, occupied, t('build.copySuffix'))
-      return addProject(await copyBuildInputs(project, target))
-    },
-    onSuccess: async id => {
-      await Promise.all([queries.invalidateQueries({ queryKey: projectsKey }), queries.invalidateQueries({ queryKey: ['worlds'] })])
-      navigate('/worlds/' + encodeURIComponent(id) + '#build', { state: { focusBuild: true } })
-    },
-  })
+  const [preview, setPreview] = useState(false)
   if (!origin) return null
   const actions = origin.protected_operations?.filter(key => !project || key === 'region')
     .map(key => t(`build.operation.${key}`)).join(' · ')
@@ -47,11 +22,12 @@ export default function BuildOriginNotice({ origin, project, local }: {
       {t('build.protected', { layers })}
       {actions && <span className="mt-1 block">{t('build.paused', { actions })}</span>}
     </p>}
-    {(local || project?.creationSnapshot) && (layers || !origin.versions.length) && <>
-      <p>{t(local ? 'build.localCopyScope' : 'build.copyScope')}</p>
-      <button type="button" disabled={copy.isPending} className={buildSecondaryAction}
-        onClick={() => copy.mutate()}>{t('build.copyInputs')}</button>
-      {copy.isError && <p role="alert" className="text-red-300">{t('build.copyFailed')}</p>}
+    {(local || project?.creationSnapshot) && <>
+      <button type="button" className={buildSecondaryAction} onClick={() => setPreview(true)}>
+        {t('migration.open')}
+      </button>
+      {preview && <UpgradeImpactDialog key={JSON.stringify([local, project?.id])} local={local}
+        project={project} close={() => setPreview(false)} />}
     </>}
   </div>
 }

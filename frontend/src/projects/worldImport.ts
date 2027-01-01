@@ -1,9 +1,11 @@
 import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
-import { assertProjectCapacity, record, type LocalProject } from './elevationProject'
+import { assertProjectCapacity, projectBytes, maxProjectBytes, record, type LocalProject } from './elevationProject'
 import { heightmapCreationPath } from './heightmapWorld'
 import { creationRules, isCreationTitle, isCreationWorldId, suggestCreationId, trimTitle } from './worldCreation'
 import { BackupIntegrityError, readBackupJson } from './worldDataIntegrity'
-import { getProject, projectIds } from './projectStore'
+import { addProject, copyRevision, getProject, projectIds } from './projectStore'
+import type { CopyImpact } from './worldUpgrade'
+import { browserBuildOrigin } from './buildOrigin'
 
 export type CopyIdentity = { id: string; name: string }
 
@@ -49,12 +51,44 @@ export function suggestCopy(source: CopyIdentity, occupied: Set<string>, suffix:
   }
 }
 
-// Start from authored settings. Leave generated layers and experiments in the original.
-export async function copyBuildInputs(source: LocalProject, identity: CopyIdentity) {
+function authored(source: LocalProject): LocalProject {
   if (!source.creationSnapshot || source.published) throw new Error('Missing build inputs')
   const { id, name, updatedAt, creationKind, creationSnapshot, documents } = source
-  return copyWorldBackup({ id, name, updatedAt, creationKind, creationSnapshot, documents,
-    layers: source.layers.filter(layer => layer.kind === 'elevation-source') }, identity)
+  return { id, name, updatedAt, creationKind, creationSnapshot, documents,
+    layers: source.layers.filter(layer => layer.kind === 'elevation-source').map(layer => {
+      if (!layer.location?.climateResult) return layer
+      // Keep the raw raster without referencing a trial left in the original.
+      const { planet, branch } = layer.location
+      return { ...layer, location: { planet, branch } }
+    }) }
+}
+
+async function remainingStorage() {
+  try {
+    const { quota, usage } = await navigator.storage.estimate()
+    if (quota !== undefined && usage !== undefined) return Math.max(0, quota - usage)
+  } catch { /* Estimates are optional. The final transaction still enforces the quota. */ }
+  return null
+}
+
+export async function browserCopyImpact(source: LocalProject): Promise<CopyImpact> {
+  return { bytes: projectBytes(authored(source)), available: await remainingStorage(),
+    documents: Object.keys(source.documents ?? {}).filter(key => !key.includes('/trash/')).length,
+    trials: source.climateTrials?.length ?? 0,
+    regions: source.layers.filter(layer => layer.kind === 'elevation-result').length,
+    cities: 0, branches: 0, merged: 0, origin: await browserBuildOrigin(source.build) }
+}
+
+export async function copyBuildInputs(source: LocalProject, identity: CopyIdentity) {
+  return copyWorldBackup(authored(source), identity)
+}
+
+export async function saveReviewedCopy(source: LocalProject, identity: CopyIdentity, archive?: Blob) {
+  const copy = await copyBuildInputs(source, identity)
+  if (archive) copy.creationSnapshot = archive
+  const available = await remainingStorage()
+  if (projectBytes(copy) > Math.min(available ?? Infinity, maxProjectBytes)) throw new Error('capacity')
+  return addProject(copy, { id: source.id, revision: copyRevision(source) })
 }
 
 // Change only project identity. Planet names, entity IDs, layers and saved

@@ -1382,6 +1382,8 @@ export const api = {
 
   listTemplates: () => isStaticMode() ? staticApi.listTemplates() : fetchJson<TemplateInfo[]>('/templates'),
 
+  // Only the live server can report the local input inventory and free space.
+  // Browser projects are reviewed directly in their own IndexedDB store.
   checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {
     if (isStaticMode()) return staticApi.checkUpgrade(world, branch, template, signal)
     const query = new URLSearchParams({ template })

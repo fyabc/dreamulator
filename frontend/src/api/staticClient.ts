@@ -448,7 +448,10 @@ export const staticApi = {
     if (branch || !local?.creationSnapshot || local.creationKind !== 'starter') throw new Error('invalid')
     const { copyBrowserWorld } = await import('../projects/worldUpgrade')
     const archive = await copyBrowserWorld(local.creationSnapshot, report, request)
-    return saveCreationWorld(request.name, request.name, archive, 'starter')
+    const { saveReviewedCopy } = await import('../projects/worldImport')
+    const published = await staticApi.listWorlds()
+    if (published.some(id => id.toLowerCase() === request.name)) throw new Error('exists')
+    return { id: await saveReviewedCopy(local, { id: request.name, name: request.name }, archive) }
   },
   async getWorldParameters(id: string, branch: string | null): Promise<WorldParameters> {
     const project = await browserProject(id)

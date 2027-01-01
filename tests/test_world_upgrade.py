@@ -158,3 +158,66 @@ def test_import_and_reference_are_not_plate_candidates(legacy: tuple[TestClient,
     with (source / "world.yaml").open("a", encoding="utf-8") as stream:
         stream.write("\nreference_anchor: true\n")
     assert check_upgrade(source, "earthlike")["options"] == []
+
+
+def test_merged_inputs_and_documents_are_reviewed_together(legacy):
+    client, source = legacy
+    branch = source / "branches/winter"
+    (branch / "layers/climate/input").mkdir(parents=True)
+    (branch / "branch.yaml").write_text("name: winter\nfork_layer: climate\n", encoding="utf-8")
+    config = "layers/climate/input/climate.yaml"
+    (source / config).parent.mkdir(parents=True, exist_ok=True)
+    (source / config).write_text("planet: {tilt: 15, day: 24}\n", encoding="utf-8")
+    (branch / config).write_text("_inherit: true\nplanet: {tilt: 30}\n", encoding="utf-8")
+    for path in ("design-notes/choice.md", "documents/coast.md"):
+        (source / path).parent.mkdir(exist_ok=True)
+        (source / path).write_bytes(b"# Original\r\n")
+    query = {"template": "earthlike", "branch": "winter"}
+    report = client.get(ENDPOINT, params=query).json()
+    info = report["migration"]
+    assert info["merged"] == 1 and info["branches"] == 1 and info["documents"] >= 2
+    assert info["bytes"] > 0
+    request = dict(
+        name="winter-copy",
+        template="earthlike",
+        revision=report["revision"],
+        inputs_only=True,
+        options=[],
+    )
+    (source / "documents/coast.md").write_text("# Updated", encoding="utf-8")
+    response = client.post(ENDPOINT, params=query, json=request)
+    assert response.status_code == 409 and response.json()["detail"] == "stale"
+    copy = source.parent / "winter-copy"
+    assert not copy.exists()
+    before = contents(source)
+    request["revision"] = client.get(ENDPOINT, params=query).json()["revision"]
+    assert client.post(ENDPOINT, params=query, json=request).status_code == 201
+    assert yaml.safe_load((copy / config).read_bytes()) == {"planet": {"tilt": 30, "day": 24}}
+    assert (copy / "documents/coast.md").read_bytes() == b"# Updated"
+    assert (copy / "design-notes/choice.md").read_bytes() == b"# Original\r\n"
+    assert not (copy / "branches").exists()
+    assert before == contents(source)
+
+
+def test_capacity_rechecked_before_publication(legacy, monkeypatch):
+    from types import SimpleNamespace
+
+    client, source = legacy
+    before = contents(source)
+    report = check_upgrade(source, "earthlike")
+    monkeypatch.setattr(
+        "dreamulator.world_copy.shutil.disk_usage", lambda _: SimpleNamespace(free=0)
+    )
+    response = client.post(
+        ENDPOINT,
+        json=dict(
+            name="low-space",
+            template="earthlike",
+            revision=report["revision"],
+            inputs_only=True,
+            options=[],
+        ),
+    )
+    assert response.status_code == 409 and response.json()["detail"] == "capacity"
+    assert not (source.parent / "low-space").exists()
+    assert before == contents(source)

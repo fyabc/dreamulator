@@ -83,11 +83,23 @@ export function projectIds() {
   })
 }
 
-export async function addProject(project: LocalProject) {
+export function copyRevision(source: LocalProject) {
+  // Document writes deliberately do not change the creation/build timestamp.
+  return JSON.stringify([source.id, source.updatedAt, source.documentsUpdatedAt, source.build?.savedAt,
+    source.creationSnapshot?.size, source.documents, source.layers.map(layer => layer.id)])
+}
+
+export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string }) {
   assertProjectCapacity(project)
   // Recheck within the insert transaction. Another tab may have taken the ID
   // while the user was editing a copy name. Legacy project IDs allowed capitals.
   await transact<void>('readwrite', (store, _done, fail) => {
+    if (reviewed) {
+      const source = store.get(reviewed.id)
+      source.onsuccess = () => {
+        if (!source.result || copyRevision(source.result) !== reviewed.revision) fail(new Error('stale'))
+      }
+    }
     const keys = store.getAllKeys()
     keys.onsuccess = () => {
       if (keys.result.some(id => String(id).toLowerCase() === project.id.toLowerCase())) {

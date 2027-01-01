@@ -1429,6 +1429,8 @@ def _upgrade_reports(world: Path, branch: str | None = None) -> dict:
     reports = {}
     for info in WorldManager.list_templates(starters_only=True):
         report = inspect_inputs(world, _templates_dir() / info.id, branch)
+        # Disk capacity, authored document counts and branch inventories are local only.
+        report.pop("migration", None)
         reports[info.id] = {**report, "options": []}
     return reports
 

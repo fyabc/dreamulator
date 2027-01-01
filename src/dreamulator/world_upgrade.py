@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -18,11 +17,13 @@ from dreamulator.engine.physical_inputs import resolve_tidal_lock
 from dreamulator.map.geography import load_geography_spec
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.plate_generator import uses_material_plates
-from dreamulator.models.layers import Layer
 from dreamulator.parameter_registry import load_registry, storage_values
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_creation import PlateAlgorithm, validate_creation_id
 from dreamulator.world_snapshot import publish_staged_world, snapshot_world_id
+
+if TYPE_CHECKING:
+    from dreamulator.world_copy import CopyPlan
 
 ANGLES = ("spin_axis_ecliptic_longitude_deg", "prime_meridian_phase_at_epoch_deg")
 Option = Literal["orientation", "plates"]
@@ -215,6 +216,11 @@ def inspect_inputs(world: Path, reference: Path, branch: str | None = None) -> d
 
 
 def check_upgrade(world: Path, template: str, branch: str | None = None) -> dict[str, Any]:
+    return _review(world, template, branch)[0]
+
+
+def _review(world: Path, template: str, branch: str | None) -> tuple[dict[str, Any], CopyPlan]:
+    from dreamulator.world_copy import plan_copy
     from dreamulator.world_manager import WorldManager, _templates_dir
 
     if branch is not None:
@@ -224,23 +230,27 @@ def check_upgrade(world: Path, template: str, branch: str | None = None) -> dict
     if world.is_symlink():
         raise ValueError("Invalid world")
     info = WorldManager.get_template(template)
-    return inspect_inputs(world, _templates_dir() / info.id, branch)
-
-
-def _copy_inputs(resolver: LayerResolver, staged: Path) -> None:
-    root = resolver.world_dir
-    for scope in resolver.iter_scope_dirs():
-        if not scope.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Invalid branch directory")
-        for layer in Layer:
-            source = scope / "layers" / layer.value / "input"
-            for item in source.rglob("*"):
-                if item.is_symlink() or not item.resolve().is_relative_to(root.resolve()):
-                    raise ValueError("Cannot copy linked inputs")
-                dest = staged / item.relative_to(scope)
-                if item.is_file() and not dest.exists():
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(item, dest)
+    reference = _templates_dir() / info.id
+    plan = plan_copy(LayerResolver(world, branch))
+    if plan.summary["merged"]:
+        # Template comparison reads complete YAML files. Supply only the effective
+        # configuration here, never the potentially large source heightmaps.
+        with TemporaryDirectory() as temporary:
+            view = Path(temporary)
+            for key, source in plan.files.items():
+                if key == "world.yaml" or key.endswith(".yaml"):
+                    (view / key).parent.mkdir(parents=True, exist_ok=True)
+                    (view / key).write_bytes(
+                        source if isinstance(source, bytes) else source.read_bytes()
+                    )
+            report = inspect_inputs(view, reference)
+            if world.name == "earth":
+                report.update(protected=True, options=[])
+    else:
+        report = inspect_inputs(world, reference, branch)
+    report["migration"] = plan.summary
+    report["revision"] = sha256((report["revision"] + plan.revision).encode()).hexdigest()
+    return report, plan
 
 
 def _apply(staged: Path, request: UpgradeCopy, report: dict[str, Any]) -> None:
@@ -270,17 +280,16 @@ def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = 
     destination = world.parent / validate_creation_id(request.name)
     if destination.exists():
         raise FileExistsError(request.name)
-    report = check_upgrade(world, request.template, branch)
+    report, plan = _review(world, request.template, branch)
     if report["revision"] != request.revision:
         raise ValueError("stale")
     if report["protected"] or not set(request.options).issubset(report["options"]):
         raise ValueError("unavailable")
+    if plan.summary["bytes"] > plan.summary["available"]:
+        raise ValueError("capacity")
     with TemporaryDirectory(prefix=".trial-", dir=world.parent) as temporary:
         staged = Path(temporary)
-        _copy_inputs(LayerResolver(world, branch), staged)
-        shutil.copyfile(world / "world.yaml", staged / "world.yaml")
-        if check_upgrade(staged, request.template)["revision"] != request.revision:
-            raise ValueError("stale")
+        plan.stage(staged)
         data = _read(staged / "world.yaml")
         now = datetime.now(UTC).isoformat()
         data["metadata"].update(
@@ -291,7 +300,9 @@ def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = 
         )
         if not request.inputs_only:
             _apply(staged, request, report)
-        updated = check_upgrade(staged, request.template)
-        if set(updated["options"]).intersection(request.options):
-            raise ValueError("invalid")
+            updated = check_upgrade(staged, request.template)
+            if set(updated["options"]).intersection(request.options):
+                raise ValueError("invalid")
+        if check_upgrade(world, request.template, branch)["revision"] != request.revision:
+            raise ValueError("stale")
         return publish_staged_world(staged, destination)
