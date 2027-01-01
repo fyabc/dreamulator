@@ -526,6 +526,17 @@ class RunoffSeries:
         return cls(float(values.sum()), lambda month: values[:, month])
 
 
+@njit(cache=True)
+def _record_month(monthly: np.ndarray, flow: np.ndarray, active: np.ndarray) -> None:
+    """Accumulate the observed month and clear only populated cells for the next pass."""
+    threshold = REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
+    for pixel, amount in enumerate(monthly):
+        if amount != 0:
+            flow[pixel] += amount
+            active[pixel] += amount >= threshold
+            monthly[pixel] = 0.0
+
+
 def route_world_water(
     ocean: np.ndarray,
     order: np.ndarray,
@@ -550,7 +561,7 @@ def route_world_water(
     for start in range(0, len(submerged), 131072):
         batch = slice(start, start + 131072)
         add_lake_volumes(demand, lake_ids[batch], volumes_m3(submerged[batch], True))
-    land = np.flatnonzero(~ocean.ravel() & (lakes == 0))
+    land = np.flatnonzero(~ocean.ravel() & (lakes == 0)).astype(order.dtype, copy=False)
     inflow = np.zeros_like(demand)
     destination = first[land]
     downstream = first[exits]
@@ -567,9 +578,8 @@ def route_world_water(
     receiver[submerged] = -1
     flow = np.zeros(ocean.size)
     active = np.zeros(ocean.size, dtype=np.uint8)
-    monthly = np.empty_like(flow)
+    monthly = np.zeros_like(flow)
     for month in range(12):
-        monthly.fill(0)
         runoff = volumes.month_m3(month)
         monthly[land] = runoff
         np.add.at(monthly, exits, outflow[:, month])
@@ -577,8 +587,7 @@ def route_world_water(
         if observe_month is not None:
             observe_month(month, monthly, runoff, lakes_monthly)
         del runoff
-        flow += monthly
-        active += monthly >= REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
+        _record_month(monthly, flow, active)
     source = volumes.total_m3
     del volumes, monthly
     catchment = None

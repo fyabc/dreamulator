@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import sys
@@ -175,12 +176,15 @@ def run(folder: Path) -> None:
     torch.set_num_threads(1)
     with torch.no_grad():
         model = ParentFlow(request["recipe"])
-        for index, (top, left) in enumerate(request["origins"]):
+        for index, line in enumerate(sys.stdin):
+            top, left = json.loads(line)
             source = np.load(folder / f"source-{index}.npy", allow_pickle=False)
             result = model.predict(source, top, left)
             if result.shape != source.shape or not np.isfinite(result).all():
                 raise ValueError("Invalid parent-conditioned prediction")
             np.save(folder / f"result-{index}.npy", result)
+            del result, source
+            gc.collect()
 
 
 if __name__ == "__main__":

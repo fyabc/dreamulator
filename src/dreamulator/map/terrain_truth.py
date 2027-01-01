@@ -401,7 +401,7 @@ def materialize_truth(
     plateaus: list[Plateau] = []
     if fold_fields is None:
         fold_fields = {}
-    relief_workers = min(attempt, 4)
+    relief_workers = min(attempt, 8)
     slope = None
     trench = None
     if ridge_surface is not None:

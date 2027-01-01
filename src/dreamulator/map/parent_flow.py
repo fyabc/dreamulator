@@ -20,7 +20,7 @@ from .refinement_grid import _array_sha256, _sample_bilinear
 from .refinement_tiers import get_tier
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from .cube_grid import Tile
     from .refinement_grid import RefinementChartSpec
@@ -119,16 +119,20 @@ class ParentField(TDField):
         if not needed:
             return
         worker_budget(3 * 2**30 + 8 * len(needed) * SIDE**2, cap=1, memory_fraction=0.5)
-        spline = terrain.spline_context()
         keys = sorted(needed)
+        terrain.store.release_root_pages()
         with TemporaryDirectory(dir=self.directory) as temporary:
             folder = Path(temporary)
-            for index, (name, top, left) in enumerate(keys):
-                source = project(spline, self.grid.chart(name), top, left)
-                self.sources[name, top, left] = _array_sha256(source)
-                np.save(folder / f"source-{index}.npy", source)
-            del spline, source
-            run_worker(self.checkout, folder, self.identity, [(top, left) for _, top, left in keys])
+
+            def project_blocks() -> Iterator[tuple[int, int]]:
+                spline = terrain.spline_context()
+                for index, (name, top, left) in enumerate(keys):
+                    source = project(spline, self.grid.chart(name), top, left)
+                    self.sources[name, top, left] = _array_sha256(source)
+                    np.save(folder / f"source-{index}.npy", source)
+                    yield top, left
+
+            run_worker(self.checkout, folder, self.identity, project_blocks())
             for index, key in enumerate(keys):
                 result = np.load(folder / f"result-{index}.npy", allow_pickle=False)
                 if result.shape != (SIDE, SIDE) or not np.isfinite(result).all():
@@ -154,16 +158,14 @@ class ParentField(TDField):
 
 
 def run_worker(
-    checkout: Path | None, folder: Path, recipe: dict[str, Any], origins: Sequence[Sequence[int]]
+    checkout: Path | None, folder: Path, recipe: dict[str, Any], origins: Iterable[Sequence[int]]
 ) -> None:
     from dreamulator.media.terrain_refine import TdUnavailableError, _td_python, td_checkout
 
-    (folder / "jobs.json").write_text(
-        json.dumps({"recipe": recipe, "origins": origins}), encoding="utf-8"
-    )
+    (folder / "jobs.json").write_text(json.dumps({"recipe": recipe}), encoding="utf-8")
     try:
         repo = checkout.resolve() if checkout else td_checkout().path
-        subprocess.run(
+        with subprocess.Popen(
             [
                 str(_td_python(repo)),
                 "-c",
@@ -172,9 +174,16 @@ def run_worker(
                 str(folder.resolve()),
             ],
             cwd=repo,
-            check=True,
+            stdin=subprocess.PIPE,
+            encoding="utf-8",
             stdout=subprocess.DEVNULL,
-        )
+        ) as worker:
+            assert worker.stdin is not None
+            with worker.stdin:
+                for origin in origins:
+                    print(json.dumps(origin), file=worker.stdin, flush=True)
+            if worker.wait():
+                raise subprocess.CalledProcessError(worker.returncode, worker.args)
     except (subprocess.CalledProcessError, TdUnavailableError, OSError) as error:
         raise ValueError(
             "90m parent TD failed; check the TD environment, autoencoder and model weights"

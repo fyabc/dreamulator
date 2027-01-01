@@ -221,7 +221,7 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
     source = plan.source
     _check_writer(planet, source)
     check_root(planet, source.root)
-    store = TerrainPyramid(planet, source.root)
+    store = TerrainPyramid(planet, source.root, regional=True)
     if store.grid is None:
         raise ValueError("Missing cube root")
     base = CubePair.open(store, source.parent) if source.parent else None

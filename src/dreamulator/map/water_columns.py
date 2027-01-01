@@ -5,8 +5,12 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import mmap
+import os
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from tempfile import TemporaryFile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -17,6 +21,7 @@ from .region_inputs import file_sha256
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Any
 
 _TYPES = {
     "active_months": "u1",
@@ -99,7 +104,30 @@ def _write_column(directory: Path, name: str, values: np.ndarray, *, native: boo
     return digest.hexdigest()
 
 
-def read_column(directory: Path, name: str, expected: str, size: int) -> np.ndarray:
+def column_buffer(dtype: np.dtype[Any], size: int, regional: bool) -> np.ndarray:
+    """Back regional reads with reclaimable pages where disk space can be reserved."""
+    shape = (6, size, size)
+    length = 6 * size**2 * dtype.itemsize
+    if regional and hasattr(os, "posix_fallocate") and hasattr(mmap.mmap, "madvise"):
+        try:
+            with TemporaryFile() as backing:
+                os.posix_fallocate(backing.fileno(), 0, length)
+                return np.ndarray(shape, dtype, buffer=mmap.mmap(backing.fileno(), length))
+        except OSError:
+            pass
+    return np.empty(shape, dtype=dtype)
+
+
+def release_pages(values: np.ndarray) -> None:
+    """Allow a verified, shared scratch mapping to be faulted back in on demand."""
+    if isinstance(values.base, mmap.mmap) and hasattr(values.base, "madvise"):
+        with suppress(OSError):
+            values.base.madvise(mmap.MADV_DONTNEED)
+
+
+def read_column(
+    directory: Path, name: str, expected: str, size: int, *, regional: bool = False
+) -> np.ndarray:
     path = column_path(directory, name)
     error = f"Corrupt hydrology data: {name}"
     if path.suffix != ".gz":
@@ -109,7 +137,7 @@ def read_column(directory: Path, name: str, expected: str, size: int) -> np.ndar
         return mapped
     if size < 2:
         raise ValueError(error)
-    values = np.empty((6, size, size), dtype=_TYPES[name])
+    values = column_buffer(np.dtype(_TYPES[name]), size, regional)
     header = _header(values)
     digest = hashlib.sha256(header)
     data = memoryview(values).cast("B")

@@ -20,6 +20,15 @@ def _surfaces() -> list[tuple[str, np.ndarray, np.ndarray]]:
     return out
 
 
+@pytest.mark.parametrize("eps", [0.0, 1e-4])
+def test_single_tile_matches_partitioned_graph(eps: float) -> None:
+    for name, dem, land in _surfaces():
+        local = priority_flood_tiled(dem, land, eps)
+        partitioned = priority_flood_tiled(dem, land, eps, tile=16)
+        for actual, expected in zip(local, partitioned, strict=True):
+            assert actual.tobytes() == expected.tobytes(), name
+
+
 @pytest.mark.parametrize("tile", [8, 16, 50, 1000])
 def test_fill_equals_the_serial_fill(tile: int) -> None:
     for name, dem, land in _surfaces():

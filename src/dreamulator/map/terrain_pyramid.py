@@ -30,7 +30,14 @@ from .terrain_truth import (
     read_truth,
     truth_pixel_sha256,
 )
-from .water_columns import column_digest, column_path, read_column, write_columns
+from .water_columns import (
+    column_buffer,
+    column_digest,
+    column_path,
+    read_column,
+    release_pages,
+    write_columns,
+)
 from .water_snapshot import SCHEMA
 from .window_catalog import registered, revision_dir
 from .world_hydrology import OCEAN, RIVER_AREA_KM2, RIVER_Q_M3S, WorldWater, solve_world_water
@@ -151,9 +158,9 @@ def _mesh_identity(
     return None, positions.hexdigest(), None
 
 
-def _native_ground(planet: Path, meta: dict[str, Any]) -> np.ndarray:
+def _native_ground(planet: Path, meta: dict[str, Any], *, regional: bool = False) -> np.ndarray:
     codes = read_cube_codes(planet, meta)
-    ground = np.empty(codes.shape, dtype="<f4")
+    ground = column_buffer(np.dtype("<f4"), codes.shape[1], regional)
     for face, values in enumerate(codes):
         ground[face] = decode_metres(values, meta)
     ground.setflags(write=False)
@@ -499,7 +506,9 @@ class TerrainPyramid:
         water = cls(planet, revision).water
         return water.bodies, water.lake_outflow_m3s
 
-    def __init__(self, planet: Path, revision: str | None = None) -> None:
+    def __init__(
+        self, planet: Path, revision: str | None = None, *, regional: bool = False
+    ) -> None:
         root = pyramid_root(planet)
         if revision is None:
             if not (root / "current").is_file():
@@ -535,6 +544,7 @@ class TerrainPyramid:
         if cube and not 2 <= size <= DEFAULT_FACE_PIXELS:
             raise ValueError("Unsupported cube face size")
         stamps = _stamps(_root_paths(directory)) if native is not None else None
+        regional = regional and size >= 256 and native is not None
 
         def load(name: str) -> tuple[str, np.ndarray]:
             if (
@@ -542,11 +552,13 @@ class TerrainPyramid:
                 and native is not None
                 and not column_path(directory, name).exists()
             ):
-                ground = _native_ground(planet, terrain)
+                ground = _native_ground(planet, terrain, regional=regional)
                 if column_digest(ground) != self.meta["files"][name]:
                     raise ValueError("Corrupt hydrology data: elevation_m")
                 return name, ground
-            return name, read_column(directory, name, self.meta["files"][name], size)
+            return name, read_column(
+                directory, name, self.meta["files"][name], size, regional=regional
+            )
 
         if size >= 256:
             with ThreadPoolExecutor(max_workers=min(4, cpu_quota())) as pool:
@@ -568,10 +580,18 @@ class TerrainPyramid:
             tiles = _tile_index(truth, self.water)
         if self.meta["tiles"] != tiles:
             raise ValueError("Corrupt terrain and water tile index")
+        self._scratch = (self.elevation_m, *arrays.values()) if regional else ()
+        self.release_root_pages()
         if stamps is not None and stamps == _stamps(_root_paths(directory)):
             _verified_native.set((revision, stamps))
         self.directory = directory
         self.planet = planet
+
+    def release_root_pages(self) -> None:
+        """Discard resident file pages after whole-world verification or catchment replay."""
+        for values in self._scratch:
+            if isinstance(values, np.ndarray):
+                release_pages(values)
 
     @property
     def truth(self) -> TruthRaster:

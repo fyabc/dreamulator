@@ -37,7 +37,7 @@ from ._erosion_kernels import _pop, _push
 _SQRT2 = np.sqrt(2.0)
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _tile_flood(
     dem: np.ndarray,
     outlet: np.ndarray,
@@ -339,7 +339,7 @@ def _flat_exits(f0: np.ndarray, rec: np.ndarray, is_exit: np.ndarray) -> None:
                         is_exit[c] = 1
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _drain_flats(f0: np.ndarray, rec: np.ndarray, exits: np.ndarray) -> None:
     """Receiver of a flat cell = its breadth-first parent among equal-height cells."""
     h, w = f0.shape
@@ -488,6 +488,48 @@ def _doubling(nxt: np.ndarray, val: np.ndarray, *, add: bool) -> np.ndarray:
     return val
 
 
+@numba.njit(cache=True, nogil=True)
+def _local_ramp(filled: np.ndarray, receiver: np.ndarray, eps: float) -> np.ndarray:
+    """Resolve each downstream chain once, retaining the tiled ramp and stable depth order."""
+    levels = filled.ravel()
+    depth = np.zeros(len(receiver), np.int64)
+    counts = np.zeros(len(receiver) + 1, np.int64)
+    path = np.empty_like(receiver)
+    for start in range(len(receiver)):
+        cell = start
+        length = 0
+        while receiver[cell] >= 0 and depth[cell] == 0:
+            path[length] = cell
+            length += 1
+            cell = receiver[cell]
+        while length:
+            length -= 1
+            upstream = path[length]
+            hops = depth[cell] + 1
+            depth[upstream] = hops
+            counts[hops] += 1
+            levels[upstream] = max(levels[upstream] - eps * hops, levels[cell])
+            cell = upstream
+    offsets = np.cumsum(counts)
+    order = np.full(len(receiver), -1, np.int64)
+    for cell in range(len(receiver)):
+        hops = depth[cell]
+        if hops:
+            levels[cell] = eps * hops + levels[cell]
+            order[offsets[hops - 1]] = cell
+            offsets[hops - 1] += 1
+    return order
+
+
+def _flat_receivers(filled: np.ndarray, outlet: np.ndarray) -> np.ndarray:
+    receiver = np.empty(filled.size, np.int64)
+    _steepest(filled, outlet, receiver)
+    exits = np.empty(filled.size, np.uint8)
+    _flat_exits(filled, receiver, exits)
+    _drain_flats(filled, receiver, np.flatnonzero(exits))
+    return receiver
+
+
 def priority_flood_tiled(
     dem: np.ndarray, land: np.ndarray, eps: float, tile: int = 256
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -499,6 +541,11 @@ def priority_flood_tiled(
     nt = (-(-h // tile)) * (-(-w // tile))
     lab = np.zeros((h, w), np.int32)
     fil = np.empty((h, w), np.float64)
+    if nt == 1 and dem.size <= 256**2:
+        empty = np.empty(0, np.int64)
+        _tile_flood(dem, outlet, 0, h, 0, w, lab, fil, empty, empty, np.empty(0), 0)
+        rec = _flat_receivers(fil, outlet)
+        return fil, _local_ramp(fil, rec, eps), rec
     cap = 16 * tile
     while True:
         pa = np.empty((nt, cap), np.int64)
@@ -514,12 +561,7 @@ def priority_flood_tiled(
     del pa, pb, plv
     _raise_to_levels(fil, lab, level, off, tile)
     del lab
-    rec = np.empty(h * w, np.int64)
-    _steepest(fil, outlet, rec)
-    is_exit = np.empty(h * w, np.uint8)
-    _flat_exits(fil, rec, is_exit)
-    _drain_flats(fil, rec, np.flatnonzero(is_exit))
-    del is_exit
+    rec = _flat_receivers(fil, outlet)
     nchunk = max(1, numba.get_num_threads() * 4)  # type: ignore[no-untyped-call]
     cells, li = _land_index(outlet, nchunk)
     nxt = np.empty(cells.size, np.int64)

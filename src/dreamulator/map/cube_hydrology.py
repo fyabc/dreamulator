@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import heapq
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -48,7 +50,7 @@ def flood(
     height: np.ndarray,
     ocean: np.ndarray,
     padded: np.ndarray,
-    vectors: np.ndarray,
+    vectors: np.ndarray | None,
     sea_level_m: float = 0.0,
     sparse: bool = False,
     return_index: np.ndarray | None = None,
@@ -106,21 +108,82 @@ def flood(
                 filled[other] = max(level, height[other])
                 seen[other] = True
                 heapq.heappush(queue, (float(filled[other]), int(np.int64(other))))
-            if not ocean[cell] and filled[other] < level:
-                chord_sq = 0.0
-                for axis in range(3):
-                    chord_sq += (vectors[cell, axis] - vectors[other, axis]) ** 2
-                slope = (level - filled[other]) / (2 * np.arcsin(np.sqrt(chord_sq) / 2))
+            if vectors is not None and not ocean[cell] and filled[other] < level:
+                slope = _slope(vectors, cell, other, level - filled[other])
                 if slope > best:
                     receiver[cell] = other
                     best = slope
     if cursor != len(order) or (return_index is not None and not np.isfinite(filled).all()):
         raise ValueError("Incomplete cube drainage graph")
+    if vectors is not None:
+        _check_order(ocean, order, receiver)
+    return filled, order, receiver
+
+
+@njit(cache=True)
+def _check_order(ocean: np.ndarray, order: np.ndarray, receiver: np.ndarray) -> None:
     visited = ocean.copy()
     for source in order:
         if receiver[source] < 0 or visited[source] or not visited[receiver[source]]:
             raise ValueError("Invalid downstream order on cube")
         visited[source] = True
+
+
+@njit(cache=True, inline="always")
+def _slope(vectors: np.ndarray, cell: int, other: int, drop: float) -> float:
+    chord_sq = 0.0
+    for axis in range(3):
+        chord_sq += (vectors[cell, axis] - vectors[other, axis]) ** 2
+    return float(drop / (2 * np.arcsin(np.sqrt(chord_sq) / 2)))
+
+
+@njit(cache=True, nogil=True)
+def _steepest(
+    pixels: np.ndarray, vectors: np.ndarray, filled: np.ndarray, receiver: np.ndarray
+) -> None:
+    stride = pixels.shape[1]
+    for row in range(1, len(pixels) - 1):
+        for col in range(1, stride - 1):
+            cell = pixels[row, col]
+            if receiver[cell] < 0:
+                continue
+            best = 0.0
+            for down in range(row - 1, row + 2):
+                for across in range(col - 1, col + 2):
+                    other = pixels[down, across]
+                    if other < 0 or filled[other] >= filled[cell]:
+                        continue
+                    slope = _slope(
+                        vectors,
+                        row * stride + col,
+                        down * stride + across,
+                        filled[cell] - filled[other],
+                    )
+                    if slope > best:
+                        receiver[cell] = other
+                        best = slope
+
+
+def _root_flood(
+    height: np.ndarray, ocean: np.ndarray, size: int, sea_level_m: float, *, workers: int = 8
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Keep flood parents on flats and select strictly lower neighbours in bounded strips."""
+    table = halo(size)
+    filled, order, receiver = flood(height, ocean, table, None, sea_level_m)
+    rows = max(1, 131072 // size)
+
+    def resolve(strip: np.ndarray) -> None:
+        vectors = pixel_directions(np.maximum(strip.ravel(), 0), size)
+        _steepest(strip, vectors, filled, receiver)
+
+    strips = (face[start : start + rows + 2] for face in table for start in range(0, size, rows))
+    if size < 256 or workers <= 1 or sys.platform == "emscripten":
+        for strip in strips:
+            resolve(strip)
+    else:
+        with ThreadPoolExecutor(max_workers=worker_budget(8 * 2**20, cap=workers)) as pool:
+            list(pool.map(resolve, strips))
+    _check_order(ocean, order, receiver)
     return filled, order, receiver
 
 
@@ -277,19 +340,20 @@ def solve_cube_water(
         raise ValueError("Cube drainage requires nonempty signed 32-bit pixel addresses")
     ground = np.ascontiguousarray(ground, dtype=np.float32 if ground.dtype == np.float32 else float)
     size = ground.shape[1]
-    areas, vectors = geometry(size, radius)
+    areas = face_areas_km2(size, radius)
     coast, extents = components(ground <= np.float64(sea_level_m), areas, False)
     if extents.max() <= 0:
         raise ValueError("There is no ocean outlet; closed-world drainage is not supported")
     ocean = coast == extents.argmax()
     del coast, extents
-    filled, order, receiver = flood(ground.ravel(), ocean.ravel(), halo(size), vectors, sea_level_m)
-    del vectors
-    depth = filled.reshape(ground.shape) - ground
-    depth[ocean] = 0
-    labels, sizes = components(depth > 0, areas, True)
-    lakes = classify_lakes(sizes, labels[depth > LAKE_MIN_FILL_M])[labels]
-    del labels, depth, sizes
+    filled, order, receiver = _root_flood(ground.ravel(), ocean.ravel(), size, sea_level_m)
+    flooded = filled.reshape(ground.shape)
+    labels, sizes = components((flooded > ground) & ~ocean, areas, True)
+    deep = np.empty(ocean.shape, bool)
+    for face, levels_m in enumerate(flooded):
+        deep[face] = (levels_m - ground[face] > LAKE_MIN_FILL_M) & ~ocean[face]
+    lakes = classify_lakes(sizes, labels[deep])[labels]
+    del labels, deep, sizes, flooded, levels_m
     levels = lake_levels(lakes, filled)
     del filled
     worker_budget(52 * ocean.size + 640 * len(levels) + 2**28, cap=1)

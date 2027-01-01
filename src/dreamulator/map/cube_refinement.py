@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +14,7 @@ from dreamulator.utils.resources import worker_budget
 from .cube_grid import (
     CubeGrid,
     Tile,
+    area_block,
     pixel_directions,
     pixel_stencils,
     solid_angle,
@@ -31,7 +34,7 @@ from .native_spline import NativeSpline
 from .world_hydrology import OCEAN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from .native_e3 import E3Field
     from .native_td import TDField
@@ -71,6 +74,9 @@ def _imports(water: WorldWater, padded: np.ndarray) -> np.ndarray:
 def tile_areas(grid: CubeGrid, tile: Tile, margin: int = 0) -> np.ndarray:
     face, left, top, right, bottom = grid.bounds(tile)
     size = grid.level(tile.depth).size
+    if min(left, top, size - right, size - bottom) >= margin:
+        areas = area_block(left - margin, top - margin, right + margin, bottom + margin, size)
+        return areas * grid.radius_km**2
     _, cols, rows = unfolded_pixels(
         face,
         size,
@@ -353,6 +359,24 @@ class CubeTerrain:
             + sea
         )
 
+    def _domains(self, keys: list[tuple[int, int, int]], factor: int) -> list[np.ndarray]:
+        """Solve independent patches in parallel only with a thread-safe Numba backend."""
+        workers = worker_budget(4096 * ((SIDE + 2 * HALO) * factor) ** 2, cap=min(len(keys), 6))
+        if workers > 1 and sys.platform != "emscripten":
+            import numba
+            from numba.np.ufunc.parallel import threading_layer
+
+            thread_count: Callable[[], int] = numba.get_num_threads
+            backend: Callable[[], str] = threading_layer
+            thread_count()
+            if backend() in ("omp", "tbb"):
+                with ThreadPoolExecutor(
+                    max_workers=workers, initializer=numba.set_num_threads, initargs=(1,)
+                ) as pool:
+                    futures = [pool.submit(self._domain, *key) for key in keys]
+                    return [future.result() for future in futures]
+        return [self._domain(*key) for key in keys]
+
     def _blend(self, tile: Tile, factor: int) -> np.ndarray:
         """Overlap complete domains across face joins before restoring the parent means."""
         face, left, top, right, bottom = self.grid.bounds(tile)
@@ -371,6 +395,7 @@ class CubeTerrain:
             distance = np.minimum(position, count - position)
             return np.asarray(np.sin(np.minimum(distance / (2 * width), 1) * np.pi / 2) ** 2)
 
+        requests = []
         for side, block_row, block_col in np.unique(blocks.reshape(-1, 3), axis=0):
             north, west = int(block_row) * SIDE, int(block_col) * SIDE
             south, east = min(size, north + SIDE), min(size, west + SIDE)
@@ -390,11 +415,15 @@ class CubeTerrain:
             )
             if not keep.any():
                 continue
-            crop = (HALO - overlap) * factor
-            patch = self._domain(int(side), north, west)[crop:-crop, crop:-crop]
             weight = (window(len(vertical))[:, None] * window(len(horizontal)))[keep]
             destination = (down[keep] - top, across[keep] - left)
-            output[destination] += weight * patch[keep]
+            requests.append(((int(side), north, west), np.nonzero(keep), weight, destination))
+
+        crop = (HALO - overlap) * factor
+        patches = self._domains([request[0] for request in requests], factor)
+        for domain, (_, source, weight, destination) in zip(patches, requests, strict=True):
+            patch = domain[crop:-crop, crop:-crop]
+            output[destination] += weight * patch[source]
             total[destination] += weight
         if np.any(total <= 0):
             raise ValueError("Missing erosion domain")

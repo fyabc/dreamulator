@@ -859,6 +859,12 @@ def test_drainage_height_preserves_area_weighted_reduction_bits():
         fine = cube_hydrology.face_areas_km2(2 * size, 6371.0)
         expected = (height * fine).reshape(6, size, 2, size, 2).sum(axis=(2, 4)) / area
         actual = material_landscape._drainage_height(height, fine, area)
+        codes = np.clip(height + 10000, 0, 65535).astype(np.uint16)
+        decoded = codes * 0.314 - 2718.28
+        streamed = material_landscape._drainage_height(codes, fine, area, 0.314, -2718.28)
+        assert (
+            streamed.tobytes() == material_landscape._drainage_height(decoded, fine, area).tobytes()
+        )
     np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
 
 

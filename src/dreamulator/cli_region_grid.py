@@ -737,7 +737,7 @@ def region_hydrology_refine(
         world, planet=planet, branch=branch, data_dir=data_dir, writing=True
     )
     try:
-        store = TerrainPyramid(directory, revision)
+        store = TerrainPyramid(directory, revision, regional=True)
         levels = tuple(
             name
             for name, method in (("90m", terrain_90m), ("30m", terrain_30m))

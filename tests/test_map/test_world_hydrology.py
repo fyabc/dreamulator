@@ -113,6 +113,20 @@ def test_cube_climate_handles_points_on_either_side_of_a_seam() -> None:
     np.testing.assert_array_equal(source.sample(pixels, 360, lake=True), -expected)
 
 
+@pytest.mark.parametrize("size", [7, 256])
+def test_striped_flood_matches_dense_across_seams(size: int) -> None:
+    from dreamulator.map import cube_hydrology
+
+    level = 215.0 - 1e-6
+    height = np.random.default_rng(733).integers(213, 222, 6 * size**2).astype(np.float32)
+    ocean = height <= np.float64(level)
+    vectors = cube_hydrology.geometry(size, 6371.0)[1]
+    dense = cube_hydrology.flood(height, ocean, cube_hydrology.halo(size), vectors, level)
+    strips = cube_hydrology._root_flood(height, ocean, size, level)
+    for actual, reference in zip(strips, dense, strict=True):
+        assert actual.tobytes() == reference.tobytes()
+
+
 def test_native_root_checks_half_available_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     from dreamulator.map.terrain_pyramid import _check_root_budget
     from dreamulator.utils import resources
@@ -653,7 +667,7 @@ def test_featured_overview_checks_cube_climate_overlap(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("name, dtype", [("receiver", "i4"), ("discharge_m3s", "f8")])
 def test_large_water_column_preserves_npy_bytes(tmp_path: Path, name: str, dtype: str) -> None:
-    from dreamulator.map.water_columns import column_path, read_column, write_columns
+    from dreamulator.map.water_columns import column_path, read_column, release_pages, write_columns
 
     size = 258
     values = np.arange(6 * size**2, dtype=dtype).reshape(6, size, size)
@@ -663,11 +677,25 @@ def test_large_water_column_preserves_npy_bytes(tmp_path: Path, name: str, dtype
     assert path.name.endswith(".shuffle-v1.gz")
     restored = read_column(tmp_path, name, expected, size)
     assert not restored.flags.writeable and restored.tobytes() == values.tobytes()
+    mapped = read_column(tmp_path, name, expected, size, regional=True)
+    release_pages(mapped)
+    assert not mapped.flags.writeable and mapped.tobytes() == values.tobytes()
     np.save(tmp_path / f"{name}.npy", values, allow_pickle=False)
     assert hashlib.sha256((tmp_path / f"{name}.npy").read_bytes()).hexdigest() == expected
     path.write_bytes(path.read_bytes()[:-1])
     with pytest.raises(ValueError, match=name):
         read_column(tmp_path, name, expected, size)
+
+
+def test_regional_columns_fall_back_when_scratch_is_full(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.map import water_columns
+
+    def unavailable(*args: object) -> None:
+        raise OSError("No free space")
+
+    monkeypatch.setattr(water_columns.os, "posix_fallocate", unavailable, raising=False)
+    values = water_columns.column_buffer(np.dtype("<i4"), 16, True)
+    assert values.base is None and values.shape == (6, 16, 16)
 
 
 def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
@@ -1606,6 +1634,33 @@ def test_parent_flow_weights_and_block_overlap(cube_store: TerrainPyramid, tmp_p
     np.testing.assert_allclose(sum(weights.values()), 1, atol=1e-12)
     assert weights["eq", -256, -256][2, 2] == 0.25
     assert weights["eq", -256, -256][3, 4] == 1
+
+
+def test_parent_flow_worker_streams_ready_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from dreamulator.map import parent_flow_worker
+
+    (tmp_path / "jobs.json").write_text('{"recipe": {"seed": 42}}', encoding="utf-8")
+    runtime = SimpleNamespace(set_num_threads=Mock(), no_grad=nullcontext)
+    factory = Mock()
+    factory.return_value.predict.side_effect = lambda source, top, left: source + top - left
+
+    def origins():
+        np.save(tmp_path / "source-0.npy", np.array([[1.0]]))
+        yield "[10, 5]\n"
+        assert np.load(tmp_path / "result-0.npy").item() == 6.0
+        np.save(tmp_path / "source-1.npy", np.array([[7.0]]))
+        yield "[-3, 2]\n"
+
+    monkeypatch.setattr(parent_flow_worker, "import_module", lambda name: runtime)
+    monkeypatch.setattr(parent_flow_worker, "ParentFlow", factory)
+    monkeypatch.setattr(parent_flow_worker.sys, "stdin", origins())
+    parent_flow_worker.run(tmp_path)
+    factory.assert_called_once_with({"seed": 42})
+    assert np.load(tmp_path / "result-1.npy").item() == 2.0
 
 
 def test_cube_td_recipe_selection(cube_store: TerrainPyramid, tmp_path: Path) -> None:

@@ -264,7 +264,9 @@ def regional_return(
 
 
 @njit(cache=True)
-def _drainage_height(height: np.ndarray, fine: np.ndarray, area: np.ndarray) -> np.ndarray:
+def _drainage_height(
+    height: np.ndarray, fine: np.ndarray, area: np.ndarray, step: float = 1.0, datum: float = 0.0
+) -> np.ndarray:
     """Reduce 2×2 blocks in row pairs, preserving the NumPy reduction order."""
     size = len(area)
     result = np.empty((6, size, size))
@@ -273,8 +275,12 @@ def _drainage_height(height: np.ndarray, fine: np.ndarray, area: np.ndarray) -> 
             for col in range(size):
                 total = 0.0
                 for source_row in (2 * row, 2 * row + 1):
-                    left = height[face, source_row, 2 * col] * fine[source_row, 2 * col]
-                    right = height[face, source_row, 2 * col + 1] * fine[source_row, 2 * col + 1]
+                    left = (height[face, source_row, 2 * col] * step + datum) * fine[
+                        source_row, 2 * col
+                    ]
+                    right = (height[face, source_row, 2 * col + 1] * step + datum) * fine[
+                        source_row, 2 * col + 1
+                    ]
                     total += left + right
                 result[face, row, col] = total / area[row, col]
     return result
@@ -382,7 +388,9 @@ def _grade_plains(
 def _land_delta(
     mesh: CubeWorkGrid,
     surface: RidgeSurface,
-    height: np.ndarray,
+    codes: np.ndarray,
+    step: float,
+    datum: float,
     fabric: np.ndarray,
     sediment: dict[str, float],
     workers: int = 1,
@@ -390,10 +398,10 @@ def _land_delta(
     """Return the settled displacement and the channel surface used for rock exposure."""
     config = surface.config
     radius = config.radius_km
-    size = height.shape[1] // 2
+    size = codes.shape[1] // 2
     area, points = cube_hydrology.geometry(size, radius)
     fine = cube_hydrology.face_areas_km2(2 * size, radius)
-    base = _drainage_height(height, fine, area).ravel()
+    base = _drainage_height(codes, fine, area, step, datum).ravel()
     del fine
     land = base > 0
     state = surface.state
@@ -512,9 +520,8 @@ def apply_landscape(
         raise ValueError("Material relief requires integral drainage and regional blocks")
     sea = surface.config.sea_level_offset_m
     step = (fields.elevation_max_m - fields.elevation_min_m) / 65535
-    height = codes * step + (fields.elevation_min_m - sea)
+    datum = fields.elevation_min_m - sea
     fabric = _fabric(mesh, surface)
-    initial_land = height > 0
     ledger = {
         "cut_km3": 0.0,
         "basin_km3": 0.0,
@@ -522,7 +529,8 @@ def apply_landscape(
         "export_km3": 0.0,
         "compensation_km3": 0.0,
     }
-    delta, channel = _land_delta(mesh, surface, height, fabric, ledger, workers)
+    delta, channel = _land_delta(mesh, surface, codes, step, datum, fabric, ledger, workers)
+    height = codes * step + datum
     exposure = height.copy()
     _apply_delta(exposure, channel)
     del channel
@@ -530,7 +538,13 @@ def apply_landscape(
         encoded = _encode_dem(ground + sea, fields)
         exposure[face] = np.minimum(height[face], encoded * step + (fields.elevation_min_m - sea))
     relief = coastal_relief(
-        height, exposure, fabric[:, 2:], mesh.face_size, surface.config, workers=workers
+        height,
+        exposure,
+        fabric[:, 2:],
+        mesh.face_size,
+        surface.config,
+        workers=workers,
+        reuse_level=True,
     )
     del exposure, ground
     _apply_delta(height, delta)
@@ -541,10 +555,11 @@ def apply_landscape(
     del ocean
     shore = 0
     for face, ground in enumerate(height):
+        initial_land = codes[face] * step + datum > 0
         encoded = _encode_dem(ground + sea, fields)
         codes[face] = np.clip(encoded + np.rint(relief[face] / step), 0, 65535)
         final_land = codes[face] * step + (fields.elevation_min_m - sea) > 0
-        shore += int(np.count_nonzero(initial_land[face] != final_land))
+        shore += int(np.count_nonzero(initial_land != final_land))
     del height, ground, initial_land, relief
     retreat = lowlands(codes, surface.config, fields.elevation_min_m - sea, step, workers)
     return {
