@@ -1,4 +1,4 @@
-# Dreamulator 愿景：在无知与想象的边界上
+# Dreamulator 愿景：在想象与科学的边界上
 
 > 状态：部分实现。立项日期：2026-07-25。
 > 现行实现：[项目架构](../../architecture.md)与[各端能力矩阵](../../pipelines/frontend/static-capability-matrix.md)。下文区分可用的工具与希望探索的方向。[路线图](../../roadmap.md)负责安排工作，本文不承诺交付时间。
