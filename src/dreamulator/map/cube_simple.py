@@ -515,6 +515,7 @@ def tributaries(
     wet: np.ndarray,
     levels: np.ndarray,
     locked: np.ndarray,
+    slope_size: int | None,
 ) -> np.ndarray:
     """Recompute hillslope drainage against the fitted channels and pinned boundary."""
     links = np.maximum(receiver, bridges)
@@ -527,7 +528,8 @@ def tributaries(
         pending = new[links[new] >= 0]
     surface = np.where(wet, levels, ground)
     filled, _, adjusted = flood(surface, keep, graph.reshape(-1, 3, 3), vectors, sparse=True)
-    _low_paths(surface, filled, graph, adjusted, np.full_like(receiver, -1))
+    geometry = (vectors, slope_size) if slope_size is not None else None
+    _low_paths(surface, filled, graph, adjusted, np.full_like(receiver, -1), geometry)
     adjusted[keep] = receiver[keep]
     return adjusted
 
@@ -928,7 +930,16 @@ def repair(
         )
         if iteration == 0:
             receiver = tributaries(
-                ground, graph, vectors, channels, receiver, bridges, wet, levels, locked
+                ground,
+                graph,
+                vectors,
+                channels,
+                receiver,
+                bridges,
+                wet,
+                levels,
+                locked,
+                level.size if data.depth == 3 else None,
             )
     links = np.maximum(receiver, bridges)
     ports.update({str(first_code - key): pool["outlet"] for key, pool in enumerate(records)})

@@ -458,14 +458,38 @@ def _monthly_route(
     return monthly, imports, audit
 
 
+def _flat_costs(
+    ground: np.ndarray,
+    start: np.ndarray,
+    end: np.ndarray,
+    geometry: tuple[np.ndarray, int] | None,
+) -> np.ndarray:
+    """Use local relief for simple routing at the valley-setting 90 m tier."""
+    rise = ground[end] - ground[start]
+    if geometry is None:
+        uphill: np.ndarray = np.maximum(rise, 0) + 0.01
+        return uphill
+    vectors, size = geometry
+    pitch = np.sqrt(2 * np.pi / 3) / size
+    step = np.linalg.norm(vectors[start] - vectors[end], axis=1) / pitch
+    grade = np.abs(rise) / step
+    slope = np.zeros(len(ground))
+    np.maximum.at(slope, start, grade)
+    np.maximum.at(slope, end, grade)
+    relief = step * (slope[start] + slope[end]) / 2
+    costs: np.ndarray = (relief + rise) / 2 + step * 0.01
+    return costs
+
+
 def _low_paths(
     ground: np.ndarray,
     filled: np.ndarray,
     graph: np.ndarray,
     receiver: np.ndarray,
     bridges: np.ndarray,
+    geometry: tuple[np.ndarray, int] | None = None,
 ) -> None:
-    """Break priority-flood ties by least total uphill climb, not heap pixel order."""
+    """Break flood ties on local edges, keeping exterior returns at their original cost."""
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import dijkstra
 
@@ -477,10 +501,13 @@ def _low_paths(
     row, col = np.nonzero((targets >= 0) & (filled[targets] == filled[cells, None]))
     start, end = cells[row], targets[row, col]
     keep = start != end
+    start, end = start[keep], end[keep]
+    costs = _flat_costs(ground, start, end, geometry)
     returns = np.flatnonzero((bridges >= 0) & (filled == filled[bridges]))
-    start = np.r_[start[keep], returns]
-    end = np.r_[end[keep], bridges[returns]]
-    costs = np.maximum(ground[end] - ground[start], 0) + 0.01
+    if len(returns):
+        costs = np.r_[costs, _flat_costs(ground, returns, bridges[returns], None)]
+        start = np.r_[start, returns]
+        end = np.r_[end, bridges[returns]]
     reverse = csr_matrix((costs, (end, start)), shape=(len(ground), len(ground)))
     sources = ~flat
     sources[returns] = False
@@ -677,7 +704,8 @@ def route_tiles(
             sparse=True,
             return_index=bridges,
         )
-        _low_paths(ground, filled, graph, receiver, bridges)
+        geometry = (vectors, size) if simple and depth == 3 else None
+        _low_paths(ground, filled, graph, receiver, bridges, geometry)
         monthly, imports, audit = _monthly_route(
             receiver,
             runoff,

@@ -2370,6 +2370,62 @@ def test_display_flat_routing_prefers_the_lower_pass() -> None:
     assert receiver.tolist() == [2, 3, 3, -1]
 
 
+@pytest.mark.parametrize("mode", ["simple", "display"])
+def test_only_simple_90m_uses_slope_for_both_routing_passes(
+    cube_store: TerrainPyramid, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from dreamulator.map import cube_drainage, cube_simple
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.models import Terrain720m, WaterMode
+
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode(mode))
+    calls = []
+    route = cube_drainage._low_paths
+
+    def record(ground, filled, graph, receiver, bridges, geometry):
+        calls.append(None if geometry is None else geometry[1])
+        route(ground, filled, graph, receiver, bridges, geometry)
+
+    monkeypatch.setattr(cube_drainage, "_low_paths", record)
+    monkeypatch.setattr(cube_simple, "_low_paths", record)
+    CubePair.build(terrain, window_tiles(terrain.grid, "30m", 0, -136, 2))
+    size = terrain.grid.level(3).size
+    expected = [None, None, size, size, None, None] if mode == "simple" else [None] * 3
+    assert calls == expected
+
+
+def test_simple_flat_routing_avoids_traversing_a_steep_bank() -> None:
+    from dreamulator.map.cube_drainage import _low_paths
+    from dreamulator.map.cube_grid import pixel_directions
+
+    size = 128
+    vectors = pixel_directions(np.array([8128, 8129, 8256, 8257, 8001]), size)
+    ground = np.array([0.0, 0.0, 1.0, 0.0, -10.0])
+    graph = np.array([[1, 2, -1], [0, 3, 4], [0, 3, -1], [1, 2, -1], [1, -1, -1]])
+    filled = np.ones(5)
+    bridges = np.full(5, -1)
+    receiver = np.array([2, 3, 3, -1, 1])
+    _low_paths(ground, filled, graph, receiver, bridges)
+    assert receiver.tolist() == [1, 3, 3, -1, 1]
+    _low_paths(ground, filled, graph, receiver, bridges, (vectors, size))
+    assert receiver.tolist() == [2, 3, 3, -1, 1]
+
+
+def test_simple_does_not_charge_distance_across_an_exterior_return() -> None:
+    from dreamulator.map.cube_drainage import _low_paths
+    from dreamulator.map.cube_grid import pixel_directions
+
+    size = 128
+    vectors = pixel_directions(np.array([8128, 8129, 8256, 60000, 8385]), size)
+    graph = np.array([[1, 2], [0, -1], [0, 4], [-1, -1], [2, -1]])
+    receiver = np.array([2, -1, 4, -1, -1])
+    bridges = np.array([-1, 3, -1, -1, -1])
+    _low_paths(np.zeros(5), np.zeros(5), graph, receiver, bridges, (vectors, size))
+    assert receiver.tolist() == [1, -1, 4, -1, -1]
+
+
 def test_native_valley_settings_bind_the_root_and_change_only_refinement(planet: Path) -> None:
     from dreamulator.map.cube_refinement import CubeTerrain
     from dreamulator.map.pipeline_types import ValleySettings
