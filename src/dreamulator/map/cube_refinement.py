@@ -17,7 +17,14 @@ from .cube_grid import (
     solid_angle,
     unfolded_pixels,
 )
-from .models import DEFAULT_CUBE_WATER, DEFAULT_TERRAIN_720M, Terrain720m, WaterMode
+from .models import (
+    DEFAULT_CUBE_WATER,
+    DEFAULT_TERRAIN_720M,
+    DEFAULT_VALLEY_RECIPE,
+    Terrain720m,
+    ValleyRecipe,
+    WaterMode,
+)
 from .native_adoption import blend_detail, corner_field
 from .native_landscape import HALO, SIDE, erode_domain
 from .native_spline import NativeSpline
@@ -147,7 +154,7 @@ class CubeTerrain:
         method: Terrain720m = DEFAULT_TERRAIN_720M,
         *,
         fields: dict[int, TDField] | None = None,
-        headward: bool = False,
+        valley_recipe: ValleyRecipe | None = DEFAULT_VALLEY_RECIPE,
         water_mode: WaterMode = DEFAULT_CUBE_WATER,
     ) -> None:
         if store.grid is None or store.elevation_m is None:
@@ -156,7 +163,11 @@ class CubeTerrain:
         self.grid = store.grid
         self.root = store.elevation_m
         self.method = Terrain720m(method)
-        self.headward = headward and self.method == Terrain720m.VALLEYS
+        self.valley_recipe = (
+            ValleyRecipe(valley_recipe)
+            if self.method == Terrain720m.VALLEYS and valley_recipe is not None
+            else None
+        )
         self.water_mode = WaterMode(water_mode)
         self.fields = fields or {}
         for depth, field in self.fields.items():
@@ -299,7 +310,7 @@ class CubeTerrain:
         pitch = np.full(2, np.sqrt(areas.mean()) * 1000)
         sea = self.store.meta["sea_level_m"]
         waves = None
-        if self.headward:
+        if self.valley_recipe is not None:
             side = size * factor
             pixels = (fine_faces * side + fine_rows) * side + fine_cols
             waves = relief_waves(self.store.terrain_seed, side, factor, pixels)
@@ -316,6 +327,8 @@ class CubeTerrain:
                 self.store.terrain_seed * 6 + face,
                 cell_areas_km2=areas,
                 waves=waves,
+                recipe=self.valley_recipe,
+                settings=self.store.valleys_720m,
             )
             + sea
         )

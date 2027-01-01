@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
@@ -15,6 +16,7 @@ from .cube_grid import Tile, pixel_directions, pixel_stencils
 from .cube_hydrology import flood
 from .cube_refinement import adoption_tiles, tile_areas
 from .cube_snapshot import TIERS
+from .cube_topology import sparse_indices
 from .cube_valleys import ValleyFloor
 from .cube_water_audit import FlowGraph, _tiles, compare_flows
 from .models import Terrain720m, WaterMode
@@ -33,11 +35,7 @@ if TYPE_CHECKING:
     from .cube_refinement import CubeTerrain
 
 
-def _indices(sorted_ids: np.ndarray, query: np.ndarray) -> np.ndarray:
-    slots = np.searchsorted(sorted_ids, query).clip(max=len(sorted_ids) - 1)
-    return np.where(sorted_ids[slots] == query, slots, -1)
-
-
+_indices = sparse_indices
 MAX_ROUTE_PIXELS = 2**20
 
 
@@ -94,14 +92,21 @@ class CubeDrainage:
     exterior_pixels: np.ndarray
     exterior_delta_m3s: np.ndarray
     audit: dict[str, Any]
+    dry_budget_km2: np.ndarray | None = None
+
+    def dry_mask(self) -> np.ndarray:
+        if self.dry_budget_km2 is None:
+            return np.zeros(len(self.pixels), bool)
+        return np.asarray(self.dry_budget_km2 >= 0)
 
     def submerged(self) -> np.ndarray:
-        return np.asarray((self.receiving_body < 0) & (self.outside_parent < 0))
+        return np.asarray((self.receiving_body < 0) & (self.outside_parent < 0) & ~self.dry_mask())
 
     def registered(self) -> np.ndarray:
         return np.asarray(
             river_mask(TIERS[self.depth - 1], self.discharge_m3s, self.catchment_km2)
             & ~self.submerged()
+            & ~self.dry_mask()
         )
 
     def ledger(self) -> dict[str, float]:
@@ -119,7 +124,11 @@ class CubeDrainage:
 
 
 def _influence(
-    covered: np.ndarray, ring: np.ndarray, receiver: np.ndarray, bodies: np.ndarray | None
+    covered: np.ndarray,
+    ring: np.ndarray,
+    receiver: np.ndarray,
+    bodies: np.ndarray | None,
+    dry: frozenset[int] = frozenset(),
 ) -> np.ndarray:
     """Follow affected dry reaches until re-entry or first lake/sea, not a fixed buffer."""
     donors = ring[_indices(covered, receiver[ring]) >= 0]
@@ -133,7 +142,7 @@ def _influence(
         while cursor not in visited:
             if not 0 <= cursor < receiver.size:
                 raise ValueError("Missing downstream water body")
-            if bodies is not None and bodies[cursor] < 0:
+            if bodies is not None and (bodies[cursor] < 0 or cursor in dry):
                 break
             visited.add(cursor)
             if len(visited) > 2**20:
@@ -151,6 +160,7 @@ def _complete_edges(
     receiver: np.ndarray,
     bodies: np.ndarray | None,
     parent: CubeDrainage | None = None,
+    dry: frozenset[int] = frozenset(),
 ) -> np.ndarray:
     """Include parallel streams on the full parent edges, not just the affected reach."""
 
@@ -193,7 +203,7 @@ def _complete_edges(
     if not extra:
         return frame
     all_starts = np.union1d(frame, np.concatenate(extra))
-    return _influence(all_starts, np.empty(0, np.int64), receiver, bodies)
+    return _influence(all_starts, np.empty(0, np.int64), receiver, bodies, dry)
 
 
 def _display_frame(
@@ -259,14 +269,16 @@ def _frame(
         if depth != 2:
             raise ValueError("Provide the direct coarser drainage trial")
         water = terrain.store.water
-        if np.any(water.bodies.ravel()[covered] < 0):
+        dry = frozenset(water.dry_ends()["pixel"].tolist())
+        if np.any(water.bodies.ravel()[covered] < 0) or not dry.isdisjoint(covered):
             raise ValueError("This trial requires inland tiles without registered water bodies")
         outlets = water.lake_outlets[water.lake_outflow_m3s > 0]
         if np.intersect1d(covered, outlets).size:
             raise ValueError("Lake spill enters the requested domain")
-        frame = _influence(covered, frame, water.receiver.ravel(), water.bodies.ravel())
+        bodies = water.bodies.ravel()
+        frame = _influence(covered, frame, water.receiver.ravel(), bodies, dry)
         frame = _complete_edges(
-            terrain.grid, depth - 1, frame, water.receiver.ravel(), water.bodies.ravel()
+            terrain.grid, depth - 1, frame, water.receiver.ravel(), bodies, dry=dry
         )
         targets = water.receiver.ravel()[frame]
         flow = monthly_discharge_m3s(
@@ -306,10 +318,17 @@ def _frame(
 
 
 def exterior_paths(
-    exits: np.ndarray, donors: np.ndarray, receiver: np.ndarray, bodies: np.ndarray
+    exits: np.ndarray,
+    donors: np.ndarray,
+    receiver: np.ndarray,
+    bodies: np.ndarray,
+    sinks: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Stop at the first returning donor or receiving body, sharing merged downstream paths."""
     resolved = {int(pixel): (index, 0) for index, pixel in enumerate(donors)}
+    if sinks is not None:
+        for sink in sinks:
+            resolved.setdefault(int(sink["pixel"]), (-1, -int(sink["pool"]) - 1))
     returning = np.full(len(exits), -1, dtype=np.int64)
     terminal = np.zeros(len(exits), dtype=np.int32)
     for index, start in enumerate(exits):
@@ -328,6 +347,67 @@ def exterior_paths(
             resolved[visited] = result
         returning[index], terminal[index] = result
     return returning, terminal
+
+
+def _expand_sinks(
+    terrain: CubeTerrain,
+    parent: CubeDrainage | None,
+    covered: np.ndarray,
+    groups: np.ndarray,
+    graph: np.ndarray,
+    ground: np.ndarray,
+    areas: np.ndarray,
+    wet: np.ndarray,
+    levels: np.ndarray,
+    terminal: np.ndarray,
+) -> np.ndarray:
+    """Spend an unresolved footprint on connected children, or retain a dry low point."""
+    budget = np.full(len(ground), -1.0)
+    if parent is None:
+        sinks = terrain.store.water.dry_ends()
+        indices = _indices(covered, sinks["pixel"])
+        matched = indices >= 0
+        selected = indices[matched]
+        amounts = np.bincount(groups, areas)[selected] * sinks["fraction"][matched]
+        codes = -sinks["pool"][matched] - 1
+    elif parent.dry_budget_km2 is not None:
+        slots = _indices(parent.pixels, covered)
+        selected = np.flatnonzero(parent.dry_mask()[slots])
+        amounts = parent.dry_budget_km2[slots[selected]]
+        codes = parent.receiving_body[slots[selected]]
+    else:
+        return budget
+    if not len(selected):
+        return budget
+    order = np.argsort(groups, kind="stable")
+    bounds = np.r_[0, np.bincount(groups).cumsum()]
+    for group, amount, code in zip(selected, amounts, codes, strict=True):
+        cells = order[bounds[group] : bounds[group + 1]]
+        seed = cells[ground[cells].argmin()]
+        if wet[seed]:
+            continue
+        pending = [(ground[seed], seed)]
+        allowed = set(cells)
+        allowed.remove(seed)
+        chosen = []
+        while pending:
+            _, cell = heapq.heappop(pending)
+            if areas[cell] > amount:
+                break
+            chosen.append(cell)
+            amount -= areas[cell]
+            for near in graph[cell]:
+                if near in allowed:
+                    allowed.remove(near)
+                    heapq.heappush(pending, (ground[near], near))
+        if chosen:
+            wet[chosen] = True
+            terminal[chosen] = code
+            levels[chosen] = ground[chosen].max()
+        else:
+            budget[seed] = amount
+            terminal[seed] = code
+    return budget
 
 
 def _external_share(inflow: np.ndarray, outflow: np.ndarray, returning: np.ndarray) -> np.ndarray:
@@ -537,7 +617,11 @@ def route_tiles(
     if parent is None:
         water = terrain.store.water
         returning, bodies = exterior_paths(
-            targets[outgoing], frame[incoming], water.receiver.ravel(), water.bodies.ravel()
+            targets[outgoing],
+            frame[incoming],
+            water.receiver.ravel(),
+            water.bodies.ravel(),
+            water.dry_ends(),
         )
     else:
         links = np.where(parent.receiver >= 0, parent.receiver, parent.return_index)
@@ -555,7 +639,7 @@ def route_tiles(
         if np.any(inherited == OCEAN):
             low = (ground <= terrain.store.meta["sea_level_m"]) & (outside < 0)
             inherited[_connected_sea(graph, low, inherited)] = OCEAN
-        if simple and parent is not None:
+        if parent is not None:
             levels = np.full(len(ids), -np.inf)
             lake = (inherited < 0) & (inherited != OCEAN)
             levels[lake] = parent.filled_m[_indices(parent.pixels, cells[lake])]
@@ -564,6 +648,11 @@ def route_tiles(
             levels = _water_surface(terrain, inherited)
         wet = ground <= levels
         terminal[wet] = inherited[wet]
+        budgets = _expand_sinks(
+            terrain, parent, covered, groups, graph, ground, areas, wet, levels, terminal
+        )
+        dry = budgets >= 0
+        sinks = wet | dry
     bridges = np.full(len(ids), -1, dtype=np.int64)
     back = returning >= 0
     bridges[outlets[back]] = inlets[returning[back]]
@@ -576,7 +665,7 @@ def route_tiles(
     if display:
         filled, _, receiver = flood(
             np.where(wet, levels, ground),
-            (outside >= 0) | wet,
+            (outside >= 0) | sinks,
             graph.reshape(-1, 3, 3),
             vectors,
             sparse=True,
@@ -592,17 +681,22 @@ def route_tiles(
             flow[outgoing],
             returning,
             bridges,
-            wet,
+            sinks,
         )
         catchment = accumulate(np.where(bridges >= 0, bridges, receiver), contributions)
         delta = monthly[outlets] - flow[outgoing]
         uphill = (receiver >= 0) & (ground[receiver] > ground + 0.01)
         discharge = monthly.mean(axis=1)
-        visible = river_mask(TIERS[depth - 1], discharge, catchment) & ~wet
+        visible = river_mask(TIERS[depth - 1], discharge, catchment) & ~sinks
+        local_lakes = dict(parent.audit.get("local_lakes", {})) if parent else {}
+        for code in np.unique(terminal[wet & (inherited == 0)]):
+            height = float(levels[wet & (terminal == code)].max())
+            local_lakes[str(code)] = dict(terrain.store._body(int(code)), level_m=height)
         audit.update(
             passed=True,
             strict_verified=False,
             submerged_pixels=int(wet.sum()),
+            local_lakes=local_lakes,
             outlet_max_delta_m3s=float(np.max(abs(delta), initial=0)),
             uphill_river_pixels=int((uphill & visible).sum()),
             river_pixels=int(visible.sum()),
@@ -626,6 +720,7 @@ def route_tiles(
             targets[outgoing],
             delta,
             audit,
+            dry_budget_km2=budgets if dry.any() else None,
         )
         if not simple:
             return patch
@@ -644,7 +739,12 @@ def route_tiles(
     expected_area = parent_area[outgoing][~back].sum()
     original = _indices(frame, targets)
     if parent is None:
-        terminal_codes = terrain.store.water.bodies.ravel()[targets[original < 0]]
+        ends = targets[original < 0]
+        terminal_codes = terrain.store.water.bodies.ravel()[ends]
+        dry_ends = terrain.store.water.dry_ends()
+        if len(dry_ends):
+            slots = _indices(dry_ends["pixel"], ends)
+            terminal_codes[slots >= 0] = -dry_ends["pool"][slots[slots >= 0]] - 1
     else:
         terminal_codes = parent.receiving_body[_indices(parent.pixels, frame[original < 0])]
     reference = FlowGraph.connect(original, flow, virtual, terminal_codes)
@@ -798,8 +898,8 @@ def export_trial(
         "terrain_720m": terrain.method.value,
         "levels": [],
     }
-    if terrain.headward:
-        report["valley_recipe"] = "headward-v1"
+    if terrain.valley_recipe is not None:
+        report["valley_recipe"] = terrain.valley_recipe.value
     display = terrain.water_mode != WaterMode.STRICT
     if display:
         mode = terrain.water_mode.value

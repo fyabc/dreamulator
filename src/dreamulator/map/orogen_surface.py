@@ -19,6 +19,7 @@ from .orogen_contract import (
 )
 from .orogen_profile import (
     _AIRY_THICKENING_PER_ELEVATION,
+    _ALONG_STRIKE_KM,
     _PRO_SLOPE_DEG,
     _REFERENCE_CRUST_KM,
     _RETRO_SLOPE_DEG,
@@ -146,12 +147,78 @@ def _histories(
     return retained, escape
 
 
+_FLANK_RANKS = np.array([0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95])
+_FLANK_DEG = np.array(
+    [
+        [
+            0.150125192842196,
+            0.17497479769203497,
+            0.29670301875765065,
+            0.7737581525732211,
+            1.502269675698862,
+            2.054673561529672,
+            2.390950658946628,
+        ],
+        [
+            0.298589127941868,
+            0.3748341561950608,
+            0.665895389977747,
+            1.2902868405146195,
+            1.9066561395340351,
+            2.4119763616852516,
+            2.9012073739246427,
+        ],
+        [
+            0.4498472495786208,
+            0.5116970716039969,
+            0.8543440200117408,
+            1.575104120789149,
+            2.13334886395293,
+            2.5166219530861023,
+            3.0501106990333664,
+        ],
+    ]
+)
+
+
+def _flank_slopes(
+    centre: np.ndarray,
+    length: np.ndarray,
+    groups: np.ndarray,
+    peak_km: np.ndarray,
+    config: TerrainPipelineConfig,
+) -> np.ndarray:
+    """Sample correlated wing angles from calibrated 1, 2 and 3 km relief profiles."""
+    rng = np.random.default_rng([int(config.seed), 36004])
+    signals = rng.standard_normal((len(centre), 2))
+    correlated = np.empty_like(signals)
+    for pair in np.unique(groups, axis=0):
+        rows = np.flatnonzero(np.all(groups == pair, axis=1))
+        coords = centre[rows]
+        for start in range(0, len(rows), 256):
+            block = rows[start : start + 256]
+            distance = (
+                np.linalg.norm(centre[block, None] - coords[None, :], axis=2) * config.radius_km
+            )
+            weights = np.exp(-0.5 * (distance / _ALONG_STRIKE_KM) ** 2)
+            weights *= np.sqrt(length[rows])
+            correlated[block] = (
+                weights @ signals[rows] / np.linalg.norm(weights, axis=1, keepdims=True)
+            )
+    ranks = ndtr(correlated)
+    low, middle, high = [np.interp(ranks, _FLANK_RANKS, angles) for angles in _FLANK_DEG]
+    scale = np.clip(peak_km - 1, 0, 2)[:, None]
+    angle = low + (middle - low) * np.minimum(scale, 1) + (high - middle) * np.maximum(scale - 1, 0)
+    return np.asarray(np.tan(np.radians(angle)).T)
+
+
 def _distributed_section(
-    retained: np.ndarray, collision: np.ndarray, limit: np.ndarray
+    retained: np.ndarray, collision: np.ndarray, limit: np.ndarray, slopes: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Share collision strain with the hinterland at fixed Airy cross-sectional area."""
-    front = np.tan(np.radians(_PRO_SLOPE_DEG))
-    rear = np.tan(np.radians(_RETRO_SLOPE_DEG))
+    front, rear = (
+        np.tan(np.radians([_PRO_SLOPE_DEG, _RETRO_SLOPE_DEG])) if slopes is None else slopes
+    )
     half = 0.5 / front + 0.5 / rear
     area = retained * _REFERENCE_CRUST_KM / _AIRY_THICKENING_PER_ELEVATION
     peak = np.minimum(np.sqrt(area / half), limit)
@@ -162,7 +229,12 @@ def _distributed_section(
     strain = np.divide(retained, width, out=np.zeros_like(area), where=collision & (width > 0))
     scale = np.sqrt(1 + strain / (2 * rear * half))
     peak /= scale
-    return peak, peak / front, plateau * scale, (1 + strain) * peak / rear
+    back = peak * (1 + strain) / rear
+    plateau *= scale
+    if slopes is not None:
+        plateau += (back - peak / rear) / 2
+        back = peak / rear
+    return peak, peak / front, plateau, back
 
 
 def mountain_sources(
@@ -210,7 +282,10 @@ def mountain_sources(
         collision, collision_cap_m(config.gravity_m_s2), andean_cap_m(config.gravity_m_s2)
     )
     limit = np.maximum(0, cap - config.continental_elevation_m) / 1000
-    peak, front, plateau, rear = _distributed_section(retained, collision, limit)
+    reference = _distributed_section(retained, collision, limit)[0]
+    groups = np.column_stack((lower, upper, collision))
+    slopes = _flank_slopes(centre, length, groups, reference, config)
+    peak, front, plateau, rear = _distributed_section(retained, collision, limit, slopes)
     toe[collision] = -front[collision]
     spread = _angular_spread(centre, normal, length, rear, lower, upper, config.radius_km)
     return MountainSources(

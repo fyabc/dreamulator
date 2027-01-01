@@ -101,7 +101,8 @@ def coastal_relief(
     radius = config.radius_km
     depth = config.shelf_break_depth_m
     size = initial.shape[1]
-    if depth <= 0 or not np.any(level > 0) or not np.any(initial <= 0):
+    strength = config.advanced.coastal_relief_strength
+    if not strength or depth <= 0 or not np.any(level > 0) or not np.any(initial <= 0):
         return np.zeros_like(initial, order="C")
     area = cube_hydrology.face_areas_km2(size, radius)
     envelope = _rock_amplitude(initial, area, radius, depth, workers)
@@ -161,4 +162,6 @@ def coastal_relief(
         )
 
     relief_blocks(len(active), workers, combine)
+    if strength != 1:
+        field *= strength
     return field

@@ -8,6 +8,11 @@ from scipy import ndimage
 from .cube_grid import Edge, edge_indices, face_areas_km2, pixel_directions
 
 
+def sparse_indices(sorted_ids: np.ndarray, query: np.ndarray) -> np.ndarray:
+    slots = np.searchsorted(sorted_ids, query).clip(max=len(sorted_ids) - 1)
+    return np.where(sorted_ids[slots] == query, slots, -1)
+
+
 def halo(size: int) -> np.ndarray:
     table = np.full((6, size + 2, size + 2), -1, np.int32)
     table[:, 1:-1, 1:-1] = np.arange(6 * size**2, dtype=np.int32).reshape(6, size, size)

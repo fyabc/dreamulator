@@ -131,6 +131,7 @@ def test_materialize_is_deterministic_and_single_band(tmp_path: Path, mesh) -> N
 
 def test_cube_blocks_share_fields_and_retry(tmp_path: Path, mesh, monkeypatch) -> None:
     from dreamulator.map import display_raster
+    from dreamulator.map.pipeline_types import ValleySettings
 
     def build(workers: int) -> str:
         result = materialize_truth(
@@ -145,7 +146,13 @@ def test_cube_blocks_share_fields_and_retry(tmp_path: Path, mesh, monkeypatch) -
             block_px=32,
             cube_size=64,
             workers=workers,
+            valleys_720m=ValleySettings(erosion_my=workers),
         )
+        if workers == 4:
+            assert "valleys_720m" not in result
+        else:
+            assert result["valleys_720m"]["erosion_my"] == workers
+            assert result["valleys_720m"]["retreat_my"] == 4
         return result["cube"]["sha256"]
 
     reference = build(1)

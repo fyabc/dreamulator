@@ -1,107 +1,301 @@
-# Procedural terrain preset based on the bundled demo world.
-# The world seed controls its geography. The planet's physical properties
-# and target water coverage come from the Earth-like planet settings.
+# 本文件控制程序生成的地形。行星物性和目标水面比例由行星设定提供。
+# 先固定世界种子，每次只改一项，重新构建地质层及其下游。修改不会重写已发布的细化版本。
+# Material 指 quick 模式的连续板块算法。网格算法指 cortial2019 或演化模式。
+# 标注特定算法的参数只在相应环节生效。长度指特征尺度，不保证成品达到指定宽度或高度。
+# 想先改大陆和大岛，可以搜索 continent_count、continent_size_variety 和 material_fraction。
+# 想让海岸更贴合 geography.yaml，可以搜索 anchor_weight。想调山带整体，先看 orogen_relief_strength。
+# 想调山地细节、近岸地形、岛弧、深海或侵蚀，可以直接看下方的 advanced 段。
 planet:
+  # 开启时继承世界种子；关闭则使用地形配置自己的种子。换种子会重排整颗星球。
   use_world_seed: true
 
+# 高级参数是作者控制地貌的经验设置，不是行星物理常数。省略时使用这里的默认值。
+# 除 valleys_720m 外，本组控制 Material 地形。仅构建模拟网格时，不会运行六面根图上的细节和侵蚀步骤。
+# 无另注的倍率范围是 0 到 3，1 为标准强度，0 关闭该项。设为 0 不会关闭其他来源的同类地貌。
+advanced:
+  # 自动布局时，大陆收尖强度为 0 到 2。调高会缩小伸向远端的地体，并让外围地体的外端更窄。设为 0 可关闭这两种偏好。
+  continental_taper: 1.0
+  # 张裂段内部的开度变化为 0 到 1。调低使海峡宽度更均匀，不改变整段的累计张开量。
+  rift_opening_variation: 1.0
+
+  # 这个倍率只改变活动山带的细脊和支谷。调高反差更大，不会整体抬高山带。
+  mountain_detail_strength: 1.0
+  # 调高会突出内陆古老地体拼合方向上的残余山岭，调低会让旧山带不那么明显。
+  inherited_relief_strength: 1.0
+  # 调高会增大侵蚀前的内陆短波起伏，调低会使相同岩性区的坡面更平缓。
+  interior_roughness: 1.0
+  # 内陆起伏的基础尺度为 20 到 500 千米。调小让丘陵更密，调大让起伏更宽缓。
+  interior_scale_km: 90.0
+  # 内陆平原的发育范围。调高让平原延伸到起伏较大的低丘，调低会留下更多丘陵。设为 0 关闭这一步。
+  plain_extent: 1.0
+  # 平原内部保留的起伏。调高会留下更明显的残丘和河谷，设为 0 时整平最强，仍保留区域坡降。
+  plain_roughness: 1.0
+
+  # 调高让沿海余脉更容易伸出海面成为岬角或岛屿，也可能封闭狭窄海峡。
+  headland_strength: 1.0
+  # 调高会增强近岸岩石起伏，形成更多小湾和礁岛。调低会让岸线平顺。
+  coastal_relief_strength: 1.0
+  # 岛弧距海沟的相对变化上限为 0 到 1。0 表示固定间距，0.5 表示最多偏离基准距离的一半。
+  arc_offset_variation: 0.5
+  # 调高让长俯冲段更容易出现大块岛弧基底。0 仍保留普通火山岛，不保证具体岛数。
+  arc_fragment_frequency: 1.0
+  # 热点喷发间隔的对数标准差为 0 到 2。调高会让岛链疏密更不均，0 保留原始时间间隔。
+  hotspot_episode_scatter: 0.65
+  # 启用洋壳年龄水深模型时，调高会增加深海海山候选数。海山仍须完全在水下。
+  seamount_density: 1.0
+  # 同一模型下，调高会增强远离洋中脊的深海丘陵起伏，不改变独立海山的数量。
+  abyssal_relief_strength: 1.0
+
+  # 下列等效时长均以百万年为单位，范围为 0 到 20。各过程独立，不相加，也不代表板块实际年龄。
+  # 调长会增强全球陆地下切和泥沙搬运，调短会保留更多初始起伏。0 不产生这轮下切。
+  root_erosion_my: 4.0
+  # 调长更容易切低洼地溢口，调短更容易保留封闭盆地。0 不切溢口，不直接规定湖面。
+  spill_erosion_my: 4.0
+
+  # 本组只用于生成世界的原生六面 720 米 valleys 细化，样条插值不读取这些参数。
+  valleys_720m:
+    # 调高会增强选路前的坡面扰动，让支谷走向更多变。0 关闭这项扰动，仍保留父格均高。
+    slope_perturbation: 1.0
+    # 初始刻谷宽度倍率为 0.25 到 3。调高会拓宽谷底并使相邻沟谷更容易合并。
+    incision_width: 1.0
+    # 调高会加深初始谷槽。0 不施加这轮刻谷深度，之后仍可侵蚀和调整河岸。
+    incision_depth: 1.0
+    # 正式侵蚀为 0 到 20 百万年。调长通常使谷地更深、支谷更明显，可能改变排水并增加耗时。调短则相反。
+    erosion_my: 4.0
+    # 谷头退缩为 0 到 20 百万年。调长会加强向上游的下切，0 关闭这次退缩，不改变正式侵蚀时长。
+    retreat_my: 4.0
+
 terrain:
+  # 这里指定下游模拟格数预算。调大能提高模拟分辨率并增加开销，不改变标准六面根图的精度。
   num_nodes: 153600
+  # 陆壳基准高程以米计。调高会提高陆地相对海底的高度，最终海拔还受海平面校准影响。
   continental_elevation_m: 350.0
+  # 初始大陆起伏振幅以米计。调高会拉大高地和平原之间的高差。
   initial_relief_amplitude_m: 2000.0
+  # 初始起伏尺度以千米计。调大形成更宽的高地，调小形成更密的起伏。
   initial_relief_scale_km: 3000.0
+  # 稳定陆核保留的初始起伏比例为 0 到 1。调低使陆核更平坦。
   initial_relief_craton_factor: 0.5
+  # 由对称起伏转向以低地和少数高地为主的权重为 0 到 1。调高会减少深凹地。
   initial_relief_skew: 1.0
+  # 高地形状指数从 1 起。调高能收窄高地，扩大平原。
   initial_relief_skew_power: 1.0
+  # 海底基准高程以米计。数值越负海洋越深，启用洋壳冷却模型时还取决于壳龄。
   oceanic_elevation_m: -3800.0
+  # 网格边界的影响半径以千米计。调大会让更多远离边界的地表受构造影响。
   boundary_influence_km: 250.0
+  # 网格陆地汇聚项以米计。调高会加强挤压带抬升。
   plate_force_land_convergent_m: 900
+  # 网格陆地张裂项以米计。调高会加深陆上裂谷。
   plate_force_land_divergent_m: 700
+  # 网格海洋汇聚项以米计。调高会加强洋壳汇聚处的地形变化。
   plate_force_ocean_convergent_m: 7000
+  # 网格海洋张裂项以米计。调高会增强扩张处的抬升。
   plate_force_ocean_divergent_m: 300
+  # 网格板块运动影响的宽度以千米计。调大使高程变化分布在更宽的带内。
   plate_force_influence_km: 300
+  # 调高会扩大各段影响宽度的差异，0 表示采用统一宽度。
   plate_force_influence_variation: 0.8
-  # A larger flank scale moves the high shoulder farther from the rift and broadens it.
+  # 裂谷两侧的肩部宽度以千米计。调大使高肩变宽并远离轴线。
   divergent_width_km: 100.0
-  # This is the initial valley width scale. A smaller value confines the depression to the axis.
+  # 初生裂谷的宽度尺度以千米计。调小会让下陷集中在轴线附近。
   rift_valley_base_km: 40.0
-  # Each kilometre of opening widens the valley by this many kilometres, up to the limit below.
+  # 每张开一千米，谷宽按此比例增加。调高会使成熟裂谷更快变宽。
   rift_valley_rate: 0.06
-  # A lower limit keeps mature rifts narrower without affecting young rifts below the limit.
+  # 裂谷宽度上限以千米计。调低会限制成熟裂谷的扩展。
   rift_valley_max_km: 150.0
-  # A wider initial shoulder shares extension across more crust and reduces subsidence.
+  # 参与减薄的初始地壳宽度以千米计。调大使同等张开量分摊到更宽区域，下陷更浅。
   rift_thinning_width_km: 200.0
-  # Larger widths spread the effects of strike-slip motion farther from the fault.
+  # 开启后由地壳减薄估计裂谷沉降。关闭后采用直接下陷剖面。
+  rift_thinning_enabled: true
+  # 走滑断层的影响宽度以千米计。调大使断层两侧更远处也受到影响。
   transform_width_km: 60.0
-  # Raising this slip fraction lets more obliquely opening faults develop pull-apart basins.
+  # 切向速度占比低于此值的斜张断层可形成拉分盆地。调高会让更多断层符合条件。
   transform_leaky_threshold: 0.9
-  # Larger values deepen those basins. Zero leaves the roughness effect without a depression.
+  # 拉分盆地深度尺度以米计。调大使盆地更深，0 只保留粗糙度变化。
   transform_leaky_basin_depth_m: 400.0
+
+  # 以下参数调节网格算法的边界剖面。Material 的连续山带和张裂变化请优先调 advanced。
+  # 造山带初始宽度以千米计。调大会拓宽挤压量较小的年轻山带。
+  orogen_width_base_km: 150.0
+  # 每缩短一千米，陆壳山带按此比例展宽。调高使同等碰撞量形成更宽的山带。
+  orogen_width_collision_rate: 0.35
+  # 俯冲带洋壳一侧按此比例展宽。调高让挤压影响向更远处延伸。
+  orogen_width_subduction_rate: 0.15
+  # 造山带参考宽度上限以千米计。调低能限制成熟山带的横向扩展。
+  orogen_width_max_km: 1200.0
+  # 山带轴线的横向摆幅以千米计。调高让山脉更偏离板块接缝。
+  orogen_meander_km: 70.0
+  # 在按山带宽度生成山间盆地的剖面中，调高此深度（米）会加深凹陷。
+  intermontane_basin_depth_m: 800.0
+  # 出现山间盆地所需的山带宽度以千米计。调高会减少可能出现盆地的地段。
+  intermontane_basin_wide_km: 500.0
+  # 裂谷轴线的横向摆幅以千米计。调高会让裂谷走向更弯曲。
+  rift_meander_km: 80.0
+  # 调高会增大同一裂谷各段的宽窄差异，0 不按成熟度调整宽度。
+  rift_axis_modulation: 0.525
+  # 裂谷断块起伏振幅以米计。调高会让断块之间的地形落差更明显。
+  rift_fault_block_amp_m: 1200.0
+  # 形成深裂谷的张裂速度阈值以厘米每年计。调高使形成裂谷海的条件更苛刻。
+  continental_rift_sea_rate_cm_yr: 6.0
+  # 网格脊线的展宽尺度以千米计。调高使脊顶更宽。
   boundary_ridge_sigma_km: 80.0
+  # 调高会突出网格边界主脊两侧的肩部。
   boundary_shoulder_strength: 0.3
+  # 调高会使网格边界附近的起伏更不规则。
   boundary_noise: 0.1
+  # 汇聚抬升的参考高度以米计。调高会增加采用此剖面的山带高差。
   convergent_uplift_m: 5000.0
+  # 张裂下陷的深度尺度以米计。调高会加深相应的谷地。
   divergent_depth_m: 2000.0
+  # 板块基面随机偏移的幅度以米计。调高会增大不同板块间的基面差异。
   plate_elevation_spread_m: 800.0
+  # 这个比例决定陆壳保留多少板块基面偏移。调低能减小陆上板块间的高差。
   plate_offset_land_fraction: 0.1
+
+  # 开启后根据构造位置估算壳厚，关闭则不构建这一厚度场。
+  tectonic_thickness_field_enabled: true
+  # 网格算法开启此项后，会把保留的挤压量转为陆壳增厚。
+  convergence_thickening_enabled: true
+  # 网格汇聚增厚带的宽度以千米计。调高让增厚影响更宽的区域。
+  convergence_thickening_width_km: 300.0
+  # 网格陆壳增厚的上限以千米计。调高允许强挤压带形成更厚的山根。
+  convergence_thickening_max_km: 35.0
+  # 开启后根据陆壳厚度估计均衡抬升，关闭则去掉这项贡献。
   continental_airy_enabled: true
+  # 均衡基准壳厚以千米计。0 自动推算，手动调高会降低相同壳厚的相对抬升。
   continental_airy_reference_thickness_km: 0.0
+  # 调高会放大壳厚差异带来的高程差，0 消除这项起伏。
   continental_airy_gain: 1.0
+  # 调高会减弱稳定陆核内由壳厚产生的高差。
   continental_airy_craton_damping: 0.0
+  # 构造陆壳基准厚度以千米计。调高使未受变形的陆壳更厚。
   tectonic_base_thickness_km: 32.0
+  # 大陆边缘的参考壳厚以千米计。调低会增加边缘与内陆的厚度差。
   tectonic_margin_thickness_km: 30.0
+  # 陆缘过渡宽度以千米计。调大使薄壳影响延伸到更远处。
   tectonic_margin_width_km: 200.0
+  # 大陆长波起伏幅度以米计。调高会扩大区域隆起与盆地的高差。
   continental_undulation_m: 300.0
+  # 调高会增大网格山脉两侧坡面的差异，调低使横截面更对称。
   mountain_asymmetry: 0.4
+  # 大陆架参考宽度以千米计。调高倾向于扩大近海浅水区。
   shelf_width_km: 100.0
+  # 调高会扩大各段陆架的宽度差异，0 不叠加这项波动。
   shelf_width_variation: 0.5
+  # 海岸低地的参考宽度以千米计。调大使适宜岸段的平原更宽，0 关闭这轮展宽。
+  coastal_plain_width_km: 100.0
+  # 低地参考高程以米计。调高允许更高的山前地形参与过渡，同时提高参考坡面。
+  coastal_plain_max_elevation_m: 500.0
+  # 开启后平滑合成地形的近岸高差，关闭会保留更突兀的海陆过渡。
+  final_coastal_smoothing_enabled: true
+  # 这里选择地形合成方式。cortial2019_asymmetric 使用非对称剖面，板块来源由 plates 单独指定。
   terrain_algorithm: cortial2019_asymmetric
+  # 开启后会额外降低远离造山带的大陆内部，关闭则跳过这一步。
   interior_lowland_enabled: false
+  # 内陆最大降幅以米计。调高会让大陆腹地更低。
   interior_lowland_depth_m: 500.0
+  # 达到最大降幅的距离以千米计。调大使降高过渡更缓。
   interior_lowland_distance_scale_km: 600.0
+  # 内陆降高的参考下限以米计。调高会保留更高的低地。
   interior_lowland_floor_m: 0.0
+  # boundary 从汇聚边界算起，改成 orogen 则从山带边缘算起，较能保留高原。
   interior_lowland_origin: boundary
+  # 网格山带的中尺度起伏以米每千米计。调高会增大山坡高差。
   orogen_mesoscale_relief_m_per_km: 75.0
-  # At zero the broad mountain body remains. Raising this to one moves more uplift from valleys to ridges.
+  # Material 山带起伏强度为 0 到 1。调高把更多抬升集中到山脊上，0 仍保留宽缓山体。
   orogen_relief_strength: 1.0
-  # At zero weaker belts also show folds. Raising this to one concentrates relief in strongly loaded zones.
+  # Material 山带起伏集中度为 0 到 1。调高使起伏集中于强挤压段，调低让弱山带也有褶皱。
   orogen_relief_localization: 1.0
+  # 网格山带的方向性从 1 起。调高会使起伏沿走向拉长。
   orogen_mesoscale_anisotropy: 1.0
+  # 高原起伏的起算高程以米计。调高会缩小受影响的高地范围。
   plateau_mesoscale_threshold_m: 2500
+  # 高原内部的中尺度起伏以米每千米计。调高会使高原内部更崎岖。
   plateau_mesoscale_relief_m_per_km: 75.0
+  # 开启后使用火山目录生成岛屿。关闭时网格算法可用程序岛弧，Material 仍有独立的俯冲前缘。
   island_catalog_enabled: false
+  # 开启后即使未启用完整火山目录也会生成热点链。要停用两者需同时关闭。
   island_hotspot_chains_enabled: true
+  # 热点回溯时长以百万年计。调长会允许更长、更老的岛链。
   island_hotspot_backtrack_my: 60.0
+  # 热点链弯折角以度计。调大会使岛链更容易明显转向。
   island_hotspot_bend_angle_deg: 15
+  # 调高会增加相邻火山间距的随机差异。
   island_hotspot_spacing_jitter: 0.3
+  # 热点链参考间距以千米计。调大通常使同样长度的链上火山更少。
   island_hotspot_spacing_km: 200
+  # 热点形成链的概率为 0 到 1。调高会让更多热点留下成串火山。
   island_hotspot_chain_probability: 0.55
+  # 调高会扩大不同热点链的有效年龄和长度差异。
   island_hotspot_age_variation: 0.6
-  # More vents share the same magma supply at higher density; lower values give fewer, larger edifices.
+  # 调高会让更多火山口分享同一份岩浆供给。调低倾向于形成更少、更大的火山体。
   island_arc_density: 1.6
-  # Raising this closing-speed threshold shortens volcanic fronts; lowering it admits slower margins.
+  # 岛弧所需汇聚速度以厘米每年计。调高会排除慢速段并缩短火山前缘。
   island_arc_min_rate_cm_yr: 1.0
-  # Increasing this distance moves the arc farther onto the upper plate. Narrow plates may lose their arc.
+  # 岛弧距海沟的基准距离以千米计。调大使前缘深入上盘，狭窄上盘可能放不下岛弧。
   island_arc_center_offset_km: 250
-  # The following procedural arc settings only apply to the legacy plate paths.
+  # 以下程序岛弧参数用于网格算法。调高此抬升高度（米）会让更多火山露出海面。
   island_arc_height_m: 3000
+  # 开启会在俯冲侧也布置狭窄的前弧岛链。
   island_arc_include_subducting: true
+  # 此兼容字段以米计，当前合成器不读取它。调节岛高请使用 island_arc_height_m。
   island_arc_post_height_m: 1800
+  # 岛弧影响宽度以千米计。调大使火山抬升分布更宽。
   island_arc_width_km: 220
+  # 调高会增加岛弧中的空缺，使火山带更不连续。
   island_arc_gap_fraction: 0.72
+  # 岛链沿走向的相关尺度以千米计。调大会形成更长的连续段和空段。
   island_arc_chain_scale_km: 1500
+  # 相邻岛弧中心的参考间距以千米计。调低会让岛屿分布更密。
   island_arc_spacing_km: 220
+  # 调高会让岛弧中心更集中于汇聚速度快的地段。
   island_arc_rate_weight: 1.5
+  # 火山群之间的参考间距以千米计。调高会减少火山群的数量。
   island_arc_province_spacing_km: 2200
+  # 单个火山群的参考长度以千米计。调高会使同一群的火山沿弧散布得更远。
   island_arc_province_length_km: 900
+  # 每群的中心数至少取这个值。调高会减少稀疏的火山群。
   island_arc_province_centres_min: 2
+  # 每群的中心数至多取这个值。调高允许形成更密集的火山群。
   island_arc_province_centres_max: 5
+  # 岛弧基底高程以米计。负值越接近零，火山越容易露出海面。
   island_arc_base_depth_m: -2000
+  # 调高会让局部海底更接近指定的岛弧基底高程。
   island_arc_base_weight: 0.8
+
+  # 开启后先在工作网格上扩散坡面物质。关闭不影响 advanced 中单独设置的流水侵蚀时长。
+  hillslope_diffusion_enabled: true
+  # 有效坡面扩散率以平方米每年计。调高会更快地削弱短距离高差，并可能增加运到近岸的物质。
+  hillslope_diffusivity_m2_yr: 50.0
+  # 扩散时长以百万年计。0 采用构造历史给出的时长，手动调长会让坡面更平缓。
+  surface_diffusion_time_myr: 0.0
+  # 开启后在地形合成时用沉积物填充低于海面的内陆盆地，不替代后续水文计算。
   deposition_enabled: true
+  # 这个比例越高，填盆时保留为内陆湖的候选盆地越多，不是全球湖面比例。
   lake_fraction: 0.2
+  # 候选湖面低于海平面的距离以米计。调大使保留的湖面更低。
   lake_depth_m: 50.0
+  # 封闭盆地回填后留给湖面的面积比例越大，候选湖床越宽。实际水面仍取决于水量平衡。
+  closed_basin_lake_fraction: 0.05
+
+  # 以下参数控制极地冰盖。关闭后不再向地面叠加这一层冰厚。
+  ice_sheet_enabled: true
+  # 年均辐照相对于赤道的比例低于此值时才允许积冰。调高会扩大候选区。
+  ice_sheet_insolation_fraction: 0.5
+  # 内陆冰盖的驱动应力以千帕计。调高会让相同距离上的冰盖更厚。
+  ice_sheet_driving_stress_kpa: 40.0
+  # 海洋影响距离以千米计。调大让更多沿海地区只形成局地冰帽。
+  ice_maritime_distance_km: 700.0
+  # 沿海冰帽雪线以米计。调高会减少能积冰的山地。
+  ice_cap_snowline_m: 1200.0
+  # 沿海冰帽厚度上限以米计。调大允许高山覆盖更厚的冰。
+  ice_cap_max_m: 500.0
+
 plates:
+  # 目标板块数越多，典型板块越小。Material 至少需要四块板块。
   num_plates: 80
+  # 这张表按从大到小的顺序给出面积百分比权重，按板块数重采样后归一化。提高前几项会让大板块占比更高。
   plate_area_target_shares:
   - 20.5046
   - 11.4721
@@ -155,180 +349,360 @@ plates:
   - 0.0067
   - 0.0029
   - 0.0009
+  # 调高会增大板块面积权重的随机离散程度，0 保留原权重比例。
   plate_area_scatter: 0.0
+  # 清空上面的面积表后，调高这个幂律指数会扩大大板块和小板块之间的面积差距。
+  plate_area_power_law: 0.0
+  # 网格算法把小于这一全球面积比例的板块作为狭长板块候选。调高会纳入更多候选。
   plate_sliver_max_area: 0.008
+  # 调高允许网格算法生成长宽比更大的狭长板块。
   plate_sliver_max_aspect: 3.5
+  # 这是网格算法允许生成的狭长板块数上限。调高可增加细长板块，也可能增加耗时。
   plate_max_slivers: 40
+  # 网格微板块之间的参考间距以千米计。调大使微板块更分散。
   plate_micro_spacing_km: 1800
+  # 网格算法在超过此长度的边界上插入楔形板块，单位为千米。调小会增加机会，0 关闭此步骤。
   plate_wedge_max_segment_km: 0
+  # 楔形板块沿边界的长度以千米计。调大使它覆盖更长的边界。
   plate_wedge_length_km: 1200
+  # 楔形板块向边界两侧伸展的宽度以千米计。调大使它更宽。
   plate_wedge_width_km: 500
+  # 这个上限越高，网格算法允许插入的楔形板块越多。
   plate_max_wedges: 16
+  # 网格算法合并小于这一全球面积比例的板块。调高会减少零碎小板块。
   plate_min_area: 2.0e-05
+  # 调低能减弱网格重分区时大板块的面积优势。
   plate_weight_exponent: 0.4
+  # 这个比例表示内部热源贡献。网格算法自动估算对流时，调高会增强内部热源的相对作用。
   internal_heating_fraction: 0.37
-  # In quick mode, material fits curved plates and assembles continental fragments
-  # before sampling the grid. Select cortial2019 for the original grid-based shapes.
-  # Both algorithms accept geography.yaml. Evolving mode uses the grid-based solver.
+  # 板块平均速度以厘米每年计。调高会在相同时间里积累更多挤压和张裂。
+  plate_speed_mean_cm_yr: 5.0
+  # 纯大陆板块的相对速度系数为 0 到 1。调低会让富陆壳的板块相对更慢。
+  continental_plate_speed_factor: 0.3
+  # 网格算法开启后按共同的对流场拟合运动，关闭则允许板块各自独立运动。
+  coherent_motion: true
+  # 对流场附加分量的个数越多，板块运动方向通常越多样。0 不叠加这些分量。
+  convection_harmonics: 3
+  # 调高会加强附加分量对运动方向的影响。网格算法自动估算振幅时不使用手填值。
+  convection_harmonic_amp: 0.3
+  # 网格算法开启后按边界密度和内热比例估算振幅。关闭才直接使用上面的手填振幅。
+  convection_harmonic_amp_auto: true
+  # material 在 quick 模式下装配地体和连续板块，cortial2019 走网格算法。两者均可读取 geography.yaml。
   plate_algorithm: material
-  # Use null for the solver default (quick Material: 0.35, grid: 0.6) or raise toward 1 for closer outlines.
-  # Lower it toward 0 to allow more seed-driven islands and shifts of the main landmasses.
+  # geography.yaml 的轮廓权重为 0 到 1。调高会更贴合作者轮廓，调低允许更多随机变化。null 在 Material 下取 0.35，网格算法取 0.6。
   anchor_weight: null
+  # 网格切分线的角度扰动以弧度计。调高使切分边界更弯曲，0 保留直切。
   plate_cut_warp: 0.1
+  # 网格切分线的扰动波长以千米计。调大使弯曲更舒展。
   plate_cut_warp_scale_km: 2500
+  # quick 只生成初态，evolving 使用网格算法向前演化，需要更长时间。
   tectonic_mode: quick
+  # 这里选择演化求解器。cortial2019 使用板块运动和重新划分，quick 不执行演化步。
   tectonic_algorithm: cortial2019
-  # Longer assumed activity increases inherited shortening and opening; zero removes that history.
+  # 边界在初态前的假定活动时长以百万年计。调长会增加继承的挤压和张开量，0 不预积累。
   initial_boundary_age_my: 20.0
+  # 演化总时长以百万年计。调长会积累更多位移，0 改用步数控制。quick 不向前推进。
   tectonic_duration_my: 81.0
+  # 演化输出时刻以百万年计。null 跑完整段历史，提前停止可查看较早的板块位置。
+  tectonic_output_time_my: null
+  # 演化总时长为 0 时才按步数运行。步数越多，累计位移和耗时通常越大。
+  tectonic_steps: 0
+  # 演化步长以百万年计。0 自动选择，手动调小通常增加步数和耗时。
   tectonic_dt_my: 0.0
+  # 这里指定每百万年的裂解率。调高会使演化中的板块更容易裂解。
   rift_rate_per_my: 0.0031
+  # 每次裂解至少产生这么多块。调高会减少仅裂成两块的情况。
+  rift_min_pieces: 2
+  # 每次裂解最多产生这么多块。调高会允许更多小板块同时出现。
+  rift_max_pieces: 3
+  # 演化中海沟向弧线靠拢的权重为 0 到 1。调低会让海沟更接近原来的边界形状。
+  trench_arc: 1.0
+  # 网格边界的短波扰动越强，局部转折越明显。
   boundary_warp_detail: 0.35
+  # 这是相对于基础扰动的频率倍数。调高使网格边界的小弯更密。
   boundary_warp_detail_freq: 6.0
+  # 网格快速模式下可调整归属的边界带宽度以千米计。调大允许更大范围的变形，0 跳过。
   roster_boundary_warp_band_km: 0
+  # 网格洋中脊的分段长度以千米计。调小会让转换错断更频繁。
   ridge_segment_length_km: 600
+  # 网格洋中脊的分段错移尺度以千米计。调高会让阶梯形态更突出。
   ridge_en_echelon_offset_km: 250
+  # 网格边界的局部摆动幅度以千米计。调大使短段更曲折。
   boundary_shape_wobble_km: 30
+  # 局部摆动波长以千米计。调大会拉开相邻弯折之间的距离。
   boundary_shape_wobble_scale_km: 2400
+  # 网格边界的大尺度弯曲幅度以千米计。0 不叠加这项弯曲。
   boundary_shape_bend_km: 0
+  # 大尺度弯曲波长以千米计。调大使同一弧线延伸更远。
   boundary_shape_bend_scale_km: 6000
+  # 这里指定汇聚弧的弓高与弦长之比。调大使弧线更弯。
   boundary_convergent_sagitta: 0.06
+  # 汇聚边界单段弧长以千米计。调小会把长边界分成更多短弧。
   boundary_convergent_arc_length_km: 1200
+  # 汇聚弧之间的间隔以千米计。调高会拉开相邻弧段。
   boundary_convergent_segment_gap_km: 200
+  # 调高会扩大汇聚弧段之间的长度差异。
   boundary_convergent_segment_length_jitter: 0.25
+  # 网格张裂边界的最大偏移以千米计。调高允许更明显的错移。
   boundary_divergent_max_offset_km: 450
+  # 网格边界的平滑轮数越多，尖锐折角越少。
   boundary_post_shape_smooth_rounds: 2
+  # 调高会使网格板块边界更偏离测地线，0 关闭这项变形。
   boundary_warp: 0.6
+  # 调高会增加网格边界沿线抬升强度的差异。
   boundary_uplift_noise: 0.8
-  # Larger crust budgets leave more continental material submerged at fixed land area.
+  # 这里指定陆壳占全球表面积的比例下限。调高会减少陆壳很少的情况，陆壳不一定露出海面。
   continental_fraction_min: 0.34
+  # 这里指定陆壳比例上限。调高允许更大的陆壳预算，固定陆地面积时可能有更多陆壳淹没。
   continental_fraction_max: 0.36
+  # 这个额外陆壳预算按全球面积计算。调高会为水下陆缘留出更多面积。
   crust_shelf_budget_fraction: 0.025
+  # 调高会让网格陆壳分配更避开张裂边界。
   crust_boundary_divergent_avoid: 0.1
+  # 调高会增加网格汇聚边界附近分到陆壳的机会。
   crust_boundary_convergent_bonus: 0.25
+  # 两项边界偏好的影响距离以千米计。调高使偏好延伸得更远。
   crust_boundary_influence_km: 600
+  # 网格陆壳的纬度偏好为 0 到 1。调高会使陆壳更集中于低纬度。
   lat_bias: 0.33
+  # 调高会缩小网格壳型分配的噪声尺度，使海陆交界更细碎。
   crust_noise_freq_scale: 4.0
+  # 开启后网格壳型分配会参考大陆种子。Material 自动布局独立使用陆核，不需要开启此项。
   continent_seeding_enabled: false
+  # 主陆核数量越多，同一份陆壳预算会分得越散。陆核可拼合，不保证最终大陆数。
   continent_count: 6
   continent_sampling:
+    # random 按最小间距随机摆放，farthest 尽量远离已有陆核，clustered 把陆核分成若干群。
     strategy: random
     random:
+      # 随机陆核的最小角距以度计。调大可分散陆核，找不到足够位置时会放宽。
       min_separation_deg: 50
+      # 随机布局检查局部聚集的半径以度计。调大使更多近邻计入同一范围，0 关闭检查。
       cluster_radius_deg: 60
+      # 调高允许随机布局在同一范围内放入更多陆核，更容易形成大块大陆。
       max_cluster_seeds: 2
+      # 网格随机布局下，最大大陆的目标份额上限越低，越容易触发重采样。
       max_largest_continent_share: 0.45
+      # 这是网格随机布局的尝试次数上限。调高可多试几次以避免大陆过大，也会增加耗时。
       resample_attempts: 6
     farthest:
+      # 这个嵌套字段只作兼容保留。实际最远点扰动请调下方的 continent_seed_jitter。
       jitter: 0.08
     clustered:
+      # 聚簇布局的组数越大，陆核会散布到更多区域。
       group_count: 4
+      # 组内角半径以度计。调大会让同组的陆核离得更远。
       group_spread_deg: 25
-  # Greater log-radius variation produces a wider range of continent sizes.
+  # 调高会扩大主陆核之间的面积差异，调低则更加均匀。
   continent_size_variety: 0.6
+  # 最远点布局下，调高允许新陆核偏离最远的候选位置，0 总是选最远点。
   continent_seed_jitter: 0.3
+  # 调高会加强大陆种子对网格壳型分配的影响。
   continent_seed_weight: 0.6
+  # 调高会增大网格种子大陆岸线的弯曲幅度。
   continent_coast_warp: 0.1
+  # 调高会使网格种子大陆的岸线弯曲更密。
   continent_coast_warp_freq: 16
+  # 调高会增加网格种子大陆局部海湾和岬角的起伏。
   continent_coast_detail_amplitude: 0.05
+  # 局部岸线扰动尺度以千米计。调大形成更宽的海湾和岬角。
   continent_coast_detail_scale_km: 300
+  # 开启会优先在各板块内生成相连的陆壳。网格壳厚场模式不使用此项。
   crust_connected_per_plate: false
+  # 开启会用陆核厚度场划分网格陆壳，关闭则使用其他壳型分配方式。
   crust_thickness_field_enabled: true
+  # 网格陆核中心的峰值厚度以千米计。调高使中心地壳更厚。
   crust_nucleus_peak_thickness_km: 38.0
+  # 网格陆壳边界的判定厚度以千米计。调高会要求更厚的地壳才能算作陆壳。
   crust_nucleus_min_thickness_km: 15.0
+  # 调低使网格陆核厚度剖面更平坦，边缘减薄更集中。
   crust_nucleus_profile_power: 1.8
+  # 陆核轮廓的谐波项数越多，可表达的细小转折越多。Material 用试算轮廓分配面积，不直接描海岸。
   crust_nucleus_harmonics: 12
+  # 调高会加强陆核轮廓的中尺度海湾和突出部。
   crust_nucleus_mid_harmonic_gain: 2.5
+  # 调高会让被相邻陆核限制的边缘形成更深的凹湾。
   crust_nucleus_clip_bay_strength: 0.48
+  # 调高会使各陆核自身的轮廓更不规则。
   crust_nucleus_local_warp_amplitude: 0.1
+  # 这是局部扰动波长与陆核半径之比。调高使局部弯折更宽。
   crust_nucleus_local_warp_scale_factor: 0.5
+  # 调高会加强低阶轮廓变化的下限，减少近似椭圆的陆核。
   crust_nucleus_harmonic_floor: 0.12
+  # 每个陆核的次级核心越多，内部越容易出现多个高地和鞍部。
   crust_nucleus_subcore_count: 3
+  # 调高会增大网格陆核内部次级厚度峰的相对高度。
   crust_nucleus_subcore_strength: 0.35
+  # 次级核心相对主陆核的半径越大，影响的区域越宽。
   crust_nucleus_subcore_radius: 0.4
+  # 调高会增加每个主陆核所带外围地体的最少数量。
   crust_nucleus_satellite_min: 2
+  # 调高允许主陆核拼合更多外围地体，更容易形成多叶轮廓。
   crust_nucleus_satellite_max: 4
+  # 调高会提高外围地体的最低相对强度，使弱小突出部减少。
   crust_nucleus_satellite_strength_min: 0.7
+  # 调高允许外围地体在陆核试算轮廓中占据更大份额。
   crust_nucleus_satellite_strength_max: 1.0
+  # 外围地体的相对半径越大，分走的陆壳面积通常越多。
   crust_nucleus_satellite_radius: 0.45
+  # 调高会让试算轮廓中的外围地体中心离主陆核更远。
   crust_nucleus_satellite_offset: 0.95
   crust_microcontinent_sampling:
+    # Material 自动布局把总陆壳的 6% 分给离岸地块。取值为 0 到小于 1，调高会缩小主陆块，0 关闭。有作者轮廓时不另分。
+    material_fraction: 0.06
+    # 此处保留 random 以说明随机采样。修改这个标签不会改变 Material 的离岸布局。
     strategy: random
     count:
+      # 离岸候选数下限越大，固定预算会分给更多地块。数量不等于出水岛数。
       min: 5
+      # 调高允许更多小地块。Material 上限为 32，两端同为 0 时不另分。
       max: 9
     area:
+      # 这是网格算法的全球面积比例下限，也是 Material 的相对权重下限。调高会减少特别小的地块。
       min: 0.003
+      # 这是网格算法的全球面积比例上限，也是 Material 的相对权重上限。调高允许出现更大的地块。
       max: 0.012
+  # 省略上方 count.min 时使用这个下限。调高会增加最少候选数。
   crust_microcontinent_min: 3
+  # 省略上方 count.max 时使用这个上限。调高允许生成更多候选地块。
   crust_microcontinent_max: 6
+  # 省略上方 area.min 时使用这个下限。调高使小地块更接近平均大小。
   crust_microcontinent_area_min: 0.001
+  # 省略上方 area.max 时使用这个上限。调高允许较大的离岸地块。
   crust_microcontinent_area_max: 0.012
+  # 调高会使陆核轮廓更偏向长轴延伸。
   crust_nucleus_elongation: 0.35
+  # 调高会增大网格陆核的参考半径。
   crust_nucleus_radius_factor: 0.3
+  # 调高陆核长短轴比的下限会减少近圆地体。
   crust_nucleus_aspect_min: 1.9
+  # 调高长短轴比的上限会允许更狭长的地体。
   crust_nucleus_aspect_max: 2.2
+  # 调高会加大试算陆核的方向扰动，让轮廓偏离规则长轴。
   crust_nucleus_warp_angle: 0.4
+  # 调高会加大试算陆核的径向扰动，0 不加这项变化。
   crust_nucleus_warp_radial: 0.0
-  # Larger amplitudes produce more irregular margins. Longer scales broaden the bends.
+  # 调高会增加地体边缘的局部曲折程度。
   crust_nucleus_edge_warp: 0.14
+  # 边缘扰动的波长以千米计。调大会让局部弯折更宽。
   crust_nucleus_edge_warp_scale_km: 600.0
-  # The longer band favours bays and peninsulas spanning several terranes.
+  # 调高会增强跨越多个地体的大型海湾和半岛。
   crust_nucleus_coast_meander: 0.18
+  # 大型岸线扰动的波长以千米计。调大会拉长相邻大弯之间的距离。
   crust_nucleus_coast_meander_scale_km: 1500.0
+  # 网格算法移除小于这一全球面积比例的陆壳碎片。调高会减少小陆块。
   continent_min_area_fraction: 0.0005
+  # 开启会把大块连续陆壳归并到少数板块，减少网格边界横穿大陆的情况。
   continent_plate_coherence: true
+  # 网格算法只归并达到此全球面积比例的大陆。调高会减少受影响的大陆。
   continent_plate_group_min_area_fraction: 0.01
+  # 调高允许同一网格大陆保留更多板块边界，设为 1 倾向于整块合并。
   continent_plate_max_per_group: 3
+  # 调高会淘汰在同一大陆内面积占比小的板块。
   continent_plate_min_share_fraction: 0.1
+  # 网格大陆内部允许保留边界的壳厚上限以千米计。调高会让更多内部边界保留下来。
   continent_rift_max_thickness_km: 22.0
+  # 开启会在网格大陆归并后重新布置海洋微板块。
   plate_micro_restore: true
+  # 每个重建微板块占全球的目标面积比例越高，微板块就越大。
   plate_micro_restore_fraction: 0.0006
+  # 重建微板块的目标长宽比越大，形状越细长。
   plate_micro_restore_aspect: 5.0
+  # 调高最低长宽比会让更多近圆微板块被并入邻居。
   plate_micro_min_aspect: 2.0
+  # 重建微板块的候选间距以千米计。调小可增加候选位置。
   plate_micro_restore_spacing_km: 600
+  # 受保护的陆核最低壳厚以千米计。调低会保护更多厚壳区，0 关闭保护。
   plate_core_protection_thickness_km: 30.0
+  # 被动陆缘的缓冲带宽度以千米计。调高会把网格张裂边界推向更远的外海。
   plate_passive_margin_width_km: 400
+  # 开启会让网格张裂两岸共享拉伸剖面，增加两侧陆缘的互补性。
   crust_rift_margins: true
+  # 共轭陆缘的扰动幅度以千米计。调高使两侧陆缘弯曲更明显。
   crust_rift_noise_km: 150
+  # 共轭陆缘的扰动波长以千米计。调高使弯曲延伸得更远。
   crust_rift_noise_scale_km: 1500
+  # 张裂配对的距离上限以千米计。调高允许处理更宽的海盆。
   crust_rift_max_km: 4000
+  # 拉伸前的陆壳厚度以千米计。调高使其需要更强的拉伸才会变薄到阈值。
   crust_rift_thickness_km: 35
+  # 这里指定陆壳转为洋壳的厚度阈值，单位为千米。调高使转换更容易发生。
   crust_rift_cob_thickness_km: 15
+  # 拉伸影响向内陆衰减的距离以千米计。调高使减薄带更宽。
   crust_rift_taper_km: 350
+  # 参与配对的海岸距离上限以千米计。调高会放宽配对条件。
   crust_rift_max_coast_km: 500
+  # 两岸允许的不对称距离以千米计。调高会接受差异更大的岸段。
   crust_rift_max_asymmetry_km: 600
+  # 调高允许更大的地壳拉伸倍数，陆缘可以变得更薄。
   crust_rift_max_beta: 10
+  # 调高允许每对陆缘损失更多原有陆壳面积，0 不移除陆壳。
   crust_rift_max_loss_fraction: 0.1
+  # 这是每对陆缘允许损失的全球面积比例上限。调低会更严格地保护大块陆壳。
   crust_rift_max_loss_surface_fraction: 0.0025
+  # 开启后网格算法会参考板块运动分配壳型，较快的板块倾向于获得较少陆壳。
   crust_kinematic_inference: true
+  # 调高会放大运动差异对陆壳份额的影响，0 去掉这项差异。
   crust_kinematic_exponent: 0.8
+  # 开启后按目标陆地面积校准海平面。关闭后使用固定基准，实际陆地比例可偏离目标。
   sea_level_auto: true
+  # 海面相对基准的偏移以米计。负值可露出浅滩，正值可淹没低地。部分查看器仍以零米配色。
+  sea_level_offset_m: 0.0
+  # 快速模式把推算的洋壳年龄乘以此系数。调高会使同一位置的洋壳更老。
   ocean_crust_age_scale: 1.5
+  # 快速模式推算的洋壳年龄上限以百万年计。调高允许远离洋中脊的洋壳更老。
+  ocean_crust_max_age_myr: 180.0
+  # 陆架外缘的参考水深以米计。调大会让陆架外缘更深，也会改变近岸侵蚀的参考水位。
   shelf_break_depth_m: 60.0
+
 noise:
+  # 基础噪声频率越高，地表起伏越密。它不是以千米计的波长。
   noise_scale: 2.0
+  # 叠加的频带越多，地形越细碎，生成也更耗时。
   noise_octaves: 6
+  # 调高会使高频细节保留更多振幅，地表更粗糙。
   noise_persistence: 0.5
+  # 相邻频带的频率倍数越大，下一层的纹理越细。
   noise_lacunarity: 2.0
+  # 调高会让基础噪声更顺着局部构造方向延伸，0 不使用方向偏好。
+  noise_anisotropy: 0.3
+  # 陆地细节噪声的振幅以米计。调高会放大陆上小起伏。
   noise_amplitude_land_m: 600.0
+  # 海底细节噪声的振幅以米计。调高会加大海底背景起伏。
   noise_amplitude_ocean_m: 300.0
+  # 区域背景的频率越高，大型隆起和盆地的间距越小。
   regional_noise_scale: 3.0
-  # A stronger regional background raises broad swells and deepens enclosed basins.
+  # 陆地区域背景的振幅以米计。调高会抬高隆起并加深盆地。
   regional_noise_amplitude_land_m: 600.0
+  # 海洋区域背景的振幅以米计。调高会增大各海盆之间的深度差。
   regional_noise_amplitude_ocean_m: 800.0
+  # 调高会提高陆地背景噪声可保留的最小比例，减弱局部平滑。
   interior_noise_floor: 0.35
+  # 噪声权重过渡距离以千米计。调大使权重随距边界距离的变化更缓。
   interior_noise_distance_scale_km: 1200
+
 ocean:
+  # 开启会让洋壳随年龄冷却下沉。Material 的深海丘陵和海山也依赖此项。
   age_depth_enabled: true
+  # 洋中脊参考水深以米计。调大使年轻海底更深。
   ridge_depth_m: 2500.0
+  # 沉降系数以米每平方根百万年计。调高使海底随洋壳年龄增加而下沉得更快。
   subsidence_coeff: 350.0
+  # 缺少洋壳年龄时，估算的年龄上限以百万年计。调高会加深远离洋中脊的估算海底，不限制已有壳龄。
   max_age_myr: 100.0
+  # 冷却沉降的最大水深以米计。调高允许更深的洋盆，海沟还可叠加额外深度。
   max_age_depth_m: 5500.0
+
 isostasy:
+  # 开启后地形合成会限制极端高程和水深。关闭不改变文件编码的数值范围。
   enabled: true
+  # 陆地高程上限以米计。调高允许合成更高的山峰。
   max_continental_elevation_m: 8848.0
+  # 海洋深度上限以米计。调高允许合成更深的海沟。
   max_ocean_depth_m: 11034.0
+
 export:
+  # 导出图的宽度以像素计。调高会增加横向采样数，不提高六面根图精度。
   export_width: 1536
+  # 导出图的高度以像素计。调高会增加纵向采样数，通常设为宽度的一半。
   export_height: 768

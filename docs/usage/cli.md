@@ -157,7 +157,21 @@ dreamulator build <world>
 dreamulator build <world> --only geological
 ```
 
-地形参数（`num_nodes`、`num_plates`、`tectonic_steps`、`seed`）通过 `terrain_config.yaml` 配置。
+在世界的 `layers/geological/input/terrain_config.yaml` 中调整地形。[类地样例](../../data/templates/earthlike/layers/geological/input/terrain_config.yaml)逐项说明参数的用途和调节方向。已有世界只需补入想改的字段，不要用整份模板覆盖世界设定。建议固定世界种子，一次只改一个参数，再运行 `dreamulator build <world>`。
+
+例如，想让自动生成的大陆分出更多离岸陆壳，可以提高 `plates.crust_microcontinent_sampling.material_fraction`。默认的 `0.06` 是总陆壳的 6%，不是全球面积的 6%，也不保证形成相同比例的岛屿。想让陆上旧山带更清楚而不改变初始陆块分配，可以改 `advanced.inherited_relief_strength`。
+
+想让内陆平原向低丘延伸，可以提高 `advanced.plain_extent`；设为 `0` 则关闭这一步。想在平原中留下更多残丘和河谷，可以提高 `advanced.plain_roughness`；设为 `0` 时整平最强。两个参数的范围都是 `0` 到 `3`，默认都是 `1`。它们只影响 Material 的六面根地形及其后续结果，不指定平原面积。
+
+只想改变细化时的谷深，可以在已有的 `advanced` 下修改 `valleys_720m`：
+
+```yaml
+advanced:
+  valleys_720m:
+    erosion_my: 2.0
+```
+
+这里把 720 米档的正式侵蚀缩短到 200 万年，保留默认的谷头退缩。重新构建后按新根版生成窗口。选择样条插值时不应用这组谷地参数。网页没有高级参数面板，浏览器自建世界也不执行原生六面根图和谷地细化步骤。
 
 ### 查看地形
 

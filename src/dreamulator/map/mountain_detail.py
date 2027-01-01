@@ -163,6 +163,56 @@ def _pattern(
     return output
 
 
+def inherited_relief(
+    seeds: np.ndarray,
+    area: np.ndarray,
+    fabric: np.ndarray,
+    support: np.ndarray,
+    radius: float,
+    workers: int,
+    *,
+    strength: float = 1.0,
+) -> None:
+    """Redistribute residual relief along old accretion axes before routing runoff."""
+    from .mountain_relief import _aligned
+    from .paleo_orogens import RESIDUAL_CREST_M
+
+    size = len(area)
+    source_size = round(np.sqrt(len(fabric) / 6))
+    sites = np.flatnonzero(seeds > 0)
+    gain = np.empty(len(sites))
+    signal = np.empty(len(sites))
+    ground = np.maximum(seeds.reshape(6, size, size), 0)
+    sigma = SPACING_KM / np.sqrt(area.mean())
+    local = blur(ground, sigma / 4, workers=workers)
+    broad = blur(ground, sigma, workers=workers)
+    residual = ground - broad
+    deviation = np.sqrt(blur(residual**2, sigma, workers=workers))
+
+    def expose(block: slice) -> None:
+        ids = sites[block]
+        points = cube_grid.pixel_directions(ids, size)
+        weight = material_landscape.sample_fields(support[:, None], points, source_size)
+        amplitude = deviation.ravel()[ids]
+        scale = np.hypot(amplitude, RESIDUAL_CREST_M / 4)
+        exposure = smoothstep(seeds[ids] / RESIDUAL_CREST_M) * amplitude / scale
+        gain[block] = weight[:, 0] * exposure
+        strike = sample_strike(fabric, points, source_size)
+        along = _aligned(local, points, strike, radius, SPACING_KM)
+        across = _aligned(local, points, np.cross(points, strike), radius, SPACING_KM)
+        signal[block] = np.tanh((residual.ravel()[ids] + along - across) / scale)
+
+    relief_blocks(len(sites), workers, expose)
+    selected = gain > 0
+    ids, weight = sites[selected], gain[selected]
+    if not len(ids):
+        return
+    request = weight * RESIDUAL_CREST_M * signal[selected] * strength
+    budget = Exchange.build(ids, area, max(1, round(radius * np.pi / (8 * SPACING_KM))))
+    change = np.maximum(-0.5 * seeds[ids], budget.recenter(request, weight))
+    seeds[ids] += budget.balance(change)
+
+
 def _selected(
     fields: tuple[np.ndarray, ...],
     workers: int,

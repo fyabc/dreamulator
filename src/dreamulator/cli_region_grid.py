@@ -794,7 +794,7 @@ def region_hydrology_refine(
                     method,
                     fields=fields,
                     water_mode=mode,
-                    headward=bool(base.manifest.get("valley_recipe")) if base else True,
+                    valley_recipe=CubePair.recipe_for(base),
                 )
                 if trial_output is None:
                     typer.echo(CubePair.build(terrain, parts, base=base).revision)

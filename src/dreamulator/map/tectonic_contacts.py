@@ -7,6 +7,8 @@ from enum import IntEnum
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from .boundary_detector import classify_boundary
 from .plate_drift import contact_motion_sections
@@ -15,6 +17,8 @@ from .raster_transects import great_circle_spans
 from .subduction_polarity import SubductionPolarity, polarity_at_age
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .tectonic_initialization import InitialTectonics
     from .terrane_atlas import TerraneAtlas
 
@@ -78,6 +82,26 @@ class ContactRegister:
         valid = (host == self.sides[:, None]).all(axis=(1, 2))
         stable = valid & (land[:, 0] == land[:, 1]).all(axis=1)
         return np.where(stable, 2 * land[:, 0, 0] + land[:, 0, 1], 4)
+
+
+def joined_sections(
+    contacts: ContactRegister, sections: list[np.ndarray], *, directed: bool
+) -> Iterator[np.ndarray]:
+    """Join touching intervals of the same plate pair, stopping at gaps and junctions."""
+    vertices: dict[tuple[object, ...], list[int]] = {}
+    for number, part in enumerate(sections):
+        first = part[0]
+        pair = contacts.edge_plates[contacts.parent_edge[first]]
+        upper = contacts.upper_side[first] if directed else int(pair[0] > pair[1])
+        for xyz in (contacts.arcs_xyz[first, 0], contacts.arcs_xyz[part[-1], 1]):
+            key = (pair[upper], pair[1 - upper], *xyz.round(9))
+            vertices.setdefault(key, []).append(number)
+    edges = [pair for pair in vertices.values() if len(pair) == 2]
+    rows, cols = np.array(edges, dtype=int).reshape(-1, 2).T
+    graph = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(sections),) * 2)
+    count, labels = connected_components(graph, directed=False)
+    for group in range(count):
+        yield np.concatenate([sections[index] for index in np.flatnonzero(labels == group)])
 
 
 def _probe(

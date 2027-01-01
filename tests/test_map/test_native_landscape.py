@@ -5,7 +5,85 @@ import pytest
 
 from dreamulator.map.native_landscape import settle_dry_basins, shared, valley_inlets
 from dreamulator.map.native_spline import parent_means, row_weights
-from dreamulator.map.native_valleys import candidates
+from dreamulator.map.native_valleys import ValleyFloor, below_junction, candidates, complete_heads
+
+
+def test_valley_floor_offsets_only_projected_rise_between_banks() -> None:
+    pitch = np.array([600.0, 800.0])
+    rows, cols = np.indices((45, 45), dtype=float)
+    slope = ValleyFloor.shoulders(3 * rows - 4 * cols, pitch, 5)
+    np.testing.assert_allclose(slope[12:-12, 12:-12], 0, atol=1e-10)
+    weights = np.full((9, 5), 0.2)
+    parent = 100 * abs(cols[:9, :9] - 4)
+    floor = ValleyFloor.fit(parent, weights, pitch, False)
+    raw = floor.spline_m.copy()
+    raw[21:23, 22] += 25
+    raw[23, 22] -= 50
+    floor.sea[21, 22] = True
+    result = floor.protect(raw, parent, weights)
+    assert result[21, 22] == raw[21, 22]
+    assert result[22, 22] == pytest.approx(floor.spline_m[22, 22])
+    assert result[23, 22] == raw[23, 22]
+
+
+def test_selective_retreat_widens_existing_cuts_only_in_strong_troughs() -> None:
+    from dreamulator.map.native_grade import restore_means
+
+    spline = np.full((15, 15), 500.0)
+    surface = spline.copy()
+    surface[:, 7] -= 100
+    floor = ValleyFloor(spline, np.full_like(spline, 300), spline < 0)
+    floor.sea[:, 6] = True
+    pitch = np.full(2, 720.0)
+    cut = floor.bank_cut(surface, pitch, 5)
+    assert cut[7, 8] > 0 and not cut[:, :8].any() and not cut[:, 9:].any()
+    assert not cut[[0, -1]].any()
+    weights = np.full((3, 5), 0.2)
+    delta = restore_means(-cut, weights, floor.sea)
+    assert not delta[floor.sea].any()
+    np.testing.assert_allclose(parent_means(delta, weights), 0, atol=1e-9)
+    floor.relief_m.fill(50)
+    assert not floor.bank_cut(surface, pitch, 5).any()
+
+
+def test_initial_network_completes_only_the_strongest_arm_of_a_short_group() -> None:
+    edges = np.array([2, 2, 3, -1, 6, 6, 7, 8, -1])
+    points = np.column_stack((np.arange(9), np.zeros(9)))
+    cells = np.array([12, 18, 31, 32, 11, 12, 24, 25, 26], float)
+    kept = edges >= 0
+    active = below_junction(edges, kept)
+    np.testing.assert_array_equal(np.flatnonzero(active), [2, 6, 7])
+    selected = complete_heads(points, edges, active, np.ones(9), kept, cells)
+    np.testing.assert_array_equal(np.flatnonzero(selected), [1, 2, 6, 7])
+    assert not below_junction(edges, np.zeros_like(kept)).any()
+
+
+def test_graded_trunks_preserve_depression_rims_and_parent_means() -> None:
+    from dreamulator.map.native_grade import descending, shape_trunks
+    from dreamulator.map.surface_process import SurfaceProcessParams
+
+    rows, cols = np.indices((50, 50), dtype=float)
+    surface = 3000 - rows**2 + 30 * abs(cols - 25)
+    surface[36, 25] = 850
+    weights = np.full((10, 5), 0.2)
+    protected = descending(surface, 5)[-1]
+    assert protected[35:38, 24:27].all()
+    result = shape_trunks(surface, weights, SurfaceProcessParams().m_exp)
+    assert abs(result - surface).max() > 1
+    np.testing.assert_array_equal(result[protected], surface[protected])
+    np.testing.assert_allclose(parent_means(result - surface, weights), 0, atol=1e-9)
+
+
+def test_unbranched_trunk_reaches_its_sink_without_cutting_endpoints() -> None:
+    from dreamulator.map.native_grade import grade
+
+    surface = np.array([[150, 149, 145, 138, 107, 100, 95]], float)
+    cells = np.arange(25, 32, dtype=float)
+    trunk = np.array([1, 2, 3, 4, 5, 6, -1])
+    cut, channel = grade(surface, cells, trunk, 5, 0.5)
+    np.testing.assert_array_equal(channel, [False, True, True, True, True, True, False])
+    assert cut[0] == cut[-1] == 0 and cut[2] > 0
+    assert np.all(np.diff(surface.ravel() - cut) < 0)
 
 
 def test_cube_relief_repeats_on_overlap_and_preserves_parent_land_means() -> None:

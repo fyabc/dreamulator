@@ -16,7 +16,7 @@ import json
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import RLock
@@ -26,10 +26,12 @@ import numpy as np
 
 from .cube_grid import shared_face_areas
 from .layout import PlanetLayout
+from .pipeline_types import DEFAULT_ADVANCED, ValleySettings
 
 if TYPE_CHECKING:
     from .display_raster import DisplayFields
     from .models import SurfaceGrid
+    from .mountain_collision import Plateau
     from .ridge_surface import RidgeSurface
 
 TRUTH_VERSION = 1
@@ -280,6 +282,7 @@ def materialize_truth(
     on_progress: Any | None = None,
     on_stage: Any | None = None,
     ridge_surface: RidgeSurface | None = None,
+    valleys_720m: ValleySettings = DEFAULT_ADVANCED.valleys_720m,
     fold_fields: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Write terrain and register the projected pixel digest even for deferred TIFFs."""
@@ -300,6 +303,7 @@ def materialize_truth(
         elevation_block,
         mesh_fingerprint,
     )
+    from .models import CubeWorkGrid
 
     def _stage(name: str) -> None:
         if on_stage is not None:
@@ -338,6 +342,9 @@ def materialize_truth(
         channel_names=TRUTH_CHANNELS,
         mesh_fingerprint_value=full_fingerprint,
     )
+    work_depth = None
+    if isinstance(mesh, CubeWorkGrid) and cube_size and ridge_surface is not None:
+        work_depth = sea_level_m - values[:, CHANNEL_ORDER.index("elevation_m")]
     del channels, coast, full_channels, values, xyz
     if ridge_surface is not None and ridge_surface.seafloor.subduction is not None:
         from .trench_flexure import AXIS_DEFLECTION_M
@@ -391,10 +398,17 @@ def materialize_truth(
     fault_stats = None
     subduction_stats = None
     mountain_stats = None
+    plateaus: list[Plateau] = []
     if fold_fields is None:
         fold_fields = {}
     relief_workers = min(attempt, 4)
+    slope = None
+    trench = None
     if ridge_surface is not None:
+        if isinstance(mesh, CubeWorkGrid) and work_depth is not None:
+            from .material_slope import shelf_slope
+
+            slope = shelf_slope(mesh, ridge_surface, work_depth, full, fields, relief_workers)
         _stage("contacts")
         if cube_size:
             fields.c1.linear.index_triangles()
@@ -405,46 +419,97 @@ def materialize_truth(
                 ridge_surface, full, fields, workers=relief_workers
             )
         if ridge_surface.seafloor.subduction is not None:
-            subduction_stats = ridge_surface.seafloor.subduction.apply(
-                ridge_surface, full, fields, workers=relief_workers
+            from .subduction_surface import subduction_bands
+
+            bands = subduction_bands(
+                ridge_surface.contacts, ridge_surface.config, shape=full.shape, cube_size=cube_size
             )
+            subduction_stats = ridge_surface.seafloor.subduction.apply(
+                ridge_surface, full, fields, workers=relief_workers, bands=bands
+            )
+            if cube_size:
+                trench = bands.trench_m
+            del bands
         if ridge_surface.seafloor.mountains is not None:
             from .mountain_raster import apply_mountains
 
             mountain_stats = apply_mountains(
-                ridge_surface, full, fields, fold_fields, workers=min(attempt, 8)
+                ridge_surface,
+                full,
+                fields,
+                fold_fields,
+                plateaus=plateaus if cube_size else None,
+                workers=min(attempt, 8),
             )
     limits = ElevationRange(fields.elevation_min_m, fields.elevation_max_m)
     del fields
-    from .models import CubeWorkGrid
-
     landscape = None
     if isinstance(mesh, CubeWorkGrid) and cube_size and ridge_surface is not None:
-        from . import material_drainage, mountain_detail, mountain_relief
+        from . import (
+            material_arcs,
+            material_drainage,
+            material_headlands,
+            mountain_detail,
+            mountain_relief,
+        )
         from .material_landscape import apply_landscape
 
         gc.collect()
         folds = fold_fields.get("fold_xyz")
         belts = None
         strength = ridge_surface.config.orogen_relief_strength
+        advanced = ridge_surface.config.advanced
         offset = limits.elevation_min_m - sea_level_m
         step = (limits.elevation_max_m - limits.elevation_min_m) / 65535
+        coastal_exchange = 0.0
+        headlands = 0.0
+        inherited = 0.0
         if folds is not None and len(folds) and cube_size % 4 == 0 and strength > 0:
             _stage("ranges")
             belts = mountain_relief.structure(
                 mesh, ridge_surface, folds, cube_size // 4, workers=relief_workers
             )
             moved = mountain_relief.organize(
-                full, belts, radius_km, offset, step, strength, workers=relief_workers
+                full,
+                belts,
+                radius_km,
+                offset,
+                step,
+                strength,
+                plateaus=plateaus,
+                workers=relief_workers,
             )
+            if trench is not None:
+                coastal_exchange = material_headlands.wedge(
+                    full, belts, radius_km, offset, step, trench
+                )
+                headlands = material_headlands.extend(
+                    full, belts, radius_km, offset, step, trench, ridge_surface, fold_fields
+                )
+        if trench is not None:
+            inherited = material_arcs.fragments(
+                full, radius_km, offset, step, trench, ridge_surface
+            )
+        del trench
+        plateaus.clear()
         _stage("landscape")
         landscape = apply_landscape(mesh, ridge_surface, full, limits, workers=relief_workers)
+        landscape["coastal_exchange_km3"] = coastal_exchange
+        landscape["headland_uplift_km3"] = headlands
+        landscape["inherited_arc_km3"] = inherited
         if belts is not None:
             _stage("range_detail")
             before = full.copy()
             landscape["range_exchange_km3"] = moved
             landscape["ridge_exchange_km3"] = mountain_detail.delineate(
-                full, belts, radius_km, offset, step, seed, strength, workers=relief_workers
+                full,
+                belts,
+                radius_km,
+                offset,
+                step,
+                seed,
+                strength * advanced.mountain_detail_strength,
+                workers=relief_workers,
             )
             landscape["tributary_exchange_km3"] = material_drainage.reconnect(
                 full, before, radius_km, offset, step
@@ -452,8 +517,11 @@ def materialize_truth(
             del before
         _stage("outlets")
         landscape["spill_export_km3"] = material_drainage.lower_outlets(
-            full, radius_km, offset, step
+            full, radius_km, offset, step, erosion_my=advanced.spill_erosion_my
         )
+        if slope is not None:
+            slope.apply(full, step, -offset / step, ridge_surface.config.shelf_break_depth_m)
+            del slope
     _stage("write")
     cube_meta = None
     if cube_size:
@@ -502,6 +570,8 @@ def materialize_truth(
     }
     if cube_meta is not None:
         meta["cube"] = cube_meta
+        if valleys_720m != DEFAULT_ADVANCED.valleys_720m:
+            meta["valleys_720m"] = asdict(valleys_720m)
     if landscape is not None:
         meta["material_landscape"] = landscape
     if contact_stats is not None:

@@ -189,6 +189,8 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
             "trench_arc",
             "rift_base_rate",
             "rift_rate_per_my",
+            "rift_min_pieces",
+            "rift_max_pieces",
             "boundary_warp",
             "boundary_warp_detail",
             "boundary_warp_detail_freq",
@@ -223,6 +225,7 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
         ],
         "terrain": None,  # None = all fields except _TERRAIN_FP_EXCLUDES (see below)
         "truth": [
+            "advanced",
             "seed",
             "radius_km",
             "sea_level_offset_m",
@@ -247,6 +250,10 @@ def _config_fingerprint(config: TerrainPipelineConfig, stages: list[str]) -> str
     cfg_dict = asdict(config)
     cfg_dict["anchor_weight"] = config.effective_anchor_weight
     relevant: dict[str, Any] = {}
+    if "plates" in stages and config.plate_algorithm == "material":
+        relevant["continental_taper"] = config.advanced.continental_taper
+    if "boundaries" in stages and config.plate_algorithm == "material":
+        relevant["arc_offset_variation"] = config.advanced.arc_offset_variation
     for stage in stages:
         fields = stage_fields.get(stage, [])
         if fields is None:
@@ -483,13 +490,13 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # in the crust partition; v5: + crust_thickness_km / crust_density_kg_m3
     # (nucleated thickness field, random-world tectonics P1); v6: constrained random
     # continent sampling with field-level supercontinent rejection.
-    "plates": 11,
+    "plates": 13,
     # v3: + elevation / crust_type; v4: full-distance rotation (debt 33);
     # v5: continental slowdown re-evaluated and rates renormalised every
     # re-partition (debt 46); v6: + convergent_duration_my / convergent_run_km
     # (history contract §3.3).
     "tectonics": 11,
-    "boundaries": 10,
+    "boundaries": 11,
     # v3 (2026-09-30): deep-ocean floor clamp — continental-crust / coast-ring
     # Earth envelopes (_clamp_deep_ocean_floors in terrain_synthesizer).
     # v4 (2026-10-20): continental shelf on submerged continental crust with a
@@ -516,8 +523,8 @@ _STAGE_SCHEMA_VERSIONS: dict[str, int] = {
     # v49: large-scale hillslope diffusion before the basin fill.
     # v50: hillslope/export sediment deposited on the shelf, with the
     # sediment thickness in the stage payload.
-    "terrain": 61,  # Sample every contributing coast on the six-face grid.
-    "truth": 16,
+    "terrain": 66,
+    "truth": 22,
 }
 
 

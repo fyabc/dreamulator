@@ -6,6 +6,7 @@ import numpy as np
 
 from ._kernel_runtime import njit
 from .cube_hydrology import components, face_areas_km2, halo
+from .pipeline_types import TerrainAdvanced
 
 
 @njit(cache=True, inline="always")
@@ -109,23 +110,56 @@ def _grade(bed: np.ndarray, order: np.ndarray, parent: np.ndarray, area: np.ndar
     return moved
 
 
+@njit(cache=True)
+def _retain_storage(
+    bed: np.ndarray,
+    graded: np.ndarray,
+    inherited: np.ndarray,
+    order: np.ndarray,
+    parent: np.ndarray,
+    area: np.ndarray,
+) -> float:
+    """Scale cuts and fills together on each connected level reach, reusing parent for reach IDs."""
+    proposed = np.zeros(len(bed))
+    excess = np.zeros(len(bed))
+    for cell in order:
+        lower = parent[cell]
+        reach = parent[lower] if graded[lower] == graded[cell] and parent[lower] >= 0 else cell
+        parent[cell] = reach
+        fill = float(graded[cell]) - bed[cell]
+        if fill > 0:
+            weight = area[cell % area.size]
+            proposed[reach] += weight * fill
+            excess[reach] += weight * max(0.0, fill - inherited[cell])
+    moved = 0.0
+    for cell in order:
+        reach = parent[cell]
+        if proposed[reach] > 0:
+            change = (float(graded[cell]) - bed[cell]) * excess[reach] / proposed[reach]
+            moved += max(change, 0.0) * area[cell % area.size]
+            bed[cell] = np.rint(bed[cell] + change)
+    return moved
+
+
 def reconnect(
     codes: np.ndarray, before: np.ndarray, radius_km: float, offset_m: float, step_m: float
 ) -> float:
-    """Keep inherited depressions as receiving basins rather than draining the whole world."""
+    """Reconnect displaced tributaries while allowing for pre-existing basin storage."""
     size = codes.shape[1]
     source = before.ravel()
     terminals = source <= -offset_m / step_m
     if not terminals.any() or terminals.all():
         return 0.0
     table = halo(size)
-    spill = _paths(source, terminals, table, 0)[2]
-    terminals |= spill > source
-    del spill
-    order, parent, spill = _paths(codes.ravel(), terminals, table, 0)
-    del spill
-    area = face_areas_km2(size, radius_km)
-    return float(_grade(codes.ravel(), order, parent, area.ravel()) * step_m / 1000)
+    inherited = _paths(source, terminals, table, 0)[2]
+    np.subtract(inherited, source, out=inherited, where=~terminals)
+    bed = codes.ravel()
+    order, parent, graded = _paths(bed, terminals, table, 0)
+    graded[:] = bed
+    area = face_areas_km2(size, radius_km).ravel()
+    _grade(graded, order, parent.copy(), area)
+    moved = _retain_storage(bed, graded, inherited, order, parent, area)
+    return float(moved * step_m / 1000)
 
 
 @njit(cache=True)
@@ -150,14 +184,22 @@ def _spill_load(
     return load, moment
 
 
-def lower_outlets(codes: np.ndarray, radius_km: float, offset_m: float, step_m: float) -> float:
+def lower_outlets(
+    codes: np.ndarray,
+    radius_km: float,
+    offset_m: float,
+    step_m: float,
+    *,
+    erosion_my: float = TerrainAdvanced.spill_erosion_my,
+) -> float:
     """Estimate incision by reference runoff over impounded terrain, not measured discharge."""
     from ._surface_process_kernels import _spl
     from .cube_grid import pixel_directions
-    from .native_landscape import YEARS
     from .prog_erosion import RUNOFF_REFERENCE_MM
     from .surface_process import SurfaceProcessParams
 
+    if not erosion_my:
+        return 0.0
     size = codes.shape[1]
     sea = int(np.floor(-offset_m / step_m))
     area = face_areas_km2(size, radius_km)
@@ -186,7 +228,7 @@ def lower_outlets(codes: np.ndarray, radius_km: float, offset_m: float, step_m: 
         reaches,
         receiver,
         flow,
-        YEARS,
+        erosion_my * 1_000_000,
         params.k,
         params.m_exp,
         0.0,

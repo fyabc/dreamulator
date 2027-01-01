@@ -10,8 +10,9 @@ which hands in contiguous typed arrays.
 
 from __future__ import annotations
 
-import numba
 import numpy as np
+
+from . import _kernel_runtime as numba
 
 
 @numba.njit(cache=True)

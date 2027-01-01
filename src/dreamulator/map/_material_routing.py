@@ -86,6 +86,24 @@ def spread_deposit(
 
 
 @njit(cache=True)
+def remaining_space(
+    order: np.ndarray,
+    receiver: np.ndarray,
+    bed: np.ndarray,
+    cut: np.ndarray,
+    depth: np.ndarray,
+) -> np.ndarray:
+    """Propagate lowered passes back along the same drainage paths before trapping solids."""
+    space = np.zeros_like(depth)
+    for cell in order:
+        if depth[cell] > 0:
+            lower = receiver[cell]
+            spill = bed[lower] - cut[lower] + space[lower]
+            space[cell] = min(depth[cell], max(0.0, spill - bed[cell] + cut[cell]))
+    return space
+
+
+@njit(cache=True)
 def transport(
     order: np.ndarray,
     receiver: np.ndarray,

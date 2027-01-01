@@ -10,9 +10,10 @@ from scipy.spatial import cKDTree
 from scipy.special import ndtr
 
 from ._material_blocks import relief_blocks
+from .noise_kernels import fbm_on_points
 from .plate_transport import _unit
 from .rift_sections import stretch_columns
-from .tectonic_contacts import ContactKind
+from .tectonic_contacts import ContactKind, joined_sections
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,6 +43,34 @@ def _sections(contacts: ContactRegister) -> Iterator[np.ndarray]:
     breaks |= np.diff(kind[selected]) != 0
     breaks |= np.diff(np.sign(contacts.closing_cm_yr[selected])) != 0
     yield from np.split(selected, np.flatnonzero(breaks) + 1)
+
+
+def rift_opening(contacts: ContactRegister, config: TerrainPipelineConfig) -> np.ndarray:
+    """Vary effective rift maturity without changing integrated separation on any one reach."""
+    opening = np.zeros(len(contacts.kind))
+    if config.initial_boundary_age_my <= 0:
+        return opening
+    parts = [part for part in _sections(contacts) if contacts.kind[part[0]] == ContactKind.RIFT]
+    if not parts:
+        return opening
+    ids = np.concatenate(parts)
+    centres = _unit(contacts.arcs_xyz[ids].sum(axis=1))
+    signal = np.zeros_like(opening)
+    scale = max(config.rift_thinning_width_km, config.rift_valley_base_km)
+    if scale > 0:
+        first, north, east = centres.T
+        noise = fbm_on_points(
+            first, north, east, config.seed, 2, base_freq=config.radius_km / (4 * scale)
+        )
+        signal[ids] = np.tanh(4 * noise)
+    opening[ids] = np.maximum(0, -contacts.closing_cm_yr[ids]) * 10 * config.initial_boundary_age_my
+    for rows in joined_sections(contacts, parts, directed=False):
+        weights = contacts.length_km[rows] * opening[rows]
+        if weights.sum() > 0:
+            mean = np.average(signal[rows], weights=weights)
+            variation = (signal[rows] - mean) / (1 + abs(mean))
+            opening[rows] *= 1 + config.advanced.rift_opening_variation * variation
+    return opening
 
 
 def shear_response(
@@ -81,6 +110,7 @@ def fault_bands(
     thinning, shoulder, basin, shear = np.zeros((4, count), dtype=dtype)
     support = np.zeros_like(thinning)
     radius = config.radius_km
+    extension = rift_opening(contacts, config)
     for section in _sections(contacts):
         first, last = section[0], section[-1]
         left, right = contacts.arcs_xyz[[first, last], [0, 1]]
@@ -93,7 +123,7 @@ def fault_bands(
         sliding = float(np.average(contacts.sliding_cm_yr[section], weights=weights))
         rift = contacts.kind[first] == ContactKind.RIFT
         if rift:
-            opening = max(0.0, -closing * 10 * config.initial_boundary_age_my)
+            opening = float(np.average(extension[section], weights=weights))
             width = min(
                 config.rift_valley_max_km,
                 config.rift_valley_base_km + config.rift_valley_rate * opening,
@@ -157,13 +187,28 @@ class FaultInputs:
     scale_m: np.ndarray
     noise_m: np.ndarray
     native_m: np.ndarray
+    basin_fill_m: np.ndarray
 
     @classmethod
     def capture(cls, fields: dict[str, np.ndarray]) -> FaultInputs:
         noise = fields["detail_noise_m"] / fields["transform_factor"]
         native = fields["rift_profile_m"] + fields["shear_basin_m"]
         native += noise * (fields["transform_factor"] - 1)
-        return cls(fields["rift_scale_m"], noise, native)
+        fill = fields["after_deposition_fill_m"] - fields["after_hillslope_diffusion_m"]
+        return cls(fields["rift_scale_m"], noise, native, fill)
+
+    def surface_change(self, nodes: np.ndarray, bary: np.ndarray, change: np.ndarray) -> np.ndarray:
+        """Keep the spill surface until the reconstructed bedrock rises through it."""
+        fill = self.basin_fill_m[nodes]
+        buried = np.any(fill > 0, axis=1)
+        if not buried.any():
+            return change
+        cover = fill[buried]
+        residual = change[buried, None]
+        exposed = np.where(cover > 0, np.maximum(residual - cover, 0), residual)
+        result = change.copy()
+        result[buried] = np.sum(bary[buried] * exposed, axis=1)
+        return result
 
     def apply(
         self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields, *, workers: int = 1
@@ -189,6 +234,7 @@ class FaultInputs:
             )
             target += bands.basin_m[pixel, None] + bands.shear[pixel, None] * self.noise_m[nodes]
             change = surface.seafloor.response(nodes, bary, target - self.native_m[nodes])
+            change = self.surface_change(nodes, bary, change)
             original = codes.flat[pixel]
             result = _encode_dem(original * step + offset + change, fields)
             codes.flat[pixel] = result

@@ -17,6 +17,7 @@ from .cube_hydrology import flood
 from .cube_snapshot import TIERS
 from .cube_valleys import GRADE_M
 from .river_routing import accumulate
+from .river_routing import endpoints as endpoints
 from .world_hydrology import MONTH_SECONDS, OCEAN, river_mask
 from .world_runoff import ClimateRunoff
 
@@ -46,26 +47,6 @@ def clusters(active: np.ndarray, adjacent: np.ndarray) -> np.ndarray:
             first += 1
         count += 1
     return owner
-
-
-@njit(cache=True)
-def endpoints(links: np.ndarray) -> np.ndarray:
-    result = np.arange(len(links))
-    for cell in range(len(links)):
-        if links[cell] >= 0:
-            result[cell] = links[cell]
-    for _ in range(32):
-        changed = False
-        for cell in range(len(links)):
-            target = result[cell]
-            if result[target] != target:
-                result[cell] = result[target]
-                changed = True
-        if not changed:
-            break
-    if np.any(links[result] >= 0):
-        raise ValueError("Cyclic drainage")
-    return result
 
 
 def local_sources(links: np.ndarray, totals: np.ndarray) -> np.ndarray:
@@ -118,8 +99,10 @@ def coast(
     }
     if not isolated.any():
         return pools, [], locked, counts
-    anchors = (data.submerged() & ~isolated) | (
-        (data.outside_parent >= 0) & (data.return_index < 0)
+    anchors = (
+        data.dry_mask()
+        | (data.submerged() & ~isolated)
+        | ((data.outside_parent >= 0) & (data.return_index < 0))
     )
     if not anchors.any():
         counts["unresolved"] = counts["isolated"]
@@ -325,13 +308,16 @@ def direct_spills(
     links = np.maximum(receiver, bridges)
     destination = codes[endpoints(links)]
     body = water.bodies.ravel()
+    dry = {int(row["pixel"]): -int(row["pool"]) - 1 for row in water.dry_ends()}
     for lake in lakes[np.argsort(-water.lake_outflow_m3s[lakes])]:
         port = starts[lake]
         cells = np.flatnonzero(parents == port)
         desired = port
-        while body[desired] >= 0:
+        while body[desired] >= 0 and desired not in dry:
             desired = water.receiver.flat[desired]
-        wanted = body[desired]
+            if desired < 0:
+                raise ValueError("Unregistered dry lake outlet")
+        wanted = dry.get(int(desired), int(body[desired]))
         lake_id = -(lake + 1)
         level_m = water.lake_levels_m[lake]
         touches = (
@@ -384,6 +370,7 @@ def direct_spills(
                 "wanted": int(wanted),
                 "touches": bool(start in bank),
                 "flow": float(water.lake_outflow_m3s[lake]),
+                "area_km2": float(lake_areas[lake]),
             }
         )
     if sources.min() < -1e-6:
@@ -528,6 +515,225 @@ def accounting(
     return monthly, ledger, flow, area, visible
 
 
+def child_spills(
+    parent: CubeDrainage,
+    parents: np.ndarray,
+    data: CubeDrainage,
+    graph: np.ndarray,
+    receiver: np.ndarray,
+    bridges: np.ndarray,
+    codes: np.ndarray,
+    sources: np.ndarray,
+    area_sources: np.ndarray,
+    areas: np.ndarray,
+    fixed: np.ndarray,
+) -> tuple[list[dict[str, Any]], np.ndarray]:
+    """Concentrate only the prescribed source, not rainfall or external imports."""
+    caps = np.full(len(parents), np.inf)
+    paths: list[dict[str, Any]] = []
+    ports = parent.audit["repair"].get("ports", {})
+    if not ports:
+        return paths, caps
+    destination = codes[endpoints(np.maximum(receiver, bridges))]
+    blocked = fixed | (receiver < 0)
+    for body, port in ports.items():
+        cells = np.flatnonzero(parents == parent.pixels[port["start"]])
+        if not cells.size:
+            continue
+        wanted = port["actual"]
+        if wanted == int(body):
+            continue
+        starts = cells[~blocked[cells]]
+        level = port["level_m"]
+        direct = starts[destination[starts] == wanted]
+        if direct.size:
+            path = direct[[np.argmin(abs(data.ground_m[direct] - level))]]
+        else:
+            corridor = []
+            cell = port["start"]
+            while cell >= 0:
+                corridor.append(parent.pixels[cell])
+                cell = parent.receiver[cell]
+            inside = np.isin(parents, corridor)
+            path = passage(
+                starts,
+                wanted,
+                destination,
+                data.ground_m,
+                graph,
+                blocked | ~inside,
+                level,
+                int(inside.sum()),
+            )
+        if path is None:
+            continue
+        start = int(path[0])
+        receiver[path[:-1]] = path[1:]
+        if len(path) > 1:
+            destination = codes[endpoints(np.maximum(receiver, bridges))]
+        blocked[path] = True
+        caps[start] = level
+        amount = np.asarray(port["monthly_m3s"])
+        portion = areas[cells] / areas[cells].sum()
+        sources[cells] -= portion[:, None] * amount
+        sources[start] += amount
+        area_sources[start] += port["area_km2"]
+        paths.append(
+            {
+                "lake": -int(body),
+                "start": start,
+                "wanted": wanted,
+                "flow": float(amount.mean()),
+                "area_km2": port["area_km2"],
+            }
+        )
+    if sources.min() < -1e-6:
+        raise ValueError("Child lake spill exceeds local source")
+    sources.clip(min=0, out=sources)
+    return paths, caps
+
+
+@njit(cache=True)
+def shoreline(
+    seeds: np.ndarray,
+    ground: np.ndarray,
+    sides: np.ndarray,
+    stops: np.ndarray,
+    limit: float,
+    seen: np.ndarray,
+) -> tuple[np.ndarray, float]:
+    """Grow below the first pass to a protected outlet, another body or the perimeter."""
+    queue = [(0.0, 0)]
+    heapq.heappop(queue)
+    marker = seeds[0]
+    for seed in seeds:
+        seen[seed] = marker
+        heapq.heappush(queue, (float(ground[seed]), int(np.int64(seed))))
+    basin = [(0, 0.0)]
+    basin.pop()
+    while queue:
+        height, cell = heapq.heappop(queue)
+        if height >= limit:
+            break
+        if stops[cell]:
+            limit = height
+            break
+        basin.append((cell, height))
+        for near in sides[cell]:
+            if near >= 0 and seen[near] != marker and ground[near] < limit:
+                seen[near] = marker
+                heapq.heappush(queue, (max(height, ground[near]), int(np.int64(near))))
+    while basin and basin[-1][1] >= limit:
+        basin.pop()
+    return np.asarray([entry[0] for entry in basin], dtype=np.int64), limit
+
+
+@njit(cache=True)
+def _drain_banks(
+    cells: np.ndarray,
+    graph: np.ndarray,
+    receiver: np.ndarray,
+    released: np.ndarray,
+    codes: np.ndarray,
+) -> None:
+    """Keep tributaries attached to the same lake across a newly exposed strip."""
+    queue = [(0, 0)]
+    queue.pop()
+    for cell in cells:
+        queue.append((int(np.int64(cell)), int(np.int64(codes[cell]))))
+    cursor = 0
+    while cursor < len(queue):
+        cell, body = queue[cursor]
+        cursor += 1
+        for near in graph[cell]:
+            if near >= 0 and released[near] and codes[near] == body:
+                released[near] = False
+                receiver[near] = cell
+                queue.append((int(np.int64(near)), body))
+
+
+def fit_shores(
+    ground: np.ndarray,
+    graph: np.ndarray,
+    vectors: np.ndarray,
+    wet: np.ndarray,
+    codes: np.ndarray,
+    levels: np.ndarray,
+    receiver: np.ndarray,
+    bridges: np.ndarray,
+    fixed: np.ndarray,
+    inherited: np.ndarray,
+) -> dict[str, float]:
+    """Refit complete inherited lakes on the final bed without capturing a spill route."""
+    seeds = np.flatnonzero(inherited)
+    if not seeds.size:
+        return {}
+    sides = graph[:, [1, 3, 5, 7]]
+    stops = fixed | (sides < 0).any(axis=1)
+    blocked = stops | wet
+    seen = np.full(len(ground), -1, dtype=np.int64)
+    released = np.zeros(len(wet), bool)
+    overrides = {}
+    seeds = seeds[np.argsort(codes[seeds], kind="stable")]
+    for group in np.split(seeds, np.flatnonzero(np.diff(codes[seeds])) + 1):
+        if stops[group].any():
+            continue
+        code = codes[group[0]]
+        level = levels[group[0]]
+        blocked[group] = False
+        cells, sill = shoreline(group, ground, sides, blocked, level, seen)
+        blocked[group] = True
+        if not cells.size:
+            continue
+        if sill < level:
+            overrides[str(code)] = float(sill)
+            released[group] = True
+            wet[group] = False
+        wet[cells] = True
+        blocked[cells] = True
+        released[cells] = False
+        codes[cells] = code
+        levels[cells] = sill
+        receiver[cells] = -1
+    if released.any():
+        _drain_banks(np.flatnonzero(wet & (codes != OCEAN)), graph, receiver, released, codes)
+        codes[inherited & ~wet] = 0
+    if released.any():
+        links = np.maximum(receiver, bridges)
+        reroute = released[endpoints(links)]
+        _, _, updated = flood(
+            np.where(wet, levels, ground),
+            ~reroute | (bridges >= 0),
+            graph.reshape(-1, 3, 3),
+            vectors,
+            sparse=True,
+            return_index=np.where(reroute, bridges, -1),
+        )
+        receiver[reroute] = updated[reroute]
+    return overrides
+
+
+def _bank_contact(
+    start: int,
+    body: int,
+    graph: np.ndarray,
+    receiver: np.ndarray,
+    codes: np.ndarray,
+    wet: np.ndarray,
+    ground: np.ndarray,
+    level: float,
+) -> int:
+    """Find the first bank along the fitted crest, before the channel descends."""
+    cell = start
+    while cell >= 0 and not wet[cell] and ground[cell] >= level - GRADE_M:
+        for slot in (1, 3, 5, 7):
+            near = graph[cell, slot]
+            if near >= 0 and wet[near] and codes[near] == body:
+                return int(cell)
+        cell = int(receiver[cell])
+    return start
+
+
 def repair(
     root: TerrainPyramid,
     data: CubeDrainage,
@@ -553,8 +759,10 @@ def repair(
     codes = data.receiving_body.copy()
     reclassified = data.submerged() & (receiver >= 0)
     codes[reclassified] = 0
-    local_lakes = dict(parent.audit.get("local_lakes", {})) if parent else {}
-    first_code = -len(root.water.lake_outlets) - len(local_lakes) - 1
+    local_lakes = dict(data.audit.get("local_lakes", {}))
+    dry = data.dry_mask()
+    locked |= dry
+    first_code = min(-len(root.water.lake_outlets), min(map(int, local_lakes), default=0)) - 1
     codes[pools >= 0] = first_code - pools[pools >= 0]
     wet = (data.submerged() & ~reclassified) | (pools >= 0)
     bridges = np.where((receiver >= 0) | wet, -1, data.return_index)
@@ -575,7 +783,19 @@ def repair(
             spills,
         )
     else:
-        paths, caps = [], np.full(len(codes), np.inf)
+        paths, caps = child_spills(
+            parent,
+            parents,
+            data,
+            graph,
+            receiver,
+            bridges,
+            codes,
+            sources,
+            area_sources,
+            areas,
+            locked | pinned,
+        )
     levels = data.filled_m.copy()
     for pool in records:
         levels[pool["cells"]] = pool["sill"]
@@ -586,7 +806,7 @@ def repair(
         monthly, ledger, flow, area, visible = accounting(
             receiver, bridges, sources, area_sources, pools, records, wet, TIERS[data.depth - 1]
         )
-        channels = visible | (np.isfinite(caps) & ~wet)
+        channels = (visible | (np.isfinite(caps) & ~wet)) & ~dry
         ground = condition(
             ground, graph, channels, receiver, wet, levels, caps, locked | pinned, level.ratio
         )
@@ -595,15 +815,88 @@ def repair(
                 ground, graph, vectors, channels, receiver, bridges, wet, levels, locked
             )
     links = np.maximum(receiver, bridges)
+    ports = {str(-item["lake"]): item["start"] for item in paths if item["start"] >= 0}
+    ports.update({str(first_code - key): pool["outlet"] for key, pool in enumerate(records)})
+    boundary = pinned | dry | (data.outside_parent >= 0) | (graph < 0).any(axis=1)
+    fixed = np.zeros(len(wet), bool)
+    for start in ports.values():
+        cell = start
+        while cell >= 0 and not wet[cell] and not fixed[cell]:
+            fixed[cell] = True
+            cell = links[cell]
+    inherited = wet & (codes != OCEAN) & (pools < 0)
+    basins = root.water.lake_basins
+    if basins is not None:
+        known = inherited & (codes >= -len(basins))
+        inherited[known] = basins[-codes[known] - 1] < 0
+    overrides = fit_shores(
+        ground, graph, vectors, wet, codes, levels, receiver, bridges, fixed | boundary, inherited
+    )
+    for body, sill in overrides.items():
+        record = local_lakes.get(body) or root._body(int(body))
+        local_lakes[body] = dict(record, level_m=sill)
+        if "monthly_levels_m" in record:
+            local_lakes[body]["monthly_levels_m"] = np.minimum(
+                record["monthly_levels_m"], sill
+            ).tolist()
+        cell = ports.get(body, -1)
+        while cell >= 0 and not (boundary[cell] or wet[cell] or locked[cell]):
+            if ground[cell] <= sill:
+                break
+            ground[cell] = sill
+            cell = receiver[cell]
+    if inherited.any():
+        for item in paths:
+            body = str(-item["lake"])
+            start = item["start"]
+            if start < 0 or body not in overrides:
+                continue
+            bank = _bank_contact(
+                start, int(body), graph, receiver, codes, wet, ground, overrides[body]
+            )
+            if bank != start:
+                prescribed = (
+                    spills[item["lake"] - 1]
+                    if parent is None
+                    else parent.audit["repair"]["ports"][body]["monthly_m3s"]
+                )
+                sources[start] -= prescribed
+                sources[bank] += prescribed
+                area_sources[start] -= item["area_km2"]
+                area_sources[bank] += item["area_km2"]
+                item.update(start=bank, touches=True)
+        monthly, ledger, flow, area, visible = accounting(
+            receiver, bridges, sources, area_sources, pools, records, wet, TIERS[data.depth - 1]
+        )
+        links = np.maximum(receiver, bridges)
+    visible &= ~dry
     ends = endpoints(links)
+    outlets = {}
     for item in paths:
         start = item["start"]
+        body = str(-item["lake"])
         item["actual"] = int(codes[ends[start]]) if start >= 0 else -item["lake"]
         item["visible"] = bool(start >= 0 and visible[start])
-        item["rise"] = (
-            float(ground[start] - root.water.lake_levels_m[item["lake"] - 1])
-            if start >= 0
-            else None
+        if start < 0:
+            item["rise"] = None
+            continue
+        if parent is None:
+            height = float(root.water.lake_levels_m[item["lake"] - 1])
+            amount = spills[item["lake"] - 1].tolist()
+        else:
+            port = parent.audit["repair"]["ports"][body]
+            height = port["level_m"]
+            amount = port["monthly_m3s"]
+        height = overrides.get(body, height)
+        item["rise"] = float(ground[start] - height)
+        if wet[start]:
+            continue
+        outlets[body] = dict(
+            start=start,
+            actual=item["actual"],
+            level_m=height,
+            monthly_m3s=amount,
+            area_km2=item["area_km2"],
         )
     if not np.isfinite(ground).all():
         raise ValueError("Invalid repaired cube terrain")
@@ -613,6 +906,15 @@ def repair(
     if not np.allclose(outgoing, initial, atol=1e-7, rtol=1e-10):
         raise ValueError("Unbalanced monthly simple drainage")
     for index, entry in enumerate(ledger):
+        start = entry["outlet"]
+        if any(entry["out_m3s"]) and not wet[start]:
+            outlets[str(first_code - index)] = dict(
+                start=start,
+                actual=int(codes[ends[start]]),
+                level_m=entry["sill_m"],
+                monthly_m3s=entry["out_m3s"],
+                area_km2=float(area[records[index]["cells"]].sum()),
+            )
         local_lakes[str(first_code - index)] = {
             "kind": "lake",
             "level_m": entry["sill_m"],
@@ -630,6 +932,7 @@ def repair(
             "uphill_before": audit["uphill_river_pixels"],
             "coast": coastal,
             "spills": paths,
+            "ports": outlets,
             "pools": ledger,
         },
         monthly_residual_m3s=(outgoing - initial).tolist(),
@@ -641,7 +944,7 @@ def repair(
     )
     filled, _, _ = flood(
         np.where(wet, levels, ground),
-        wet | (data.outside_parent >= 0),
+        wet | dry | (data.outside_parent >= 0),
         graph.reshape(-1, 3, 3),
         vectors,
         sparse=True,

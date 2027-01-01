@@ -7,7 +7,7 @@ boundary_detector, terrain_synthesizer, export, terrain_pipeline).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -89,6 +89,92 @@ class TerrainImportRecipe:
             d["resolution_h"] = int(res[1])
         known = {f.name for f in cls.__dataclass_fields__.values()}
         return cls(**{k: v for k, v in d.items() if k in known})
+
+
+def _control(default: float = 1.0, low: float = 0.0, high: float = 3.0) -> float:
+    return field(default=default, metadata={"bounds": (low, high)})
+
+
+def _validate_controls(settings: TerrainAdvanced | ValleySettings, path: str) -> None:
+    for item in fields(settings):
+        if "bounds" not in item.metadata:
+            continue
+        low, high = item.metadata["bounds"]
+        value = getattr(settings, item.name)
+        if type(value) not in (float, int) or not low <= value <= high:
+            raise ValueError(f"{path}.{item.name} must be a number in [{low}, {high}]")
+        object.__setattr__(settings, item.name, float(value))
+
+
+@dataclass(frozen=True)
+class ValleySettings:
+    """Author controls for the native cube valley solver, independent of tile geometry."""
+
+    slope_perturbation: float = _control()
+    incision_width: float = _control(low=0.25)
+    incision_depth: float = _control()
+    erosion_my: float = _control(4.0, high=20.0)
+    retreat_my: float = _control(4.0, high=20.0)
+
+    def __post_init__(self) -> None:
+        _validate_controls(self, "advanced.valleys_720m")
+
+    @classmethod
+    def from_dict(cls, data: Any) -> ValleySettings:
+        if not isinstance(data, dict):
+            raise ValueError("advanced.valleys_720m must be a mapping")
+        try:
+            return cls(**data)
+        except TypeError as error:
+            raise ValueError(f"advanced.valleys_720m: {error}") from error
+
+
+@dataclass(frozen=True)
+class TerrainAdvanced:
+    """Creative controls around the reference Material calibration, not physical constants."""
+
+    continental_taper: float = _control(high=2.0)
+    rift_opening_variation: float = _control(high=1.0)
+    mountain_detail_strength: float = _control()
+    inherited_relief_strength: float = _control()
+    interior_roughness: float = _control()
+    interior_scale_km: float = _control(90.0, 20.0, 500.0)
+    plain_extent: float = _control()
+    plain_roughness: float = _control()
+    headland_strength: float = _control()
+    coastal_relief_strength: float = _control()
+    arc_offset_variation: float = _control(0.5, high=1.0)
+    arc_fragment_frequency: float = _control()
+    hotspot_episode_scatter: float = _control(0.65, high=2.0)
+    seamount_density: float = _control()
+    abyssal_relief_strength: float = _control()
+    root_erosion_my: float = _control(4.0, high=20.0)
+    spill_erosion_my: float = _control(4.0, high=20.0)
+    valleys_720m: ValleySettings = field(default_factory=ValleySettings)
+
+    def __post_init__(self) -> None:
+        _validate_controls(self, "advanced")
+
+    @property
+    def root_erosion_years(self) -> float:
+        """Preserve whole years in the landscape ledger without rounding shorter intervals."""
+        years = self.root_erosion_my * 1_000_000
+        return int(years) if years.is_integer() else years
+
+    @classmethod
+    def from_dict(cls, data: Any) -> TerrainAdvanced:
+        if not isinstance(data, dict):
+            raise ValueError("advanced must be a mapping")
+        values = data.copy()
+        if "valleys_720m" in values:
+            values["valleys_720m"] = ValleySettings.from_dict(values["valleys_720m"])
+        try:
+            return cls(**values)
+        except TypeError as error:
+            raise ValueError(f"advanced: {error}") from error
+
+
+DEFAULT_ADVANCED = TerrainAdvanced()
 
 
 @dataclass
@@ -1463,12 +1549,7 @@ class TerrainPipelineConfig:
     ocean_crust_age_scale: float = 1.0
     ocean_max_age_depth_m: float = 5500.0  # max depth from cooling alone (no trench)
 
-    # Fluvial erosion / sediment routing was removed (2026-08-26): at the 200k
-    # (51 km) geological-engine scale real river valleys (5–50 km wide) are all
-    # sub-grid, so fluvial erosion there produced one-cell-wide artificial
-    # gullies; river carving belongs to the final Gaea local-refinement step
-    # (metre scale).  River networks are routed on the high-resolution canvas
-    # chain (media/canvas_hydrology.py), not on this mesh.
+    advanced: TerrainAdvanced = DEFAULT_ADVANCED
 
     @property
     def effective_anchor_weight(self) -> float:
@@ -1492,7 +1573,7 @@ class TerrainPipelineConfig:
         """Create config from a dictionary (e.g. parsed YAML).
 
         Supports nested ``planet:``, ``terrain:``, ``plates:``, ``noise:``,
-        ``climate:``, ``export:`` sections or flat keys.
+        ``climate:``, ``export:`` sections or flat keys. ``advanced:`` retains its hierarchy.
         ``use_world_seed: true`` inherits the world seed unless a seed is set.
         """
         flat: dict[str, Any] = {}
@@ -1541,6 +1622,8 @@ class TerrainPipelineConfig:
         # Convert the nested ``terrain_import:`` block into a TerrainImportRecipe.
         if isinstance(filtered.get("terrain_import"), dict):
             filtered["terrain_import"] = TerrainImportRecipe.from_dict(filtered["terrain_import"])
+        if "advanced" in filtered and not isinstance(filtered["advanced"], TerrainAdvanced):
+            filtered["advanced"] = TerrainAdvanced.from_dict(filtered["advanced"])
 
         return cls(**filtered)
 
@@ -1563,7 +1646,9 @@ class TerrainPipelineConfig:
         terrain = planet_data.get("terrain", {})
         if isinstance(terrain, dict):
             for k, v in terrain.items():
-                if hasattr(cfg, k):
+                if k == "advanced":
+                    cfg.advanced = TerrainAdvanced.from_dict(v)
+                elif hasattr(cfg, k):
                     setattr(cfg, k, v)
         return cfg
 

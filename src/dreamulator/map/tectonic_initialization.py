@@ -33,6 +33,7 @@ from .plate_outlines import curved_plates
 from .terrane import TerranePartition, triangle_area_sr
 from .terrane_assembly import TerraneSeeds, assemble_terranes, attach_terranes
 from .terrane_atlas import TerraneAtlas, anchored_crust, place_crust
+from .terrane_placement import _transport
 
 if TYPE_CHECKING:
     from .terrane import MaterialMesh
@@ -59,6 +60,27 @@ class CrustSources:
     is_core: np.ndarray
     names: tuple[str, ...]
 
+    def graded(self, strength: float) -> CrustSources:
+        """Taper elongated groups without exchanging material between cores and margins."""
+        if not strength:
+            return self
+        shares = self.seeds.shares.copy()
+        contrast = 1 - 0.25**strength
+        for group in np.unique(self.groups):
+            members = np.flatnonzero(self.groups == group)
+            if len(members) < 3:
+                continue
+            weights = self.seeds.shares[members]
+            factors = _axial_weights(self.seeds.centres[members], weights, contrast)
+            proposed = weights * factors
+            for core in (False, True):
+                subset = self.is_core[members] == core
+                if subset.sum() > 1:
+                    shares[members[subset]] = proposed[subset] * (
+                        weights[subset].sum() / proposed[subset].sum()
+                    )
+        return replace(self, seeds=replace(self.seeds, shares=shares))
+
     def taper(self, points: np.ndarray) -> np.ndarray:
         """Blend the outward half of axial satellites toward a wedge in the equal-area chart."""
         seeds = self.seeds
@@ -79,6 +101,28 @@ class CrustSources:
             (extension - flanks) * axial / np.maximum(2 * (1 + points @ centres.T), 1e-12)
         )
         return result
+
+
+def _axial_weights(points: np.ndarray, weights: np.ndarray, contrast: float) -> np.ndarray:
+    """Decrease shares towards the farther end of the equal-area principal axis."""
+    centre = weights @ points
+    length = np.linalg.norm(centre)
+    if length <= np.finfo(float).eps * weights.sum():
+        return np.ones_like(weights)
+    centre /= length
+    radial = points @ centre
+    if np.any(1 + radial <= np.finfo(float).eps):
+        return np.ones_like(weights)
+    chart = points - radial[:, None] * centre
+    chart *= np.sqrt(2 / (1 + radial))[:, None]
+    values, vectors = np.linalg.eigh(np.cov(chart.T, aweights=weights, ddof=0))
+    if values[-1] <= 1e-14:
+        return np.ones_like(weights)
+    distance = chart @ vectors[:, -1]
+    distance -= np.average(distance, weights=weights)
+    position = distance / distance[np.argmax(abs(distance))]
+    eccentricity = np.sqrt(np.clip(1 - values[-2] / values[-1], 0, 1))
+    return np.asarray(1 - contrast * eccentricity * position)
 
 
 def continental_cores(config: TerrainPipelineConfig) -> ContinentalCores:
@@ -331,11 +375,73 @@ def _margin_preference(
     return np.asarray(2 * shift[:, None] * np.sqrt(sources.seeds.shares * budgets[sources.groups]))
 
 
+def offshore_sources(
+    config: TerrainPipelineConfig, sources: CrustSources, budgets: np.ndarray
+) -> tuple[CrustSources, np.ndarray]:
+    """Reserve part of automatic continental material for detached margin fragments."""
+    policy = config.crust_microcontinent_sampling
+    fraction = float(policy.get("material_fraction", 0.06))
+    if not fraction or config.geography is not None:
+        return sources, budgets
+    if not 0 < fraction < 1:
+        raise ValueError("material_fraction must be in [0, 1)")
+    counts, areas = policy.get("count", {}), policy.get("area", {})
+    minimum = int(counts.get("min", config.crust_microcontinent_min))
+    maximum = int(counts.get("max", config.crust_microcontinent_max))
+    low = float(areas.get("min", config.crust_microcontinent_area_min))
+    high = float(areas.get("max", config.crust_microcontinent_area_max))
+    if minimum == maximum == 0:
+        return sources, budgets
+    if not 0 <= minimum <= maximum <= 32 or not 0 < low <= high <= 1:
+        raise ValueError("Expected 1 to 32 offshore fragments and positive ordered area weights")
+    rng = np.random.default_rng([config.seed, _CRUST_STREAM, 7])
+    count = int(rng.integers(max(1, minimum), maximum + 1))
+    sizes = np.sort(rng.uniform(low, high, count))[::-1]
+    sizes *= fraction * budgets.sum() / sizes.sum()
+    seeds = sources.seeds
+    probes = fibonacci_sphere(16384)
+    retained = seeds.shares * (1 - fraction)
+    distance = np.sqrt(seeds.costs(probes)) - np.sqrt(retained)
+    nearest = np.argmin(distance, axis=1)
+    clearance = distance[np.arange(len(probes)), nearest]
+    available = np.full(len(probes), np.inf)
+    centres = np.empty((count, 3))
+    axes = np.empty_like(centres)
+    hosts = np.empty(count, dtype=np.intp)
+    for index, radius in enumerate(np.sqrt(sizes)):
+        room = np.minimum(clearance, available)
+        options = np.flatnonzero((room > 2 * radius) & (clearance < 3 * radius))
+        slot = int(rng.choice(options)) if len(options) else int(room.argmax())
+        host = nearest[slot]
+        hosts[index] = host
+        centres[index] = probes[slot]
+        axes[index] = _transport(seeds.centres[host], centres[index]) @ seeds.axes[host]
+        gap = np.linalg.norm(probes - centres[index], axis=1) / 2 - radius
+        np.minimum(available, gap, out=available)
+    fragments = TerraneSeeds(
+        np.vstack([seeds.centres, centres]),
+        np.vstack([seeds.axes, axes]),
+        np.r_[seeds.aspect, seeds.aspect[hosts]],
+        np.r_[retained, sizes],
+        np.r_[seeds.parents, hosts],
+    )
+    result = CrustSources(
+        fragments,
+        np.r_[sources.groups, len(budgets) + np.arange(count)],
+        np.r_[sources.is_core, np.zeros(count, bool)],
+        sources.names + tuple(f"fragment-{index:02d}" for index in range(count)),
+    )
+    return result, np.r_[budgets * (1 - fraction), sizes]
+
+
 def _automatic_atlas(config: TerrainPipelineConfig, fine: MaterialMesh) -> TerraneAtlas:
     cores = continental_cores(config)
     budgets = core_budgets(config, cores)
     sources = crust_sources(config, cores, budgets)
+    sources, budgets = offshore_sources(config, sources, budgets)
+    sources = sources.graded(config.advanced.continental_taper)
     preference = sources.taper(fine.vertices)
+    preference *= config.advanced.continental_taper
     margins = _margin_preference(config, fine.vertices, sources, budgets)
     if margins is not None:
         preference += margins

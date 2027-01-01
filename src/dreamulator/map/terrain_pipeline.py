@@ -656,6 +656,7 @@ def run_terrain_pipeline(
                 tables=trace.tables if trace is not None else None,
             )
             if result.initial_tectonics is not None:
+                from .material_arcs import fronts
                 from .ridge_relays import ridge_relays
                 from .tectonic_contacts import register_contacts
 
@@ -665,6 +666,14 @@ def run_terrain_pipeline(
                     radius_km=config.radius_km,
                     arc_offset_km=config.island_arc_center_offset_km,
                     polarities=config.subduction_polarities,
+                )
+                result.contacts = fronts(
+                    result.contacts,
+                    result.initial_tectonics.atlas,
+                    config.radius_km,
+                    config.island_arc_center_offset_km,
+                    config.seed,
+                    variation=config.advanced.arc_offset_variation,
                 )
                 result.ridges = ridge_relays(
                     result.initial_tectonics,
@@ -1096,6 +1105,7 @@ def run_terrain_pipeline(
                     on_progress=_truth_progress,
                     on_stage=_truth_stage,
                     ridge_surface=relief,
+                    valleys_720m=config.advanced.valleys_720m,
                     fold_fields=fold_fields,
                 )
                 progress.update(task_id, description="  Truth: complete", completed=truth_blocks)

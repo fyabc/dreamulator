@@ -7,18 +7,16 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from . import cube_grid, cube_hydrology, material_landscape, mountain_raster
+from . import cube_grid, cube_hydrology, material_landscape, mountain_collision, mountain_raster
 from ._kernel_runtime import njit
 from ._material_blocks import relief_blocks
 from ._material_relief import blur, expand, smoothstep
-from .orogen_profile import _PRO_SLOPE_DEG, _REFERENCE_CRUST_KM
+from .mountain_collision import LIMIT_M as LIMIT_M
+from .mountain_collision import SPACING_KM as SPACING_KM
 
 if TYPE_CHECKING:
     from .models import CubeWorkGrid
     from .ridge_surface import RidgeSurface
-
-SPACING_KM = mountain_raster._FOLD_SPACING_KM
-LIMIT_M = 1000 * np.tan(np.radians(_PRO_SLOPE_DEG)) * _REFERENCE_CRUST_KM
 
 
 def reduce_cube(values: np.ndarray, factor: int) -> np.ndarray:
@@ -290,6 +288,7 @@ def organize(
     step: float,
     strength: float,
     *,
+    plateaus: list[mountain_collision.Plateau] | None = None,
     workers: int = 1,
 ) -> float:
     """Exchange positive relief before incision. Neither water nor the sea datum can move."""
@@ -305,4 +304,8 @@ def organize(
     permitted = np.clip(signal * strength, -original / 2, (65535 - codes.ravel()[ids]) * step)
     del request, signal, original
     budget = Exchange.build(ids, area, max(1, round(radius * np.pi / (8 * SPACING_KM))))
-    return budget.apply(codes, ids, budget.balance(permitted), step)
+    moved = budget.apply(codes, ids, budget.balance(permitted), step)
+    del budget, ids, permitted
+    if plateaus:
+        moved += mountain_collision.settle(codes, plateaus, radius, offset, step, strength, workers)
+    return moved

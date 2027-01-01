@@ -10,15 +10,35 @@ are original numerical rules, not a reproduction of the published D16.
 from __future__ import annotations
 
 import numpy as np
-from numba import njit
 
 from ._erosion_kernels import _angular_steps, routing_rows
+from ._kernel_runtime import njit
 
 HEIGHT_TOL_M = 1e-9
 KNIGHT_OFFSETS = np.array(
     [(r, c) for r in range(-2, 3) for c in range(-2, 3) if abs(r) + abs(c) == 3],
     dtype=np.int64,
 )
+
+
+@njit(cache=True)
+def endpoints(links: np.ndarray) -> np.ndarray:
+    result = np.arange(len(links))
+    for cell in range(len(links)):
+        if links[cell] >= 0:
+            result[cell] = links[cell]
+    for _ in range(32):
+        changed = False
+        for cell in range(len(links)):
+            target = result[cell]
+            if result[target] != target:
+                result[cell] = result[target]
+                changed = True
+        if not changed:
+            break
+    if np.any(links[result] >= 0):
+        raise ValueError("Cyclic drainage")
+    return result
 
 
 def two_ring_receivers(

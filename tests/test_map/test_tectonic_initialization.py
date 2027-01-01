@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
+import re
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 from scipy.spatial import cKDTree
 
 from dreamulator.engine.geological import GeologicalEngine
-from dreamulator.map.fault_surface import fault_bands, shear_response
+from dreamulator.map.fault_surface import FaultInputs, fault_bands, rift_opening, shear_response
 from dreamulator.map.fold_fronts import (
     _profile_neighbours,
     _profiles,
@@ -58,6 +60,7 @@ from dreamulator.map.tectonic_initialization import (
     continental_cores,
     crust_sources,
     initialize_tectonics,
+    offshore_sources,
 )
 from dreamulator.map.terrain_cache import CacheConfig, build_stage_fingerprint
 from dreamulator.map.terrain_pipeline import run_terrain_pipeline
@@ -65,6 +68,67 @@ from dreamulator.map.terrain_source_export import load_terrain_source_fields
 from dreamulator.map.terrain_truth import read_truth
 from dreamulator.map.terrane import triangle_area_sr
 from dreamulator.world_manager import WorldManager
+
+
+def test_earthlike_terrain_documents_every_setting_and_matches_advanced_defaults():
+    path = Path("data/templates/earthlike/layers/geological/input/terrain_config.yaml")
+    text = path.read_text(encoding="utf-8")
+    sample = yaml.safe_load(text)
+    settings = TerrainPipelineConfig.from_yaml(path)
+    assert sample["advanced"] == asdict(TerrainPipelineConfig().advanced)
+    assert settings == TerrainPipelineConfig.from_dict(asdict(settings))
+    assert settings == TerrainPipelineConfig.from_dict(
+        {key: value for key, value in sample.items() if key != "advanced"}
+    )
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if re.match(r"^ +\w+: .+", line):
+            assert re.match(r"^ +# .*?[\u4e00-\u9fff]", lines[index - 1]), line
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        {"typo": 1},
+        {"interior_scale_km": 0},
+        {"plain_extent": -1},
+        {"plain_roughness": 3.1},
+        {"seamount_density": True},
+        {"root_erosion_my": float("nan")},
+        {"arc_offset_variation": 1.1},
+        {"valleys_720m": []},
+        {"valleys_720m": {"erosion_my": -1}},
+        {"valleys_720m": {"retreat_my": "4"}},
+        {"valleys_720m": {"typo": 1}},
+    ],
+)
+def test_invalid_advanced_controls_fail_at_load(data):
+    with pytest.raises(ValueError, match="advanced"):
+        TerrainPipelineConfig.from_dict({"advanced": data})
+
+
+def test_advanced_overrides_bind_only_the_required_upstream_stages():
+    base = TerrainPipelineConfig(plate_algorithm="material", tectonic_mode="quick")
+    for values, stage in (
+        ({"continental_taper": 0}, "plates"),
+        ({"arc_offset_variation": 0}, "boundaries"),
+        ({"root_erosion_my": 1}, "truth"),
+        ({"plain_extent": 0}, "truth"),
+        ({"plain_roughness": 2}, "truth"),
+        ({"valleys_720m": {"retreat_my": 2}}, "truth"),
+    ):
+        advanced = TerrainPipelineConfig.from_dict({"advanced": values}).advanced
+        assert (
+            TerrainPipelineConfig.from_planet_config({"terrain": {"advanced": values}}).advanced
+            == advanced
+        )
+        changed = replace(base, advanced=advanced)
+        assert build_stage_fingerprint(stage, base) != build_stage_fingerprint(stage, changed)
+        if stage != "plates":
+            assert build_stage_fingerprint("plates", base) == build_stage_fingerprint(
+                "plates", changed
+            )
 
 
 @pytest.mark.parametrize("source", ["templates/earthlike", "worlds/demo"])
@@ -89,6 +153,7 @@ def material_input(tmp_path):
 def test_earthlike_material_plates_independent_of_grid_and_truth(material_input):
     config = TerrainPipelineConfig.from_yaml(material_input / "terrain_config.yaml", world_seed=0)
     assert config.seed == 0 and uses_material_plates(config)
+    assert config.crust_microcontinent_sampling["material_fraction"] == 0.06
     assert config.effective_anchor_weight == 0.35
     assert replace(config, tectonic_mode="evolving").effective_anchor_weight == 0.6
     assert uses_material_plates(replace(config, num_nodes=1000, truth_enabled=False))
@@ -124,6 +189,65 @@ def test_continental_budget_samples_radius_and_preserves_total_area():
     radii = np.exp(rng.uniform(-0.3, 0.3, 4))
     np.testing.assert_allclose(ordinary.shares / ordinary.shares[0], (radii / radii[0]) ** 2)
     assert ordinary.shares.sum() == pytest.approx(ordinary.target)
+
+
+def test_group_taper_conserves_core_and_margin_budgets_without_turning_sources():
+    config = TerrainPipelineConfig(seed=42, continent_count=4, plate_algorithm="material")
+    cores = continental_cores(config)
+    sources = crust_sources(config, cores, cores.shares)
+    pieces, _ = offshore_sources(config, sources, cores.shares)
+    assert pieces.graded(0) is pieces
+    original = pieces.seeds.shares.copy()
+    for strength in (1.0, 2.0):
+        graded = pieces.graded(strength)
+        assert np.all(graded.seeds.shares > 0)
+        assert not np.allclose(graded.seeds.shares, original)
+        np.testing.assert_array_equal(graded.seeds.axes, pieces.seeds.axes)
+        np.testing.assert_array_equal(graded.seeds.centres, pieces.seeds.centres)
+        np.testing.assert_array_equal(
+            graded.seeds.shares[len(sources.names) :], original[len(sources.names) :]
+        )
+        for selected in (pieces.is_core, ~pieces.is_core):
+            groups = pieces.groups[selected]
+            np.testing.assert_allclose(
+                np.bincount(groups, graded.seeds.shares[selected]),
+                np.bincount(groups, original[selected]),
+                rtol=1e-13,
+            )
+    np.testing.assert_array_equal(pieces.seeds.shares, original)
+
+
+def test_detached_crust_has_one_budget_and_an_independent_seed_stream():
+    config = TerrainPipelineConfig(seed=73, continent_count=4, plate_algorithm="material")
+    cores = continental_cores(config)
+    sources = crust_sources(config, cores, cores.shares)
+    default_pieces, default_budgets = offshore_sources(config, sources, cores.shares)
+    assert len(default_pieces.names) > len(sources.names)
+    assert default_budgets[len(cores.shares) :].sum() == pytest.approx(0.06 * cores.target)
+    for disabled in ({"material_fraction": 0.0}, {"count": {"min": 0, "max": 0}}):
+        inactive = replace(config, crust_microcontinent_sampling=disabled)
+        assert offshore_sources(inactive, sources, cores.shares)[0] is sources
+    policy = {"count": {"min": 3, "max": 3}, "material_fraction": 0.06}
+    custom = replace(config, crust_microcontinent_sampling=policy)
+    assert build_stage_fingerprint("plates", config) != build_stage_fingerprint("plates", custom)
+    pieces, budgets = offshore_sources(custom, sources, cores.shares)
+    assert len(pieces.names) == len(sources.names) + 3
+    assert budgets.sum() == pytest.approx(cores.target)
+    assert budgets[-3:].sum() == pytest.approx(0.06 * cores.target)
+    np.testing.assert_allclose(np.bincount(pieces.groups, weights=pieces.seeds.shares), budgets)
+    np.testing.assert_array_equal(pieces.seeds.centres[:-3], sources.seeds.centres)
+    np.testing.assert_array_equal(
+        pieces.seeds.centres, offshore_sources(custom, sources, cores.shares)[0].seeds.centres
+    )
+    np.testing.assert_allclose(
+        np.sum(pieces.seeds.axes * pieces.seeds.centres, axis=1), 0, atol=1e-12
+    )
+    with pytest.raises(ValueError, match="material_fraction"):
+        offshore_sources(
+            replace(config, crust_microcontinent_sampling={"material_fraction": 1}),
+            sources,
+            cores.shares,
+        )
 
 
 def test_concurrent_core_budgets_let_the_first_group_keep_ties(monkeypatch):
@@ -183,7 +307,15 @@ def test_authored_material_anchors_keep_their_frame_and_measure_actual_areas():
     np.testing.assert_allclose(shares[1:], atlas.sources.seeds.shares, atol=1e-12)
     assert shares[0] == pytest.approx(0.68)
     overlay = spec.model_copy(update={"overlays": [sea.model_copy(update={"lon": 0})]})
-    other = initialize_tectonics(replace(config, num_nodes=900, geography=overlay), np.eye(3))
+    other = initialize_tectonics(
+        replace(
+            config,
+            num_nodes=900,
+            geography=overlay,
+            crust_microcontinent_sampling={"material_fraction": 0.06},
+        ),
+        np.eye(3),
+    )
     np.testing.assert_array_equal(atlas.mesh.vertices, other.atlas.mesh.vertices)
     np.testing.assert_array_equal(atlas.source, other.atlas.source)
     np.testing.assert_array_equal(first.omega_rad_yr, other.omega_rad_yr)
@@ -609,6 +741,52 @@ def test_shear_only_opens_basins_in_transtension():
     assert shear_response(3, 5, config)[0] == 0
     assert shear_response(-3, 5, config)[0] < 0
     assert shear_response(-3, 5, config) == shear_response(-3, -5, config)
+
+
+def test_fault_reconstruction_only_moves_exposed_bedrock():
+    fields = {
+        "detail_noise_m": np.zeros(3),
+        "transform_factor": np.ones(3),
+        "rift_profile_m": np.array([-1500.0, -200.0, -50.0]),
+        "shear_basin_m": np.zeros(3),
+        "rift_scale_m": np.ones(3),
+        "after_hillslope_diffusion_m": np.array([-900.0, 60.0, 150.0]),
+        "after_deposition_fill_m": np.array([100.0, 100.0, 150.0]),
+    }
+    faults = FaultInputs.capture(fields)
+    nodes = np.tile(np.arange(3), (6, 1))
+    weights = np.array([[1, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0, 0.5], [0, 0.5, 0.5]])
+    residual = np.array([-200.0, 220.0, 70.0, -90.0, -30.0, 70.0])
+    np.testing.assert_allclose(
+        faults.surface_change(nodes, weights, residual), [0, 0, 30, -90, -15, 50]
+    )
+    bare = replace(faults, basin_fill_m=np.zeros(3))
+    np.testing.assert_array_equal(bare.surface_change(nodes, weights, residual), residual)
+
+
+def test_rift_maturity_preserves_each_disconnected_opening_and_stationary_intervals():
+    config = TerrainPipelineConfig(seed=17, initial_boundary_age_my=20)
+    vertices = _positions(np.arange(9) * 4, (128, 256))
+    contacts = SimpleNamespace(
+        kind=np.array([4, 4, 4, 5, 4, 4, 4, 4]),
+        parent_edge=np.arange(8),
+        edge_plates=np.array([[0, 1], [1, 0], [0, 1], [0, 1], [1, 0], [0, 1], [1, 2], [1, 2]]),
+        length_km=np.arange(100.0, 108),
+        arcs_xyz=np.stack([vertices[:-1], vertices[1:]], axis=1),
+        closing_cm_yr=np.array([-3, -2, -4, -1, -2, -3, -2, 0]),
+    )
+    baseline = -contacts.closing_cm_yr * 200
+    uniform = replace(config, advanced=replace(config.advanced, rift_opening_variation=0))
+    np.testing.assert_array_equal(
+        rift_opening(contacts, uniform), np.where(contacts.kind == 4, baseline, 0)
+    )
+    result = rift_opening(contacts, config)
+    assert not np.array_equal(result[:3], baseline[:3])
+    assert result[3] == result[7] == 0 and np.all(result >= 0)
+    for reach in (slice(3), slice(4, 6), slice(6, 8)):
+        length = contacts.length_km[reach]
+        assert result[reach] @ length == pytest.approx(baseline[reach] @ length)
+    np.testing.assert_array_equal(result, rift_opening(contacts, config))
 
 
 def test_continuous_faults_match_point_samples_across_the_dateline():

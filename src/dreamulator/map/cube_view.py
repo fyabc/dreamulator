@@ -104,7 +104,8 @@ def cube_window(
         patch = joint.read(depth)
         slots = _indices(patch.pixels, frame)
         submerged = patch.submerged()
-        if np.any(slots < 0) or np.any(((patch.receiver < 0) & ~submerged)[slots[inside]]):
+        external = (patch.receiver < 0) & ~submerged & ~patch.dry_mask()
+        if np.any(slots < 0) or np.any(external[slots[inside]]):
             continue
         active = (patch.monthly_m3s >= REGIME_ACTIVE_DISCHARGE_M3S).sum(axis=1)
         reaches, upstream = _reaches(patch.receiver, patch.registered(), active)

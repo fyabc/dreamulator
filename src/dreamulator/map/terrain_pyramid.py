@@ -20,6 +20,7 @@ from dreamulator.utils.resources import cpu_quota, worker_budget
 
 from .cube_grid import DEFAULT_FACE_PIXELS, ROOT, CubeGrid, Tile
 from .layout import PlanetLayout
+from .pipeline_types import ValleySettings
 from .published_terrain import pyramid_root
 from .region_inputs import file_sha256
 from .terrain_truth import (
@@ -37,11 +38,12 @@ from .world_runoff import ClimateRunoff
 
 WORLD_SCHEMA = "terrain-pyramid-root-v1"
 CUBE_SCHEMA = "terrain-pyramid-cube-v1"
-CUBE_ROUTING = "eac-d8-v2"
+CUBE_ROUTING = "eac-d8-v3"
 ROUTING = "spherical-two-ring-v1"
 TILE_PX = 256
+_CUBE_FIELDS = ("catchment_km2", "lake_basins", "lake_shores")
 _FIELDS = tuple(
-    field.name for field in fields(WorldWater) if field.name not in {"budget", "catchment_km2"}
+    field.name for field in fields(WorldWater) if field.name not in ("budget", *_CUBE_FIELDS)
 )
 _INPUTS = (
     "truth_json",
@@ -126,6 +128,8 @@ def _native_identity(meta: dict[str, Any]) -> str:
     identity["simulation_grid"] = derived.get("simulation_grid")
     identity["mesh"] = derived.get("mesh")
     identity["seed"] = (meta.get("provisional") or {}).get("seed")
+    if "valleys_720m" in meta:
+        identity["valleys_720m"] = meta["valleys_720m"]
     return hashlib.sha256(_encode(identity)).hexdigest()
 
 
@@ -211,10 +215,15 @@ def _links(water: WorldWater) -> np.ndarray:
     targets = codes[water.receiver.ravel()[mouths]]
     spills = np.flatnonzero(water.lake_outflow_m3s > 0)
     downstream = water.lake_outlets[spills].copy()
-    while np.any(dry := codes[downstream] == 0):
+    while np.any(dry := (codes[downstream] == 0) & (water.receiver.ravel()[downstream] >= 0)):
         downstream[dry] = water.receiver.ravel()[downstream[dry]]
     sources = np.concatenate((sources, -spills.astype(np.int32) - 1))
     targets = np.concatenate((targets, codes[downstream]))
+    if water.lake_shores is not None and np.any(targets == 0):
+        ends = np.concatenate((water.receiver.ravel()[mouths], downstream))[targets == 0]
+        if not np.isin(ends, water.dry_ends()["pixel"]).all():
+            raise ValueError("Unregistered dry river endpoint")
+        sources, targets = sources[targets != 0], targets[targets != 0]
     if np.any(targets == 0) or np.any(sources == targets):
         raise ValueError("Broken river or lake connection")
     return np.column_stack((targets, sources))[np.argsort(targets, kind="stable")]
@@ -285,8 +294,8 @@ def build_world_hydrology(
         else:
             ground = decode_metres(read_cube_codes(planet, meta), meta).astype("<f4")
         water, _, months = solve_cube_water(ground, radius, climate, sea)
-        assert water.catchment_km2 is not None
-        extra["catchment_km2"] = water.catchment_km2
+        for name in _CUBE_FIELDS:
+            extra[name] = getattr(water, name)
         extra["elevation_m"] = ground
         layout = {
             "schema": CUBE_SCHEMA,
@@ -375,6 +384,11 @@ def _root_paths(directory: Path) -> list[Path]:
         if not catchment.is_file():
             raise ValueError("Missing cube catchments; run region hydrology-build")
         paths.extend((directory / "elevation_m.npy", catchment))
+        paths.extend(
+            directory / f"{key}.npy"
+            for key in _CUBE_FIELDS[1:]
+            if (directory / f"{key}.npy").exists()
+        )
     return paths
 
 
@@ -476,12 +490,13 @@ class TerrainPyramid:
         if (native or terrain)["sha256"] != self.meta["pixels_sha256"]:
             raise ValueError("The elevation does not match this water revision")
         self._truth = None if cube else truth
+        self.valleys_720m = ValleySettings.from_dict(terrain.get("valleys_720m", {}))
         self.terrain_seed = int(
             (terrain.get("provisional") or {}).get("seed", int(self.meta["pixels_sha256"][:16], 16))
         )
         self.grid: CubeGrid | None = None
         self.elevation_m: np.ndarray | None = None
-        names = (*_FIELDS, "links", "elevation_m", "catchment_km2") if cube else (*_FIELDS, "links")
+        names = (*_FIELDS, "links", "elevation_m", *_CUBE_FIELDS) if cube else (*_FIELDS, "links")
         size = self.meta["face_pixels"] if cube else 0
         if cube and not 2 <= size <= DEFAULT_FACE_PIXELS:
             raise ValueError("Unsupported cube face size")
@@ -649,14 +664,17 @@ class TerrainPyramid:
             lake = -code - 1
             outflow = float(water.lake_outflow_m3s[lake])
             target = int(water.lake_outlets[lake])
-            while outflow > 0 and water.bodies.flat[target] == 0:
+            while outflow > 0 and target >= 0 and water.bodies.flat[target] == 0:
                 target = int(water.receiver.flat[target])
+            resolved = outflow > 0 or water.lake_basins is not None
             return {
-                "kind": "lake" if outflow > 0 else "unresolved_basin",
-                "level_m": float(water.lake_levels_m[lake]) if outflow > 0 else None,
+                "kind": "lake" if resolved else "unresolved_basin",
+                "level_m": float(water.lake_levels_m[lake]) if resolved else None,
                 "q_m3s": outflow,
                 "upstream": upstream,
-                "downstream": _ref(int(water.bodies.flat[target])) if outflow > 0 else None,
+                "downstream": _ref(int(water.bodies.flat[target]))
+                if outflow > 0 and target >= 0
+                else None,
             }
         pixel = code - 1
         months = int(water.active_months.flat[pixel])

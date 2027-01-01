@@ -9,8 +9,9 @@ was retired with the SPL erosion path, 2026-11-08.)
 
 from __future__ import annotations
 
-import numba
 import numpy as np
+
+from . import _kernel_runtime as numba
 
 
 @numba.njit(cache=True)

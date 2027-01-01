@@ -132,6 +132,8 @@ def _level_samples(
             cols, rows = np.moveaxis(np.minimum((coords * size).astype(np.int64), size - 1), -1, 0)
             slots = _indices(pixels, (faces * size + rows) * size + cols)
             codes = np.where(archive["outside_parent"] < 0, archive["receiving_body"], 0)
+            if "dry_budget_km2" in archive:
+                codes[archive["dry_budget_km2"] >= 0] = 0
             body = codes[slots]
             local = slots >= 0
             if bodies is not None:
@@ -169,25 +171,22 @@ def _flight_lake_levels(
     codes: np.ndarray, root_levels: np.ndarray, local_lakes: dict[str, Any]
 ) -> np.ndarray:
     """Resolve only the lakes visible in this flight, in mask order."""
-    indices = -codes - 1
-    local = indices >= len(root_levels)
-    if not local.any():
-        return np.asarray(root_levels[indices])
-
-    # Simple refinement appends lake IDs per pair, including inherited lakes.
-    # A neighbouring pair can use the same IDs for different surfaces.
-    levels = np.empty(codes.shape, dtype="<f4")
-    levels[~local] = root_levels[indices[~local]]
-    keys, inverse = np.unique(codes[local], return_inverse=True)
-    values = []
-    for code in keys:
-        lake = local_lakes.get(str(code))
-        level = lake.get("level_m") if isinstance(lake, dict) else None
-        if not isinstance(level, (int, float)) or not math.isfinite(level):
-            raise ValueError(f"Missing or invalid local lake level for lake/{-int(code)}")
-        values.append(level)
-    levels[local] = np.asarray(values)[inverse]
-    return levels
+    keys, inverse = np.unique(codes, return_inverse=True)
+    levels = np.empty(len(keys))
+    for index, code in enumerate(keys):
+        if str(code) in local_lakes:
+            lake = local_lakes[str(code)]
+            level = lake.get("level_m") if isinstance(lake, dict) else None
+            if not isinstance(level, (int, float)) or not math.isfinite(level):
+                raise ValueError(f"Missing or invalid local lake level for lake/{-int(code)}")
+            levels[index] = level
+        elif 0 < -int(code) <= len(root_levels):
+            levels[index] = root_levels[-int(code) - 1]
+        else:
+            raise ValueError(f"Missing local lake level for lake/{-int(code)}")
+    if not np.isfinite(levels).all():
+        raise ValueError("Invalid root lake level")
+    return levels[inverse]
 
 
 def _flight_ground(
@@ -226,6 +225,7 @@ def _flight_ground(
     bodies = water.bodies[faces, row, col]
     result = _coastal_heights(samples, bodies, datum)
     child = np.empty_like(bodies)
+    source = np.ones(bodies.shape, dtype=np.uint8)
     depth = TIERS.index(data["tier"]) + 1
     for d in range(2, depth + 1):
         fine = _level_samples(pair, d, grid.level(d).size, faces, coords, bodies=child, datum=datum)
@@ -233,10 +233,18 @@ def _flight_ground(
         valid = np.isfinite(fine)
         np.copyto(result, fine, where=valid)
         np.copyto(bodies, child, where=valid)
+        source[valid] = d
     lakes = (bodies < 0) & (bodies != OCEAN)
     mask = np.where(lakes, 2, bodies == OCEAN).astype("u1")
-    local_lakes = pair.manifest["levels"][depth - 2]["audit"].get("local_lakes", {})
-    levels = _flight_lake_levels(bodies[lakes], water.lake_levels_m, local_lakes)
+    lake_source = source[lakes]
+    lake_codes = bodies[lakes]
+    levels = np.empty(len(lake_codes))
+    for tier in np.unique(lake_source):
+        audit = pair.manifest["levels"][int(tier) - 2]["audit"] if tier > 1 else {}
+        selected = lake_source == tier
+        levels[selected] = _flight_lake_levels(
+            lake_codes[selected], water.lake_levels_m, audit.get("local_lakes", {})
+        )
 
     # Keep whole reaches, including wide banks whose centreline misses the frame.
     lines, flow, seasonal, _ = river_chart(store, pair, data, depth)

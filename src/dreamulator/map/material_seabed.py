@@ -20,12 +20,16 @@ if TYPE_CHECKING:
 
 
 def abyssal_cones(
-    height: np.ndarray, centres_xyz: np.ndarray, radius: float, seed: int
+    height: np.ndarray,
+    centres_xyz: np.ndarray,
+    radius: float,
+    seed: int,
+    density_factor: float = 1.0,
 ) -> tuple[np.ndarray, int]:
     """Thin the catalogue density on the sphere; keep only entirely submerged cones."""
     rng = np.random.default_rng([seed, 0x534D])
     density = island_catalog._SEAMOUNTS_PER_EARTH_OCEAN / island_catalog._EARTH_OCEAN_AREA_KM2
-    count = rng.poisson(4 * np.pi * radius**2 * density)
+    count = rng.poisson(4 * np.pi * radius**2 * density * density_factor)
     points = rng.standard_normal((count, 3))
     points /= np.linalg.norm(points, axis=1, keepdims=True)
     relief = island_catalog._SEAMOUNT_MIN_M + rng.exponential(
@@ -58,8 +62,19 @@ def seabed_delta(
     pole_scale = np.median(np.linalg.norm(poles, axis=1))
     if not config.ocean_age_depth_enabled or pole_scale <= 0:
         return np.zeros(height.size, dtype=np.float32), 0
-    change, count = abyssal_cones(height, surface.contacts.centres, radius, seed)
-    add_spreading_relief(change, height, poles, mesh.face_size, radius, seed, workers=workers)
+    change, count = abyssal_cones(
+        height, surface.contacts.centres, radius, seed, config.advanced.seamount_density
+    )
+    add_spreading_relief(
+        change,
+        height,
+        poles,
+        mesh.face_size,
+        radius,
+        seed,
+        workers=workers,
+        strength=config.advanced.abyssal_relief_strength,
+    )
     return change, count
 
 
@@ -105,6 +120,7 @@ def add_spreading_relief(
     seed: int,
     *,
     workers: int = 1,
+    strength: float = 1.0,
 ) -> None:
     """A single paired displacement per fault avoids periodic ridges in quiet basins."""
     minimum = island_catalog._SEAMOUNT_MIN_FLOOR_DEPTH_M
@@ -124,7 +140,7 @@ def add_spreading_relief(
         displacement = packets.evaluate(points, warp).real
         roughness = noise_on_points(2 * first, 2 * east, 2 * north, seed + 41)
         field = displacement / np.sqrt(2) + (warp + roughness) * (abs(displacement) + 0.25)
-        change[pixel] += relief * (field.astype(np.float32) * cover[pixel])
+        change[pixel] += relief * strength * (field.astype(np.float32) * cover[pixel])
 
     relief_blocks(len(deep), workers, evaluate)
     for ground, layer in zip(height, change.reshape(height.shape), strict=True):

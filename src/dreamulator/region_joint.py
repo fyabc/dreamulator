@@ -236,7 +236,7 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
             Terrain720m(plan.levels[0].generator),
             fields=fields,
             water_mode=source.water_mode,
-            headward=bool(base.manifest.get("valley_recipe")) if base else True,
+            valley_recipe=CubePair.recipe_for(base),
         )
         pair = CubePair.build(terrain, tiles, base=base, progress=progress, scratch=staging)
     (staging / "stage").write_text("hydrology", encoding="utf-8")

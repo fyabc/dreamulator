@@ -11,13 +11,19 @@ from . import cube_grid, cube_hydrology, prog_erosion
 from ._erosion_kernels import _accumulate_into
 from ._kernel_runtime import njit
 from ._material_blocks import relief_blocks
-from ._material_routing import disperse_outflow, incision_graph, spread_deposit, transport
+from ._material_routing import (
+    disperse_outflow,
+    incision_graph,
+    remaining_space,
+    spread_deposit,
+    transport,
+)
 from ._surface_process_kernels import _spl
 from .display_raster import _encode_dem
-from .native_landscape import YEARS
 from .noise_kernels import fbm_on_points
-from .orogen_profile import _REFERENCE_CRUST_KM, _RHO_CRUST, _RHO_MANTLE
+from .orogen_profile import _REFERENCE_CRUST_KM, _RHO_CRUST, _RHO_MANTLE, _TIBET_PLATEAU_M
 from .paleo_orogens import DECAY_MYR, RESIDUAL_CREST_M, residual_crest_m
+from .pipeline_types import DEFAULT_ADVANCED, TerrainAdvanced
 from .surface_process import SurfaceProcessParams
 
 if TYPE_CHECKING:
@@ -126,6 +132,24 @@ def settle_basins(
     return settled
 
 
+def _highland_runoff(height: np.ndarray, areas: np.ndarray) -> np.ndarray:
+    """Reduce local source water over broad high ground, not incoming discharge."""
+    from ._material_relief import blur, smoothstep
+    from .mountain_collision import SPACING_KM
+
+    regional = blur(height.reshape(6, *areas.shape), SPACING_KM / np.sqrt(areas.mean()))
+    extent = smoothstep(2 * np.minimum(height.ravel(), regional.ravel()) / _TIBET_PLATEAU_M - 1)
+    return np.asarray(1 + extent)
+
+
+def _plain_shield(cover: np.ndarray, flow: np.ndarray) -> np.ndarray:
+    """Let rivers draining more than a grading patch cut through its sediment cover."""
+    from .mountain_relief import SPACING_KM
+
+    reference = SPACING_KM**2 * prog_erosion.RUNOFF_REFERENCE_MM * 1000
+    return np.asarray(cover / (1 + flow / reference))
+
+
 def dissection(
     height: np.ndarray,
     areas: np.ndarray,
@@ -135,6 +159,7 @@ def dissection(
     seed: int,
     *,
     erodibility: np.ndarray | None = None,
+    plain_cover: np.ndarray | None = None,
     sediment: dict[str, float] | None = None,
     lowstand_m: float = 0.0,
     channel_deposit: np.ndarray | None = None,
@@ -157,7 +182,13 @@ def dissection(
     flow = np.tile(areas.ravel(), 6)
     flow *= prog_erosion.RUNOFF_REFERENCE_MM * 1000
     flow[ocean] = 0
+    if np.max(height) > _TIBET_PLATEAU_M / 2:
+        flow /= _highland_runoff(height, areas)
     _accumulate_into(order, receiver, flow)
+    if plain_cover is not None:
+        exposure = 1 - _plain_shield(plain_cover, flow)
+        erodibility = exposure if erodibility is None else erodibility * exposure
+        del exposure
     length = np.zeros(len(receiver))
     for start in range(0, len(order), 250000):
         indices = order[start : start + 250000]
@@ -186,6 +217,7 @@ def dissection(
     if sediment is None:
         return cut, depth
     weights = np.tile(areas.ravel(), 6)
+    depth = remaining_space(order, receiver, base, cut, depth)
     deposit, terminal = transport(order, receiver, weights, cut, depth)
     del order, receiver
     if lowstand_m > 0:
@@ -259,10 +291,12 @@ def _seed_land(
     radius: float,
     seed: int,
     workers: int,
-) -> tuple[np.ndarray, np.ndarray]:
+    advanced: TerrainAdvanced = DEFAULT_ADVANCED,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Sample the inherited relief and rock strength only where land is exposed."""
     seeds = base.copy()
     relative = np.empty_like(exposure)
+    stability = np.zeros_like(base)
 
     def evaluate(block: slice) -> None:
         ids = sites[block]
@@ -272,23 +306,77 @@ def _seed_land(
         strike = sampled[:, 5:]
         strike -= locations * np.sum(locations * strike, axis=1, keepdims=True)
         first, east, north = locations.T
-        noise = fbm_on_points(first, east, north, seed, 3, base_freq=radius / 90)
+        frequency = radius / advanced.interior_scale_km
+        noise = fbm_on_points(first, east, north, seed, 3, base_freq=frequency)
         disturbed = np.flatnonzero(damage > 0)
         for direction in (-1, 1):
             along = locations[disturbed] + direction * strike[disturbed] * (
                 _REFERENCE_CRUST_KM / radius
             )
             first, east, north = along.T
-            layer = fbm_on_points(first, east, north, seed, 3, base_freq=radius / 90)
+            layer = fbm_on_points(first, east, north, seed, 3, base_freq=frequency)
             noise[disturbed] += damage[disturbed] * layer
         noise /= 1 + 2 * damage
         seeds[ids] += capacity * uplift * exposure[block] + np.maximum(
-            -0.5 * base[ids], noise * strength * weight * exposure[block] * RESIDUAL_CREST_M
+            -0.5 * base[ids],
+            noise
+            * strength
+            * weight
+            * exposure[block]
+            * RESIDUAL_CREST_M
+            * advanced.interior_roughness,
         )
         relative[block] = (1 + damage) / (1 + intact)
+        stability[ids] = intact
 
     relief_blocks(len(sites), workers, evaluate)
-    return seeds, relative
+    return seeds, relative, stability
+
+
+def _grade_plains(
+    base: np.ndarray,
+    seeds: np.ndarray,
+    area: np.ndarray,
+    radius_km: float,
+    stability: np.ndarray,
+    advanced: TerrainAdvanced,
+    workers: int,
+) -> tuple[float, np.ndarray | None]:
+    """Exchange local relief before routing and return moved volume in km³ and relative cover."""
+    from ._material_relief import blur, smoothstep
+    from .mountain_relief import SPACING_KM, Exchange
+
+    if not advanced.plain_extent:
+        return 0.0, None
+    sigma = SPACING_KM / np.sqrt(area.mean())
+
+    def regional(values: np.ndarray) -> np.ndarray:
+        return blur(values, sigma, workers=workers)
+
+    ground = np.maximum(base.reshape(6, *area.shape), 0)
+    dry = regional(ground > 0)
+    support = np.maximum(dry, 1e-6)
+    mean = regional(ground) / support
+    deviation = np.sqrt(np.maximum(0, regional(ground**2) / support - mean**2))
+    stable = regional(stability.reshape(ground.shape))
+    limit = RESIDUAL_CREST_M * advanced.plain_extent / 2
+    weight = smoothstep(2 * dry - 1) * smoothstep(2 - mean / RESIDUAL_CREST_M)
+    weight *= smoothstep(2 - 2 * deviation / np.maximum(limit * (1 + stable), 1e-6))
+    weight *= smoothstep(2 - ground / RESIDUAL_CREST_M)
+    weight *= smoothstep(ground / (RESIDUAL_CREST_M / 4))
+    del dry, support, mean, deviation, stable
+    ids = np.flatnonzero(weight)
+    if not ids.size:
+        return 0.0, None
+    target = regional(weight * seeds.reshape(ground.shape))
+    target /= np.maximum(regional(weight), 1e-8)
+    cells = min(len(area), max(1, round(radius_km * np.pi / (4 * SPACING_KM))))
+    exchange = Exchange.build(ids, area, cells)
+    cover = weight.ravel().astype(float, copy=False)
+    cover *= 1 - advanced.plain_roughness / 4
+    change = exchange.balance(cover[ids] * (target.ravel()[ids] - seeds[ids]))
+    seeds[ids] += change
+    return float(np.maximum(change, 0) @ exchange.area / 1000), cover
 
 
 def _land_delta(
@@ -325,7 +413,7 @@ def _land_delta(
     fields, typical, capacity = regional_fields
     sites = np.flatnonzero(land)
     exposure = np.tanh(base[sites] / typical)
-    seeds, relative = _seed_land(
+    seeds, relative, stability = _seed_land(
         base,
         points,
         np.column_stack([fields, fabric]),
@@ -336,25 +424,48 @@ def _land_delta(
         radius,
         config.seed,
         workers,
+        config.advanced,
     )
+    from .mountain_detail import inherited_relief
+
+    support = np.sqrt(np.clip(fields[:, 1], 0, 1)) * fields[:, 2]
+    support *= state.owner > 0
+    active = surface.seafloor.native_orogen_m
+    if active is not None:
+        support *= RESIDUAL_CREST_M / np.hypot(RESIDUAL_CREST_M, active)
+    if config.advanced.inherited_relief_strength:
+        inherited_relief(
+            seeds,
+            area,
+            fabric[:, 2:],
+            support,
+            radius,
+            workers,
+            strength=config.advanced.inherited_relief_strength,
+        )
     erodibility = np.ones_like(base)
     land_area = area.ravel()[sites % area.size]
     erodibility[sites] = relative / np.average(relative, weights=land_area)
     del relative, sites
+    sediment["plain_exchange_km3"], plain_cover = _grade_plains(
+        base, seeds, area, radius, stability, config.advanced, workers
+    )
+    del stability
     channel = np.empty_like(base)
     cut, deposit = dissection(
         seeds,
         area,
         points,
         radius,
-        YEARS,
+        config.advanced.root_erosion_years,
         config.seed,
         erodibility=erodibility,
+        plain_cover=plain_cover,
         sediment=sediment,
         lowstand_m=config.shelf_break_depth_m,
         channel_deposit=channel,
     )
-    del erodibility
+    del erodibility, plain_cover
 
     layers = (deposit,) if np.array_equal(channel, deposit) else (deposit, channel)
     regional = regional_return(cut, layers, area, points, radius, land, workers)
@@ -393,6 +504,7 @@ def apply_landscape(
 ) -> dict[str, int | float]:
     """Derive the final shoreline from the encoded surface after sediment transfer."""
     from .material_coast import coastal_relief
+    from .material_lowlands import lowlands
     from .material_seabed import seabed_delta
 
     size = codes.shape[1]
@@ -433,10 +545,13 @@ def apply_landscape(
         codes[face] = np.clip(encoded + np.rint(relief[face] / step), 0, 65535)
         final_land = codes[face] * step + (fields.elevation_min_m - sea) > 0
         shore += int(np.count_nonzero(initial_land[face] != final_land))
+    del height, ground, initial_land, relief
+    retreat = lowlands(codes, surface.config, fields.elevation_min_m - sea, step, workers)
     return {
+        "coastal_export_km3": retreat,
         "work_face_pixels": mesh.face_size,
         "drainage_face_pixels": size // 2,
-        "years": YEARS,
+        "years": surface.config.advanced.root_erosion_years,
         "seamounts": count,
         "seabed_pixels": seabed_pixels,
         "shore_crossings": shore,

@@ -127,7 +127,9 @@ def registered_water(manager: MapManager | None, planet: str) -> tuple[WaterGrid
         result = np.zeros(codes.shape, np.uint8)
         result[codes == OCEAN] = SEA
         lake = (codes < 0) & (codes != OCEAN)
-        result[lake] = np.where(spill[-codes[lake] - 1] > 0, LAKE, BASIN)
+        result[lake] = (
+            LAKE if bodies.ndim == 3 else np.where(spill[-codes[lake] - 1] > 0, LAKE, BASIN)
+        )
         parts.append(_pack(result))
     h, w = bodies.shape[-2:]
     return WaterGrid(w, h, b"".join(parts), revision, bodies.ndim == 3), False

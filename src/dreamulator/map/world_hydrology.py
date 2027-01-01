@@ -8,10 +8,10 @@ from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import njit
 from scipy import ndimage
 
 from ._erosion_kernels import _accumulate_into
+from ._kernel_runtime import njit
 from .channel_thresholds import CHANNEL_Q_M3S as CHANNEL_Q_M3S
 from .channel_thresholds import MONTH_SECONDS as MONTH_SECONDS
 from .prog_erosion import (
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from .world_runoff import ClimateRunoff
 
 OCEAN = np.iinfo(np.int32).min
+SHORE_DTYPE = np.dtype([("pixel", "<i4"), ("pool", "<i4"), ("fraction", "<f8"), ("sink", "?")])
 RIVER_Q_M3S = {"truth": 50.0, "720m": CHANNEL_Q_M3S, "90m": 0.1, "30m": 0.01}
 RIVER_AREA_KM2 = {
     tier: minimum * 12 * MONTH_SECONDS / (RUNOFF_REFERENCE_MM * 1000)
@@ -57,6 +58,22 @@ class WorldWater:
     lake_outflow_m3s: np.ndarray
     budget: dict[str, float]
     catchment_km2: np.ndarray | None = None
+    lake_basins: np.ndarray | None = None
+    lake_shores: np.ndarray | None = None
+
+    def dry_ends(self) -> np.ndarray:
+        if self.lake_shores is None:
+            return np.empty(0, dtype=SHORE_DTYPE)
+        return np.asarray(self.lake_shores[self.lake_shores["sink"]])
+
+    def dry_share(self, cells: np.ndarray) -> np.ndarray:
+        shares = np.ones(len(cells))
+        if self.lake_shores is not None and len(self.lake_shores):
+            shore = self.lake_shores
+            indices = np.searchsorted(shore["pixel"], cells).clip(max=len(shore) - 1)
+            matched = shore["pixel"][indices] == cells
+            shares[matched] -= shore["fraction"][indices[matched]]
+        return shares
 
 
 def pixel_areas_km2(height: int, radius_km: float) -> np.ndarray:
@@ -182,7 +199,9 @@ def _monthly_volumes(
 
 
 @njit(cache=True)
-def _first_station(receiver: np.ndarray, bodies: np.ndarray, stations: np.ndarray) -> np.ndarray:
+def _first_station(
+    receiver: np.ndarray, bodies: np.ndarray, stations: np.ndarray, sinks: np.ndarray
+) -> np.ndarray:
     """Resolve each land source to its first lake, requested station or unobserved sea."""
     first = np.full(len(receiver), -2, np.int32)
     for index, body in enumerate(bodies):
@@ -190,6 +209,8 @@ def _first_station(receiver: np.ndarray, bodies: np.ndarray, stations: np.ndarra
             first[index] = -1
         elif body < 0:
             first[index] = len(stations) - body - 1
+    for sink in sinks:
+        first[sink["pixel"]] = len(stations) + sink["pool"]
     for index, pixel in enumerate(stations):
         first[pixel] = index
     for start in range(len(receiver)):
@@ -228,7 +249,7 @@ class LakeBudget:
 def _lake_budget(
     order: np.ndarray, downstream: np.ndarray, local: np.ndarray, demand: np.ndarray
 ) -> LakeBudget:
-    """Keep root fingerprints stable by summing each contributor before the annual merge."""
+    """Sum contributors before the annual merge; bound cancellation at the supply scale."""
     spill, _ = monthly_outflow_cascade(order, downstream, len(order), local, demand)
     supply = local.copy()
     linked = downstream >= 0
@@ -237,7 +258,8 @@ def _lake_budget(
     annual_spill = spill.sum(axis=1)
     np.add.at(annual_supply, downstream[linked], annual_spill[linked])
     expected = np.maximum(0, annual_supply - demand.sum(axis=1))
-    if not np.allclose(annual_spill, expected, atol=1e-5):
+    roundoff_m3 = local.shape[1] * np.spacing(annual_supply)
+    if not np.allclose(annual_spill, expected, atol=np.maximum(1e-5, roundoff_m3)):
         raise ValueError("Lake outflow does not close against annual supply")
     return LakeBudget(supply, demand, spill, annual_supply - annual_spill)
 
@@ -257,11 +279,16 @@ def _monthly_basins(
     """Without station cuts, collect the complete catchment of every lake."""
     bodies = water.bodies.ravel()
     receiver = water.receiver.ravel()
-    first = _first_station(receiver, bodies, stations)
+    sinks = water.dry_ends()
+    first = _first_station(receiver, bodies, stations, sinks)
     targets = np.r_[receiver[stations], water.lake_outlets]
     downstream = np.full(len(targets), -1, np.int32)
     valid = targets >= 0
     downstream[valid] = first[targets[valid]]
+    if len(sinks):
+        slots = first[sinks["pixel"]]
+        gauged = slots < len(stations)
+        downstream[slots[gauged]] = len(stations) + sinks["pool"][gauged]
     graph: TopologicalSorter[int] = TopologicalSorter()
     for node, target in enumerate(downstream):
         graph.add(node)
@@ -286,7 +313,15 @@ def _monthly_basins(
         for start in range(0, len(cells), 262_144):
             chunk = cells[start : start + 262_144]
             monthly = volumes_m3(chunk, lake)
+            if not lake and water.lake_shores is not None:
+                monthly *= water.dry_share(chunk)[:, None]
             np.add.at(table, first[chunk], monthly)
+    if water.lake_shores is not None:
+        shore = water.lake_shores
+        if len(stations):
+            shore = shore[needed[len(stations) + shore["pool"]]]
+        loss = volumes_m3(shore["pixel"], True) * shore["fraction"][:, None]
+        np.add.at(demand, len(stations) + shore["pool"], loss)
     return _MonthlyBasins(first, order, downstream, volume, demand)
 
 
@@ -365,6 +400,7 @@ class LakeReplay:
             chunk = changed[start : start + 262_144]
             sources = cells[inverse[chunk]]
             monthly = self._sample(sources, False)
+            monthly *= self.water.dry_share(sources)[:, None]
             moved = monthly * weights[chunk, None]
             for targets, sign in ((old[chunk], -1), (new[chunk], 1)):
                 send = targets >= 0

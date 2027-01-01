@@ -70,6 +70,15 @@ class Terrain720m(StrEnum):
 DEFAULT_TERRAIN_720M = Terrain720m.VALLEYS
 
 
+class ValleyRecipe(StrEnum):
+    HEADWARD = "headward-v1"
+    GRADED = "graded-v1"
+    SELECTIVE = "selective-v1"
+
+
+DEFAULT_VALLEY_RECIPE = ValleyRecipe.SELECTIVE
+
+
 class WaterMode(StrEnum):
     SIMPLE = "simple"
     STRICT = "strict"

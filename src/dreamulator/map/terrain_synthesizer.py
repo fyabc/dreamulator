@@ -1488,6 +1488,7 @@ def _synthesize_asymmetric(
     # Boundary profiles and trench flexure do not depend on the base elevation;
     # computing them first lets the rift valley be converted into an Airy root
     # before the base is built (and avoids counting the valley twice).
+    from .models import CubeWorkGrid
     from .trench_flexure import trench_relief
 
     if contacts is None:
@@ -1497,7 +1498,12 @@ def _synthesize_asymmetric(
     else:
         from .subduction_surface import subduction_bands
 
-        margins = subduction_bands(contacts, config, sites=mesh.cell_xyz)
+        margins = subduction_bands(
+            contacts,
+            config,
+            sites=mesh.cell_xyz,
+            cube_size=mesh.face_size if isinstance(mesh, CubeWorkGrid) else None,
+        )
         trench = margins.trench_m
         _axis_offset = margins.axis_offset_m
         subducting = margins.footprint
@@ -1711,15 +1717,16 @@ def _synthesize_asymmetric(
         remember_synthesis_catalog,
         volcano_cell_mean,
     )
-    from .models import CubeWorkGrid
 
     logger.info("  Step 3/6: Island catalogue (hotspot chains, island arcs)")
     catalog = build_island_catalog(
         mesh, plates, config, orogen_contract=orogen_contract, continuous_arcs=contacts is not None
     )
     if contacts is not None:
+        from .material_arcs import plumes
         from .subduction_surface import arc_edifices
 
+        plumes(catalog, mesh, config)
         arc_delta = margins.platform_m
         background = volcano_cell_mean(mesh, catalog, config.radius_km)
         catalog.volcanoes.extend(arc_edifices(mesh, contacts, config).volcanoes)

@@ -158,6 +158,7 @@ def subduction_bands(
     *,
     sites: np.ndarray | None = None,
     shape: tuple[int, ...] | None = None,
+    cube_size: int | None = None,
 ) -> SubductionBands:
     """Integrate finite contact lengths instead of switching nearest trench at junctions.
 
@@ -232,7 +233,14 @@ def subduction_bands(
     platform[active_pixels] *= rise
     if sites is not None:
         axis -= trench
-    return SubductionBands(trench, platform, axis, footprint)
+    bands = SubductionBands(trench, platform, axis, footprint)
+    if cube_size is not None and distance > 0 and rise > 0:
+        from .material_arcs import migrate
+
+        if count != 6 * cube_size**2:
+            raise ValueError("Arc redistribution requires all six cube faces")
+        migrate(bands, contacts, config, cube_size, active, feed, sites, tree, overlap, support)
+    return bands
 
 
 @dataclass(frozen=True)
@@ -243,12 +251,19 @@ class SubductionInputs:
     hotspot_m: np.ndarray | None = None
 
     def apply(
-        self, surface: RidgeSurface, codes: np.ndarray, fields: DisplayFields, *, workers: int = 1
+        self,
+        surface: RidgeSurface,
+        codes: np.ndarray,
+        fields: DisplayFields,
+        *,
+        workers: int = 1,
+        bands: SubductionBands | None = None,
     ) -> dict[str, int]:
         from .display_raster import _encode_dem
         from .ridge_surface import _positions, _window
 
-        bands = subduction_bands(surface.contacts, surface.config, shape=codes.shape)
+        if bands is None:
+            bands = subduction_bands(surface.contacts, surface.config, shape=codes.shape)
         height = np.zeros(codes.size, dtype=np.float32)
         radius = surface.config.radius_km
         vents = 0

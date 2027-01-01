@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import numba
+from dataclasses import dataclass
+from itertools import product
+
 import numpy as np
 from scipy import ndimage, sparse
 from scipy.spatial import Delaunay, cKDTree
 
+from . import _kernel_runtime as numba
 from . import native_repair, prog_erosion, river_routing, world_hydrology
 from .native_spline import NativeSpline, inherit_detail
+from .pipeline_types import DEFAULT_ADVANCED, ValleySettings
 
 Bridge = tuple[int, list[np.ndarray], int]
 
@@ -179,6 +183,64 @@ def _headward(
     return target, river_routing.accumulate(target, np.maximum(local, 0))
 
 
+@dataclass(frozen=True)
+class ValleyFloor:
+    """Use one unperturbed parent surface for both floor protection and bank retreat."""
+
+    spline_m: np.ndarray
+    relief_m: np.ndarray
+    sea: np.ndarray
+
+    @classmethod
+    def fit(
+        cls, parent: np.ndarray, weights: np.ndarray, pitch: np.ndarray, coastal: bool
+    ) -> ValleyFloor:
+        spline = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape).astype(float)
+        relief = cls.shoulders(spline, pitch, weights.shape[1])
+        return cls(spline, relief, ocean_mask(spline, coastal))
+
+    @staticmethod
+    def shoulders(spline: np.ndarray, pitch: np.ndarray, factor: int) -> np.ndarray:
+        step = np.sqrt(pitch.prod())
+        radius = factor * step
+        relief = np.zeros_like(spline)
+        for angle in np.arange(8) * (np.pi / 8):
+            offset = np.array([np.cos(angle), np.sin(angle)]) * radius / pitch
+            first = ndimage.shift(spline, offset, order=1, mode="nearest")
+            second = ndimage.shift(spline, -offset, order=1, mode="nearest")
+            np.maximum(relief, np.minimum(first, second) - spline, out=relief)
+        return np.asarray(ndimage.gaussian_filter(relief, step / (2 * pitch)))
+
+    def protect(self, raw: np.ndarray, parent: np.ndarray, weights: np.ndarray) -> np.ndarray:
+        """Offset only the predicted rise when restoring the excavated parent means."""
+        rise = inherit_detail(parent, raw, weights) - self.spline_m
+        return np.asarray(
+            raw - np.where(self.sea, 0, np.minimum(self.relief_m, np.maximum(0, rise)))
+        )
+
+    def bank_cut(self, surface: np.ndarray, pitch: np.ndarray, factor: int) -> np.ndarray:
+        """Spread incision only where inherited relief exceeds twice the local RMS detail."""
+        delta = self.spline_m - surface
+        depth = np.maximum(delta, 0)
+        radius = factor * np.sqrt(pitch.prod()) / 2
+        scatter = np.sqrt(ndimage.gaussian_filter(delta**2, radius / pitch))
+        signal = np.maximum(0, self.relief_m - 2 * scatter)
+        bed = np.where(self.sea, 0, np.minimum(depth, self.relief_m))
+        bed *= np.divide(signal, self.relief_m, out=np.zeros_like(signal), where=self.relief_m > 0)
+        lowered = np.zeros_like(bed)
+        radius_sq = pitch.prod() * (factor / 2) ** 2
+        for offset in product((-1, 0, 1), repeat=2):
+            if offset == (0, 0):
+                continue
+            weight = max(0, 1 - np.sum((pitch * offset) ** 2) / radius_sq)
+            drop = surface - np.roll(surface, offset, axis=(0, 1))
+            target = weight * np.roll(bed, offset, axis=(0, 1))
+            np.maximum(lowered, np.minimum(drop, target - depth), out=lowered)
+        lowered[[0, -1], :] = 0
+        lowered[:, [0, -1]] = 0
+        return np.where(self.sea, 0, np.minimum(self.relief_m, lowered))
+
+
 def geometry(
     parent: np.ndarray,
     weights: np.ndarray,
@@ -190,9 +252,15 @@ def geometry(
     seed: int,
     cell_areas_km2: np.ndarray | None = None,
     waves: np.ndarray | None = None,
+    floor: ValleyFloor | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     factor = weights.shape[1]
-    base = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape)
+    if floor is None:
+        base = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape)
+        sea = ocean_mask(base, coastal)
+    else:
+        base = floor.spline_m.astype("f4")
+        sea = floor.sea
     step = np.sqrt(pitch.prod())
     origin = np.asarray(top_left) * factor
     if cell_areas_km2 is None:
@@ -203,7 +271,6 @@ def geometry(
     else:
         areas = cell_areas_km2
         period = None
-    sea = ocean_mask(base, coastal)
     if waves is not None:
         _perturb(base, sea, areas * 1e6, factor, waves)
     points, target, support = forest(base, sea, pitch, areas * 1e6, origin, seed, period)
@@ -260,7 +327,7 @@ def bridges(
     main: np.ndarray,
     factor: int,
 ) -> list[Bridge]:
-    """Follow open flood receivers only to a lower independent trunk within one parent span."""
+    """Follow open flood receivers to a lower independent trunk within the search span."""
     nodes = np.flatnonzero(main)
     if not len(nodes):
         return []
@@ -498,6 +565,48 @@ def retreat(
     return cut, partial, heads.reshape(raw.shape)
 
 
+def below_junction(target: np.ndarray, kept: np.ndarray) -> np.ndarray:
+    """Start the initial cut downstream of the first surviving confluence."""
+    links = np.where(kept, target, -1)
+    donors = np.bincount(links[links >= 0], minlength=len(target))
+    upstream = river_routing.accumulate(links, (donors >= 2).astype(float))
+    return np.asarray(kept & (upstream > 0))
+
+
+def complete_heads(
+    points: np.ndarray,
+    edges: np.ndarray,
+    active: np.ndarray,
+    width: np.ndarray,
+    kept: np.ndarray,
+    cells: np.ndarray,
+) -> np.ndarray:
+    """Extend just the strongest upstream arm of each group shorter than its diameter."""
+    nodes = np.flatnonzero(active & (edges >= 0))
+    terminal = np.where(active & (edges >= 0), edges, np.arange(len(edges)))
+    for _ in range(len(edges).bit_length()):
+        terminal = terminal[terminal]
+    lengths = np.linalg.norm(points[edges[nodes]] - points[nodes], axis=1)
+    remaining = np.zeros(len(edges))
+    diameter = 2 * np.maximum(width[nodes], width[edges[nodes]])
+    np.maximum.at(remaining, terminal[nodes], diameter)
+    remaining -= np.bincount(terminal[nodes], lengths, minlength=len(edges))
+    incoming = np.bincount(edges[nodes], minlength=len(edges))
+    count = len(kept)
+    heads = np.flatnonzero(active[:count] & kept & (incoming[:count] == 0))
+    donors = principal_donors(np.where(kept, edges[:count], -1), cells, -cells)
+    selected = active.copy()
+    for head in heads[np.argsort(-cells[heads], kind="stable")]:
+        root = terminal[head]
+        while remaining[root] > 0 and donors[head] >= 0:
+            donor = donors[head]
+            selected[donor] = True
+            remaining[root] -= np.linalg.norm(points[donor] - points[head])
+            head = donor
+        remaining[root] = 0
+    return selected
+
+
 def shape_valleys(
     parent: np.ndarray,
     weights: np.ndarray,
@@ -509,17 +618,25 @@ def shape_valleys(
     seed: int,
     cell_areas_km2: np.ndarray | None = None,
     waves: np.ndarray | None = None,
+    graded: bool = False,
+    settings: ValleySettings = DEFAULT_ADVANCED.valleys_720m,
+    floor: ValleyFloor | None = None,
 ) -> np.ndarray:
     """Use area to select tributaries, then fit banks on the parent-conserving surface."""
+    if waves is not None and settings.slope_perturbation != 1:
+        waves = waves * settings.slope_perturbation
     base, sea, _, points, target, support, slope = geometry(
-        parent, weights, top_left, pitch, rows, radius, coastal, seed, cell_areas_km2, waves
+        parent, weights, top_left, pitch, rows, radius, coastal, seed, cell_areas_km2, waves, floor
     )
     factor = weights.shape[1]
     step = np.sqrt(pitch.prod())
     cells = support / step**2
     width = step * np.clip(np.sqrt(3) * np.cbrt(cells / 9), 1, factor)
     depth = 4 * slope * step * np.clip(cells**0.25, 1, factor / 2)
-    keep = thin(points, target, cells, width, factor)
+    width *= settings.incision_width
+    depth *= settings.incision_depth
+    kept = thin(points, target, cells, width, factor)
+    keep = below_junction(target, kept) if graded else kept
     main = keep & (cells >= factor**2)
     top = top_left[0]
     native = (top, rows) if cell_areas_km2 is None else None
@@ -547,14 +664,18 @@ def shape_valleys(
         points,
         target,
         main,
-        factor,
+        2 * factor if graded else factor,
     )
     locations, edges, sizes, depths = extend(points, target, width, depth, paths)
     extra = np.arange(len(edges)) >= len(target)
     extra[: len(target)] = edges[: len(target)] != target
     draw = np.pad(keep, (0, len(edges) - len(target))) | extra
+    if graded:
+        draw = complete_heads(locations, edges, draw, sizes, kept, cells)
     trunks = np.pad(main, (0, len(edges) - len(target))) | extra
     envelope = envelopes(base.shape, pitch, locations, edges, draw, sizes, depths, 1)
     raw = base - np.where(sea, 0, ndimage.gaussian_filter(envelope, step / (2 * pitch)))
+    if floor is not None:
+        raw = floor.protect(raw, parent, weights)
     raw = fit_banks(raw, parent, weights, sea, pitch, locations, edges, trunks)
     return inherit_detail(parent, raw, weights).astype("f4")

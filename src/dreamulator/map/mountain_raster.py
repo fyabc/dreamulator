@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
+from . import cube_grid, mountain_collision
 from ._kernel_runtime import njit
 from ._material_blocks import relief_blocks
 from .cube_grid import face_areas_km2
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from .display_raster import DisplayFields
     from .ridge_surface import RidgeSurface
 
-_FOLD_SPACING_KM = 60.0
+_FOLD_SPACING_KM = mountain_collision.SPACING_KM
 
 
 @dataclass(frozen=True)
@@ -302,7 +303,17 @@ def _folds(
     relief_blocks(len(rows), workers, exchange, size=1)
     endpoints = vertices.reshape(-1, 2)[edges[fronts.selected]]
     lines = _front_endpoints(endpoints, pole, basis, config.radius_km)
-    return config.orogen_relief_strength * change / area[index], lines
+    delta = config.orogen_relief_strength * change / area[index]
+    if sources.collision[rows[0]]:
+        height = np.bincount(index, weights=load + delta, minlength=len(points))
+        signal = mountain_collision.splay_field(
+            sources, rows, points, config.radius_km, height, area
+        )
+        if signal is not None:
+            delta += config.orogen_relief_strength * mountain_collision.transfer(
+                group, index, area, load, room, delta, signal
+            )
+    return delta, lines
 
 
 def apply_mountains(
@@ -311,6 +322,7 @@ def apply_mountains(
     fields: DisplayFields,
     fold_fields: dict[str, np.ndarray] | None = None,
     *,
+    plateaus: list[mountain_collision.Plateau] | None = None,
     workers: int = 1,
 ) -> dict[str, int | float]:
     sources = surface.seafloor.mountains
@@ -378,6 +390,18 @@ def apply_mountains(
             selected = eligible[indices]
             addresses = index[selected]
             slots, local = _pixel_index(addresses, len(pixel))
+            if plateaus is not None and pairs[code, 2]:
+                support = mountain_collision.footprint(
+                    sources, rows[selected], local, points[slots], load[selected], radius
+                )
+                active = np.flatnonzero(support > 1e-5)
+                if len(active):
+                    sites = slots[active]
+                    plateaus.append(
+                        mountain_collision.Plateau(
+                            cube_grid.from_engine_xyz(points[sites]), area[sites], support[active]
+                        )
+                    )
             change, lines = _folds(
                 surface,
                 sources,

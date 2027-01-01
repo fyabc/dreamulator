@@ -18,6 +18,8 @@ from dreamulator.map import (
     material_grid,
     material_landscape,
     material_seabed,
+    material_slope,
+    mountain_collision,
     mountain_detail,
     mountain_relief,
     prog_erosion,
@@ -29,6 +31,7 @@ from dreamulator.map._material_routing import (
     _accumulate,
     disperse_outflow,
     incision_graph,
+    remaining_space,
     spread_deposit,
     transport,
 )
@@ -42,7 +45,7 @@ from dreamulator.map.grid_columns import (
 from dreamulator.map.material_landscape import dissection
 from dreamulator.map.models import CubeWorkGrid, CVTMesh, VoronoiCell
 from dreamulator.map.orogen_profile import _AIRY_THICKENING_PER_ELEVATION, _REFERENCE_CRUST_KM
-from dreamulator.map.orogen_surface import _distributed_section
+from dreamulator.map.orogen_surface import _distributed_section, _flank_slopes
 from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.map.terrain_cache import CacheConfig, TerrainCache, build_stage_fingerprint
 from dreamulator.map.terrain_source_export import load_terrain_source_fields
@@ -158,6 +161,51 @@ def test_land_seeding_matches_single_batch_across_sparse_coastlines(monkeypatch)
     np.testing.assert_array_equal(parallel[0][base <= 0], base[base <= 0])
 
 
+def test_plain_grading_keeps_the_sea_and_highlands_and_balances_across_faces():
+    area, points = cube_hydrology.geometry(32, 650)
+    base = 300 + 100 * np.sin(points[:, 1] * 30)
+    base[points[:, 2] > 0.7] = 1500
+    base[points[:, 2] < -0.7] = -200
+    stable = np.ones_like(base)
+    protected = (base < 0) | (base > 800)
+
+    def grade(workers=1, **overrides):
+        seeds = base.copy()
+        advanced = replace(config().advanced, **overrides)
+        moved, cover = material_landscape._grade_plains(
+            base, seeds, area, 650, stable, advanced, workers
+        )
+        efficiency = np.ones_like(base) if cover is None else 1 - cover
+        weights = np.tile(area.ravel(), 6)
+        np.testing.assert_array_equal(seeds[protected], base[protected])
+        np.testing.assert_array_equal(efficiency[protected], 1)
+        np.testing.assert_array_equal(seeds > 0, base > 0)
+        assert moved == pytest.approx(np.maximum(base - seeds, 0) @ weights / 1000)
+        return seeds, efficiency, moved
+
+    seeds, efficiency, moved = grade()
+    assert moved > 0 and np.std(seeds[~protected]) < np.std(base[~protected])
+    assert np.all((efficiency >= 0) & (efficiency <= 1))
+    assert grade(plain_roughness=0)[2] > moved > grade(plain_roughness=2)[2]
+    assert grade(plain_extent=0.1)[2] < moved
+    unchanged, original, volume = grade(plain_extent=0)
+    np.testing.assert_array_equal(unchanged, base)
+    np.testing.assert_array_equal(original, 1)
+    assert volume == 0
+    parallel, parallel_efficiency, _ = grade(workers=3)
+    np.testing.assert_array_equal(seeds, parallel)
+    np.testing.assert_array_equal(efficiency, parallel_efficiency)
+
+
+def test_plain_cover_resists_small_channels_more_than_trunk_rivers():
+    reference = mountain_relief.SPACING_KM**2 * prog_erosion.RUNOFF_REFERENCE_MM * 1000
+    flow = reference * np.array([0, 1, 100, 1])
+    cover = np.array([0.8, 0.8, 0.8, 0.0])
+    shield = material_landscape._plain_shield(cover, flow)
+    assert shield[0] == 0.8 and shield[1] == 0.4 and 0 < shield[2] < 0.01
+    assert shield[3] == 0
+
+
 def test_regional_mean_matches_serial_across_sparse_batches():
     area, points = cube_hydrology.geometry(40, 6371)
     areas = np.tile(area.ravel(), 6)
@@ -228,12 +276,41 @@ def test_reconnect_only_new_depressions_and_conserve_volume():
         assert material_drainage.reconnect(flat, flat.copy(), 6371, 0, 1) == 0
 
 
+def test_reconnect_reserves_inherited_depth_without_freezing_deepened_floor():
+    original = np.full((6, 8, 8), 180, np.uint16)
+    original[0, :, 5:] = 0
+    original[0, 3, 3:5] = [90, 100]
+    bed = original.copy()
+    assert material_drainage.reconnect(bed, original, 6371, 0, 1) == 0
+    np.testing.assert_array_equal(bed, original)
+    bed[0, 3, 3] = 50
+    moved = material_drainage.reconnect(bed, original, 6371, 0, 1)
+    expected = original.copy()
+    expected[0, 3, 3:5] = [65, 85]
+    np.testing.assert_array_equal(bed, expected)
+    area = cube_hydrology.face_areas_km2(8, 6371)
+    assert moved == pytest.approx(15 * area[3, 3] / 1000)
+
+
+def test_reconnect_keeps_storage_local_to_connected_level_reaches():
+    bed = np.array([0, 140, 80, 80, 120, 80], dtype=np.uint16)
+    graded = np.array([0, 100, 100, 100, 100, 100], dtype=np.uint16)
+    inherited = np.array([0, 0, 20, 0, 0, 20], dtype=np.uint16)
+    parent = np.array([-1, 0, 1, 1, 0, 4], dtype=np.int32)
+    order = np.arange(1, 6, dtype=np.int32)
+    moved = material_drainage._retain_storage(bed, graded, inherited, order, parent, np.ones(6))
+    np.testing.assert_array_equal(bed, [0, 120, 90, 90, 120, 80])
+    assert moved == 20
+
+
 def test_spill_incision_is_limited_by_basin_floor_and_never_opens_seaways():
     bed = np.zeros((6, 16, 16), np.uint16)
     bed[0, 1:-1, 1:-1] = 250
     bed[0, 2:-2, 2:-2] = 175
     bed[0, 1, 7] = 200
     initial = bed.copy()
+    assert material_drainage.lower_outlets(bed, 6371, -100, 1, erosion_my=0) == 0
+    np.testing.assert_array_equal(bed, initial)
     exported = material_drainage.lower_outlets(bed, 6371, -100, 1)
     assert 175 <= bed[0, 1, 7] < 200
     area = cube_hydrology.face_areas_km2(16, 6371)
@@ -341,6 +418,8 @@ def test_spreading_relief_does_not_create_islands_or_disturb_the_shelf(monkeypat
     height[2] = 90
     delta = np.zeros(height.size, np.float32)
     poles = np.tile([0.0, 0.0, 1.0], (6 * 4**2, 1))
+    material_seabed.add_spreading_relief(delta, height, poles, 4, 6371, 7, strength=0)
+    assert not delta.any()
     material_seabed.add_spreading_relief(delta, height, poles, 4, 6371, 7)
     parallel = np.zeros_like(delta)
     monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 257)
@@ -447,6 +526,41 @@ def test_lowstand_cuts_shelf_but_routes_isolated_sinks_over_their_spills():
     np.testing.assert_array_equal(shallow, baseline)
 
 
+def test_lowered_spills_limit_storage_on_their_own_tributaries():
+    order = np.arange(1, 8)
+    receiver = np.array([-1, 0, 1, 2, 2, 0, 5, 6])
+    bed = np.array([-10.0, 100, 70, 60, 130, 90, -15, 120])
+    depth = np.array([10.0, 0, 30, 40, 0, 0, 105, 0])
+    cut = np.array([0.0, 25, 0, 0, 30, 0, 0, 10])
+    expected = [0, 0, 5, 15, 0, 0, 105, 0]
+    for kernel in (remaining_space, remaining_space.py_func):
+        space = kernel(order, receiver, bed, cut, depth)
+        np.testing.assert_array_equal(space, expected)
+    area = np.arange(1.0, 9)
+    deposit, export = transport(order, receiver, area, cut, space)
+    assert np.all((deposit >= 0) & (deposit <= space))
+    assert deposit @ area + export.sum() == pytest.approx(cut @ area)
+    cut[1] = 60
+    np.testing.assert_array_equal(remaining_space(order, receiver, bed, cut, depth)[2:4], [0, 10])
+
+
+def test_inherited_relief_conserves_volume_and_respects_disabled_and_wet_sites(monkeypatch):
+    area, points = cube_hydrology.geometry(24, 280)
+    fabric = np.cross(points, [0.0, 0.0, 1.0])
+    support = (points[:, 0] > 0).astype(float)
+    original = points[:, 1] * 1200 + 200 * np.sin(15 * points[:, 2])
+    baseline, parallel = original.copy(), original.copy()
+    mountain_detail.inherited_relief(baseline, area, fabric, support, 280, 1)
+    monkeypatch.setattr(_material_blocks, "_BLOCK_SIZE", 100)
+    mountain_detail.inherited_relief(parallel, area, -fabric, support, 280, 3)
+    np.testing.assert_allclose(baseline, parallel, atol=1e-8, rtol=0)
+    assert np.ptp(baseline - original) > 10
+    protected = (original <= 0) | (points[:, 0] < -0.1)
+    np.testing.assert_array_equal(baseline[protected], original[protected])
+    np.testing.assert_array_equal(baseline > 0, original > 0)
+    assert abs((baseline - original) @ np.tile(area.ravel(), 6)) < 1e-5
+
+
 def test_transport_accounts_for_area_junctions_capacity_and_export():
     order = np.array([1, 2, 3, 4])
     receiver = np.array([-1, 0, 1, 1, 3])
@@ -518,6 +632,10 @@ def test_rock_relief_is_seeded_balanced_and_tapers_into_shallow_water(monkeypatc
     initial.flat[across] = -10
     axes = np.tile([0.0, 0.0, 1.0], (6 * 5**2, 1))
     relief = material_coast.coastal_relief(initial, initial, axes, 5, settings)
+    half = replace(settings, advanced=replace(settings.advanced, coastal_relief_strength=0.5))
+    np.testing.assert_array_equal(
+        material_coast.coastal_relief(initial, initial, axes, 5, half), relief / 2
+    )
     assert np.any(relief.flat[across]) and np.any(relief[0])
     assert not np.any(relief[initial <= -60])
     assert relief.dtype == dtype
@@ -547,6 +665,75 @@ def test_collision_spreads_on_the_rear_without_creating_load():
         peak * ((front + rear) / 2 + plateau),
         retained * _REFERENCE_CRUST_KM / _AIRY_THICKENING_PER_ELEVATION,
     )
+
+
+def test_variable_flanks_conserve_sections_and_keep_their_own_slopes():
+    retained = np.array([0.0, 80.0, 80.0, 830.0, 830.0])
+    collision = np.array([True, False, True, False, True])
+    cap = np.full(5, 4.6)
+    reference = _distributed_section(retained, collision, cap)[0]
+    centre = cube_grid.pixel_directions(np.arange(5), 16)
+    groups = np.column_stack((np.zeros(5), np.ones(5), collision))
+    length = np.full(5, 60.0)
+    slopes = _flank_slopes(centre, length, groups, reference, config())
+    np.testing.assert_array_equal(
+        slopes, _flank_slopes(centre, length, groups, reference, config())
+    )
+    assert not np.array_equal(*slopes)
+    peak, front, plateau, rear = _distributed_section(retained, collision, cap, slopes)
+    np.testing.assert_allclose(front * slopes[0], peak)
+    np.testing.assert_allclose(rear * slopes[1], peak)
+    np.testing.assert_allclose(
+        peak * ((front + rear) / 2 + plateau),
+        retained * _REFERENCE_CRUST_KM / _AIRY_THICKENING_PER_ELEVATION,
+    )
+    assert np.all(peak <= cap) and np.all(plateau >= 0)
+
+
+def test_splay_transfer_never_borrows_from_another_section():
+    groups = np.array([0, 0, 1, 1, 2, 2])
+    index = np.array([0, 1, 1, 2, 0, 2])
+    area = np.array([1.2, 2.1, 3.7])
+    load = np.full(len(index), 200.0)
+    change = np.array([-60.0, 0.0, 20.0, 0.0, 0.0, 0.0])
+    signal = np.array([-1.0, 1.0, -1.0])
+    shift = mountain_collision.transfer(groups, index, area, load, np.full(3, 0.8), change, signal)
+    assert shift[0] < 0 and shift[2] > 0 and not shift[4:].any()
+    assert np.all(load + change + shift >= 0)
+    np.testing.assert_allclose(np.bincount(groups, weights=area[index] * shift), 0, atol=1e-10)
+
+
+def test_plateau_exchange_crosses_faces_but_not_the_shore():
+    radius = 6371
+    size = 128
+    points = cube_grid.pixel_directions(np.arange(6 * size**2), size)
+    centre = np.array([1, 1, 0]) / np.sqrt(2)
+    ids = np.flatnonzero(np.linalg.norm(points - centre, axis=1) * radius < 600)
+    area = cube_grid.face_areas_km2(size, radius).ravel()[ids % size**2]
+    codes = np.full((6, size, size), 4000, dtype=np.uint16)
+    faces = ids // size**2
+    assert len(np.unique(faces)) == 2
+    high = faces == faces.min()
+    codes.flat[ids[high]] += 1000
+    codes.flat[ids[:2]] = [0, 100]
+    original = codes.copy()
+    domains = [mountain_collision.Plateau(points[ids], area, np.ones(len(ids)))]
+    assert mountain_collision.settle(codes, domains, radius, 0, 1, 1, 2) > 0
+    delta = codes.astype(float) - original
+    assert not delta.flat[ids[:2]].any()
+    assert delta.flat[ids[high]] @ area[high] < 0
+    assert abs(delta.flat[ids] @ area) <= area.sum() / 2
+    delta.flat[ids] = 0
+    assert not delta.any()
+
+
+def test_highland_runoff_requires_broad_elevated_ground():
+    areas = np.full((24, 24), 100.0)
+    height = np.zeros((6, *areas.shape))
+    height[0, 12, 12] = 5000
+    assert np.all(material_landscape._highland_runoff(height, areas) == 1)
+    height.fill(5000)
+    assert np.all(material_landscape._highland_runoff(height, areas) == 2)
 
 
 def test_work_grid_borrows_geometry_and_keeps_one_live_field_column():
@@ -717,6 +904,58 @@ def test_erosion_and_deposition_can_move_either_side_of_the_encoded_shore(monkey
     after = codes > 1025
     assert (before & ~after).any() and (~before & after).any()
     assert result["shore_crossings"] == np.count_nonzero(before != after)
+
+
+def test_submerged_slope_follows_the_margin_across_cube_faces():
+    settings = replace(config(), sea_level_offset_m=25)
+    mesh = material_grid.material_grid(settings, 24)
+    size = 160
+    depth = np.where(mesh.cell_xyz[:, 0] < 0, 250, 5200)
+    native = cube_grid.pixel_directions(np.arange(6 * size**2), size)[:, 0].reshape(6, size, size)
+    base = np.where(native < 0, 9750, 4800).astype(np.uint16)
+    limits = display_raster.ElevationRange(-9975, 55560)
+
+    def sample(offset, workers):
+        angles = np.linspace(0, 2 * np.pi, 1024, endpoint=False)
+        ring = np.column_stack((np.full_like(angles, offset), np.cos(angles), np.sin(angles)))
+        ring /= np.linalg.norm(ring, axis=1, keepdims=True)
+        atlas = SimpleNamespace(
+            margin_samples=lambda spacing: ring,
+            sources_at=lambda points: points[:, 0] < offset,
+        )
+        surface = SimpleNamespace(
+            config=settings,
+            state=SimpleNamespace(owner=depth < 500, atlas=atlas),
+            seafloor=SimpleNamespace(subduction=None),
+        )
+        slope = material_slope.shelf_slope(mesh, surface, depth, base, limits, workers)
+        assert slope is not None
+        result = base.copy()
+        slope.apply(result, 1, 10000, settings.shelf_break_depth_m)
+        return result
+
+    result = sample(0, 1)
+    np.testing.assert_array_equal(result, sample(0, 3))
+    near = abs(native) < 0.006
+    assert np.count_nonzero(near.any(axis=(1, 2))) == 4
+    assert 6500 < np.median(result[near]) < 8000
+    assert np.std(result[near]) > 100
+    assert np.mean(sample(0.015, 1)[near] > result[near]) > 0.95
+    np.testing.assert_array_equal(result[abs(native) > 0.25], base[abs(native) > 0.25])
+
+
+def test_slope_displacement_preserves_islands_shoals_and_trenches():
+    current = np.full((6, 40, 40), 7000, np.uint16)
+    pixels = np.arange(6) * 1600 + 820
+    current.flat[pixels] = [10500, 10000, 3500, 4500, 7000, 7000]
+    slope = material_slope.ShelfSlope(
+        pixels,
+        np.array([10500, 10000, 3500, 7000, 7000, 7000], np.uint16),
+        np.array([-1500, -2000, 1500, 2000, 4000, -1000]),
+        2,
+    )
+    slope.apply(current, 1, 10000, 130)
+    np.testing.assert_array_equal(current.flat[pixels], [10500, 10000, 3500, 4500, 9870, 6000])
 
 
 def test_archived_shelf_width_reproduces_profile():

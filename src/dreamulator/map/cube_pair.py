@@ -15,7 +15,7 @@ import numpy as np
 from .cube_drainage import CubeDrainage, export_trial, water_coverage
 from .cube_grid import Tile
 from .cube_refinement import adoption_tiles
-from .models import WaterMode
+from .models import DEFAULT_VALLEY_RECIPE, Terrain720m, ValleyRecipe, WaterMode
 from .region_inputs import file_sha256
 from .terrain_pyramid import _encode, _sources
 
@@ -40,6 +40,13 @@ class CubePair:
     @property
     def water_mode(self) -> WaterMode:
         return WaterMode(self.manifest.get("water_mode", WaterMode.STRICT))
+
+    @staticmethod
+    def recipe_for(base: CubePair | None) -> ValleyRecipe | None:
+        if base is None:
+            return DEFAULT_VALLEY_RECIPE
+        recipe = base.manifest.get("valley_recipe")
+        return ValleyRecipe(recipe) if recipe is not None else None
 
     @classmethod
     def build(
@@ -106,7 +113,11 @@ class CubePair:
             or manifest.get("schema") not in (SCHEMA, LEGACY_SCHEMA, DISPLAY_SCHEMA, SIMPLE_SCHEMA)
             or manifest.get("state") != ("display" if display else "accepted")
             or manifest.get("water_mode", "strict") != mode
-            or manifest.get("valley_recipe") not in (None, "headward-v1")
+            or manifest.get("valley_recipe") not in (None, *ValleyRecipe)
+            or (
+                manifest.get("valley_recipe") is not None
+                and manifest.get("terrain_720m") != Terrain720m.VALLEYS
+            )
             or (display and manifest.get("strict_verified") is not False)
             or manifest.get("root") != store.revision
             or manifest.get("grid_id") != store.grid.grid_id
@@ -162,7 +173,7 @@ class CubePair:
         verified = self.open(terrain.store, self.revision)
         if (
             verified.water_mode != terrain.water_mode
-            or bool(verified.manifest.get("valley_recipe")) != terrain.headward
+            or self.recipe_for(verified) != terrain.valley_recipe
         ):
             raise ValueError("Cannot mix cube water modes or valley recipes")
         unchanged = verified.manifest["schema"] != LEGACY_SCHEMA

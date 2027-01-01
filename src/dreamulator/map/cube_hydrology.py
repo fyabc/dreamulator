@@ -7,11 +7,11 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import njit
 from scipy.spatial import cKDTree
 
 from dreamulator.utils.resources import cpu_quota, worker_budget
 
+from ._kernel_runtime import njit
 from .cube_grid import face_areas_km2 as face_areas_km2
 from .cube_grid import from_engine_xyz, pixel_directions
 from .cube_topology import components as components
@@ -286,7 +286,6 @@ def solve_cube_water(
     filled, order, receiver = flood(ground.ravel(), ocean.ravel(), halo(size), vectors, sea_level_m)
     del vectors
     depth = filled.reshape(ground.shape) - ground
-    del ground
     depth[ocean] = 0
     labels, sizes = components(depth > 0, areas, True)
     lakes = classify_lakes(sizes, labels[depth > LAKE_MIN_FILL_M])[labels]
@@ -297,8 +296,16 @@ def solve_cube_water(
     monthly: list[dict[str, float]] = []
     submerged = np.flatnonzero(lakes)
     lake_ids = lakes.ravel()[submerged] - 1
+    closed = np.empty(0, dtype=np.int64)
+    arrivals = np.empty((0, 12))
 
     def observe(month: int, flow: np.ndarray, runoff: np.ndarray, budget: LakeBudget) -> None:
+        nonlocal closed, arrivals
+        if month == 0:
+            closed = submerged[(budget.spill_m3.sum(axis=1) == 0)[lake_ids]]
+            worker_budget(64 * ocean.size + 800 * len(closed) + 2**28, cap=1)
+            arrivals = np.empty((len(closed), 12))
+        arrivals[:, month] = flow[closed]
         received = np.bincount(lake_ids, flow[submerged], minlength=len(levels))
         supply = runoff.sum() + budget.spill_m3[:, month].sum()
         marine = flow[ocean.ravel()].sum()
@@ -327,4 +334,8 @@ def solve_cube_water(
         runoff_series=samples.runoff,
         observe_month=observe,
     )
-    return water, areas, monthly
+    from .cube_lakes import resolve
+
+    beds = ground.ravel()[closed]
+    del ground, lakes
+    return resolve(water, samples, closed, beds, arrivals, order), areas, monthly

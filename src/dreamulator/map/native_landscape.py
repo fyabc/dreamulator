@@ -11,8 +11,11 @@ import numpy as np
 from dreamulator.utils.resources import worker_budget
 
 from . import prog_erosion, surface_process, world_hydrology
+from .models import ValleyRecipe
+from .native_grade import restore_means, shape_trunks
 from .native_spline import globe_support, inherit_detail, row_weights
-from .native_valleys import ocean_mask, retreat, shape_valleys
+from .native_valleys import ValleyFloor, ocean_mask, retreat, shape_valleys
+from .pipeline_types import DEFAULT_ADVANCED, ValleySettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
 Box = tuple[int, int, int, int]
 SIDE = 16
 HALO = 8
-YEARS = 4_000_000
+YEARS = int(ValleySettings.erosion_my * 1_000_000)
 GENERATOR = "native-valleys-v1"
 
 
@@ -163,13 +166,21 @@ def erode_domain(
     *,
     cell_areas_km2: np.ndarray | None = None,
     waves: np.ndarray | None = None,
+    recipe: ValleyRecipe | None = None,
+    settings: ValleySettings = DEFAULT_ADVANCED.valleys_720m,
     diagnostics: dict[str, Any] | None = None,
 ) -> np.ndarray:
     """Erode a supported domain in a local metric or on registered geographic rows."""
     factor = weights.shape[1]
     coastal = bool((bodies == world_hydrology.OCEAN).any())
     args = parent, weights, origin, pitch, rows, radius, coastal, seed, cell_areas_km2
-    terrain = shape_valleys(*args) if waves is None else shape_valleys(*args, waves=waves)
+    graded = recipe in (ValleyRecipe.GRADED, ValleyRecipe.SELECTIVE)
+    floor = (
+        ValleyFloor.fit(parent, weights, pitch, coastal)
+        if recipe == ValleyRecipe.SELECTIVE
+        else None
+    )
+    terrain = shape_valleys(*args, waves=waves, graded=graded, settings=settings, floor=floor)
     land = ~ocean_mask(terrain, coastal)
     inlets = valley_inlets(terrain, land, incoming, factor)
     area = float(np.prod(pitch))
@@ -191,7 +202,7 @@ def erode_domain(
         neutral,
         neutral,
         np.sqrt(area),
-        YEARS,
+        settings.erosion_my * 1_000_000,
         params,
         anchor=terrain,
         open_water_mm=neutral,
@@ -212,7 +223,7 @@ def erode_domain(
         )
     if waves is not None:
         result.h += _remove_checkerboard(result.h - terrain, land)
-    reach = YEARS * params.k * (area * runoff_mm * 1e-3) ** params.m_exp
+    reach = settings.retreat_my * 1_000_000 * params.k * (area * runoff_mm * 1e-3) ** params.m_exp
     _, cut, _ = retreat(
         result.h,
         origin[0],
@@ -225,7 +236,11 @@ def erode_domain(
         ocean_mask(result.h, coastal),
         local_metric=cell_areas_km2 is not None,
     )
-    return inherit_detail(parent, result.h - cut, weights)
+    surface = inherit_detail(parent, result.h - cut, weights)
+    if floor is not None:
+        lowered = floor.bank_cut(surface, pitch, factor)
+        surface += restore_means(-lowered, weights, floor.sea)
+    return shape_trunks(surface, weights, params.m_exp) if graded else surface
 
 
 def response(weights: np.ndarray) -> np.ndarray:
