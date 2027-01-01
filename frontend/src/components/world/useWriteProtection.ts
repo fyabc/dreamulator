@@ -10,6 +10,7 @@ export function useWriteProtection(world: string | undefined, branch: string | n
     queryFn: () => api.getBuildPlan(world!, branch),
     enabled: !!world, staleTime: 10_000, retry: false,
   })
-  return world && plan.data?.build_origin?.protected_operations?.includes(operation)
-    ? t(`build.writeProtection.${operation}`) : null
+  const origin = plan.data?.build_origin
+  if (!world || !origin?.protected_operations?.includes(operation)) return null
+  return origin.pinned_layers?.length ? t('reuse.paused') : t(`build.writeProtection.${operation}`)
 }

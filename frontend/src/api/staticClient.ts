@@ -1,3 +1,4 @@
+import { terrainPinned } from '../projects/buildOrigin'
 import type { LifeSummary } from './lifeSummary'
 import { checkedMapResult, simulationCells } from './resultContract'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
@@ -429,6 +430,16 @@ export const staticApi = {
   async listTemplates() {
     return Object.values(await starterCatalog()).map(entry => entry.info)
   },
+  async setTerrainPin(world: string, pinned: boolean, revision: string) {
+    const { setBrowserTerrainPin } = await import('../projects/browserClimateCopy')
+    return setBrowserTerrainPin(world, pinned, revision)
+  },
+  async checkTerrainReuse(world: string, branch: string | null, signal?: AbortSignal): Promise<import('../projects/worldUpgrade').TerrainReuse> {
+    const project = await browserProject(world)
+    if (branch || !project?.creationSnapshot) return { status: 'unsupported', step: 'origin' }
+    const { checkBrowserTerrain } = await import('../projects/browserClimateCopy')
+    return checkBrowserTerrain(project, signal ?? new AbortController().signal)
+  },
   async checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {
     const local = await browserProject(world)
     if (!local) {
@@ -459,7 +470,9 @@ export const staticApi = {
       if (project.creationSnapshot && !branch) {
         const parameters = await projectInputs(id, project.creationSnapshot, project.updatedAt)
         const map = parameters.planet && project.build?.maps[parameters.planet.id]
-        return { ...parameters, built_cells: simulationCells(map) ?? null }
+        const reason = terrainPinned(project.build) ? 'terrain_pin' : null
+        return { ...parameters, built_cells: simulationCells(map) ?? null, read_only: reason,
+          planet: parameters.planet && { ...parameters.planet, read_only: reason } }
       }
       const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
       return { ...defaults, num_cells: null, built_cells: null, source: null, revision: null,
@@ -493,7 +506,7 @@ export const staticApi = {
     }
     if (!project.creationSnapshot || branch) throw new Error('No editable stellar inputs')
     const { readBrowserSystem } = await import('../stellar/storage')
-    return { ...await readBrowserSystem(project.creationSnapshot, project), read_only: id === 'earth', revision: String(project.updatedAt) }
+    return { ...await readBrowserSystem(project.creationSnapshot, project), read_only: id === 'earth' || terrainPinned(project.build), revision: String(project.updatedAt) }
   },
   async saveStellarParameters(id: string, branch: string | null, update: StellarUpdate | OrbitUpdate | BodyUpdate | Addition | Removal, resolved: OrbitResult[], light?: number, proposal?: Proposal) {
     await staticApi.saveWorldParameters(id, branch, { ...update, resolved, light, proposal })
@@ -504,10 +517,14 @@ export const staticApi = {
     const project = await getProject(id)
     if (id === 'earth' || !project?.creationSnapshot || project.published || branch) throw new Error('Read-only world')
     if (settings.revision !== String(project.updatedAt)) throw new DOMException('World changed', 'InvalidStateError')
-    const [{ writeBrowserParameters }, defaults] = await Promise.all([
+    const [{ writeBrowserParameters, canEditPinned }, defaults] = await Promise.all([
       import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
     ])
     const { busy, useBrowserBuild } = await import('../projects/browserBuildTask')
+    if (terrainPinned(project.build) && ('resolved' in settings || 'structure' in settings ||
+        !('changes' in settings) || !Object.keys(settings.changes).every(canEditPinned))) {
+      throw new Error('terrain_pin')
+    }
     const checkLock = () => {
       const task = useBrowserBuild.getState().task
       if (task?.job.world === id && busy(task)) throw new DOMException('Build already active', 'InvalidStateError')
@@ -520,7 +537,7 @@ export const staticApi = {
       : await writeBrowserParameters(project.creationSnapshot, settings, defaults)
     await updateProject(id, current => {
       checkLock()
-      if (current.updatedAt !== project.updatedAt || current.published || !current.creationSnapshot) {
+      if (current.updatedAt !== project.updatedAt || terrainPinned(current.build) !== terrainPinned(project.build) || current.published || !current.creationSnapshot) {
         throw new DOMException('World changed', 'InvalidStateError')
       }
       return { ...current, creationSnapshot: archive }
@@ -533,10 +550,9 @@ export const staticApi = {
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },
   async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {
-    const { runBrowserWorldBuild } = await import('../projects/runBrowserWorldBuild')
-    return runBrowserWorldBuild(world,
-      new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href,
-      new URL(`${DATA_BASE}/climate_solver.zip`, document.baseURI).href, signal, onProgress)
+    const { runBrowserWorldBuild, browserBuildResources } = await import('../projects/runBrowserWorldBuild')
+    const { runtime, solver } = browserBuildResources()
+    return runBrowserWorldBuild(world, runtime, solver, signal, onProgress)
   },
   getHeightmapWorld: browserHeightmap,
   // World operations (read-only)

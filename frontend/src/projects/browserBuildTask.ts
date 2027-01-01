@@ -50,7 +50,7 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
 
 type Execute = (signal: AbortSignal, progress: (event: BuildEvent | 'saving') => void) => Promise<{ savedAt: string }>
 
-export async function startBrowserBuild(world: string, name: string, execute: Execute, revision = 0, cells?: number) {
+export async function startBrowserBuild(world: string, name: string, execute: Execute, revision = 0, cells?: number, mode: 'full' | 'copy' = 'full') {
   if (busy(useBrowserBuild.getState().task)) return false
   const run = new AbortController()
   const started = new Date().toISOString()
@@ -58,25 +58,26 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
   const initial: BuildJob = { id: crypto.randomUUID(), world, branch: null, engine: null, start_layer: null,
     force: true, state: 'running', created_at: started, started_at: started, updated_at: started,
     finished_at: null, elapsed_seconds: 0, current_engine: null, stages: [], result: null, error: null }
-  const recorder = buildRecorder(world, initial.id, revision, cells)
+  // An unpublished copy has no project to resume or link to. Its modal owns progress.
+  const recorder = mode === 'full' ? buildRecorder(world, initial.id, revision, cells) : undefined
   const elapsed = () => (performance.now() - clockStart) / 1000
   function cancel() {
     if (task.phase === 'running' || task.phase === 'starting') run.abort()
   }
-  let task: Task = { name, job: initial, phase: 'starting', cancel, acknowledged: false }
+  let task: Task = { name, job: initial, phase: 'starting', cancel, acknowledged: mode === 'copy' }
   function publish(phase: Phase, changes: Partial<BuildJob> = {}, error?: string) {
     const updated_at = new Date().toISOString()
     const job = { ...task.job, updated_at, elapsed_seconds: elapsed(), ...changes }
     task = { ...task, phase, job, error }
     if (phase === 'saving' || !busy(task)) task.cancel = undefined
     if (!busy(task)) job.finished_at = updated_at
-    if (phase === 'starting' || phase === 'running' || phase === 'saving') recorder.write(job, phase)
+    if (phase === 'starting' || phase === 'running' || phase === 'saving') recorder?.write(job, phase)
     useBrowserBuild.setState({ task })
   }
   function flush() {
     const { job, phase } = task
     if (phase === 'starting' || phase === 'running' || phase === 'saving') {
-      recorder.write({ ...job, elapsed_seconds: elapsed() }, phase, true)
+      recorder?.write({ ...job, elapsed_seconds: elapsed() }, phase, true)
     }
   }
   window.addEventListener('pagehide', flush)
@@ -90,7 +91,7 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
       else publish('running', { stages: recordEvent(task.job.stages, event, new Date().toISOString()) })
     })
     publish('done', { state: 'succeeded' })
-    rememberBrowserBuildDuration(world, result.savedAt, task.job.elapsed_seconds)
+    if (mode === 'full') rememberBrowserBuildDuration(world, result.savedAt, task.job.elapsed_seconds)
     return true
   } catch (error) {
     if (run.signal.aborted) publish('cancelled', { state: 'failed' })
@@ -105,6 +106,7 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
     window.removeEventListener('pagehide', flush)
     window.document?.removeEventListener('visibilitychange', flush)
     window.removeEventListener('beforeunload', warnBeforeUnload)
-    await recorder.clear()
+    if (mode === 'copy' && useBrowserBuild.getState().task === task) useBrowserBuild.setState({ task: null })
+    await recorder?.clear()
   }
 }

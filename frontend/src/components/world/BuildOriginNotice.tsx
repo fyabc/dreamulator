@@ -19,7 +19,7 @@ export default function BuildOriginNotice({ origin, project, local }: {
       ? <p>{t('build.producer', { versions: origin.versions.join(' · ') })}</p>
       : <p>{t('build.legacyOrigin')}</p>}
     {layers && <p role="status" className="rounded-lg border border-amber-300/25 bg-amber-300/5 p-3 text-amber-100">
-      {t('build.protected', { layers })}
+      {origin.pinned_layers?.length ? t('build.pinned') : t('build.protected', { layers })}
       {actions && <span className="mt-1 block">{t('build.paused', { actions })}</span>}
     </p>}
     {(local || project?.creationSnapshot) && <>

@@ -1,3 +1,4 @@
+import { usesTerrain } from './buildOrigin'
 import { epsPath, surfaceFromParameters, validSurface } from '../eps/surfaceSettings'
 import { epsSpecs } from '../api/parameterRegistry'
 import { isMap, isScalar, parseDocument } from 'yaml'
@@ -40,6 +41,10 @@ async function gridInput(snapshot: Pick<CreationSnapshot, 'files'>) {
 const planetSpecs = parameterRegistry.filter(spec => spec.type === 'number' &&
   spec.storage.file === planetsPath && spec.storage.path[0] === 'planets' && spec.storage.path[1] === '*')
 const labSpecs = [...planetSpecs, ...epsSpecs]
+export function canEditPinned(id: string) {
+  const spec = labSpecs.find(item => item.id === id)
+  return !!spec && !usesTerrain(spec.consumers)
+}
 const planetPath = (path: (string | number)[]) => ['planets', 0, ...path.slice(2)]
 
 
@@ -49,7 +54,8 @@ function planetValues(planet: PlanetValues & { registered?: Record<string, numbe
 
 export function browserParameterLab(settings: WorldParameters, branch: string | null): ParameterLabState {
   const planet = settings.planet
-  const editable = Boolean(planet?.revision && !planet.read_only && !branch)
+  const pinned = planet?.read_only === 'terrain_pin'
+  const editable = Boolean(planet?.revision && (!planet.read_only || pinned) && !branch)
   const values = planet ? planetValues(planet) : {}
   return {
     composition: planet?.composition,
@@ -60,8 +66,8 @@ export function browserParameterLab(settings: WorldParameters, branch: string | 
       value: values[spec.id] ?? epsSpecs.find(item => item.id === spec.id)?.default ?? null,
       unit: spec.unit ?? null, range: spec.id === carbonId && planet?.co2Budget != null
         ? { minimum: 0, maximum: planet.co2Budget } : spec.range ? { ...spec.range } : null,
-      consumers: spec.consumers, editable,
-      reason: !editable ? 'read_only' : null,
+      consumers: spec.consumers, editable: editable && !(pinned && usesTerrain(spec.consumers)),
+      reason: !editable ? 'read_only' : pinned && usesTerrain(spec.consumers) ? 'terrain_pin' : null,
     })),
     affected: [], start_layer: null,
   }

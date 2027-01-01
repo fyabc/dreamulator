@@ -4,6 +4,11 @@ import { record, type BrowserWorldBuild } from './elevationProject'
 
 export type BuildOrigin = NonNullable<BuildPlan['build_origin']>
 
+export const terrainPinPath = 'layers/geological/derived/terrain-pin.json'
+export const terrainPinned = (build?: BrowserWorldBuild) => !!build?.files.has(terrainPinPath)
+export const usesTerrain = (consumers: readonly string[]) =>
+  consumers.some(layer => Object.prototype.hasOwnProperty.call(contract.terrain_reuse, layer))
+
 // Match the compact, sorted UTF-8 JSON written by build_origin.py.
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
@@ -46,6 +51,9 @@ export async function browserBuildOrigin(build?: BrowserWorldBuild): Promise<Bui
       }
     }
   }
+  const pinned = terrainPinned(build)
+    ? Object.keys(contract.terrain_reuse) : []
+  blocked.push(...pinned)
   const operations = writers.filter(key => {
     const rule = contract.writers[key]
     return incompatible.has(key) || rule.layers.some(layer => blocked.includes(layer)) ||
@@ -54,5 +62,6 @@ export async function browserBuildOrigin(build?: BrowserWorldBuild): Promise<Bui
   const layers = Object.keys(contract.algorithms).filter(name =>
     blocked.includes(name) || [...incompatible].some(key => contract.writers[key].owner === name))
   return { versions: [...versions].sort(), protected_layers: layers,
+    ...(pinned.length ? { pinned_layers: pinned } : {}),
     ...(operations.length ? { protected_operations: operations } : {}) }
 }

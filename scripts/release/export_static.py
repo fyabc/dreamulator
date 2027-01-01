@@ -1431,6 +1431,7 @@ def _upgrade_reports(world: Path, branch: str | None = None) -> dict:
         report = inspect_inputs(world, _templates_dir() / info.id, branch)
         # Disk capacity, authored document counts and branch inventories are local only.
         report.pop("migration", None)
+        report.pop("terrain_reuse", None)
         reports[info.id] = {**report, "options": []}
     return reports
 

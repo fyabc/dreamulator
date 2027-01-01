@@ -8,6 +8,12 @@ type Profile = {
   values: Record<string, number>; orientation: Record<string, number | null>
   observer: 'planet' | 'locked' | 'satellite' | 'noBody'
 }
+export type TerrainReuse = {
+  pinned?: boolean; pin_revision?: string; pin_json?: string
+  status: 'ready' | 'changed' | 'invalid' | 'unknown' | 'unsupported'
+  step: 'origin' | 'inputs' | 'upstream' | 'astronomy' | 'grid' | 'geological' | 'native' | 'complete'
+  face_size?: number; face_pixels?: number; planet?: string; layer?: 'astronomy' | 'geological'
+}
 export type CopyImpact = {
   documents: number; merged: number; bytes: number; available: number | null
   regions: number; cities: number; trials: number; branches: number

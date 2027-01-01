@@ -86,6 +86,10 @@ export async function copyBuildInputs(source: LocalProject, identity: CopyIdenti
 export async function saveReviewedCopy(source: LocalProject, identity: CopyIdentity, archive?: Blob) {
   const copy = await copyBuildInputs(source, identity)
   if (archive) copy.creationSnapshot = archive
+  return publishReviewedCopy(source, copy)
+}
+
+export async function publishReviewedCopy(source: LocalProject, copy: LocalProject) {
   const available = await remainingStorage()
   if (projectBytes(copy) > Math.min(available ?? Infinity, maxProjectBytes)) throw new Error('capacity')
   return addProject(copy, { id: source.id, revision: copyRevision(source) })

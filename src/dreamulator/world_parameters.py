@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from dreamulator.build_origin import terrain_pinned
 from dreamulator.build_precision import TerrainPrecision, terrain_precision
 from dreamulator.engine.geological import GeologicalEngine
 from dreamulator.engine.physical_inputs import load_planets
@@ -35,7 +36,9 @@ if TYPE_CHECKING:
     from dreamulator.world_creation import WorldCreateRequest
 
 _FLAT_SECTIONS = ("planet", "terrain", "plates", "noise", "climate", "export")
-ReadOnlyReason = Literal["reference", "inherited", "fixed", "published", "unavailable"]
+ReadOnlyReason = Literal[
+    "terrain_pin", "reference", "inherited", "fixed", "published", "unavailable"
+]
 
 
 class PlanetParameters(BaseModel):
@@ -391,6 +394,10 @@ def read_world_parameters(
     scope = {"inherited": grid_inherited(resolver), "reference": reference, "published": published}
     grid = _read_world_grid(engine, **scope)
     planet = _read_world_planet(engine, **scope)
+    if not published and not reference and terrain_pinned(resolver):
+        grid.read_only = "terrain_pin"
+        if planet is not None:
+            planet.read_only = "terrain_pin"
     return WorldParameters(**grid.model_dump(), planet=planet)
 
 
@@ -421,7 +428,7 @@ def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -
     from dreamulator.build_precision import simulation_face_size
 
     cells = 6 * simulation_face_size(cells) ** 2
-    if settings.source is None or settings.read_only is not None:
+    if settings.source is None or settings.read_only is not None or terrain_pinned(resolver):
         raise ValueError("The grid is read-only")
     source, path, editor = _input_editor(resolver, settings.source)
     data = editor.load(source.read_text(encoding="utf-8"))
@@ -443,7 +450,7 @@ def write_world_grid(resolver: LayerResolver, settings: WorldGrid, cells: int) -
 def write_world_planet(
     resolver: LayerResolver, settings: WorldPlanet, update: PlanetParameters
 ) -> None:
-    if settings.read_only is not None:
+    if settings.read_only is not None or terrain_pinned(resolver):
         raise ValueError("The planet is read-only")
     source, path, editor = _input_editor(resolver, settings.source)
     data = editor.load(source.read_text(encoding="utf-8"))

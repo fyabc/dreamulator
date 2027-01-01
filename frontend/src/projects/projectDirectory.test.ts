@@ -154,6 +154,13 @@ describe('world project folders', () => {
       time: { reference_year_days: 365, reference_month_days: 365 / 12 } } },
       savedAt: created, inputHash: 'b'.repeat(64) }
     expect(await browserBuildOrigin(source.build)).toEqual({ versions: [], protected_layers: [] })
+    const pin = 'layers/geological/derived/terrain-pin.json'
+    files.set(pin, jsonBlob({ format: 1 }))
+    expect(await browserBuildOrigin(source.build)).toMatchObject({
+      pinned_layers: ['astronomy', 'geological'], protected_layers: ['astronomy', 'geological'],
+      protected_operations: ['region', 'city', 'lab', 'branch'],
+    })
+    files.delete(pin)
     const receipt = 'layers/astronomy/derived/build-origin.json'
     const data = { algorithm: 99, format: 1, layer: 'astronomy', software: '2.0.0' }
     files.set(receipt, jsonBlob({ ...data, revision: await sha256(jsonBlob(data)) }))

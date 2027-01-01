@@ -358,6 +358,29 @@ def templates() -> None:
         )
 
 
+@app.command("upgrade-climate")
+def upgrade_climate(
+    world: str = typer.Argument(help="Source world ID"),
+    copy_to: str = typer.Option(..., help="New world ID, must not exist"),
+    branch: str | None = typer.Option(None, help="Use effective inputs on this branch"),
+    data_dir: Path | None = typer.Option(None, help="Worlds data directory"),
+) -> None:
+    """Pin saved astronomy and terrain in a new world and rebuild from climate."""
+    import yaml
+
+    from dreamulator.climate_copy import create_climate_copy
+    from dreamulator.world_snapshot import snapshot_world_id
+
+    _set_data_dir(data_dir)
+    try:
+        source = WorldManager().world_dir(snapshot_world_id(world))
+        destination = create_climate_copy(source, copy_to, branch)
+    except (ValueError, OSError, RuntimeError, yaml.YAMLError) as error:
+        typer.echo(f"Climate upgrade failed: {error}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Created {destination.name} with pinned astronomy and terrain.")
+
+
 @app.command("check-upgrade")
 def check_world_upgrade(
     world: str,
@@ -365,6 +388,7 @@ def check_world_upgrade(
     branch: str | None = typer.Option(None, help="Compare effective inputs on this branch"),
     copy_to: str | None = typer.Option(None, help="New, unbuilt world for the selected changes"),
     inputs_only: bool = typer.Option(False, help="Copy effective inputs without template changes"),
+    terrain_reuse: bool = typer.Option(False, help="Check whether saved terrain can be reused"),
     plates: bool = typer.Option(False, help="Try material plates in the copy"),
     orientation: bool = typer.Option(False, help="Fill missing observer angles in the copy"),
     data_dir: Path | None = typer.Option(None, help="Worlds data directory"),
@@ -380,7 +404,13 @@ def check_world_upgrade(
     _set_data_dir(data_dir)
     try:
         source = WorldManager().world_dir(snapshot_world_id(world))
+        if terrain_reuse and (copy_to or plates or orientation or inputs_only):
+            raise ValueError("--terrain-reuse is read-only and excludes copy options")
         report = check_upgrade(source, template, branch)
+        if terrain_reuse:
+            from dreamulator.terrain_reuse import inspect_terrain_reuse
+
+            report["terrain_reuse"] = inspect_terrain_reuse(source, branch)
         if bool(copy_to) != (plates or orientation or inputs_only):
             raise ValueError("Use --copy-to with --inputs-only, --plates or --orientation")
         if copy_to:

@@ -1382,6 +1382,19 @@ export const api = {
 
   listTemplates: () => isStaticMode() ? staticApi.listTemplates() : fetchJson<TemplateInfo[]>('/templates'),
 
+  setTerrainPin(world: string, pinned: boolean, revision: string) {
+    if (isStaticMode()) return staticApi.setTerrainPin(world, pinned, revision)
+    return fetchJson<{ pinned: boolean }>(`/worlds/${encodeURIComponent(world)}/upgrade/terrain`,
+      { method: 'PUT', body: JSON.stringify({ pinned, revision }) })
+  },
+
+  checkTerrainReuse(world: string, branch: string | null, signal?: AbortSignal) {
+    if (isStaticMode()) return staticApi.checkTerrainReuse(world, branch, signal)
+    const query = branch ? '?' + new URLSearchParams({ branch }) : ''
+    return fetchJson<import('../projects/worldUpgrade').TerrainReuse>(
+      `/worlds/${encodeURIComponent(world)}/upgrade/terrain${query}`, { cache: 'no-store', signal })
+  },
+
   // Only the live server can report the local input inventory and free space.
   // Browser projects are reviewed directly in their own IndexedDB store.
   checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from dreamulator.resolver import LayerResolver
 
 ORIGIN = "build-origin.json"
+PIN = "layers/geological/derived/terrain-pin.json"
 CONTRACT = json.loads(Path(__file__).with_name("build_revisions.json").read_text(encoding="utf-8"))
 REVISIONS: dict[str, int] = CONTRACT["algorithms"]
 WRITERS: dict[str, dict[str, Any]] = CONTRACT["writers"]
@@ -59,8 +60,14 @@ def saved_origins(resolver: LayerResolver) -> dict[str, dict[str, Any]]:
     return origins
 
 
+def terrain_pinned(resolver: LayerResolver) -> bool:
+    """A branch cannot withdraw a protection owned by its parent."""
+    return any((scope / PIN).exists() for scope in resolver.iter_scope_dirs())
+
+
 def build_compatibility(resolver: LayerResolver) -> dict[str, list[str]]:
     origins = saved_origins(resolver)
+    pinned = terrain_pinned(resolver)
     blocked = [
         name
         for name, data in origins.items()
@@ -88,6 +95,10 @@ def build_compatibility(resolver: LayerResolver) -> dict[str, list[str]]:
         if type(version) is not int or version != rule["revision"]:
             incompatible.add(key)
 
+    if pinned:
+        # A pinned copy can be viewed and authored, but ordinary writers may not
+        # implicitly replace its baseline or adopt results against different inputs.
+        blocked = list(dict.fromkeys([*CONTRACT["terrain_reuse"], *blocked]))
     operations = [
         key
         for key, rule in WRITERS.items()
@@ -102,6 +113,8 @@ def build_compatibility(resolver: LayerResolver) -> dict[str, list[str]]:
         if name in blocked or any(WRITERS[key]["owner"] == name for key in incompatible)
     ]
     result = {"protected_layers": layers, "versions": versions}
+    if pinned:
+        result["pinned_layers"] = list(CONTRACT["terrain_reuse"])
     if operations:
         result["protected_operations"] = operations
     return result
@@ -127,7 +140,10 @@ def check_write(world: Path, branch: str | None, operation: str, *, fork: bool =
 
 
 def check_build_compatibility(resolver: LayerResolver) -> None:
-    blocked = build_compatibility(resolver)["protected_layers"]
+    status = build_compatibility(resolver)
+    if status.get("pinned_layers"):
+        raise ProtectedWriteError("Pinned astronomy and terrain: rebuild in a new copy.")
+    blocked = status["protected_layers"]
     if blocked:
         raise ValueError(
             f"Saved results protected ({', '.join(blocked)}): incompatible or damaged build "
@@ -187,6 +203,14 @@ def write_origin(engine: BaseEngine, result: EngineResult, software: str = __ver
         "upstream": upstream,
         "outputs": _outputs(engine, result),
     }
+    if name in CONTRACT["terrain_reuse"]:
+        data["reuse_contract"] = CONTRACT["terrain_reuse"][name]
+    if name == "geological" and result.metadata.get("planet_id"):
+        from dreamulator.terrain_reuse import record_surface
+
+        surface = record_surface(engine.maps_output_dir, str(result.metadata["planet_id"]))
+        if surface is not None:
+            data["surface"] = surface
     data["revision"] = _digest(data)
     payload = json.dumps(data, sort_keys=True).encode()
     if len(payload) > MAX_ORIGIN_BYTES:

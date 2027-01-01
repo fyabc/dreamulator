@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
+import { buildPlanKey } from '../../api/buildJobs'
+import { api } from '../../api/client'
 import { useSearchParams } from 'react-router-dom'
 import type { SystemCatalog } from '../../api/catalogAdapter'
 import BodyEditor from '../../stellar/BodyEditor'
@@ -59,8 +62,16 @@ export function WorldParameterEditor({ inViewer, catalog, world, branch, planet,
   const labOpen = useWorldParameterWorkspace()?.climateLab.open
   const browser = isStaticMode()
   const building = useBrowserBuild(({ task }) => task?.job.world === world && busy(task))
-  const lockNotice = (building || locked) && <ParameterNote icon="lock" warning>
+  const plan = useQuery({
+    queryKey: buildPlanKey(world, branch),
+    queryFn: () => api.getBuildPlan(world, branch),
+    enabled: open, staleTime: 10_000, retry: false,
+  })
+  const pinned = !!plan.data?.build_origin?.pinned_layers?.length
+  const lockNotice = (building || locked) ? <ParameterNote icon="lock" warning>
     {t(building ? 'browserBuild.locked' : 'parameters.trialLocked')}
+  </ParameterNote> : pinned && <ParameterNote icon="lock">
+    {t('reuse.parameterHelp')}
   </ParameterNote>
   return <WorldWorkspacePane id={worldParametersPanelId} title={<>
     <AtlasIcon name="sliders" className="size-5 text-neon-cyan" />{t('parameters.edit')}

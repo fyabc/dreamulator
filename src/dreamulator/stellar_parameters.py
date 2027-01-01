@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
+from dreamulator.build_origin import terrain_pinned
 from dreamulator.engine.orbit_preview import preview_body, preview_orbit, preview_system_star
 from dreamulator.engine.stellar_physics import EARTH_RADIUS_KM
 from dreamulator.engine.system_structure import propose_body
@@ -189,7 +190,7 @@ def stellar_settings(resolver: LayerResolver, *, reference: bool) -> dict[str, A
         "bodies": bodies,
         "protected": {} if reference else _protected(resolver, data, geology),
         "revision": _revision(raw, bodies),
-        "read_only": reference or inherited or locked,
+        "read_only": reference or inherited or locked or terrain_pinned(resolver),
         "source": relative,
     }
 
@@ -201,7 +202,11 @@ def write_stellar_settings(
 ) -> None:
     source, path, editor = _input_editor(resolver, settings["source"], layer="astronomy")
     raw = source.read_bytes()
-    if settings["read_only"] or update.revision != _revision(raw, settings["bodies"]):
+    if (
+        terrain_pinned(resolver)
+        or settings["read_only"]
+        or update.revision != _revision(raw, settings["bodies"])
+    ):
         raise PermissionError("Read-only or stale stellar input")
     data = editor.load(raw.decode("utf-8"))
     if isinstance(update, (PhysicalUpdate, Addition, Removal)):

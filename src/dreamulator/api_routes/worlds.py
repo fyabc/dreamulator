@@ -126,6 +126,52 @@ def write_setting_document(world_name: str, edit: NoteEdit) -> None:
         raise HTTPException(422, "Cannot save document") from exc
 
 
+@router.get("/{world_name}/upgrade/terrain")
+def terrain_reuse_report(world_name: str, branch: str | None = None) -> dict[str, Any]:
+    """Explicit read-only check. Never load a grid just to open the upgrade preview."""
+    from dreamulator.climate_copy import review_terrain_pin
+
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    try:
+        world = _manager.world_dir(snapshot_world_id(world_name))
+        return review_terrain_pin(world, branch)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "missing") from exc
+    except ValueError as exc:
+        raise HTTPException(422, "invalid") from exc
+    finally:
+        local_compute_slot.release()
+
+
+class TerrainPinChange(BaseModel):
+    pinned: bool = Field(strict=True)
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+@router.put("/{world_name}/upgrade/terrain")
+def change_terrain_pin(
+    world_name: str, change: TerrainPinChange, branch: str | None = None
+) -> dict[str, bool]:
+    from dreamulator.climate_copy import set_terrain_pin
+
+    if branch is not None:
+        raise HTTPException(409, "inherited")
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    try:
+        world = _manager.world_dir(snapshot_world_id(world_name))
+        with parameter_lab_writes:
+            set_terrain_pin(world, pinned=change.pinned, revision=change.revision)
+        return {"pinned": change.pinned}
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(409, "stale") from exc
+    except OSError as exc:
+        raise HTTPException(422, "invalid") from exc
+    finally:
+        local_compute_slot.release()
+
+
 @router.get("/{world_name}/upgrade")
 def compare_upgrade(world_name: str, template: str, branch: str | None = None) -> dict[str, Any]:
     """Compare the selected world's formal inputs without loading build products."""

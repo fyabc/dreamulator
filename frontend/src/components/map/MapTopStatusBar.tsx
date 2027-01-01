@@ -234,7 +234,8 @@ export default function MapTopStatusBar({
             ) : (
               <>
                 {data.build_origin?.protected_layers.length ? <p className="text-amber-200">
-                  {t('worlds:build.protected', { layers: data.build_origin.protected_layers.map(label).join(' · ') })}
+                  {data.build_origin.pinned_layers?.length ? t('worlds:build.pinned')
+                    : t('worlds:build.protected', { layers: data.build_origin.protected_layers.map(label).join(' · ') })}
                 </p> : data.start_layer && <>
                   <button type="button" onClick={() => tracker.start.mutate()}
                     disabled={active || tracker.start.isPending}

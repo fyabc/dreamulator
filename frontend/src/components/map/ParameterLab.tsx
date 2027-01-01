@@ -216,12 +216,12 @@ export default function ParameterLab({ world, branch, planet, selectedBody, onDr
         const error = modified ? parameterDraftError(parameter, value) : null
         const label = parameterText(parameter.id, 'label')
         const help = parameterText(parameter.id, 'help')
-        const badge = status === 'fork' ? t('parameterLab.forkBadge')
+        const badge = parameter.reason === 'terrain_pin' ? t('worlds:reuse.fixedBadge') : status === 'fork' ? t('parameterLab.forkBadge')
           : status === 'inherited' ? t('parameterLab.inheritedBadge')
             : status === 'missing' ? t('parameterLab.notSet') : null
         const badgeClass = status === 'fork' ? 'text-amber-200'
           : status === 'inherited' ? 'text-sky-200' : 'text-gray-400'
-        const restriction = status === 'inherited' ? t('parameterLab.inheritedHelp')
+        const restriction = parameter.reason === 'terrain_pin' ? t('worlds:parameters.readOnly.terrain_pin') : status === 'inherited' ? t('parameterLab.inheritedHelp')
           : status === 'missing' ? t('parameterLab.missingHelp') : undefined
         const id = `${formId}-${parameter.id}`
         const carbon = parameter.id === carbonId

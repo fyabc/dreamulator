@@ -83,6 +83,8 @@ def build_world(
     report: Callable[[str], None],
     max_cells: int,
     producer_version: str = __version__,
+    *,
+    terrain_source: Path | None = None,
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
@@ -112,11 +114,18 @@ def build_world(
     expected = {"astronomy", "geological", "climate", "ecology", "civilization"}
     if {engine.name for engine in engines} != expected or len(engines) != len(expected):
         raise RuntimeError("The browser runtime could not load the complete world pipeline")
+    pin = None
+    if terrain_source is not None:
+        from dreamulator.climate_copy import stage_browser_terrain
+
+        pin = stage_browser_terrain(terrain_source, world, cells)
     with defer_cvt_mesh_packing():
         results = run_pipeline(
             [BrowserClimate if engine is ClimateEngine else engine for engine in engines],
             world,
             config.seed.seed,
+            start_layer="climate" if pin else None,
+            staged_climate_copy=pin is not None,
             force=True,
             on_progress=progress,
             producer_version=producer_version,
@@ -125,10 +134,14 @@ def build_world(
         for result in results:
             if not result.success:
                 raise ValueError(f"{result.engine_name}: {', '.join(result.warnings)}")
+    if pin:
+        from dreamulator.climate_copy import verify_climate_copy
+
+        verify_climate_copy(world, pin)
     astronomy_derived = LayerResolver(world).get_derived_dir("astronomy")
     if astronomy_derived is not None:
         bg_path = astronomy_derived / "sky_background.yaml"
-        if bg_path.is_file():
+        if not pin and bg_path.is_file():
             background = yaml.safe_load(bg_path.read_text(encoding="utf-8"))
             if isinstance(background, dict):
                 enriched = enrich_sky_background(
@@ -138,11 +151,13 @@ def build_world(
                     yaml.safe_dump(enriched, allow_unicode=True, sort_keys=False),
                     encoding="utf-8",
                 )
-        galaxy = world_galaxy_neighborhood(world)
-        (astronomy_derived / "galaxy_neighborhood.json").write_text(
-            json.dumps(galaxy.model_dump(mode="json"), allow_nan=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
+        neighborhood = astronomy_derived / "galaxy_neighborhood.json"
+        if not neighborhood.is_file() or not pin:
+            galaxy = world_galaxy_neighborhood(world)
+            neighborhood.write_text(
+                json.dumps(galaxy.model_dump(mode="json"), allow_nan=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
     maps = MapManager(world)
     metadata = {}
     for planet in config.planet_ids:

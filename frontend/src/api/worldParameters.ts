@@ -1,6 +1,6 @@
 import { trialCellLimit } from '../projects/worldCreation'
 
-type ReadOnly = 'reference' | 'inherited' | 'fixed' | 'published' | 'unavailable'
+type ReadOnly = 'terrain_pin' | 'reference' | 'inherited' | 'fixed' | 'published' | 'unavailable'
 
 export const maxWorldGridCells = trialCellLimit
 

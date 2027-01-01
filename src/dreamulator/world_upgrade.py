@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -289,15 +288,7 @@ def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = 
         raise ValueError("capacity")
     with TemporaryDirectory(prefix=".trial-", dir=world.parent) as temporary:
         staged = Path(temporary)
-        plan.stage(staged)
-        data = _read(staged / "world.yaml")
-        now = datetime.now(UTC).isoformat()
-        data["metadata"].update(
-            name=request.name, description=request.name, created=now, modified=now
-        )
-        (staged / "world.yaml").write_text(
-            yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
-        )
+        plan.stage_as(staged, request.name)
         if not request.inputs_only:
             _apply(staged, request, report)
             updated = check_upgrade(staged, request.template)

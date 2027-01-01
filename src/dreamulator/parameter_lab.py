@@ -23,6 +23,7 @@ import yaml
 from ruamel.yaml import YAML
 
 from dreamulator.branch_manager import BranchManager
+from dreamulator.build_origin import CONTRACT, terrain_pinned
 from dreamulator.climate_trial import CLIMATE_FORCING_FILENAME, BranchClimateForcing
 from dreamulator.gcm.fields import local_gcm_pin
 from dreamulator.models.branch import ClimateSource
@@ -239,6 +240,7 @@ def read_lab(
     """Read the effective values for one planet and the current revision."""
     resolver = LayerResolver(world_dir, branch)
     fork_layer = resolver.get_fork_layer()
+    pinned = terrain_pinned(resolver)
     specs = _lab_specs()
     selected = planet_id or _first_planet_id(resolver)
     if selected is None:
@@ -276,6 +278,8 @@ def read_lab(
             value=(1 if composition else None) if gas else value,
             fork_layer=fork_layer,
         )
+        if pinned and any(layer.value in CONTRACT["terrain_reuse"] for layer in spec.consumers):
+            editable, reason = False, "terrain_pin"
         inherited = value is not None and _is_inherited_path(world_dir, branch, path)
         parameters.append(
             {

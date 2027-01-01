@@ -3,14 +3,19 @@ import type { BuildStage, BuildStep } from '../api/buildJobs'
 import { installBrowserGridSolver, loadBrowserSolver } from '../playground/browserSolverRuntime'
 import type { BrowserWorldBuild } from './elevationProject'
 import type { MapResultMetadata } from '../api/resultContract'
+import type { TerrainReuse } from './worldUpgrade'
 import type { PyodideInterface } from 'pyodide'
 
 export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors' | 'bootstrap' | 'warning'> & {
   planned_steps: string[] | null
   step: (Pick<BuildStep, 'name' | 'completed' | 'total' | 'pass_number'> & { plan: string[] | null }) | null
 }
-export type WorldBuildRequest = { id: string; files: Map<string, Blob>; runtime: string; solver: string; inputHash: string }
-export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild } | { error: string }
+type Inputs = { id: string; files: Map<string, Blob> }
+export type WorldBuildRequest = Inputs & {
+  runtime: string; solver: string; inputHash: string
+  terrain?: Inputs; checkOnly?: boolean
+}
+export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild } | { error: string } | { check: TerrainReuse }
 
 function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string, files: Map<string, Blob>) {
   for (const name of fs.readdir(directory)) {
@@ -21,23 +26,41 @@ function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string,
   }
 }
 
+async function mount(py: PyodideInterface, root: string, files: Map<string, Blob>) {
+  for (const [path, blob] of files) {
+    if (path.split('/').some(part => !part || part === '..' || part === '.' || part.includes('\\'))) {
+      throw new Error('Invalid project path')
+    }
+    const target = `${root}/${path}`
+    py.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
+    py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
+  }
+}
+
 self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
   const send = (reply: WorldBuildReply) => self.postMessage(reply)
   try {
     const py = await loadBrowserSolver(data.runtime, data.solver)
-    const root = `/worlds/${data.id}`
-    for (const [path, blob] of data.files) {
-      const target = `${root}/${path}`
-      py.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
-      py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
-    }
+    const root = data.terrain ? `/.climate-copy-browser/${data.id}` : `/worlds/${data.id}`
+    await mount(py, root, data.files)
     await installBrowserGridSolver(py, () => {})
+    py.globals.set('world_root', root)
+    if (data.checkOnly) {
+      const check = JSON.parse(await py.runPythonAsync(`
+from dreamulator.climate_copy import review_terrain_pin
+json.dumps(review_terrain_pin(Path(world_root), browser=True))
+`)) as TerrainReuse
+      send({ check })
+      return
+    }
+    const source = data.terrain ? `/source/${data.terrain.id}` : ''
+    if (data.terrain) await mount(py, source, data.terrain.files)
+    py.globals.set('terrain_source', source)
     const { solveCivilization } = await import('../civ-core/exchange.mjs')
     py.globals.set('solve_civilization', (request: string) => {
       const read = (path: string) => new Uint8Array(py.FS.readFile(path)).buffer
       return solveCivilization(request, read('/civ-mesh'), read('/civ-raster'))
     })
-    py.globals.set('world_root', root)
     py.globals.set('max_cells', maxWorldGridCells)
     py.globals.set('producer_version', __APP_VERSION__)
     py.globals.set('report_build', (event: string) => send({ event: JSON.parse(event) as BuildEvent }))
@@ -49,7 +72,8 @@ def solve_civ(request, mesh, raster):
     Path('/civ-raster').write_bytes(raster)
     return solve_civilization(request)
 install_grid_solver(solve_civ)
-build_world(Path(world_root), solve_grid, report_build, max_cells, producer_version)
+build_world(Path(world_root), solve_grid, report_build, max_cells, producer_version,
+            terrain_source=Path(terrain_source) if terrain_source else None)
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })

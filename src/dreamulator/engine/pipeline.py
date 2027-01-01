@@ -85,6 +85,7 @@ def run_pipeline(
     on_progress: Callable[[PipelineEvent], None] | None = None,
     engine_parameters: dict[str, dict[str, object]] | None = None,
     producer_version: str = __version__,
+    staged_climate_copy: bool = False,
 ) -> list[EngineResult]:
     """Run the engine pipeline in dependency order.
 
@@ -144,7 +145,14 @@ def run_pipeline(
     # Create resolver for layer-aware path resolution
     resolver = LayerResolver(world_dir, branch)
     # Run before bootstrap or any write, including when --force was requested.
-    check_build_compatibility(resolver)
+    if staged_climate_copy:
+        from dreamulator.climate_copy import validate_stage
+
+        if branch is not None or only_engine or effective_start != Layer.CLIMATE or not force:
+            raise ValueError("Expected a fresh downstream build")
+        validate_stage(world_dir, seed, [engine.name for engine in sorted_engines])
+    else:
+        check_build_compatibility(resolver)
     layer_sources = resolver.resolve_all_layers()
 
     # Build layer_input_dirs map
@@ -163,7 +171,7 @@ def run_pipeline(
     # (parent) context.  Fresh checkouts have no gitignored derived files, so
     # build them in the parent context instead of failing opaquely.
     excluded_engines = [e for e in all_sorted if e.name not in {x.name for x in sorted_engines}]
-    if excluded_engines:
+    if excluded_engines and not staged_climate_copy:
         _bootstrap_missing_upstream(
             sorted_engines,
             excluded_engines,

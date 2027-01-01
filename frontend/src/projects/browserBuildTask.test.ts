@@ -128,3 +128,17 @@ it('allows building when progress storage is blocked', async () => {
   expect(await startBrowserBuild('world', 'Coast', async () => ({ savedAt: 'now' }))).toBe(true)
   expect(await readBuildCheckpoint('world')).toBeUndefined()
 })
+
+it('does not publish progress or leave a checkpoint for a cancelled unsaved copy', async () => {
+  const result = await startBrowserBuild('pending-copy', 'Copy', async signal => {
+    expect(current()?.acknowledged).toBe(true)
+    expect(busy(current())).toBe(true)
+    current()?.cancel?.()
+    signal.throwIfAborted()
+    return { savedAt: 'never' }
+  }, 0, undefined, 'copy')
+  expect(result).toBe(false)
+  expect(current()).toBeNull()
+  expect(records.size).toBe(0)
+  expect(unload()).toBe(false)
+})

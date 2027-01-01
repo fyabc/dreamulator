@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "terrain_reuse": {"astronomy": 1, "geological": 1},
   "writers": {
     "region": {"revision": 1, "owner": "geological", "layers": ["astronomy", "geological", "climate"]},
     "city": {"revision": 1, "owner": "civilization", "layers": ["astronomy", "geological", "climate", "ecology", "civilization"], "requires": ["region"]},
