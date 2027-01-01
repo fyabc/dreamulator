@@ -46,6 +46,7 @@ describe('layerNodeState', () => {
     expect(layerNodeState(layer('climate', 'fresh'), noJob)).toBe('fresh')
     expect(layerNodeState(layer('climate', 'stale'), noJob)).toBe('stale')
     expect(layerNodeState(layer('climate', 'absent'), noJob)).toBe('absent')
+    expect(layerNodeState(layer('climate', 'unverified'), noJob)).toBe('unverified')
     expect(layerNodeState(layer('climate', 'unexpected'), noJob)).toBe('absent')
   })
 

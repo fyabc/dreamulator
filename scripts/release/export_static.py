@@ -240,6 +240,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
             resolver,
             config.seed.seed,
             reference=branch is None and (config.reference_anchor or world_dir.name == "earth"),
+            allow_mtime=False,
         )
         settings = _static_world_parameters(settings)
     except (FileNotFoundError, ValueError, yaml.YAMLError):
@@ -256,7 +257,7 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
     # Build plan snapshot: the static site renders the same read-only layer
     # strip as the local app from this file; build actions stay local-only.
     with contextlib.suppress(FileNotFoundError, ValueError, yaml.YAMLError):
-        result["build-plan"] = compute_build_plan(world_dir, branch).model_dump(
+        result["build-plan"] = compute_build_plan(world_dir, branch, published=True).model_dump(
             exclude={"climate_build"}
         )
 
@@ -1397,7 +1398,7 @@ def export_world(world_dir: Path, skip_branches: set[str] | None = None) -> dict
 
         seed = (world_data.get("seed") or {}).get("seed")
         world_data["layers"] = enrich_layer_summaries(
-            world_dir, layers, seed=seed if isinstance(seed, int) else None
+            world_dir, layers, seed=seed if isinstance(seed, int) else None, snapshot=True
         )
     result["world"] = world_data
 

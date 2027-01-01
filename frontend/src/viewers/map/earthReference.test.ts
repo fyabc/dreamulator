@@ -3,7 +3,8 @@ import { earthReference, loadEarthReference } from './earthReference'
 import { scalarValue } from './scalarLayers'
 import type { VoronoiCell } from './types'
 
-it('uses the same loaded observations for Earth heatmaps and point inspection', async () => {
+// The first dynamic import transforms the complete observation grids on a cold Vite cache.
+it('uses the same loaded observations for Earth heatmaps and point inspection', { timeout: 15_000 }, async () => {
   const cell = { lat: 38, lon: -9, temperature_C: 18, precipitation_mm: 560, elevation: 25 } as VoronoiCell
   expect(scalarValue('temperature', cell, 0)).toBe(18)
   expect(earthReference).toThrow('observation grids')

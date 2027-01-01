@@ -40,6 +40,16 @@ def test_status_fresh_when_derived_newer_than_input(tmp_path: Path) -> None:
     assert isinstance(status["last_build_time"], str)
 
 
+def test_snapshot_without_projection_ignores_checkout_times(tmp_path: Path) -> None:
+    world = _mini_world(tmp_path)
+    for offset in (-60.0, 60.0):
+        _write(world / "layers/astronomy/input/stellar.yaml", mtime_offset=offset)
+        status = compute_layer_status(world, "astronomy", snapshot=True, seed=42)
+        assert status["derived_fresh"] == "unverified"
+        assert status["freshness_basis"] is None
+    assert compute_layer_status(world, "climate", snapshot=True)["derived_fresh"] == "absent"
+
+
 def test_status_stale_when_input_yaml_newer(tmp_path: Path) -> None:
     world = _mini_world(tmp_path)
     # Re-write the input yaml with a *future* mtime → stale.

@@ -620,6 +620,8 @@
     "showMinimap": "Show overview map"
   },
   "buildPlan": {
+    "unverifiedNote": "Some results lack a usable build record. You can view them, but changes to their inputs cannot be verified.",
+    "unverified": "Some results unverified",
     "title": "Build status",
     "fresh": "Up to date",
     "unavailable": "Build state unavailable",
@@ -628,6 +630,7 @@
     "recompute": "Will rebuild: {{layers}}",
     "listSeparator": ", ",
     "state": {
+      "unverified": "Unverified",
       "fresh": "Fresh",
       "stale": "Inputs changed",
       "absent": "Not built",
@@ -1407,7 +1410,7 @@
   },
   "confirm": {
     "uploadRaster": "Upload geography raster (white=land, black=sea, gray=neutral):\n{{name}}\n\nTakes effect on the next terrain generation, combined with geography.yaml. Continue?",
-    "importHeightmap": "Import will overwrite the current elevation and resample the Voronoi network:\n{{name}}\n\nContinue?"
+    "importHeightmap": "Import will overwrite the current elevation and resample the simulation grid:\n{{name}}\n\nContinue?"
   },
   "emptyMap": {
     "missingPlanet": {

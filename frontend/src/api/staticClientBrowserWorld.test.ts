@@ -56,6 +56,32 @@ function stubIndexedDb(project: LocalProject) {
   })
 }
 
+describe('published data failures', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it.each([
+    [503, 'unavailable'], [429, 'unavailable'], [404, 'missing'], [403, 'http'],
+  ] as const)('reports HTTP %i for the catalog and world without blocking retry', async (status, problem) => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(Response.json(['demo']))
+    vi.stubGlobal('fetch', fetch)
+    await expect(staticApi.listWorlds()).rejects.toMatchObject({ problem, status })
+    await expect(staticApi.getWorld('demo')).rejects.toMatchObject({ problem, status })
+    await expect(staticApi.listWorlds()).resolves.toEqual(['demo'])
+  })
+
+  it('distinguishes a missing static route, malformed data and network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('<html>', { headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response('{'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')))
+    await expect(staticApi.getWorld('demo')).rejects.toMatchObject({ problem: 'missing' })
+    await expect(staticApi.getWorld('demo')).rejects.toMatchObject({ problem: 'invalid' })
+    await expect(staticApi.listWorlds()).rejects.toMatchObject({ problem: 'network' })
+  })
+})
+
 describe('static browser world sky and galaxy artifacts', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 

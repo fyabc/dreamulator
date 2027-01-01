@@ -9,6 +9,7 @@ import type { AtlasIconName } from '../AtlasIcon'
 /** Visual state of one layer node in the build strip. */
 export type LayerNodeState =
   | 'fresh'
+  | 'unverified'
   | 'stale'
   | 'absent'
   | 'upstream'
@@ -39,7 +40,8 @@ const STAGE_STATES: Record<StageExecutionState, LayerNodeState> = {
 }
 
 function freshnessState(layer: LayerBuildState): LayerNodeState {
-  return layer.derived_fresh === 'fresh' ||
+  return layer.derived_fresh === 'unverified' ||
+    layer.derived_fresh === 'fresh' ||
     layer.derived_fresh === 'stale' ||
     layer.derived_fresh === 'absent'
     ? layer.derived_fresh

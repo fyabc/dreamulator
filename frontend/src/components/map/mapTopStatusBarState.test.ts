@@ -35,6 +35,12 @@ describe('build summary', () => {
     expect(buildSummaryKind(plan([ASTRONOMY], 'astronomy'), true)).toBe('building')
   })
 
+  it('distinguishes missing receipts from both fresh results and real changes', () => {
+    const snapshot = layer('geological', 'unverified')
+    expect(buildSummaryKind(plan([snapshot]), false)).toBe('unverified')
+    expect(buildSummaryKind(plan([snapshot, layer('climate', 'stale', 'projection')], 'climate'), false)).toBe('pending')
+  })
+
   it('reports fresh, pending and unbuilt in that order', () => {
     expect(buildSummaryKind(plan([GEOLOGY]), false)).toBe('fresh')
     expect(buildSummaryKind(plan([ASTRONOMY, GEOLOGY], 'astronomy'), false)).toBe('pending')

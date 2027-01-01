@@ -1217,10 +1217,18 @@
     }
   },
   "status": {
+    "staticData": {
+      "missing": "未找到已发布的数据，请检查链接或返回世界列表。",
+      "unavailable": "服务暂时不可用，请稍后重试（HTTP {{status}}）。",
+      "network": "无法连接站点，请检查网络后重试。",
+      "offline": "当前处于离线状态，请联网后重试。",
+      "invalid": "数据格式异常，请刷新页面后重试。",
+      "http": "数据请求失败（HTTP {{status}}）。"
+    },
     "noWorlds": "暂无世界",
     "noWorldsStatic": "暂无已导出的世界数据",
     "noMapData": "暂无地图数据",
-    "mapGenerateHint": "程序化生成地形、Voronoi 网格和构造板块",
+    "mapGenerateHint": "在六面网格上生成地形和构造板块",
     "documentNotRendered": "参数模板未渲染：缺少 system_catalog.yaml（该分支未构建或为 fresh clone），{{ … }} 占位符按源码显示。请先运行 dreamulator build。",
     "loading": "加载中...",
     "loadError": "加载失败",
@@ -1246,9 +1254,9 @@
   "detail": {
     "metadata": "世界信息",
     "created": "创建时间",
-    "version": "版本",
+    "version": "世界版本",
     "seed": "种子",
-    "dreamulatorVersion": "Dreamulator 版本",
+    "dreamulatorVersion": "工程记录的应用版本",
     "starSystem": "恒星系",
     "map": "🗺️ 地图",
     "readonly": "只读模式",

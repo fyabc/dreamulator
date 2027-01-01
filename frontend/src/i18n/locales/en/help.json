@@ -575,7 +575,7 @@
         },
         {
           "title": "Knowledge base",
-          "content": "- `docs/knowledge/astrophysics/` — stellar physics, Lagrange points\n- `docs/knowledge/climatology/` — circulation, energy balance, Köppen, currents\n- `docs/knowledge/geology/` — plate tectonics, CVT mesh, terrain synthesis\n- `docs/knowledge/ecology/` — ecological models\n- `docs/knowledge/astrobiology/` — alternative solvents & alien life\n- `docs/knowledge/linguistics/` — language design guide"
+          "content": "- `docs/knowledge/astrophysics/` — stellar physics, Lagrange points\n- `docs/knowledge/climatology/` — circulation, energy balance, Köppen, currents\n- `docs/knowledge/geology/` — plate tectonics, cubed-sphere grid, terrain synthesis\n- `docs/knowledge/ecology/` — ecological models\n- `docs/knowledge/astrobiology/` — alternative solvents & alien life\n- `docs/knowledge/linguistics/` — language design guide"
         },
         {
           "title": "Worldbuilding",

@@ -151,7 +151,8 @@ export default function MapTopStatusBar({
   const summary = data ? buildSummaryKind(data, active) : null
   const buildLabel = summary === 'building' ? t('buildPlan.summaryBuilding', { done: doneStages, total: totalStages || '…' })
     : summary === 'pending' ? t('buildPlan.summaryPending', { count: data?.recompute.length ?? 0 })
-      : summary === 'unbuilt' ? t('buildPlan.summaryUnbuilt') : t('buildPlan.fresh')
+      : summary === 'unverified' ? t('buildPlan.unverified')
+        : summary === 'unbuilt' ? t('buildPlan.summaryUnbuilt') : t('buildPlan.fresh')
   const browserAction = browserWorld && (source === 'sourceRaster' || source === 'savedClimate')
   const fastSave = browserWorld && source === 'fastTrial' ? results?.save : undefined
   const detailLabel = savedClimate || kind === 'reference' ? t('workbench.details')
@@ -192,7 +193,6 @@ export default function MapTopStatusBar({
             <p className="font-medium text-gray-200">{t('buildPlan.title')}</p>
             {awaitingBuild && <p className="text-gray-300">{t('buildPlan.leadReference')}</p>}
             <LayerList plan={data} recompute={recompute} label={label} />
-            {staleOnMtimeBasis(data) && <p className="text-gray-400">{t('buildPlan.mtimeNote')}</p>}
             <p className="text-gray-400">{t('worlds:build.referenceRoot')}</p>
           </div>
         )}
@@ -210,7 +210,6 @@ export default function MapTopStatusBar({
             {awaitingBuild && <p className="text-gray-300">{t('buildPlan.leadUnbuilt')}</p>}
             <MapBuildStrip plan={data} job={job} active={active} />
             <LayerList plan={data} recompute={recompute} label={label} />
-            {staleOnMtimeBasis(data) && <p className="text-gray-400">{t('buildPlan.mtimeNote')}</p>}
             {data.start_layer && <p className="text-gray-400">
               {t('buildPlan.recompute', { layers: data.recompute.map(label).join(' → ') })}
             </p>}
@@ -260,19 +259,24 @@ export default function MapTopStatusBar({
 function LayerList({ plan, recompute, label }: { plan: BuildPlan; recompute: Set<string>; label: (name: string) => string }) {
   const { t } = useTranslation('map')
   return (
-    <ul className="space-y-1">
-      {plan.layers.map(layer => {
-        const state = planLayerState(layer, recompute)
-        return <li key={layer.name} className="flex items-center justify-between gap-2">
-          <span className="text-gray-300">{label(layer.name)}</span>
-          <span className={state === 'stale' ? 'text-amber-200'
-            : state === 'upstream' ? 'text-amber-200/70'
-              : state === 'fresh' ? 'text-gray-500' : 'text-slate-400'}>
-            {t(`buildPlan.state.${state}`)}
-            {!layer.input_source && layer.derived_fresh === 'absent' && ` · ${t('buildPlan.noInput')}`}
-          </span>
-        </li>
-      })}
-    </ul>
+    <>
+      <ul className="space-y-1">
+        {plan.layers.map(layer => {
+          const state = planLayerState(layer, recompute)
+          return <li key={layer.name} className="flex items-center justify-between gap-2">
+            <span className="text-gray-300">{label(layer.name)}</span>
+            <span className={state === 'stale' ? 'text-amber-200'
+              : state === 'upstream' ? 'text-amber-200/70'
+                : state === 'fresh' ? 'text-gray-500' : 'text-slate-400'}>
+              {t(`buildPlan.state.${state}`)}
+              {!layer.input_source && layer.derived_fresh === 'absent' && ` · ${t('buildPlan.noInput')}`}
+            </span>
+          </li>
+        })}
+      </ul>
+      {plan.layers.some(layer => layer.derived_fresh === 'unverified') &&
+        <p className="text-gray-400">{t('buildPlan.unverifiedNote')}</p>}
+      {staleOnMtimeBasis(plan) && <p className="text-gray-400">{t('buildPlan.mtimeNote')}</p>}
+    </>
   )
 }

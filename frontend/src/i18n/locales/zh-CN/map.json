@@ -620,6 +620,8 @@
     "showMinimap": "展开鸟瞰图"
   },
   "buildPlan": {
+    "unverifiedNote": "部分成果缺少可核对的构建记录，无法确认输入是否有变动。已有成果仍可查看。",
+    "unverified": "部分结果未核实",
     "title": "构建状态",
     "fresh": "已是最新",
     "unavailable": "构建状态不可用",
@@ -628,6 +630,7 @@
     "recompute": "将重算：{{layers}}",
     "listSeparator": "、",
     "state": {
+      "unverified": "未核实",
       "fresh": "最新",
       "stale": "输入已改",
       "absent": "尚未构建",
@@ -1405,7 +1408,7 @@
   },
   "confirm": {
     "uploadRaster": "上传锚定灰度图（白=陆、黑=海、中灰=中立）：\n{{name}}\n\n将于下次地形生成时与 geography.yaml 叠加。继续？",
-    "importHeightmap": "导入将覆盖当前 elevation 并重采样 Voronoi 网络：\n{{name}}\n\n继续？"
+    "importHeightmap": "导入将覆盖当前高程并重新采样到模拟网格：\n{{name}}\n\n继续？"
   },
   "emptyMap": {
     "missingPlanet": {

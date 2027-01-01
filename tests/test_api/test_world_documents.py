@@ -141,13 +141,30 @@ def test_plain_doc_renders_true_even_without_context(client: TestClient, worlds_
     assert data["content"] == "no placeholders here\n"
 
 
-def test_list_endpoint_returns_metadata_only(client: TestClient) -> None:
+def test_list_endpoint_returns_metadata_only(client: TestClient, worlds_dir: Path) -> None:
+    _write(
+        worlds_dir / "test-world/layers/astronomy/input/empty.md",
+        "---\ntitle: Empty\n---\n  \n",
+    )
     resp = client.get("/api/worlds/test-world/layer-documents/astronomy")
     assert resp.status_code == 200
     docs = resp.json()
-    assert {d["filename"] for d in docs} == {"sample.md", "plain.md"}
+    assert {d["filename"]: d["has_content"] for d in docs} == {
+        "sample.md": True,
+        "plain.md": True,
+        "empty.md": False,
+    }
     for d in docs:
-        assert set(d) == {"filename", "title", "type", "period", "tags", "status", "date"}
+        assert set(d) == {
+            "filename",
+            "title",
+            "type",
+            "period",
+            "tags",
+            "status",
+            "date",
+            "has_content",
+        }
 
 
 def test_invalid_layer_returns_400(client: TestClient) -> None:

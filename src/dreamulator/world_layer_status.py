@@ -8,9 +8,8 @@ the real per-layer status on demand from the filesystem:
 - ``input_source``   — where the layer's input comes from (resolver's
   ``root`` / ``branch:<name>`` / ``not configured``).
 - ``input_doc_count`` — number of authored ``*.md`` documents.
-- ``derived_fresh``  — ``fresh`` / ``stale`` / ``absent``: compared with the
-  layer's recorded input projection when one exists, otherwise whether the
-  derived products are older than the input YAML files.
+- ``derived_fresh`` — fresh, stale, absent or unverified. Read-only snapshots
+  cannot infer content changes from checkout or extraction times.
 - ``last_build_time`` — newest mtime across the layer's derived products.
 
 Philosophy notes:
@@ -21,10 +20,10 @@ Philosophy notes:
   stripped first, so editing albedo does not mark the geological layer stale;
   unregistered fields stay in the hash and remain conservative.  Comment and
   formatting edits do not count.
-- Without a record (older builds) the mtime comparison below is the fallback,
+- Without a record, editable worlds keep the legacy mtime fallback,
   so a layer becomes projection-aware after its next successful build.
   ``freshness_basis`` reports which of the two produced the verdict
-  (``projection`` / ``mtime``; None when the layer has no derived data), so
+  (``projection`` / ``mtime``; None for absent or unverifiable results), so
   the interface can say when "inputs changed" is only a timestamp judgement.
 - Narrative ``.md`` edits never participate: only the engine's declared input
   files do.
@@ -115,6 +114,7 @@ def compute_layer_status(
     *,
     branch: str | None = None,
     seed: int | None = None,
+    snapshot: bool = False,
 ) -> dict[str, object]:
     """Compute the on-disk build status of one layer.
 
@@ -124,6 +124,7 @@ def compute_layer_status(
         branch: Optional branch name to resolve through.
         seed: Optional world seed. When given and a recorded input projection
             exists, freshness compares projections instead of mtimes.
+        snapshot: Ignore file times for reference roots and published copies.
 
     Returns:
         Dict with ``input_source``, ``input_doc_count``, ``derived_fresh``,
@@ -136,7 +137,7 @@ def compute_layer_status(
     # Input side: authored markdown count + newest YAML mtime (recursive).
     doc_count = len(resolver.list_input_files(layer, "*.md"))
     input_mtime: float | None = None
-    if source.input_dir is not None:
+    if not snapshot and source.input_dir is not None:
         for p in sorted(source.input_dir.rglob("*.yaml")):
             m = p.stat().st_mtime
             if input_mtime is None or m > input_mtime:
@@ -198,12 +199,18 @@ def compute_layer_status(
                 if current is not None:
                     projected = "fresh" if current == record else "stale"
                     basis = "projection"
+        if projected is None and snapshot:
+            projected = "unverified"
         if projected is None:
             projected = (
                 "stale" if input_mtime is not None and input_mtime > derived_mtime else "fresh"
             )
             basis = "mtime"
-        if projected == "fresh" and layer_value in {Layer.ECOLOGY, Layer.CIVILIZATION}:
+        if (
+            not snapshot
+            and projected == "fresh"
+            and layer_value in {Layer.ECOLOGY, Layer.CIVILIZATION}
+        ):
             climate_dir = resolver.find_derived_dir(Layer.CLIMATE)
             if climate_dir is not None:
                 summary = climate_dir / "climate_summary.yaml"
@@ -230,6 +237,7 @@ def enrich_layer_summaries(
     *,
     branch: str | None = None,
     seed: int | None = None,
+    snapshot: bool = False,
 ) -> dict[str, dict[str, object]]:
     """Augment a serialized ``WorldConfig.layers`` dict with build status.
 
@@ -243,7 +251,9 @@ def enrich_layer_summaries(
         if not isinstance(info, dict):
             continue
         try:
-            status = compute_layer_status(world_dir, name, branch=branch, seed=seed)
+            status = compute_layer_status(
+                world_dir, name, branch=branch, seed=seed, snapshot=snapshot
+            )
         except ValueError:
             # Unknown layer identifier — leave the entry as-is.
             continue
@@ -253,7 +263,9 @@ def enrich_layer_summaries(
     return out
 
 
-def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
+def compute_build_plan(
+    world_dir: Path, branch: str | None = None, *, published: bool = False
+) -> BuildPlan:
     """Describe the out-of-date engine layers of a world in build order.
 
     Freshness compares each layer's recorded input projection when available
@@ -261,7 +273,7 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
     fields are conservative). Older builds without a record fall back to the
     mtime heuristic of ``compute_layer_status``; each layer reports which
     basis produced its verdict. The plan starts from the earliest layer that
-    is not fresh and lists that layer plus everything downstream; a reference
+    is absent or demonstrably stale and lists that layer plus everything downstream; a reference
     root is marked read-only and never starts a build.
 
     Shared by the build-plan API route and the static exporter so both
@@ -285,7 +297,13 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
         # dict only lists layers the template configured, while an engine can
         # build a layer with defaults and produce derived data for it.
         try:
-            status = compute_layer_status(world_dir, layer, branch=branch, seed=config.seed.seed)
+            status = compute_layer_status(
+                world_dir,
+                layer,
+                branch=branch,
+                seed=config.seed.seed,
+                snapshot=read_only or published,
+            )
         except ValueError:
             status = {}
         states.append(
@@ -300,7 +318,9 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
     start_layer = (
         None
         if read_only
-        else next((state.name for state in states if state.derived_fresh != "fresh"), None)
+        else next(
+            (state.name for state in states if state.derived_fresh in {"absent", "stale"}), None
+        )
     )
     recompute: list[str] = []
     if start_layer is not None:

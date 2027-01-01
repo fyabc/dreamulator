@@ -8,6 +8,7 @@ import { api } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { worldLoadError } from '../api/staticDataError'
 import { savedClimateMapPath } from '../api/climateTrials'
 import ClimateOverview from '../components/world/ClimateOverview'
 import { climateMapLink, climatePlanet } from '../components/world/climateModel'
@@ -298,7 +299,7 @@ export default function WorldDetail() {
         </Link>}
         {error && !offlineData && (
           <div role="alert" className="flex flex-wrap items-center gap-3 py-8 text-red-300">
-            <span>{t('status.loadError')}: {error.message}</span>
+            <span>{t('status.loadError')} · {worldLoadError(error, t)}</span>
             <button type="button" className="atlas-tool-button" onClick={() => void reloadWorld()}>
               {t('common:action.retry')}
             </button>

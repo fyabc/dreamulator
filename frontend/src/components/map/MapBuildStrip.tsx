@@ -5,6 +5,7 @@ import type { BuildJob, BuildPlan } from '../../api/buildJobs'
 import { layerIcon, layerNodeState, type LayerNodeState } from './layerStripState'
 
 const NODE_CLASS: Record<LayerNodeState, string> = {
+  unverified: 'border-dashed border-slate-500 bg-space-surface text-slate-300',
   fresh: 'border-emerald-700/50 bg-emerald-900/20 text-emerald-300/70',
   stale: 'border-amber-300/60 bg-amber-400/10 text-amber-200',
   absent: 'border-space-border bg-space-surface text-slate-500',

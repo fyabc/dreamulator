@@ -1,3 +1,4 @@
+import { StaticDataError } from './staticDataError'
 import { terrainPinned } from '../projects/buildOrigin'
 import type { LifeSummary } from './lifeSummary'
 import { checkedMapResult, simulationCells } from './resultContract'
@@ -217,28 +218,34 @@ async function browserEbmSource(world: string, planet: string, branch: string | 
   return browserTrialSource(data, path => new URL(`${directory}${path}`, document.baseURI).href)
 }
 
+async function staticResponse(path: string, signal?: AbortSignal) {
+  try {
+    return await fetch(`${DATA_BASE}${path}`, signal ? { ...FETCH_INIT, signal } : FETCH_INIT)
+  } catch (error) {
+    if (signal?.aborted || !(error instanceof TypeError)) throw error
+    throw new StaticDataError('network', undefined, error)
+  }
+}
+
 async function fetchStaticJson<T>(path: string, onMissing?: () => T): Promise<T> {
-  const response = await fetch(`${DATA_BASE}${path}`, FETCH_INIT)
-  const contentType = response.headers.get('content-type') ?? ''
-  // Vite's dev/preview SPA fallback answers missing /data files with index.html
-  // and HTTP 200; treat that the same as a 404 so optional files degrade cleanly.
-  if ((response.status === 404 || (response.ok && contentType.includes('text/html'))) && onMissing) {
-    return onMissing()
+  const response = await staticResponse(path)
+  // Vite can return the SPA shell with status 200 for a missing data file.
+  const html = response.ok && response.headers.get('content-type')?.includes('text/html')
+  if ((response.status === 404 || html) && onMissing) return onMissing()
+  if (!response.ok) throw StaticDataError.response(response.status)
+  if (html) throw new StaticDataError('missing')
+  try {
+    return await response.json() as T
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new StaticDataError('invalid')
+    if (error instanceof TypeError) throw new StaticDataError('network', undefined, error)
+    throw error
   }
-  if (!response.ok) {
-    throw new Error(`Static data not found: ${path} (HTTP ${response.status})`)
-  }
-  if (contentType.includes('text/html')) {
-    throw new Error(`Static data not found: ${path} (HTML fallback)`)
-  }
-  return response.json() as Promise<T>
 }
 
 async function fetchStaticBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(`${DATA_BASE}${path}`, { ...FETCH_INIT, signal })
-  if (!response.ok) {
-    throw new Error(`Static data not found: ${path} (HTTP ${response.status})`)
-  }
+  const response = await staticResponse(path, signal)
+  if (!response.ok) throw StaticDataError.response(response.status)
   return response.blob()
 }
 

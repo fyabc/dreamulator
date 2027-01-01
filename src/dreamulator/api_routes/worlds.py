@@ -283,7 +283,10 @@ def get_world(world_name: str) -> WorldInfoResponse:
         layers = data.get("layers")
         if isinstance(layers, dict) and layers:
             data["layers"] = enrich_layer_summaries(
-                _manager.world_dir(world_name), layers, seed=config.seed.seed
+                _manager.world_dir(world_name),
+                layers,
+                seed=config.seed.seed,
+                snapshot=config.reference_anchor or world_name == "earth",
             )
         return WorldInfoResponse(data=data)
     except FileNotFoundError as e:
@@ -1399,12 +1402,10 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
 
     Freshness compares each layer's recorded input projection when available
     (registered shared parameters are attributed to their consumers; other
-    fields are conservative). Older builds without a record fall back to the
-    mtime heuristic (input YAML newer than derived products; geological
-    products include ``maps/<planet>/``); each layer's ``freshness_basis``
-    says which of the two produced its verdict. The plan starts from the
-    earliest layer that is not fresh and lists that layer plus everything
-    downstream; a reference root is marked read-only.
+    fields are conservative). Without a record, editable worlds fall back to
+    file times. Read-only reference roots report existing results without
+    records as unverified. The plan starts from the first absent or stale
+    layer and includes all downstream layers, except on a read-only root.
     """
     from dreamulator.engine.climate import ClimateEngine
     from dreamulator.models.layers import Layer

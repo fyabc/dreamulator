@@ -10,7 +10,7 @@ export interface BuildOptions {
 /** One engine layer's freshness in the build plan. */
 export interface LayerBuildState {
   name: string
-  derived_fresh: 'fresh' | 'stale' | 'absent' | string
+  derived_fresh: 'fresh' | 'stale' | 'absent' | 'unverified' | string
   input_source: string | null
   last_build_time: string | null
   /** Which check produced the verdict; absent from older static exports. */

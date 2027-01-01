@@ -120,6 +120,10 @@ def test_status_compares_recorded_projection(tmp_path: Path) -> None:
     assert geological["freshness_basis"] == "projection"
     assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "fresh"
 
+    assert (
+        compute_layer_status(world, "geological", seed=42, snapshot=True)["derived_fresh"]
+        == "fresh"
+    )
     _edit_planet(world, albedo=0.5)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"
     climate = compute_layer_status(world, "climate", seed=42)
@@ -128,6 +132,10 @@ def test_status_compares_recorded_projection(tmp_path: Path) -> None:
 
     _edit_planet(world, axial_tilt_deg=30.0)
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "stale"
+    assert (
+        compute_layer_status(world, "geological", seed=42, snapshot=True)["derived_fresh"]
+        == "stale"
+    )
 
 
 def test_pressure_registration_preserves_earlier_records(tmp_path: Path) -> None:

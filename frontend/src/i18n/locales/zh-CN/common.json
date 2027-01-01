@@ -1,7 +1,8 @@
 {
   "app": {
     "title": "dreamulator",
-    "subtitle": "架空世界推演工具"
+    "subtitle": "架空世界推演工具",
+    "version": "当前应用"
   },
   "nav": {
     "home": "首页",

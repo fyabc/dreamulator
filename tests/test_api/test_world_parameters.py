@@ -22,7 +22,7 @@ from dreamulator.map.pipeline_types import TerrainPipelineConfig
 from dreamulator.models.layers import Layer
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_manager import WorldManager
-from dreamulator.world_parameters import grid_engine
+from dreamulator.world_parameters import grid_engine, read_world_parameters
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -122,6 +122,37 @@ def test_revision_validation_busy_and_reference_protection(workspace: tuple[Test
     assert client.get(ROOT).json()["read_only"] == "reference"
     assert client.put(ROOT, json=update).status_code == 409
     assert planet.read_bytes() == original
+
+
+def test_planet_status_compares_climate_inputs_even_after_copy(workspace):
+    from dreamulator.parameter_projection import build_layer_engine, write_input_projection
+
+    client, world = workspace
+    planet = world / "layers/geological/input/planets.yaml"
+    summary = world / "layers/climate/derived/climate_summary.yaml"
+    summary.parent.mkdir(parents=True)
+    summary.write_text("planet_id: planet_terra\n", encoding="utf-8")
+
+    def snapshot_changed() -> bool:
+        params = read_world_parameters(LayerResolver(world), 42, allow_mtime=False)
+        assert params.planet is not None
+        return params.planet.needs_rebuild
+
+    os.utime(planet, (2000000000, 2000000000))
+    assert not snapshot_changed()
+    engine = build_layer_engine(world, Layer.CLIMATE, None, 42)
+    assert engine is not None
+    write_input_projection(engine)
+    original = planet.read_text(encoding="utf-8")
+    planet.write_text("# same input\n" + original, encoding="utf-8")
+    os.utime(planet, (2000000000, 2000000000))
+    assert not client.get(ROOT).json()["planet"]["needs_rebuild"]
+    document = yaml.safe_load(original)
+    document["planets"][0]["rotation_period_days"] = 1.75
+    planet.write_text(yaml.safe_dump(document), encoding="utf-8")
+    os.utime(planet, (1000000000, 1000000000))
+    assert client.get(ROOT).json()["planet"]["needs_rebuild"]
+    assert snapshot_changed()
 
 
 def test_save_planet_updates_formal_forcing_without_rewriting_results(workspace):

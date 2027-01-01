@@ -1217,10 +1217,18 @@
     }
   },
   "status": {
+    "staticData": {
+      "missing": "Published data was not found. Check the link or return to the world list.",
+      "unavailable": "Service temporarily unavailable. Try again later (HTTP {{status}}).",
+      "network": "Could not reach the site. Check your connection and retry.",
+      "offline": "You are offline. Reconnect and try again.",
+      "invalid": "The data format is invalid. Refresh the page and try again.",
+      "http": "Data request failed (HTTP {{status}})."
+    },
     "noWorlds": "No worlds",
     "noWorldsStatic": "No exported world data",
     "noMapData": "No map data",
-    "mapGenerateHint": "Procedurally generate terrain, Voronoi mesh and tectonic plates",
+    "mapGenerateHint": "Generate terrain and tectonic plates on a cubed sphere",
     "documentNotRendered": "Template not rendered: system_catalog.yaml is missing (branch not built or a fresh clone), so {{ … }} placeholders are shown as source. Run 'dreamulator build' first.",
     "loading": "Loading...",
     "loadError": "Load failed",
@@ -1246,9 +1254,9 @@
   "detail": {
     "metadata": "World information",
     "created": "Created",
-    "version": "Version",
+    "version": "World version",
     "seed": "Seed",
-    "dreamulatorVersion": "Dreamulator Version",
+    "dreamulatorVersion": "App version on file",
     "starSystem": "Star System",
     "map": "🗺️ Map",
     "readonly": "Read-only",

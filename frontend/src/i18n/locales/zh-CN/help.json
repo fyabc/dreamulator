@@ -575,7 +575,7 @@
         },
         {
           "title": "知识库",
-          "content": "- `docs/knowledge/astrophysics/` — 恒星物理、拉格朗日点\n- `docs/knowledge/climatology/` — 大气环流、能量平衡、Köppen 分类、洋流\n- `docs/knowledge/geology/` — 板块构造、CVT 网格、地形合成\n- `docs/knowledge/ecology/` — 生态数学模型\n- `docs/knowledge/astrobiology/` — 替代溶剂与异星生命\n- `docs/knowledge/linguistics/` — 语言设计指南"
+          "content": "- `docs/knowledge/astrophysics/` — 恒星物理、拉格朗日点\n- `docs/knowledge/climatology/` — 大气环流、能量平衡、Köppen 分类、洋流\n- `docs/knowledge/geology/` — 板块构造、六面网格、地形合成\n- `docs/knowledge/ecology/` — 生态数学模型\n- `docs/knowledge/astrobiology/` — 替代溶剂与异星生命\n- `docs/knowledge/linguistics/` — 语言设计指南"
         },
         {
           "title": "世界构建",

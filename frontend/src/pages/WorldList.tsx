@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { worldLoadError } from '../api/staticDataError'
 import { api, ApiError } from '../api/client'
 import { isStaticMode } from '../api/mode'
 import { worldBranchesKey } from '../api/worldBranches'
@@ -185,7 +186,7 @@ export default function WorldList() {
     {erase.isPending && <p role="status">{t('worldData.deleting')}</p>}
     {eraseBranch.isPending && <p role="status">{t('branches.deleting')}</p>}
     {catalog.error && <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-300">
-      <span>{t('status.loadError')}: {catalog.error.message}</span>
+      <span>{t('status.loadError')} · {worldLoadError(catalog.error, t)}</span>
       <button type="button" className={linkClass} disabled={catalog.isFetching}
         onClick={() => void catalog.refetch()}>{t('common:action.retry')}</button>
     </div>}

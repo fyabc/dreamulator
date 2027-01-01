@@ -84,7 +84,7 @@ def test_create_branch_from_selected_parent_without_editing_inputs(
     )
 
 
-def test_damaged_parent_refuses_fork_without_losing_reader(tmp_path,monkeypatch):
+def test_damaged_parent_refuses_fork_without_losing_reader(tmp_path, monkeypatch):
     from dreamulator.build_origin import ORIGIN
 
     manager = WorldManager(tmp_path)

@@ -386,7 +386,7 @@ export default function Sidebar({
         </button>
         {/* Version — auto-injected from package.json at build time */}
         <p className={['text-xs text-space-muted mt-2 text-center', collapsed ? 'md:hidden' : ''].join(' ')}>
-          <VersionStamp />
+          <VersionStamp label={t('app.version')} />
         </p>
       </div>
     </aside>

@@ -11,7 +11,7 @@ import { planLayerState } from './layerStripState'
  * up to date with the world's inputs (the build state), plus the next action.
  */
 
-export type BuildSummaryKind = 'building' | 'pending' | 'unbuilt' | 'fresh'
+export type BuildSummaryKind = 'building' | 'pending' | 'unbuilt' | 'fresh' | 'unverified'
 
 /** Every engine layer lacks derived data: the world has never been built. */
 export function allLayersAbsent(plan: BuildPlan): boolean {
@@ -20,7 +20,7 @@ export function allLayersAbsent(plan: BuildPlan): boolean {
 
 export function buildSummaryKind(plan: BuildPlan, active: boolean): BuildSummaryKind {
   if (active) return 'building'
-  if (!plan.start_layer) return 'fresh'
+  if (!plan.start_layer) return plan.layers.some(layer => layer.derived_fresh === 'unverified') ? 'unverified' : 'fresh'
   if (allLayersAbsent(plan)) return 'unbuilt'
   return 'pending'
 }

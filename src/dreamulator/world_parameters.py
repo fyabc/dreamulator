@@ -340,8 +340,34 @@ def _read_world_grid(
     )
 
 
+def _planet_needs_rebuild(
+    resolver: LayerResolver, seed: int, path: Path, summary: Path, *, allow_mtime: bool
+) -> bool:
+    """Compare only the planet file consumed by this climate run."""
+    from dreamulator.parameter_projection import current_input_projection, load_input_projection
+
+    if not summary.is_file():
+        return False
+    record = load_input_projection(summary.parent)
+    if record is None:
+        # Only editable legacy projects without receipts need this fallback.
+        return allow_mtime and path.stat().st_mtime_ns > summary.stat().st_mtime_ns
+    current = current_input_projection(
+        resolver.world_dir, Layer.CLIMATE, resolver.branch_name, seed, record=record
+    )
+    source = path.relative_to(resolver.world_dir).as_posix()
+    return current is not None and current.files.get(source) != record.files.get(source)
+
+
 def _read_world_planet(
-    engine: GeologicalEngine, *, inherited: bool, reference: bool, published: bool
+    engine: GeologicalEngine,
+    resolver: LayerResolver,
+    seed: int,
+    *,
+    inherited: bool,
+    reference: bool,
+    published: bool,
+    allow_mtime: bool,
 ) -> WorldPlanet | None:
     path = engine.find_input("planets.yaml")
     root = engine.world_dir
@@ -382,18 +408,22 @@ def _read_world_planet(
         if reason is None
         else None,
         needs_rebuild=reason is None
-        and climate.is_file()
-        and path.stat().st_mtime_ns > climate.stat().st_mtime_ns,
+        and _planet_needs_rebuild(resolver, seed, path, climate, allow_mtime=allow_mtime),
     )
 
 
 def read_world_parameters(
-    resolver: LayerResolver, seed: int, *, reference: bool = False, published: bool = False
+    resolver: LayerResolver,
+    seed: int,
+    *,
+    reference: bool = False,
+    published: bool = False,
+    allow_mtime: bool = True,
 ) -> WorldParameters:
     engine = grid_engine(resolver, seed)
     scope = {"inherited": grid_inherited(resolver), "reference": reference, "published": published}
     grid = _read_world_grid(engine, **scope)
-    planet = _read_world_planet(engine, **scope)
+    planet = _read_world_planet(engine, resolver, seed, allow_mtime=allow_mtime, **scope)
     if not published and not reference and terrain_pinned(resolver):
         grid.read_only = "terrain_pin"
         if planet is not None:

@@ -38,7 +38,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 
 **Start in the browser.** Select **New World** to import a global heightmap, use the Earth sample, or start from a template. For a guided walkthrough, choose **Start tutorial** on the home page. The static site keeps your work in your browser, so download a backup before clearing site data or moving to another device.
 
-**Browser-created worlds can run the full build.** Worlds created in the browser from a template or heightmap can run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (up to 200,000 grid cells), save trials, refine regions, and export a world backup; published worlds stay read-only. Use the local app to manage official branches, rebuild published worlds or worlds from the CLI, run AI narration, or use server-side refinement. See the [complete map workflow](docs/usage/map-workflow.md#从高度图走到完整世界备份) for the steps and the differences between the two modes.
+**Browser-created worlds can run the full build.** Worlds created in the browser from a template or heightmap can run the astronomy, terrain, climate, ecology, and civilization pipeline in the browser (153,600 simulation cells at standard precision and 221,184 at fine precision), save trials, refine regions, and export a world backup; published worlds stay read-only. Use the local app to manage official branches, rebuild published worlds or worlds from the CLI, run AI narration, or use server-side refinement. See the [complete map workflow](docs/usage/map-workflow.md#从高度图走到完整世界备份) for the steps and the differences between the two modes.
 
 ### Prerequisites
 
@@ -192,7 +192,7 @@ See `docs/usage/cli.md` for deployment options and the `dreamulator serve` comma
 |----------|-------------|
 | [Getting Started](docs/usage/getting-started.md) | Step-by-step tutorial: create a world, set parameters, build, view, export (中文) |
 | [CLI Reference](docs/usage/cli.md) | All CLI commands (init/build/branch/climate/narrate/serve…) |
-| [Map Workflow](docs/usage/map-workflow.md) | CVT mesh terrain generation, viewer inspection, regional refinement, and browser workflows |
+| [Map Workflow](docs/usage/map-workflow.md) | Cubed-sphere terrain generation, viewer inspection, regional refinement, and browser workflows |
 | [Climate Validation](docs/usage/climate-validation-workflow.md) | Real-Earth observation data import, multi-dataset validation, regression test suite |
 | [ExoPlaSim GCM](docs/usage/exoplasim-gcm.md) | Running the ExoPlaSim GCM as an offline reference for the climate engine (setup, land mask, run, diagnostics) |
 | [Profiling](docs/design/profiling.md) | Build timing profiles, py-spy flamegraphs, CI benchmarks; [optimization log](docs/design/performance-optimizations.md) |
