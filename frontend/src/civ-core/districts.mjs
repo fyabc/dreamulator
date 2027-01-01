@@ -32,11 +32,12 @@ function lattice(g) {
     const block = g.tile[(y >> 4) * (width >> 4) + (x >> 4)]
     return block < 0 ? 0 : g.pixels[block * 256 + (y & 15) * 16 + (x & 15)]
   }
-  return { index, point, next, code, pitch }
+  return { index, point, next, code, pitch, count: pixelCount(g) }
 }
 
 const moves = [[-1, 0], [1, 0], [0, -1], [0, 1]]
-const patchLimit = g => Math.min(131072, g.meta.cube ? g.pixels.length : g.meta.width * g.meta.height)
+const pixelCount = g => g.meta.cube ? g.pixels.length : g.meta.width * g.meta.height
+const patchLimit = g => Math.min(131072, pixelCount(g))
 
 // Recheck provisional single-site seats after ordinary land and maritime
 // service. A local walking path must not reroute the freight network.
@@ -144,12 +145,43 @@ export function localAccess(t, sites, candidates, owner, centers, walk, addPath)
   for (let i = 0; i < t.n; i++) owner[i] = merged.get(owner[i]) ?? owner[i]
 }
 
+function classifyOverflow(grid, pixels, firstCut, entries, pending, connected) {
+  const visited = new Uint8Array(Math.ceil(grid.count / 8))
+  const seen = pixel => visited[pixel >> 3] & (1 << (pixel & 7))
+  const mark = pixel => { visited[pixel >> 3] |= 1 << (pixel & 7) }
+  for (const pixel of pixels) mark(pixel)
+  let frontier = pixels.subarray(firstCut)
+  let served = false
+  search: while (frontier.length) {
+    const layer = []
+    for (const pixel of frontier) {
+      for (const [dx, dy] of moves) {
+        const neighbor = grid.next(pixel, dx, dy)
+        if (neighbor < 0 || seen(neighbor) || grid.code(neighbor) < 2) continue
+        mark(neighbor)
+        if (entries.has(neighbor) || connected.has(neighbor)) {
+          served = true
+          break search
+        }
+        layer.push(neighbor)
+      }
+    }
+    frontier = layer
+  }
+  for (const pixel of pending) {
+    if (!seen(pixel)) continue
+    if (served) connected.add(pixel)
+    else pending.delete(pixel)
+  }
+}
+
 // Only investigate disconnected anchors. Build a reusable local patch of
 // dry evidence pixels, then compare all approaches using the seat's cost
 // to the entry pixel plus the walk through the patch. No global pixel labels.
 function approaches(t, w, missing) {
   const { g, xy } = t
-  const { index, point, next, code, pitch } = lattice(g)
+  const grid = lattice(g)
+  const { index, point, next, code, pitch } = grid
   const anchor = i => t.anchor?.[i] ?? index(xy[2 * i], xy[2 * i + 1])
   const entries = new Map()
   function cheaper(a, b) {
@@ -168,6 +200,7 @@ function approaches(t, w, missing) {
   const adj = new Int32Array(size * 4), length = new Uint32Array(size * 4)
   const patch = { l: 0, g, off, adj, length }
   const pending = new Set(missing.map(anchor))
+  const connected = new Set()
   for (const i of missing) {
     pixels[0] = anchor(i)
     if (!pending.has(pixels[0])) continue
@@ -176,7 +209,7 @@ function approaches(t, w, missing) {
     const span = Math.ceil(Math.sqrt(g.area[parent]) / (g.meta.radius * pitch))
     const cells = new Map([[pixels[0], 0]])
     let reach = Infinity
-    let limited = false
+    let firstCut = -1
     for (let j = 0; j < cells.size; j++) {
       const p = pixels[j]
       // Once we reach a served anchor include the neighboring parent
@@ -189,8 +222,9 @@ function approaches(t, w, missing) {
         const q = next(p, ...moves[dir])
         if (code(q) < 2) continue
         if (!cells.has(q)) {
-          if (depth[j] >= reach || cells.size >= size) {
-            limited = true
+          if (depth[j] >= reach) continue
+          if (cells.size >= size) {
+            if (firstCut < 0) firstCut = j
             continue
           }
           depth[cells.size] = depth[j] + 1
@@ -201,8 +235,14 @@ function approaches(t, w, missing) {
       }
     }
     if (!Number.isFinite(reach)) {
-      if (limited) w.owner[i] = -2
-      else for (const p of cells.keys()) pending.delete(p)
+      if (firstCut < 0) {
+        for (const pixel of cells.keys()) pending.delete(pixel)
+      } else {
+        if (!connected.has(pixels[0])) {
+          classifyOverflow(grid, pixels, firstCut, entries, pending, connected)
+        }
+        if (connected.has(pixels[0])) w.owner[i] = -2
+      }
       continue
     }
     for (let j = 0; j < cells.size; j++) {

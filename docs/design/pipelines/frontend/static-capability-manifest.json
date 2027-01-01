@@ -568,6 +568,7 @@
       ],
       "tests": [
         "tests/test_civilization_grid.py",
+        "frontend/src/civ-core/districts.test.mjs",
         "frontend/src/civ-core/traffic.test.mjs",
         "frontend/src/civ-core/shipping.test.mjs",
         "frontend/src/viewers/map/civilizationLines.test.ts",

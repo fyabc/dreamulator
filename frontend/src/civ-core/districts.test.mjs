@@ -101,6 +101,34 @@ it('uses the cost to the bank, crosses rotated cube seams and rejects diagonal-o
   expect(solve()).toBe(-1)
 })
 
+function largeIsland(withSeat) {
+  const side = 256
+  const face = side * side
+  const grid = cube(side)
+  grid.pixels.fill(2, 0, 3 * face)
+  const farBank = 2 * face + 128 * side + 240
+  const anchors = [128 * side, 128 * side + 1, farBank, withSeat ? farBank + 1 : 4 * face + 1000]
+  grid.pixels[anchors[3]] = 2
+  const terrain = { g: grid, n: 4, l: 1, z: [2, 2, 2, 2], anchor: anchors,
+    adj: Array(12).fill(-1), length: new Uint32Array(12) }
+  const work = workspace(terrain.n)
+  work.owner.set([-1, -1, -1, 0])
+  const reasons = territory(terrain, work, [{}])
+  return { reasons, owners: [...work.owner] }
+}
+
+it('proves isolation across cube faces beyond the cost patch', () => {
+  expect(largeIsland(false)).toEqual({
+    reasons: { isolated: 3, unresolved: 0, no_seat: 0 }, owners: [-1, -1, -1, 0],
+  })
+})
+
+it('keeps distant approaches unresolved but serves the bank near a faraway seat', () => {
+  expect(largeIsland(true)).toEqual({
+    reasons: { isolated: 0, unresolved: 2, no_seat: 0 }, owners: [-1, -1, 0, 0],
+  })
+})
+
 it('clips ocean in the middle of a date-line arc but keeps lake crossings', () => {
   const g = cube()
   g.pixels.fill(2)
