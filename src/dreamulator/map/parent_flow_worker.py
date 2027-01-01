@@ -54,17 +54,23 @@ class ParentFlow:
         root = snapshot(
             recipe["model"],
             recipe["model_revision"],
-            ("coarse_model/", "base_model/", "decoder_model/"),
+            ("decoder_model/",),
         )
         verify(root / "decoder_model/diffusion_pytorch_model.safetensors", DECODER_HASH)
-        self.world = self.pipeline.WorldPipeline.from_pretrained(
-            str(root),
+        config = self.pipeline.WorldPipeline.load_config(str(root))
+        config.update(
             seed=self.seed,
             torch_compile=False,
             dtype=None,
             caching_strategy="indirect",
             cache_limit=2 << 30,
-        ).to(self.device)
+        )
+        self.world = self.pipeline.WorldPipeline(**config)
+        self.world.decoder_model = self.pipeline.EDMUnet2D.from_pretrained(
+            str(root), subfolder=self.world.DECODER_MODEL_FOLDER
+        )
+        self.world._apply_dtype_and_compile()
+        self.world.to(self.device)
         if self.world.latent_compression != FACTOR:
             raise ValueError("Expected an eightfold TD decoder")
         layers = []

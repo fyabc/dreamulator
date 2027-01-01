@@ -651,6 +651,25 @@ def test_featured_overview_checks_cube_climate_overlap(tmp_path: Path) -> None:
         read_bundle(restored, {})
 
 
+@pytest.mark.parametrize("name, dtype", [("receiver", "i4"), ("discharge_m3s", "f8")])
+def test_large_water_column_preserves_npy_bytes(tmp_path: Path, name: str, dtype: str) -> None:
+    from dreamulator.map.water_columns import column_path, read_column, write_columns
+
+    size = 258
+    values = np.arange(6 * size**2, dtype=dtype).reshape(6, size, size)
+    values[..., 0] = -1
+    expected = write_columns(tmp_path, {name: values}, native=True)[name]
+    path = column_path(tmp_path, name)
+    assert path.name.endswith(".shuffle-v1.gz")
+    restored = read_column(tmp_path, name, expected, size)
+    assert not restored.flags.writeable and restored.tobytes() == values.tobytes()
+    np.save(tmp_path / f"{name}.npy", values, allow_pickle=False)
+    assert hashlib.sha256((tmp_path / f"{name}.npy").read_bytes()).hexdigest() == expected
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(ValueError, match=name):
+        read_column(tmp_path, name, expected, size)
+
+
 def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
     import gzip
     from unittest.mock import patch
@@ -669,6 +688,13 @@ def test_native_cube_build_never_remaps_the_exchange_grid(planet: Path) -> None:
     assert store.revision == revision and store.meta["registration"] == "native-eac-v1"
     assert store.meta["pixels_sha256"] == meta["cube"]["sha256"]
     np.testing.assert_array_equal(store.elevation_m, values)
+    elevation = store.directory / "elevation_m.npy"
+    assert not elevation.exists() and not store.elevation_m.flags.writeable
+    np.save(elevation, store.elevation_m, allow_pickle=False)
+    assert hashlib.sha256(elevation.read_bytes()).hexdigest() == store.meta["files"]["elevation_m"]
+    np.testing.assert_array_equal(TerrainPyramid(planet).elevation_m, store.elevation_m)
+    elevation.unlink()
+    np.testing.assert_array_equal(TerrainPyramid(planet).elevation_m, store.elevation_m)
     assert not store.water.receiver.flags.writeable
     with patch.object(terrain_pyramid, "read_column", wraps=terrain_pyramid.read_column) as load:
         bodies, spill = TerrainPyramid.siting_columns(planet, revision)
@@ -2778,6 +2804,8 @@ def test_cube_flood_nonzero_sea_and_no_outlet() -> None:
     ground = np.full((6, 8, 8), 215.0)
     with pytest.raises(ValueError, match="ocean outlet"):
         solve_cube_water(ground, 400, _climate(), 210.0)
+    with pytest.raises(ValueError, match="ocean outlet"):
+        solve_cube_water(ground.astype("f4"), 400, _climate(), 214.999999)
     ground[0] = 205.0
     water, _, monthly = solve_cube_water(ground, 400, _climate(), 210.0)
     reference, _, _ = solve_cube_water(ground - 210, 400, _climate())

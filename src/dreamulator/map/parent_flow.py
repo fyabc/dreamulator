@@ -119,16 +119,7 @@ class ParentField(TDField):
         if not needed:
             return
         worker_budget(3 * 2**30 + 8 * len(needed) * SIDE**2, cap=1, memory_fraction=0.5)
-        spline = CubeTerrain(
-            terrain.store,
-            terrain.method,
-            valley_recipe=terrain.valley_recipe,
-            water_mode=terrain.water_mode,
-        )
-        spline.cache.update((tile, grid) for tile, grid in terrain.cache.items() if tile.depth == 2)
-        spline.adoption.update(
-            (tile, mask) for tile, mask in terrain.adoption.items() if tile.depth == 2
-        )
+        spline = terrain.spline_context()
         keys = sorted(needed)
         with TemporaryDirectory(dir=self.directory) as temporary:
             folder = Path(temporary)
@@ -136,6 +127,7 @@ class ParentField(TDField):
                 source = project(spline, self.grid.chart(name), top, left)
                 self.sources[name, top, left] = _array_sha256(source)
                 np.save(folder / f"source-{index}.npy", source)
+            del spline, source
             run_worker(self.checkout, folder, self.identity, [(top, left) for _, top, left in keys])
             for index, key in enumerate(keys):
                 result = np.load(folder / f"result-{index}.npy", allow_pickle=False)

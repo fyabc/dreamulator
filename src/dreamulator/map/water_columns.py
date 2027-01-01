@@ -26,9 +26,15 @@ _TYPES = {
     "catchment_km2": "f8",
 }
 _BLOCK = 2**20
+_SHUFFLED = ("receiver", "discharge_m3s", "catchment_km2")
+_SHUFFLE_SUFFIX = ".shuffle-v1.gz"
 
 
 def column_path(directory: Path, name: str) -> Path:
+    if name in _SHUFFLED:
+        shuffled = directory / f"{name}{_SHUFFLE_SUFFIX}"
+        if shuffled.is_file():
+            return shuffled
     if name in _TYPES:
         packed = directory / f"{name}.npy.gz"
         if packed.is_file():
@@ -40,6 +46,13 @@ def _header(values: np.ndarray) -> bytes:
     stream = io.BytesIO()
     np.lib.format.write_array_header_1_0(stream, np.lib.format.header_data_from_array_1_0(values))
     return stream.getvalue()
+
+
+def column_digest(values: np.ndarray) -> str:
+    """Compute the canonical NPY identity without writing a redundant native column."""
+    digest = hashlib.sha256(_header(values))
+    digest.update(memoryview(values).cast("B"))
+    return digest.hexdigest()
 
 
 def write_columns(
@@ -66,15 +79,23 @@ def _write_column(directory: Path, name: str, values: np.ndarray, *, native: boo
     header = _header(values)
     digest = hashlib.sha256(header)
     data = memoryview(values).cast("B")
+    shuffled = name in _SHUFFLED and len(data) >= _BLOCK
+    suffix = _SHUFFLE_SUFFIX if shuffled else ".npy.gz"
+    level = 5 if values.itemsize <= 4 else 1
     with (
-        path.with_suffix(".npy.gz").open("wb") as target,
-        gzip.GzipFile(filename="", fileobj=target, mode="wb", compresslevel=1, mtime=0) as stream,
+        path.with_suffix(suffix).open("wb") as target,
+        gzip.GzipFile(
+            filename="", fileobj=target, mode="wb", compresslevel=level, mtime=0
+        ) as stream,
     ):
         stream.write(header)
         for start in range(0, len(data), _BLOCK):
             part = data[start : start + _BLOCK]
             digest.update(part)
-            stream.write(part)
+            if shuffled:
+                stream.write(np.frombuffer(part, np.uint8).reshape(-1, values.itemsize).T.tobytes())
+            else:
+                stream.write(part)
     return digest.hexdigest()
 
 
@@ -92,13 +113,20 @@ def read_column(directory: Path, name: str, expected: str, size: int) -> np.ndar
     header = _header(values)
     digest = hashlib.sha256(header)
     data = memoryview(values).cast("B")
+    shuffled = path.name.endswith(_SHUFFLE_SUFFIX)
     try:
         with gzip.open(path, "rb") as stream:
             if stream.read(len(header)) != header:
                 raise ValueError(error)
             for start in range(0, len(data), _BLOCK):
                 part = data[start : start + _BLOCK]
-                if stream.readinto(part) != len(part):
+                if shuffled:
+                    block = stream.read(len(part))
+                    if len(block) != len(part):
+                        raise ValueError(error)
+                    target = np.frombuffer(part, np.uint8).reshape(-1, values.itemsize)
+                    target[:] = np.frombuffer(block, np.uint8).reshape(values.itemsize, -1).T
+                elif stream.readinto(part) != len(part):
                     raise ValueError(error)
                 digest.update(part)
             if stream.read(1) or digest.hexdigest() != expected:

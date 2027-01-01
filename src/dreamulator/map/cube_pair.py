@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import re
+import shutil
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,6 +33,45 @@ SCHEMA = "cube-inland-pair-v2"
 LEGACY_SCHEMA = "cube-inland-pair-v1"
 DISPLAY_SCHEMA = "cube-display-pair-v1"
 SIMPLE_SCHEMA = "cube-simple-pair-v1"
+
+
+def _packed(path: Path) -> Path:
+    return path.with_suffix(".npz.gz")
+
+
+def _pack_level(path: Path, checksum: str, base: CubePair | None) -> None:
+    """Keep the canonical trial bytes and revision independent of storage encoding."""
+    target = _packed(path)
+    if base is not None and any(
+        item["file"] == path.name and item["sha256"] == checksum for item in base.manifest["levels"]
+    ):
+        original = base.directory / target.name
+        if original.is_file():
+            try:
+                target.hardlink_to(original)
+            except OSError:
+                shutil.copyfile(original, target)
+            path.unlink()
+            return
+    with (
+        path.open("rb") as source,
+        target.open("xb") as output,
+        gzip.GzipFile(filename="", fileobj=output, mode="wb", compresslevel=1, mtime=0) as archive,
+    ):
+        shutil.copyfileobj(source, archive, length=2**20)
+    path.unlink()
+
+
+def _level_digest(path: Path) -> str:
+    if path.is_file():
+        if _packed(path).exists():
+            raise ValueError("Corrupt cube pair level: duplicate encodings")
+        return file_sha256(path)
+    try:
+        with gzip.open(_packed(path), "rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, EOFError, zlib.error) as error:
+        raise ValueError("Corrupt cube pair level") from error
 
 
 @dataclass(frozen=True)
@@ -81,13 +124,16 @@ class CubePair:
                 report.update(schema=SCHEMA, state="accepted")
             payload = _encode(report)
             revision = hashlib.sha256(payload).hexdigest()
+            target = directory / revision
+            if not target.exists():
+                for level in report["levels"]:
+                    _pack_level(staged / level["file"], level["sha256"], base)
             (staged / "trial.json").unlink()
             (staged / "manifest.json").write_bytes(payload)
             cls._read(store, revision, staged)
             inputs = store.meta["inputs"]
             if _sources(store.planet, inputs, cube_target=True) != inputs:
                 raise ValueError("Stale terrain or climate during cube refinement")
-            target = directory / revision
             if not target.exists():
                 staged.rename(target)
         return cls.open(store, revision)
@@ -152,7 +198,7 @@ class CubePair:
                 or (display and level["audit"].get("strict_verified") is not False)
                 or (mode == WaterMode.SIMPLE and "repair" not in level["audit"])
                 or level["file"] != filename
-                or file_sha256(directory / filename) != level["sha256"]
+                or _level_digest(directory / filename) != level["sha256"]
             ):
                 raise ValueError("Corrupt cube pair level")
         return cls(revision, directory, manifest)
@@ -207,12 +253,23 @@ class CubePair:
                 terrain.cache[tile] = ground
                 terrain.pinned.add(tile)
 
-    def read(self, depth: int) -> CubeDrainage:
+    def archive(self, depth: int) -> np.lib.npyio.NpzFile:
         if not 2 <= depth <= len(self.manifest["levels"]) + 1:
             raise ValueError("No cube pair coverage at this depth")
         level = self.manifest["levels"][depth - 2]
-        with np.load(self.directory / level["file"], allow_pickle=False) as data:
+        path = self.directory / level["file"]
+        if path.is_file():
+            return np.lib.npyio.NpzFile(path, allow_pickle=False)
+        buffer = io.BytesIO()
+        with gzip.open(_packed(path), "rb") as source:
+            shutil.copyfileobj(source, buffer, length=2**20)
+        buffer.seek(0)
+        return np.lib.npyio.NpzFile(buffer, allow_pickle=False, own_fid=True)
+
+    def read(self, depth: int) -> CubeDrainage:
+        with self.archive(depth) as data:
             fields = {name: data[name] for name in data.files}
+        level = self.manifest["levels"][depth - 2]
         for values in fields.values():
             values.flags.writeable = False
         return CubeDrainage(

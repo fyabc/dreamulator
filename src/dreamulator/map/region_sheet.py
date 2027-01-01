@@ -121,8 +121,7 @@ def _level_samples(
     from .cube_drainage import _indices
     from .cube_grid import interpolate
 
-    level = pair.manifest["levels"][depth - 2]
-    with np.load(pair.directory / level["file"], allow_pickle=False) as archive:
+    with pair.archive(depth) as archive:
         pixels = archive["pixels"]
         ground = archive["ground_m"]
         if sea is not None or bodies is not None:

@@ -565,19 +565,6 @@ def route_world_water(
     spill = outflow.sum(axis=1)
     lake_loss = lakes_monthly.annual_loss_m3
     receiver[submerged] = -1
-    catchment = None
-    if cell_areas_km2 is not None:
-        catchment = np.broadcast_to(cell_areas_km2, ocean.shape).astype(float, order="C")
-        catchment[ocean] = 0
-        basin = np.bincount(destination + 1, catchment.ravel()[land], minlength=count + 1)[1:]
-        basin += np.bincount(lake_ids, catchment.ravel()[submerged], minlength=count)
-        for lake in topo:
-            if spill[lake] > 0:
-                catchment.flat[exits[lake]] += basin[lake]
-                if downstream[lake] >= 0:
-                    basin[downstream[lake]] += basin[lake]
-        _accumulate_into(order, receiver, catchment)
-    del destination
     flow = np.zeros(ocean.size)
     active = np.zeros(ocean.size, dtype=np.uint8)
     monthly = np.empty_like(flow)
@@ -593,7 +580,20 @@ def route_world_water(
         flow += monthly
         active += monthly >= REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
     source = volumes.total_m3
-    del volumes, monthly, land
+    del volumes, monthly
+    catchment = None
+    if cell_areas_km2 is not None:
+        catchment = np.broadcast_to(cell_areas_km2, ocean.shape).astype(float, order="C")
+        catchment[ocean] = 0
+        basin = np.bincount(destination + 1, catchment.ravel()[land], minlength=count + 1)[1:]
+        basin += np.bincount(lake_ids, catchment.ravel()[submerged], minlength=count)
+        for lake in topo:
+            if spill[lake] > 0:
+                catchment.flat[exits[lake]] += basin[lake]
+                if downstream[lake] >= 0:
+                    basin[downstream[lake]] += basin[lake]
+        _accumulate_into(order, receiver, catchment)
+    del destination, land
     sea = float(flow[ocean.ravel()].sum())
     loss = float(lake_loss.sum())
     residual = source - loss - sea

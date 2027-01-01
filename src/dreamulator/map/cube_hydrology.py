@@ -55,7 +55,7 @@ def flood(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Flood from a shared ocean or local outlets with individually prescribed elevations."""
     receiver = np.full(len(height), -1, np.int32)
-    filled = height.copy()
+    filled = height.astype(np.float64)
     order = np.empty(len(height) - np.count_nonzero(ocean), np.int32)
     seen = ocean.copy()
     heads = np.full(len(height) if return_index is not None else 0, -1, np.int64)
@@ -275,10 +275,10 @@ def solve_cube_water(
         raise ValueError("Expected finite terrain, sea level and positive radius")
     if ground.size >= 2**31 or not ground.size:
         raise ValueError("Cube drainage requires nonempty signed 32-bit pixel addresses")
-    ground = np.ascontiguousarray(ground, dtype=np.float64)
+    ground = np.ascontiguousarray(ground, dtype=np.float32 if ground.dtype == np.float32 else float)
     size = ground.shape[1]
     areas, vectors = geometry(size, radius)
-    coast, extents = components(ground <= sea_level_m, areas, False)
+    coast, extents = components(ground <= np.float64(sea_level_m), areas, False)
     if extents.max() <= 0:
         raise ValueError("There is no ocean outlet; closed-world drainage is not supported")
     ocean = coast == extents.argmax()
@@ -336,6 +336,6 @@ def solve_cube_water(
     )
     from .cube_lakes import resolve
 
-    beds = ground.ravel()[closed]
+    beds = ground.ravel()[closed].astype(float, copy=False)
     del ground, lakes
     return resolve(water, samples, closed, beds, arrivals, order), areas, monthly

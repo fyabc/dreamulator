@@ -178,7 +178,19 @@ class CubeTerrain:
         self.cache: dict[Tile, np.ndarray] = {}
         self.pinned: set[Tile] = set()
         self.adoption: dict[Tile, list[tuple[int, int]]] = {}
-        self._domain = lru_cache(maxsize=32)(self._solve)
+        self._domain = lru_cache(maxsize=64)(self._solve)
+
+    def spline_context(self) -> CubeTerrain:
+        """Share fixed erosion domains, not the fine model or its provisional terrain."""
+        spline = CubeTerrain(
+            self.store, self.method, valley_recipe=self.valley_recipe, water_mode=self.water_mode
+        )
+        spline._domain = self._domain
+        spline.cache.update((tile, grid) for tile, grid in self.cache.items() if tile.depth == 2)
+        spline.adoption.update(
+            (tile, mask) for tile, mask in self.adoption.items() if tile.depth == 2
+        )
+        return spline
 
     def cover(self, cores: Iterable[Tile]) -> tuple[Tile, ...]:
         """Prepare one routed level, discarding stale transition and finer surfaces."""
