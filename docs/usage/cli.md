@@ -233,6 +233,8 @@ dreamulator build demo --only civilization --force   # 重跑文明层并生成�
 `layers/civilization/input/settlement_config.yaml` 用于覆盖承载力标定、层级阈值、
 中心地间距/服务范围、水源策略与站点坡度约束；
 `settlement_overrides.yaml` 按稳定 ID 或格号改名、加注、锁定、排除或替换职能。
+要保留原名并指定中文译名，请在对应的 `overrides` 条目中填写 `name_zh`，例如
+`name_zh: 荆平`。重建文明层后，中文显示优先采用这个译名。
 两个文件都可按分支覆盖，改动会被构建脏检查发现；带 `--only` 时 `--force` 只强制
 目标引擎，详细字段与默认值见[文明管线](../design/pipelines/civilization/civilization-pipeline.md)。
 

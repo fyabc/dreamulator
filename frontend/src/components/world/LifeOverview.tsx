@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { usePlaceNameMode } from '../../stores/placeNameMode'
+import { displayPlace } from '../../api/placeNames'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
@@ -62,6 +64,7 @@ type MapLink = (layer: string, overlays?: string, settlement?: string) => string
 function Population({ data, link }: { data: CivilizationSummary; link?: MapLink }) {
   const { t, i18n } = useTranslation(['worlds', 'map'])
   const tierName = (tier: SettlementTier) => t(`map:settlement.tierLabel.${settlementDisplayTier(tier)}`)
+  const mode = usePlaceNameMode()
   const counts = settlementDisplayCounts(data.tiers)
   const max = Math.max(1, ...Object.values(counts))
   return <div className="life-people">
@@ -80,7 +83,7 @@ function Population({ data, link }: { data: CivilizationSummary; link?: MapLink 
     <section className="overview-panel life-panel">
       <h3>{t('life.largest')}</h3>
       {data.largest.map((site, i) => {
-        const title = settlementDisplayName(site, tierName)
+        const title = settlementDisplayName(displayPlace(site, mode), tierName)
         return <div key={site.id} className="life-site">
           <small>{i + 1}</small>
           {link ? <Link to={link('terrain', 'settlements', settlementUrlKey(site.id))}>{title} ↗</Link> : <span>{title}</span>}

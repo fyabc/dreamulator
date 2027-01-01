@@ -291,6 +291,12 @@
       "title": "Interface language",
       "desc": "Choose the interface display language."
     },
+    "placeNames": {
+      "title": "Place names",
+      "locale": "Match language",
+      "original": "Original names",
+      "keywords": "settlements labels translation transliteration pinyin"
+    },
     "zoom": {
       "title": "Cross-scale Wheel Transitions",
       "desc": "Switch automatically to the adjacent scale view when scrolling past a zoom boundary.",

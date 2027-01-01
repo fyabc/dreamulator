@@ -537,6 +537,8 @@ def _apply_overrides(
         record.source = SettlementSource.AUTHOR
         if record_override.name is not None:
             record.name = record_override.name
+        if record_override.name_zh is not None:
+            record.name_zh = record_override.name_zh.strip()
         if record_override.note is not None:
             record.note = record_override.note
         if record_override.lock:

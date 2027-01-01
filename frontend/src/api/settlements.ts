@@ -1,5 +1,6 @@
 /** Derived settlement document (G4 phase 1A, settlements-v3). */
 
+import type { PlaceName } from './placeNames'
 import type { NamingStyle } from '../projects/worldCreation'
 import { entityUrlKey } from './entityId'
 
@@ -63,7 +64,7 @@ export interface SettlementScores {
   precipitation_mm?: number | null
 }
 
-export interface SettlementRecord {
+export interface SettlementRecord extends PlaceName {
   id: string
   cell_id: number
   lon: number
@@ -71,7 +72,6 @@ export interface SettlementRecord {
   cell_lon: number
   cell_lat: number
   site: SettlementSite
-  name?: string | null
   naming_center_id?: string | null
   naming_port_count?: number | null
   name_basis?: 'stem' | 'village' | 'ocean' | 'lake' | 'river' | 'port' | 'syllables' | null
@@ -161,16 +161,17 @@ export function settlementUrlKey(id: string): string {
 }
 
 /** Search the whole document, including sites hidden at the current zoom. */
-export function findSettlements<T extends Pick<SettlementRecord, 'name' | 'id' | 'population'>>(records: T[], input: string, limit = 6) {
+export function findSettlements<T extends Pick<SettlementRecord, 'id' | 'population'> & PlaceName>(records: T[], input: string, limit = 6) {
   const query = input.trim().toLowerCase()
   if (!query) return []
   const hits = []
   for (const record of records) {
-    const name = record.name?.toLowerCase() ?? ''
     const key = settlementUrlKey(record.id)
-    const rank = name === query || key === query || record.id === query ? 0
-      : name.startsWith(query) || key.startsWith(query) ? 1
-        : name.includes(query) || key.includes(query) ? 2 : -1
+    const names = [record.name, record.originalName, record.transcription, record.name_zh, key]
+      .map(value => typeof value === 'string' ? value.toLowerCase() : '')
+    const rank = record.id === query || names.includes(query) ? 0
+      : names.some(n => n.startsWith(query)) ? 1
+        : names.some(n => n.includes(query)) ? 2 : -1
     if (rank >= 0) hits.push({ record, rank })
   }
   return hits.sort((a, b) => a.rank - b.rank || b.record.population - a.record.population ||

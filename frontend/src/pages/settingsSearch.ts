@@ -74,6 +74,8 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
     defaultOpen: true,
     items: [
       { id: 'language', keys: ['settings.general.title', 'settings.general.desc'] },
+      { id: 'placeNames', keys: ['settings.placeNames.title', 'settings.placeNames.locale',
+        'settings.placeNames.original', 'settings.placeNames.keywords'] },
       { id: 'runtime', keys: ['settings.runtime.title', 'settings.runtime.desc', 'settings.runtime.static', 'settings.runtime.api'] },
     ],
   },

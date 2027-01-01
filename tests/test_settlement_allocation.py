@@ -421,6 +421,24 @@ def test_admin_is_unique_per_connected_cradle() -> None:
     assert validate_settlement_document(doc, mesh, _fast_config()) == []
 
 
+def test_chinese_label_preserves_local_spelling_and_identifiers() -> None:
+    mesh = _mesh(_chain(6))
+    config = _fast_config()
+    base = build_settlement_document(mesh, "p_test", "Test", config)
+    first = base.settlements[0]
+    overrides = SettlementOverridesDocument.model_validate(
+        {"overrides": [{"id": first.id, "name_zh": " 荆平 "}]}
+    )
+    doc = build_settlement_document(mesh, "p_test", "Test", config, overrides)
+    assert [(r.id, r.name, r.population) for r in doc.settlements] == [
+        (r.id, r.name, r.population) for r in base.settlements
+    ]
+    assert doc.settlements[0].name_zh == "荆平"
+    for invalid in ({"name_zh": " "}, {"name_zh": "月城", "exclude": True}):
+        with pytest.raises(ValueError):
+            SettlementOverridesDocument.model_validate({"overrides": [{"id": first.id, **invalid}]})
+
+
 def test_overrides_apply_by_id_and_cell_and_exclude() -> None:
     mesh = _mesh(_chain(6))
     config = _fast_config()

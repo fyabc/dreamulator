@@ -1,3 +1,4 @@
+import type { PlaceName } from './placeNames'
 import { settlementDisplayTier } from './settlements'
 /** Generated city block plans (city-plan-v1) catalog and document types. */
 
@@ -17,9 +18,8 @@ export type CityUse =
   | 'ecological'
   | 'plaza'
 
-export interface CityCatalogSettlement {
+export interface CityCatalogSettlement extends PlaceName {
   id: string
-  name?: string | null
   tier: string
 }
 

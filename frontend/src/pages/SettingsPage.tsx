@@ -20,6 +20,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePaletteStore, tripleToHex } from '../stores/paletteStore'
 import AtlasIcon, { type AtlasIconName } from '../components/AtlasIcon'
+import { usePlaceNameSettings } from '../stores/placeNameMode'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import ComputeDeviceSettings from '../components/compute/ComputeDeviceSettings'
 import TerrainModelCacheSettings from '../components/compute/TerrainModelCacheSettings'
@@ -74,6 +75,7 @@ export function SettingsContent({ compact = false, showCompute = false }: { comp
   const zoomStore = useCrossScaleZoomStore()
   const hillshade = useMapDisplaySettings((s) => s.hillshade)
   const setHillshade = useMapDisplaySettings((s) => s.setHillshade)
+  const { mode: placeNames, setMode: setPlaceNames } = usePlaceNameSettings()
   const particleMode = useMapDisplaySettings((s) => s.particleMode)
   const setParticleMode = useMapDisplaySettings((s) => s.setParticleMode)
   const showCoastlines = useMapDisplaySettings((s) => s.showCoastlines)
@@ -193,6 +195,16 @@ export function SettingsContent({ compact = false, showCompute = false }: { comp
                   <label className="flex items-center justify-between gap-3 text-sm">
                     {t('settings.general.title')}
                     <LanguageSwitcher />
+                  </label>
+                ))}
+                {item('placeNames', (
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    {t('settings.placeNames.title')}
+                    <select className="atlas-field w-full max-w-[55%]" data-testid="settlement-name-mode"
+                      value={placeNames} onChange={event => setPlaceNames(event.target.value)}>
+                      <option value="locale">{t('settings.placeNames.locale')}</option>
+                      <option value="original">{t('settings.placeNames.original')}</option>
+                    </select>
                   </label>
                 ))}
                 {item('runtime', (

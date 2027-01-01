@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cityDisplayName, type CityPlan } from '../../api/city'
+import { cityDisplayName, type CityCatalogSettlement } from '../../api/city'
 import type { MapMetadata } from '../map/types'
 import type { SurfaceProgress } from './useExploreSurface'
 import { LoadingGlobe } from '../map/LoadingGlobe'
@@ -11,7 +11,7 @@ interface Props {
   elevation?: Blob
   lat: number
   lon: number
-  city?: CityPlan
+  city?: CityCatalogSettlement
   progress?: SurfaceProgress
   phase: 'loading' | 'preparingScene' | 'preparingView'
 }
@@ -30,7 +30,7 @@ export default function ExploreLoading({ elevation, meta, lat, lon, city, phase,
       <div className="explore-loading-layout">
         <LoadingGlobe elevation={elevation} meta={meta} lat={entry.lat} lon={entry.lon} marker />
         <div className="w-[min(78cqw,19rem)] text-center text-sm tracking-wide">
-          {city && <div className="mb-1 text-lg font-semibold">{cityDisplayName(city.settlement, tier => t(`settlement.tierLabel.${tier}`))}</div>}
+          {city && <div className="mb-1 text-lg font-semibold">{cityDisplayName(city, tier => t(`settlement.tierLabel.${tier}`))}</div>}
           <div className="font-mono text-xs text-sky-200/80" dir="ltr">
             {Math.abs(entry.lat).toFixed(3)}°{entry.lat < 0 ? 'S' : 'N'} · {Math.abs(entry.lon).toFixed(3)}°{entry.lon < 0 ? 'W' : 'E'}
           </div>

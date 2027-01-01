@@ -7,6 +7,7 @@ const dictionary: Record<string, string> = {
   'settings.groups.general.keywords': '常规 语言 language',
   'settings.general.title': '常规与语言',
   'settings.general.desc': '切换界面显示语言。',
+  'settings.placeNames.keywords': '聚落 地名 原名 译名 音译 拼音',
   'settings.runtime.title': '当前所在端',
   'settings.runtime.desc': '显示当前打开的是静态站点还是连接本机 API 服务的 API 前端。',
   'settings.runtime.static': '静态站点（只读发布数据与浏览器本地世界）',
@@ -75,6 +76,12 @@ describe('settings search', () => {
     expect([...eps.visibleItems]).toEqual(['gcmInitialization'])
     const result = filterSettings('开发者模式', translate, available)
     expect(result.visibleGroups.size).toBe(0)
+  })
+
+  it('finds the place name preference under language by transliteration', () => {
+    const result = filterSettings('音译', translate, allItems)
+    expect([...result.visibleGroups]).toEqual(['general'])
+    expect([...result.visibleItems]).toEqual(['placeNames'])
   })
 
   it('finds the runtime endpoint indicator by its text', () => {

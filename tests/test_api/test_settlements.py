@@ -134,6 +134,14 @@ def test_build_names_are_read_only_and_joined_by_planet(client: TestClient, tmp_
     }
     apply_settlement_names(catalog, data)
     assert catalog["cities"][0]["settlement"] == {"name": name}
+    data["settlements"][0].update(name_zh="河港", naming_center_id="center")
+    data["naming"] = {"regions": [{"center_id": "center", "tradition": "fjord"}]}
+    apply_settlement_names(catalog, data)
+    assert catalog["cities"][0]["settlement"] == {
+        "name": name,
+        "name_zh": "河港",
+        "tradition": "fjord",
+    }
     assert catalog["cities"][1]["settlement"] == {}
 
 

@@ -1,3 +1,4 @@
+import type { PlaceName } from './placeNames'
 import type { SettlementTier } from './settlements'
 
 type Planet = { id: string; name?: string | null }
@@ -18,7 +19,7 @@ export type CivilizationSummary = {
   tiers: Partial<Record<SettlementTier, number>>
   districts: number | null
   regions: number | null
-  largest: { id: string; name: string | null; population: number; tier: SettlementTier }[]
+  largest: (PlaceName & { id: string; name: string | null; population: number; tier: SettlementTier })[]
 }
 export type LifeSummary = {
   ecology: EcologySummary | { error: true } | null

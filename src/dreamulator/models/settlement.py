@@ -284,6 +284,7 @@ class SettlementOverride(BaseModel):
     id: str | None = Field(default=None, min_length=1)
     cell_id: int | None = Field(default=None, ge=0)
     name: str | None = Field(default=None, min_length=1)
+    name_zh: str | None = Field(default=None, pattern=r"\S")
     note: str | None = None
     lock: bool = False
     exclude: bool = False
@@ -293,7 +294,7 @@ class SettlementOverride(BaseModel):
     def _target(self) -> SettlementOverride:
         if self.id is None and self.cell_id is None:
             raise ValueError("override needs id or cell_id")
-        if self.exclude and (self.name is not None or self.functions is not None or self.lock):
+        if self.exclude and (self.name or self.name_zh or self.functions or self.lock):
             raise ValueError("exclude override cannot also rename, lock or change functions")
         if self.functions is not None and len(set(self.functions)) != len(self.functions):
             raise ValueError("override functions contain duplicates")
@@ -404,6 +405,7 @@ class SettlementRecord(BaseModel):
     cell_lat: float
     site: SettlementSite
     name: str | None = None
+    name_zh: str | None = None
     note: str | None = None
     name_source: Literal["provided", "geographic", "syllabic", "regional"] | None = None
     name_basis: NameBasis | None = None

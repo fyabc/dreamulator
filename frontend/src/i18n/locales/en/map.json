@@ -2181,7 +2181,7 @@
     "networkMissing": "Layer unavailable. Rebuild civilization.",
     "close": "Deselect settlement",
     "selectedHint": "{{name}} selected · Click empty space or press Esc to deselect",
-    "search": "Search by name or ID",
+    "search": "Search by name, transliteration or ID",
     "noMatches": "No settlements found",
     "view": "Naming area display",
     "views": {

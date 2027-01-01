@@ -17,6 +17,7 @@ from dreamulator.map.grid_columns import cell_column, cell_labels
 from dreamulator.map.manager import MapManager
 from dreamulator.map.models import sanitize_nonfinite
 from dreamulator.map.water_bodies import resolve_land_mask
+from dreamulator.place_names import name_context, naming_traditions
 from dreamulator.resolver import LayerResolver
 
 if TYPE_CHECKING:
@@ -97,6 +98,7 @@ def _civilization(
     data = json.loads(path.read_bytes())
     sites = data["settlements"]
     regions = (data.get("naming") or {}).get("regions")
+    traditions = naming_traditions(data)
     districts = None
     grid = data.get("grid") or {}
     key = grid.get("network_key")
@@ -123,7 +125,11 @@ def _civilization(
         "districts": districts,
         "regions": len(regions) if isinstance(regions, list) else None,
         "largest": [
-            {k: site.get(k) for k in ("id", "name", "tier", "population")} for site in largest
+            {
+                **{k: site.get(k) for k in ("id", "name", "tier", "population")},
+                **name_context(site, traditions),
+            }
+            for site in largest
         ],
     }
 

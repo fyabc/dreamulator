@@ -1,3 +1,7 @@
+import { useCallback } from 'react'
+import type { SettlementDocument } from '../../api/settlements'
+import { displaySettlements } from '../../api/placeNames'
+import { usePlaceNameMode } from '../../stores/placeNameMode'
 import { useQuery } from '@tanstack/react-query'
 import type { NetworkLayer, Roads, Districts, Shipping } from '../../api/settlements'
 import { api } from '../../api/client'
@@ -5,6 +9,12 @@ import { api } from '../../api/client'
 /** Derived settlements for a world+branch; null when the layer is not built. */
 export function useSettlements(world: string | undefined, branch: string | null | undefined, enabled = true,
   gridId?: string | null) {
+  const mode = usePlaceNameMode()
+  const select = useCallback((doc: SettlementDocument | null) => {
+    if (doc && gridId !== undefined && (doc.inputs?.grid_id ?? null) !== gridId)
+      throw new Error('Settlement regions do not match the active simulation grid')
+    return doc && displaySettlements(doc, mode)
+  }, [gridId, mode])
   return useQuery({
     queryKey: ['settlements', world ?? '', branch ?? ''],
     enabled: enabled && Boolean(world),
@@ -12,11 +22,7 @@ export function useSettlements(world: string | undefined, branch: string | null 
     staleTime: 60_000,
     queryFn: () => api.getSettlements(world!, branch),
     // Geography-only consumers can use lon/lat. A map also indexes naming regions by cell.
-    select: doc => {
-      if (doc && gridId !== undefined && (doc.inputs?.grid_id ?? null) !== gridId)
-        throw new Error('Settlement regions do not match the active simulation grid')
-      return doc
-    },
+    select,
   })
 }
 

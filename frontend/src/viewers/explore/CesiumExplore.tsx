@@ -2345,7 +2345,8 @@ export default function CesiumExplore(props: CesiumExploreProps) {
         </p>
       ) : !navigationView && (
         <ExploreLoading elevation={exchange.data ?? preview.data ?? undefined} meta={meta} lat={props.lat} lon={props.lon}
-          city={props.entryPlan} progress={progress}
+          city={props.cityEntries?.find(c => c.settlement_id === props.entryPlan?.settlement.id)?.settlement
+            ?? props.entryPlan?.settlement} progress={progress}
           phase={status === 'ready' ? 'preparingView' : cellIdMap && exchange.data ? 'preparingScene' : 'loading'} />
       )}
       {debug && hud && <ExploreDebugHud data={hud} grid={grid} onToggleGrid={() => setGrid(!grid)} />}

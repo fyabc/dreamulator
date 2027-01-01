@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from dreamulator.entity_ids import entity_url_key
+from dreamulator.place_names import name_context, naming_traditions
 
 CITY_CATALOG_SCHEMA = "city-catalog-v1"
 
@@ -100,15 +101,18 @@ def apply_settlement_names(catalog: dict[str, Any], document: dict[str, Any] | N
     if not catalog["cities"] or not document:
         return
     planet = document.get("planet", {}).get("id")
-    names = {row["id"]: row.get("name") for row in document.get("settlements", [])}
+    names = {row["id"]: row for row in document.get("settlements", [])}
+    traditions = naming_traditions(document)
     if document.get("schema") == "settlements-v3":
         catalog["cities"] = [
             c for c in catalog["cities"] if c.get("planet") != planet or c["settlement_id"] in names
         ]
     for city in catalog["cities"]:
-        name = names.get(city["settlement_id"])
-        if name and city.get("planet") == planet:
-            city["settlement"]["name"] = name
+        site = names.get(city["settlement_id"])
+        if site and city.get("planet") == planet:
+            if site.get("name"):
+                city["settlement"]["name"] = site["name"]
+            city["settlement"].update(name_context(site, traditions))
 
 
 def city_catalog_from_derived_dir(derived_dir: Path | None) -> dict[str, Any]:

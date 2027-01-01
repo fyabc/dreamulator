@@ -2178,7 +2178,7 @@
     "networkMissing": "文明图层不可用，请重新构建文明层。",
     "close": "取消选中聚落",
     "selectedHint": "已选中「{{name}}」 · 点击空白处或按 Esc 取消",
-    "search": "搜索地名或编号",
+    "search": "搜索原名、译名或编号",
     "noMatches": "没有找到聚落",
     "view": "文化圈显示方式",
     "views": {
