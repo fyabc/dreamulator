@@ -149,6 +149,9 @@ def _guess_media_type(path: str) -> str:
     ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
     types = {
         "html": "text/html",
+        "txt": "text/plain",
+        "sha256": "text/plain",
+        "zip": "application/zip",
         "css": "text/css",
         "js": "application/javascript",
         "mjs": "application/javascript",

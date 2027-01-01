@@ -22,6 +22,18 @@
       "tests": ["frontend/src/viewers/map/gpuCaps.test.ts"]
     },
     {
+      "id": "license-source",
+      "name": "软件许可与本版源码",
+      "static": "可",
+      "api": "可",
+      "cli": "不适用",
+      "notes": "正式网页从首页和帮助页提供许可、第三方声明、参照数据来源及本版源码下载。页面显示源码包的 SHA-256 校验值。开发预览指向项目仓库。",
+      "ui": ["world"],
+      "files": ["frontend/src/pages/LicensePage.tsx", "frontend/vite.config.ts", "scripts/release/web_distribution.py"],
+      "static_evidence": ["frontend/src/App.tsx", "frontend/src/pages/LicensePage.tsx"],
+      "tests": ["tests/test_web_distribution.py"]
+    },
+    {
       "id": "help-navigation",
       "name": "帮助目录与章节定位",
       "static": "可",

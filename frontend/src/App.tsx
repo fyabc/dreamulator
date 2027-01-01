@@ -28,6 +28,7 @@ const SkyViewerPage = lazy(() => import('./pages/SkyViewerPage'))
 const CivMapEditorPage = lazy(() => import('./pages/CivMapEditorPage'))
 const PackViewerPage = lazy(() => import('./pages/PackViewerPage'))
 const ExplorePage = lazy(() => import('./pages/ExplorePage'))
+const LicensePage = lazy(() => import('./pages/LicensePage'))
 const HelpPage = lazy(() => import('./pages/HelpPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const PlaygroundPage = lazy(() => import('./pages/PlaygroundPage'))
@@ -126,6 +127,7 @@ function App() {
               <Route path="local3d" element={<LegacyLocal3DLink />} />
             </Route>
             <Route path="playground" element={<PlaygroundPage />} />
+            <Route path="license" element={<LicensePage />} />
             <Route path="help" element={<HelpPage />} />
             <Route path="settings" element={<SettingsPage />} />
             {developerModeAvailable && <Route path="dev/terrain" element={<TerrainDiagnosticsRoute />} />}

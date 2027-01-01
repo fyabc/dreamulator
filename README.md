@@ -211,4 +211,6 @@ See [docs/design/roadmap.md](docs/design/roadmap.md) for the full roadmap, compe
 
 ## License
 
-MIT for project code under the [root license](LICENSE). Third-party components retain their own terms. See the [computational sources and modifications](src/dreamulator/notices/SOURCES.txt) and the [ipapy mapping license](packages/conlang/src/conlang/IPAPY-LICENSE.txt).
+Dreamulator is distributed under the [GNU GPL version 3 only](LICENSE), without warranty. See the [copyright and earlier MIT notice](src/dreamulator/notices/Project.txt). The [conlang package](packages/conlang/LICENSE) is independently licensed under MIT.
+
+Open **License & source** on the home or help page of a production build to download its matching source ZIP, SHA-256 digest and third-party notices. See the [build instructions](BUILDING.md), [computational sources](src/dreamulator/notices/SOURCES.txt) and [data credits](src/dreamulator/notices/DATA.txt). Third-party code, models and datasets retain their own terms. Using the program alone does not place your original worlds or writing under the GPL.

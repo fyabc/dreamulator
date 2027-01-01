@@ -59,7 +59,7 @@ def test_reference_earth_refreshes_catalog_and_branch_only(reference, monkeypatc
     assert "--only" in calls[1] and "astronomy" in calls[1]
     assert calls[2][-2:] == ["--branch", "climate-dev"]
     with tarfile.open(worlds.parent / "exports/release/worlds-data.tar.gz") as archive:
-        assert archive.getnames() == ["earth/maps/map.yaml"]
+        assert archive.getnames() == ["DATA.txt", "earth/maps/map.yaml"]
     (worlds / "earth/maps/map.yaml").write_bytes(b"modified")
     with pytest.raises(ValueError, match="changed Earth observation"):
         pub._check_stamps(worlds)
@@ -181,7 +181,7 @@ def test_only_catalogued_city_plans_ship(tmp_path: Path, monkeypatch: pytest.Mon
     archive = tmp_path / "worlds.tar.gz"
     assert publish._package(worlds, archive) == len(expected)
     with tarfile.open(archive) as package:
-        assert set(package.getnames()) == expected
+        assert set(package.getnames()) == expected | {"DATA.txt"}
 
     previous = archive.read_bytes()
     with pytest.raises(ValueError, match="non-public"):

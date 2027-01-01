@@ -386,7 +386,9 @@ export default function Sidebar({
         </button>
         {/* Version — auto-injected from package.json at build time */}
         <p className={['text-xs text-space-muted mt-2 text-center', collapsed ? 'md:hidden' : ''].join(' ')}>
-          <VersionStamp label={t('app.version')} />
+          <Link to="/license" title={t('license.title')} className="hover:text-neon-cyan">
+            <VersionStamp label={t('app.version')} />
+          </Link>
         </p>
       </div>
     </aside>

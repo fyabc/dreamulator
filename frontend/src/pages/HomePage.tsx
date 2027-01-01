@@ -54,6 +54,7 @@ export default function HomePage() {
       <footer className="atlas-home-footer">
         <span><VersionStamp label="Dreamulator" /></span>
         <div className="flex items-center gap-5">
+          <Link to="/license">{t('license.title')}</Link>
           <Link to="/help">{t('nav.help')}</Link>
           <a href="https://github.com/fyabc/dreamulator">GitHub</a>
         </div>

@@ -116,6 +116,7 @@ def export_sky_solver(root: Path, output: Path) -> None:
     )
     with ZipFile(output / "sky_solver.zip", "w", ZIP_DEFLATED) as archive:
         archive.write(root / "LICENSE", "LICENSE")
+        archive.write(source / "notices/Project.txt", "notices/Project.txt")
         for module in modules:
             archive.write(source / module, f"dreamulator/{module}")
 

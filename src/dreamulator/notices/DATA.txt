@@ -1,0 +1,65 @@
+Dreamulator reference worlds, artwork and model inputs
+=====================================================
+
+These credits apply where the corresponding layers are included. The software
+license does not relicense third-party datasets, model weights or artwork.
+Check the source terms before redistributing extracts. Projection, sampling,
+format conversion and simulations by Dreamulator do not imply endorsement.
+
+Earth
+
+* NOAA National Centers for Environmental Information. Amante, C. and B. W.
+  Eakins (2009), ETOPO1 Ice Surface, https://doi.org/10.7289/V5C8276M .
+  Elevations are resampled for the reference map, heightmap and rotating globe.
+* The plate layer contains data from Peter Bird (2003), PB2002,
+  https://doi.org/10.1029/2001GC000252 . Hugo Ahlenius, Nordpil (fraxen)
+  and GeoJSON contributor csterling prepared https://github.com/fraxen/tectonicplates .
+  The database is available under the Open Data Commons Attribution License 1.0,
+  https://opendatacommons.org/licenses/by/1-0/ . Boundaries were converted
+  to simulation cells and display geometry.
+* Shore and lake masks use GSHHG (P. Wessel and W. H. F. Smith), rasterized
+  for the reference grid. https://www.soest.hawaii.edu/pwessel/gshhg/ .
+  See the source distribution for version-specific LGPL terms.
+  Administrative boundaries use Natural Earth 5.1.1, public domain,
+  https://www.naturalearthdata.com/about/terms-of-use/ .
+* Surface temperature uses NCEP/NCAR Reanalysis 1. Precipitation uses the
+  GPCP monthly product v2.3. Data provided by NOAA PSL, Boulder, Colorado,
+  USA, https://psl.noaa.gov/data/gridded/ . Monthly fields are regridded,
+  aggregated and converted to the displayed units. Surface current climatology
+  uses SODA 3.15.2 via APDRC, https://apdrc.soest.hawaii.edu/ .
+* The observed Koeppen-Geiger layer samples the 2018 classification by
+  Beck et al., https://doi.org/10.6084/m9.figshare.6396959 (file 12407516).
+  The classification was resampled to the world grid. CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/ . Model classifications
+  computed from simulation results are separate.
+
+Solar System reference layers
+
+* Mars topography comes from NASA MGS MOLA MEGDR, 4 pixels per degree,
+  megt90n000cb.img. Climate uses the LMD Mars Climate Database 6.1,
+  climatology scenario. https://www-mars.lmd.jussieu.fr/mcd_python/
+* Venus uses USGS Magellan Global Topography 4641 m v02 with polar gaps
+  filled. Climate uses LMD Venus Climate Database 2.3. These climate maps
+  are sampled model scenarios. https://www-mars.lmd.jussieu.fr/
+* Lunar relief uses NASA LRO LDEM_4 (SVS Moon Kit). Temperature is derived
+  from LRO Diviner GCP bolometric brightness temperature, Williams et al.
+  (2017), Icarus 283, 300. The bins represent local time, not calendar months.
+* Titan uses the Titan Atmospheric Model results of Lora, Faulk, Mitchell
+  and Milly, https://doi.org/10.5281/zenodo.3473571 . CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/ . Dreamulator samples T21
+  runoff topography, groups surface temperatures by season, converts methane
+  rain to liquid depth and thresholds surface liquid to build a mask.
+  These fields are simulations.
+
+Software assets and optional downloads
+
+* DreamulatorCarto is a renamed subset of Adobe Source fonts. See carto/OFL.txt
+  in the site. Ground details from ambientCG and Poly Haven and Quaternius
+  models are converted to textures and sprites. Credits and licenses appear
+  in the web third-party notices and frontend/src/assets.
+* Browser plate inference uses project-generated weights. Their separate
+  license and training references are in the model_data manifest.
+* Terrain Diffusion weights by Alexander Goslin have separate model cards.
+  See src/dreamulator/notices/SOURCES.txt and Terrain-Diffusion-MIT.txt
+  in the software source package for pinned revisions and
+  transformations. The source archive includes conversion code, not the weights.

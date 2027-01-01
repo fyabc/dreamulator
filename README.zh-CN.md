@@ -208,4 +208,6 @@ uv run dreamulator serve
 
 ## 许可证
 
-适用[项目许可](LICENSE)的自有代码采用 MIT。第三方组件沿用各自的许可，详见[计算组件来源与修改说明](src/dreamulator/notices/SOURCES.txt)和 [ipapy 映射表许可](packages/conlang/src/conlang/IPAPY-LICENSE.txt)。
+Dreamulator 主程序采用 [GNU GPL 第三版](LICENSE)（仅限第 3 版），不提供担保。详见[版权与早期 MIT 声明](src/dreamulator/notices/Project.txt)。[独立的 conlang 包](packages/conlang/LICENSE)沿用 MIT。
+
+正式构建的首页和帮助页提供「许可与源码」入口，可下载本版源码 ZIP、查看 SHA-256 校验值和第三方声明。另见[构建说明](BUILDING.md)、[计算组件来源](src/dreamulator/notices/SOURCES.txt)和[数据来源](src/dreamulator/notices/DATA.txt)。第三方代码、模型和数据沿用各自许可。使用本软件本身不会让你原创的世界和文字自动适用 GPL。

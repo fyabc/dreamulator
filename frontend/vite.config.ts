@@ -1,7 +1,8 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
-import { execSync } from 'child_process'
+import { createHash } from 'node:crypto'
+import { execFileSync, execSync } from 'child_process'
 import { cpSync, createReadStream, existsSync, readdirSync, readFileSync } from 'fs'
 import { parse } from 'yaml'
 import { ebmPackages, playgroundRuntime, playgroundRuntimePath } from './playgroundRuntime'
@@ -85,26 +86,73 @@ function previewMissingData404(): Plugin {
 
 function gitCommitHash(): string {
   try {
-    return execSync('git rev-parse --short HEAD', { cwd: __dirname, encoding: 'utf-8' }).trim()
+    if (!existsSync(path.resolve(__dirname, '../.git'))) return ''
+    const options = { cwd: __dirname, encoding: 'utf-8' as const }
+    if (execSync('git status --porcelain --untracked-files=no', options).trim()) return ''
+    return execSync('git rev-parse --short HEAD', options).trim()
   } catch {
     return ''
   }
 }
 
-// Keep the same source notices in both web builds and the Python package.
-function sourceNotices(): Plugin {
-  const directory = path.resolve(__dirname, '../src/dreamulator/notices')
-  return {
+// Main and worker builds have separate Rollup graphs. Share only the inventory
+// for this build, so the final declaration also covers lazy workers.
+function distribution() {
+  const packages = new Set<string>()
+  const root = path.resolve(__dirname, '..')
+  function collect(): Plugin {
+    return {
+      name: 'dreamulator-collect-credits',
+      generateBundle(_, bundle) {
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk') continue
+          for (const [id, info] of Object.entries(chunk.modules)) {
+            if (!info.renderedLength) continue
+            const file = id.replace(/^\0/, '').split('?')[0].replaceAll('\\', '/')
+            const offset = file.lastIndexOf('/node_modules/')
+            if (offset === -1) continue
+            const tail = file.slice(offset + 14).split('/')
+            const directory = file.slice(0, offset + 14) + tail.slice(0, tail[0].startsWith('@') ? 2 : 1).join('/')
+            packages.add(path.relative(__dirname, directory).split(path.sep).join('/'))
+          }
+        }
+      },
+    }
+  }
+  function generate(command: string, input?: string) {
+    return execFileSync('uv', ['run', '--no-project', 'python', 'scripts/release/web_distribution.py', command],
+      { cwd: root, input, maxBuffer: 96 * 1024 * 1024 })
+  }
+  let source: Buffer
+  let sha256: string
+  let runtime: string
+  const publish: Plugin = {
     name: 'dreamulator-source-notices',
     apply: 'build',
+    enforce: 'post',
+    config() {
+      source = generate('source')
+      sha256 = createHash('sha256').update(source).digest('hex')
+      return { define: { __SOURCE_SHA256__: JSON.stringify(sha256) } }
+    },
+    configResolved(config) {
+      runtime = path.join(config.publicDir, playgroundRuntimePath)
+    },
     generateBundle() {
-      const files = readdirSync(directory).filter(name => name.endsWith('.txt'))
-      for (const name of files) {
-        this.emitFile({ type: 'asset', fileName: `notices/${name}`, source: readFileSync(path.join(directory, name)) })
+      const filename = 'dreamulator-' + sha256 + '.zip'
+      const directory = path.resolve(root, 'src/dreamulator/notices')
+      const emit = (name: string, contents: string | Buffer) =>
+        this.emitFile({ type: 'asset', fileName: 'notices/' + name, source: contents })
+      emit(filename, source)
+      emit('source.sha256', sha256 + '  ' + filename + '\n')
+      emit('LICENSE.txt', readFileSync(path.resolve(root, 'LICENSE')))
+      for (const name of readdirSync(directory).filter(name => name.endsWith('.txt'))) {
+        emit(name, readFileSync(path.join(directory, name)))
       }
-      this.emitFile({ type: 'asset', fileName: 'notices/LICENSE.txt', source: readFileSync(path.resolve(__dirname, '../LICENSE')) })
+      emit('THIRD-PARTY.txt', generate('notices', JSON.stringify({ packages: [...packages], runtime })))
     },
   }
+  return { collect, publish }
 }
 
 /**
@@ -129,6 +177,7 @@ export default defineConfig(({ mode, isPreview }) => {
   // Load env vars from .env, .env.[mode], etc.
   const env = loadEnv(mode, process.cwd(), '')
   const base = env.VITE_BASE_PATH || '/'
+  const release = distribution()
   const apiPrefix = base.startsWith('/') ? base.replace(/\/$/, '') : ''
 
   // Read version from package.json so it stays in sync automatically.
@@ -152,11 +201,12 @@ export default defineConfig(({ mode, isPreview }) => {
     // Static previews still answer missing data files with 404 via the
     // preview-only middleware below, matching GitHub Pages for map fallbacks.
 
-    plugins: [react(), sourceNotices(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(true)],
-    worker: { format: 'es' },
+    plugins: [react(), release.collect(), release.publish, previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(true)],
+    worker: { format: 'es', plugins: () => [release.collect()] },
 
     // Inject build-time constants so version numbers never go stale.
     define: {
+      __SOURCE_SHA256__: JSON.stringify(''),
       __APP_VERSION__: JSON.stringify(pkg.version),
       __EARTHLIKE_SYSTEM__: JSON.stringify(system),
       __EARTHLIKE_PLANET__: JSON.stringify(earthlike.planets[0]),

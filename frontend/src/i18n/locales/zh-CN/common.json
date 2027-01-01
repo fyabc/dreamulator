@@ -4,6 +4,25 @@
     "subtitle": "架空世界推演工具",
     "version": "当前应用"
   },
+  "license": {
+    "title": "许可与源码",
+    "software": "软件许可",
+    "terms": "Dreamulator 主程序采用 GNU 通用公共许可证第 3 版（仅限此版本）。你可以按许可条款使用、修改和再分发本程序。程序不提供任何担保。",
+    "creations": "使用 Dreamulator 并不会让你原创的世界、地图或文字自动适用 GPL。使用第三方数据或素材时，请同时查看其许可。",
+    "full": "阅读 GPL v3 全文",
+    "source": "本版源码",
+    "description": "源码包与当前网页一同生成，包含程序、依赖锁文件和构建说明。示例世界的计算结果和按需下载的模型另行提供。",
+    "download": "下载源码 ZIP",
+    "checksum": "校验值",
+    "dev": "当前为开发预览。正式构建提供与该版对应的源码和完整的分发声明。",
+    "credits": "来源与声明",
+    "copyright": "版权与许可沿革",
+    "components": "计算组件与修改说明",
+    "thirdParty": "第三方软件与素材",
+    "data": "参照世界与数据",
+    "repository": "项目仓库",
+    "home": "返回首页"
+  },
   "nav": {
     "home": "首页",
     "worlds": "世界管理",

@@ -36,7 +36,10 @@ function GettingStarted() {
 
   return (
     <header>
-      <h1 id="start" data-help-heading tabIndex={-1} className="atlas-page-title">{t('start.title')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 id="start" data-help-heading tabIndex={-1} className="atlas-page-title">{t('start.title')}</h1>
+        <Link to="/license" className="atlas-text-action text-sm">{t('common:license.title')}</Link>
+      </div>
       <p className="mt-3 leading-relaxed text-gray-300">{t(`start.${mode}.intro`)}</p>
       <TutorialEntry restart />
       <div className="mt-5 space-y-3 border-t border-space-border pt-4">

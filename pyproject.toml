@@ -7,7 +7,7 @@ name = "dreamulator"
 version = "1.7.0"
 description = "Fantasy world building and simulation tool grounded in real science"
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.11",
@@ -106,6 +106,9 @@ default = true
 
 [project.scripts]
 dreamulator = "dreamulator.cli:app"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/.codex-attachments", "/private", "/exports", "/work", "/frontend/public/data", "/frontend/public/playground-runtime", "/frontend/dist", "/frontend/dist-static"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dreamulator"]

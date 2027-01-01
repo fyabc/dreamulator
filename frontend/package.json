@@ -2,6 +2,7 @@
   "name": "dreamulator-frontend",
   "private": true,
   "version": "1.7.0",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "predev": "uv run --no-project python ../scripts/release/browser_solver.py",

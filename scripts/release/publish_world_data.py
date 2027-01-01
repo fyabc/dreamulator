@@ -460,6 +460,8 @@ def _package(worlds_dir: Path, tar_path: Path, selected: tuple[str, ...] = ()) -
         staged = Path(temp) / tar_path.name
         with tarfile.open(staged, "w:gz") as tar:
             count = len(files) + _add_featured(tar, worlds_dir, selected)
+            notices = Path(__file__).resolve().parents[2] / "src/dreamulator/notices"
+            tar.add(notices / "DATA.txt", arcname="DATA.txt")
             for path in files:
                 tar.add(path, arcname=str(path.relative_to(worlds_dir)))
         staged.replace(tar_path)

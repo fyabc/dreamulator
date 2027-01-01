@@ -4,6 +4,25 @@
     "title": "dreamulator",
     "subtitle": "Fantasy World Builder"
   },
+  "license": {
+    "title": "License & source",
+    "software": "Software license",
+    "terms": "Dreamulator is distributed under the GNU General Public License, version 3 only. You may use, modify and redistribute it under those terms. It comes without any warranty.",
+    "creations": "Using Dreamulator does not automatically apply the GPL to your original worlds, maps or writing. Check the terms for any third-party data and assets you use.",
+    "full": "Read the GPL v3",
+    "source": "Source for this build",
+    "description": "The ZIP was built with this page and contains the program, dependency lockfiles and build instructions. Generated world data and optional models are distributed separately.",
+    "download": "Download source ZIP",
+    "checksum": "Checksum",
+    "dev": "This is a development preview. Production builds include matching source and distribution notices.",
+    "credits": "Credits and notices",
+    "copyright": "Copyright and earlier terms",
+    "components": "Computational sources and changes",
+    "thirdParty": "Third-party software and assets",
+    "data": "Reference worlds and data",
+    "repository": "Project repository",
+    "home": "Back to home"
+  },
   "nav": {
     "home": "Home",
     "worlds": "Worlds",

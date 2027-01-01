@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,7 @@ name = "experiment-server"
 version = "0.2.1"
 description = "Configurable orbital experiments, exact state recovery, process management and plots"
 readme = "README.md"
+license = "GPL-3.0-only"
 requires-python = ">=3.12"
 dependencies = ["typer>=0.15,<1", "numpy==2.4.6", "scipy==1.18.0", "rebound==5.1.1", "numba==0.66.0", "matplotlib>=3.11"]
 

@@ -18,3 +18,5 @@ declare const __BUILD_DATE__: string
 
 declare const __PLAYGROUND_RUNTIME_PATH__: string
 declare const __EBM_PACKAGES__: string[]
+
+declare const __SOURCE_SHA256__: string

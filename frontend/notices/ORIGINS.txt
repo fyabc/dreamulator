@@ -1,0 +1,26 @@
+Dreamulator | Third-party notices for the web build
+===================================================
+
+These credits cover application modules, worker modules, bundled Cesium
+resources, the browser Python runtime, Python wheels, textures and fonts.
+The presence of a component in an upstream notice does not imply that every
+optional component of that project is part of Dreamulator. Third-party terms
+apply to their respective files. See DATA.txt for reference-world credits
+and SOURCES.txt for the climate core, native patches, palettes and models.
+
+Most permission texts are read from installed packages. Additional sources:
+
+* @react-three/fiber 8.18.0: https://github.com/pmndrs/react-three-fiber/blob/v8.18.0/LICENSE
+* bitmap-sdf 1.0.4: Dima Yv's MIT statement in readme.md, with MIT terms.
+  https://github.com/dfcreative/bitmap-sdf/tree/78de3569d32404a7009f62bea3befca55838118a
+* remark-math 6.0.0 and rehype-katex 7.0.1 share the upstream MIT text.
+  https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license
+  https://github.com/remarkjs/remark-math/blob/88a9497e1ede93b958237c85edbf5651faeca7af/license
+* mersenne-twister 1.1.0 refers to its source header, reproduced below.
+* ONNX Runtime Web 1.31.1: https://github.com/microsoft/onnxruntime/tree/v1.31.1
+  The upstream LICENSE and ThirdPartyNotices.txt cover the runtime distribution.
+* KaTeX 0.16.47: the font notices are from the name tables of the distributed
+  font families. The full SIL Open Font License 1.1 is included below.
+* Pyodide 314.0.7: LICENSE and src/js/vendor/stackframe/LICENSE at that tag.
+  CPython 3.14.2: LICENSE at v3.14.2. Build recipes for the prebuilt wheels
+  are pinned by Pyodide's Makefile.envs. Check each recipe for patches.
