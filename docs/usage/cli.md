@@ -485,7 +485,11 @@ uv run dreamulator region hydrology-export myworld --revision $root --pair $pair
 
 已知地址时，可把 `--window` 换成 `--tile 4,8319,1097 --tile 4,0,1097`。三个整数依次表示深度、横坐标和纵坐标。深度 2、3、4 分别对应 720 米、90 米和 30 米档。可重复指定同档瓦片，地址取决于星球半径。程序自动补齐所需父块，不需要先算所有兄弟瓦片。
 
-默认在 720 米档使用谷网，也可选 `--terrain-720m spline`。90 米和 30 米档默认使用样条。安装 Terrain Diffusion 并准备好对应模型后，可以分档选择 `td`，在同一父面上增加细节。以下示例先验收 720 米档，再续建两档。请将 `--td` 的值替换为带独立 `.venv` 的模型仓库路径。
+默认在 720 米档使用谷网，也可选 `--terrain-720m spline`。90 米和 30 米档默认使用样条。安装 Terrain Diffusion 并准备好对应模型后，可以分档选择 `td`，在同一父面上增加细节。
+
+新建六面 90 米档时，如果每个父格沿单轴细分八倍，`--terrain-90m td` 根据实际的 720 米地形生成细节。除了 90 米模型，还需要 `xandergos/terrain-diffusion-autoencoder`。首次运行会从 Hugging Face 获取固定版本，离线运行前需在模型环境中缓存两者。小型条件模型随软件安装。程序优先使用 CUDA，没有 CUDA 时使用 CPU。权重缺失或校验失败会停止构建，不会自动改用样条。其他倍率和 30 米档从全球地形与气候生成细节。续建已有档位时始终沿用原配方。
+
+以下示例先验收 720 米档，再续建两档。请将 `--td` 的值替换为带独立 `.venv` 的模型仓库路径。
 
 ```powershell
 $base = uv run dreamulator region hydrology-refine myworld --revision $root --tier 720m --window -1.77671448 -45 1.4

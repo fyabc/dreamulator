@@ -552,6 +552,12 @@ def route_tiles(
     if count > MAX_ROUTE_PIXELS:
         raise ValueError("Local cube drainage is limited to 1048576 child pixels")
     worker_budget(2048 * count + 2**28, cap=1, memory_fraction=0.5)
+    if depth == 3 and depth in terrain.fields:
+        from .parent_flow import ParentField
+
+        field = terrain.fields[depth]
+        if isinstance(field, ParentField):
+            field.prepare(terrain, [tile for tile in selection if tile not in terrain.pinned])
     addresses = [
         ((face * size + np.arange(top, bottom)[:, None]) * size + np.arange(left, right)).ravel()
         for face, left, top, right, bottom in boxes

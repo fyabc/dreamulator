@@ -786,7 +786,9 @@ def region_hydrology_refine(
                     if enabled:
                         if depth > max(max(existing, default=1), parts[0].depth):
                             raise ValueError("TD selection exceeds the requested tier")
-                        fields[depth] = TDField(store, name, td_repo, Path(temporary))
+                        fields[depth] = TDField.for_cube(
+                            store, name, td_repo, Path(temporary), base
+                        )
                 if td_repo and not fields:
                     raise ValueError("--td requires a TD tier")
                 terrain = CubeTerrain(

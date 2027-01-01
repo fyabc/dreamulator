@@ -227,7 +227,7 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
         pair = base
     else:
         fields = {
-            TIERS.index(level.tier) + 1: TDField(store, level.tier, td, staging)
+            TIERS.index(level.tier) + 1: TDField.for_cube(store, level.tier, td, staging, base)
             for level in plan.levels
             if level.generator == "td"
         }

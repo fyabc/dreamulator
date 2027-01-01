@@ -1563,6 +1563,46 @@ def test_td_blends_belts_by_position_on_both_grids(
         field.sample(lat, np.array([[-179.0, 179.0]]))
 
 
+def test_parent_flow_weights_and_block_overlap(cube_store: TerrainPyramid, tmp_path: Path) -> None:
+    from dreamulator.map import parent_flow, parent_flow_worker
+
+    parent_flow_worker.verify(parent_flow_worker.WEIGHTS, parent_flow_worker.FLOW_HASH)
+    with np.load(parent_flow_worker.WEIGHTS, allow_pickle=False) as data:
+        assert data["0.weight"].shape == (48, 11, 3, 3)
+        assert data["8.weight"].shape == (4, 48, 3, 3)
+        assert all(np.isfinite(data[name]).all() for name in data)
+    with pytest.raises(ValueError, match="weights"):
+        parent_flow_worker.verify(parent_flow_worker.WEIGHTS, "invalid")
+    field = parent_flow.ParentField(cube_store, "90m", None, tmp_path)
+    chart = field.grid.chart("eq")
+    axis = np.array([-64.5, -32, 0, 64, 700, 768, 800.5, 832])
+    weights = dict(parent_flow.blocks(chart, axis[:, None], axis[None, :]))
+    np.testing.assert_allclose(sum(weights.values()), 1, atol=1e-12)
+    assert weights["eq", -256, -256][2, 2] == 0.25
+    assert weights["eq", -256, -256][3, 4] == 1
+
+
+def test_cube_td_recipe_selection(cube_store: TerrainPyramid, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from dreamulator.map import native_td, parent_flow
+    from dreamulator.map.cube_grid import CubeGrid
+
+    def select(base=None):
+        return native_td.TDField.for_cube(cube_store, "90m", None, tmp_path, base)
+
+    assert isinstance(select(), parent_flow.ParentField)
+    record = native_td.model_identity("90m")
+    old = SimpleNamespace(manifest={"levels": [{"depth": 3, "td": [record]}]})
+    assert select(old).identity == record
+    record["generator"] = "unknown"
+    with pytest.raises(ValueError, match="recipe"):
+        select(old)
+    cube_store.grid = CubeGrid.plan(6817, 2560)
+    assert cube_store.grid.level(3).ratio == 9
+    assert select().identity == native_td.model_identity("90m")
+
+
 def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1570,10 +1610,24 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     from typer.testing import CliRunner
 
     from dreamulator.cli import app
-    from dreamulator.map import native_td
+    from dreamulator.map import native_td, parent_flow, parent_flow_worker
     from dreamulator.map.cube_pair import CubePair
 
     calls = []
+
+    def predict_parent(checkout, folder, recipe, origins):
+        assert recipe["flow_sha256"] == parent_flow_worker.FLOW_HASH
+        for index, origin in enumerate(origins):
+            source = np.load(folder / f"source-{index}.npy", allow_pickle=False)
+            assert source.shape == (parent_flow.SIDE, parent_flow.SIDE)
+            assert np.isfinite(source).all() and np.ptp(source) > 0
+            calls.append(("90m", *origin))
+            np.save(folder / f"result-{index}.npy", source)
+
+    monkeypatch.setattr(parent_flow, "run_worker", predict_parent)
+    monkeypatch.setattr(parent_flow, "STRIDE", 256)
+    monkeypatch.setattr(parent_flow, "MARGIN", 64)
+    monkeypatch.setattr(parent_flow, "SIDE", 384)
 
     def provider(*args, tier_id, **kwargs):
         def predict(chart, row, col, top, left, bottom, right):
@@ -1606,12 +1660,17 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
         app, [*args, "--tier", "90m", "--terrain-720m", "spline", "--terrain-90m", "td"]
     )
     assert base.exit_code == 0, base.output
-    assert calls and len(calls) == len(set(calls))
+    assert calls and len(calls) == len(set(calls)) and {call[0] for call in calls} == {"90m"}
+    monkeypatch.setattr(parent_flow, "run_worker", lambda *args: pytest.fail("recomputed parent"))
     parent = [*args, "--parent", base.output.strip(), "--tier", "30m"]
     assert runner.invoke(app, [*parent, "--terrain-90m", "spline"]).exit_code != 0
     refined = runner.invoke(app, [*parent, "--terrain-30m", "td"])
     assert refined.exit_code == 0, refined.output
     pair = CubePair.open(cube_store, refined.output.strip())
+    assert {call[0] for call in calls} == {"90m", "30m"}
+    for record in pair.manifest["levels"][1]["td"]:
+        assert record["generator"] == parent_flow.ParentField.GENERATOR
+        assert len(record["conditioning"]) == record["tiles"]
     for level, tier in zip(pair.manifest["levels"][1:], ("90m", "30m"), strict=True):
         assert len(level["td"]) == len(level["tiles"])
         assert all(
