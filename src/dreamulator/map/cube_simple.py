@@ -453,6 +453,58 @@ def condition(
     return np.asarray(ground + correction)
 
 
+@njit(cache=True)
+def _bank_mean(values: np.ndarray, stencil: np.ndarray) -> float:
+    """Apply the separable binomial filter to a complete cube stencil."""
+    sides = values[stencil[1]] + values[stencil[3]] + values[stencil[5]] + values[stencil[7]]
+    corners = values[stencil[0]] + values[stencil[2]] + values[stencil[6]] + values[stencil[8]]
+    return float((4 * values[stencil[4]] + 2 * sides + corners) / 16)
+
+
+@njit(cache=True)
+def fit_banks(
+    original: np.ndarray,
+    ground: np.ndarray,
+    graph: np.ndarray,
+    beds: np.ndarray,
+    protected: np.ndarray,
+    ratio: int,
+    sea: float,
+) -> None:
+    """Relax curvature of bed displacement, not terrain, within half a parent cell."""
+    width = (ratio + 1) // 2
+    delta = ground - original
+    active = beds & (delta != 0) & ~protected
+    if not active.any():
+        return
+    frontier = np.flatnonzero(active)
+    for _ in range(width):
+        for cell in frontier:
+            for near in graph[cell]:
+                if near >= 0 and not protected[near]:
+                    active[near] = True
+        frontier = np.flatnonzero(active)
+    banks = np.flatnonzero(active & ~beds)
+    curvature = np.zeros_like(delta)
+    updated = np.empty(len(banks))
+    for _ in range(width * width):
+        for cell in frontier:
+            curvature[cell] = delta[cell] - _bank_mean(delta, graph[cell])
+        for index, cell in enumerate(banks):
+            stencil = graph[cell]
+            value = delta[cell] - curvature[cell] + _bank_mean(curvature, stencil)
+            lower = upper = delta[cell]
+            for near in stencil:
+                lower = min(lower, delta[near])
+                upper = max(upper, delta[near])
+            updated[index] = min(upper, max(lower, value))
+        delta[banks] = updated
+    for cell in banks:
+        height = original[cell] + delta[cell]
+        if (height <= sea) == (ground[cell] <= sea):
+            ground[cell] = height
+
+
 def tributaries(
     ground: np.ndarray,
     graph: np.ndarray,
@@ -864,11 +916,13 @@ def repair(
     ground = data.ground_m
     ports = {str(-item["lake"]): item["start"] for item in paths if item["start"] >= 0}
     spill_channels = spill_paths(receiver, wet, list(ports.values()))
+    beds = spill_channels.copy()
     for iteration in range(2):
         monthly, ledger, flow, area, visible = accounting(
             receiver, bridges, sources, area_sources, pools, records, wet, TIERS[data.depth - 1]
         )
         channels = (visible | spill_channels) & ~dry
+        beds |= channels
         ground = condition(
             ground, graph, channels, receiver, wet, levels, caps, locked | pinned, level.ratio
         )
@@ -985,6 +1039,11 @@ def repair(
             monthly_m3s=amount,
             area_km2=item["area_km2"],
         )
+    if data.depth >= 3:
+        beds |= visible | np.isfinite(caps)
+        beds[receiver[beds & (receiver >= 0)]] = True
+        protected = boundary | locked | wet | wet[graph].any(axis=1)
+        fit_banks(data.ground_m, ground, graph, beds, protected, level.ratio, sea)
     if not np.isfinite(ground).all():
         raise ValueError("Invalid repaired cube terrain")
     outgoing = monthly[(links < 0) & (pools < 0)].sum(axis=0)

@@ -2014,6 +2014,50 @@ def test_simple_repairs_uphill_reach_without_moving_fixed_banks() -> None:
     assert fitted[1] > ground[1] and fitted[2] < ground[2]
 
 
+@pytest.mark.parametrize("ratio", [3, 8, 9])
+@pytest.mark.parametrize("change", [-60.0, 60.0])
+def test_simple_banks_taper_only_the_displacement(ratio: int, change: float) -> None:
+    from dreamulator.map.cube_simple import fit_banks
+
+    grid = np.arange(21**2).reshape(21, 21)
+    graph = np.lib.stride_tricks.sliding_window_view(np.pad(grid, 1, constant_values=-1), (3, 3))
+    graph = graph.reshape(-1, 9)
+    distance = abs(grid.ravel() % 21 - 10)
+    beds = distance == 0
+    original = 300.0 + grid.ravel() % 7
+    ground = original.copy()
+    ground[beds] += change
+    ground[distance == 1] += change / 4
+    protected = (graph < 0).any(axis=1)
+    protected[grid[2, [9, 11]]] = True
+    fixed = protected | beds | (distance > (ratio + 1) // 2)
+    before = ground.copy()
+    fit_banks(original, ground, graph, beds, protected, ratio, 0.0)
+    np.testing.assert_array_equal(ground[fixed], before[fixed])
+    fraction = (ground - original) / change
+    assert np.all((fraction >= 0) & (fraction <= 1))
+    section = fraction[grid[10, 10:]]
+    assert 1 > section[1] > 0.25 and section[2] > 0
+    assert np.all(np.diff(section) <= 0)
+    np.testing.assert_allclose(section, fraction[grid[10, 10::-1]], atol=1e-12)
+
+
+def test_simple_bank_cut_cannot_open_a_passage_below_sea_level() -> None:
+    from dreamulator.map.cube_simple import fit_banks
+
+    grid = np.arange(81).reshape(9, 9)
+    graph = np.lib.stride_tricks.sliding_window_view(np.pad(grid, 1, constant_values=-1), (3, 3))
+    graph = graph.reshape(-1, 9)
+    original = np.full(81, 30.0)
+    beds = grid.ravel() % 9 == 4
+    ground = original.copy()
+    ground[beds] -= 20
+    sea = 29.0
+    low = ground <= sea
+    fit_banks(original, ground, graph, beds, (graph < 0).any(axis=1), 3, sea)
+    np.testing.assert_array_equal(ground <= sea, low)
+
+
 def test_simple_coastal_pool_stores_water_before_spilling() -> None:
     from dreamulator.map.cube_simple import month_account
 
