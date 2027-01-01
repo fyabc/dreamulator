@@ -14,6 +14,8 @@ from shapely.geometry import LineString, Point, Polygon
 from dreamulator.city import plan as city_plan
 from dreamulator.city.city_hydrology import (
     CityHydrology,
+    WindowWater,
+    city_water_fields,
     hydraulic_width_m,
     smooth_river_centerline,
     vectorize_lakes,
@@ -237,6 +239,95 @@ def test_smooth_river_centerline_rounds_corners_within_corridor() -> None:
     assert float(smooth_w.max()) <= 12.0 + 1e-9
     corner_gap = float(np.hypot(smooth[:, 0] - 30.0, smooth[:, 1] - 0.0).min())
     assert corner_gap > 2.0
+
+
+def _window_water(frame: TileFrame) -> WindowWater:
+    z = frame.elevation_m
+    return WindowWater(
+        ocean=np.zeros_like(z, dtype=bool),
+        lakes=np.zeros_like(z, dtype=bool),
+        lake_level_m=np.zeros_like(z),
+        channels=np.zeros_like(z, dtype=bool),
+        sea_level_m=0.0,
+        rivers=[],
+    )
+
+
+def test_tiny_tributary_does_not_mask_a_wide_bank() -> None:
+    frame = _frame()
+    water = _window_water(frame)
+    water.channels[:, 55] = True
+    water.channels[:, 50] = True
+    q = np.zeros_like(frame.elevation_m)
+    q[:, 55] = 0.01
+    q[:, 50] = 10000
+    for col, width in ((55, 1.2), (50, 314.55)):
+        x = float(frame.px_to_local(col, 0)[0])
+        water.rivers.append({"points_m": [[x, -500], [x, 500]], "width_m": [width, width]})
+    fields = city_water_fields(frame, water, q, 20)
+    assert fields.channel_distance_m[64, 62] == pytest.approx(70)
+    assert fields.channel_clearance_m[64, 62] == pytest.approx(120 - 314.55 / 2 - 20)
+    assert fields.channel_clearance_m[64, 76] > 0
+
+
+def test_river_cuts_footprint_even_if_center_and_corners_are_dry() -> None:
+    buildings = [
+        {"footprint": [[0, 0], [20, 0], [20, 10], [0, 10]]},
+        {"footprint": [[30, 0], [50, 0], [50, 10], [30, 10]]},
+    ]
+    river = {"points_m": [[4, -10], [4, 20]], "width_m": [2, 2]}
+    city_plan._protect_banks(buildings, [river], 0, [], None)
+    assert [b["footprint"][0] for b in buildings] == [[30, 0]]
+
+
+@pytest.mark.parametrize("kind", ["ocean", "lake"])
+def test_port_uses_declared_shore_and_has_a_street_to_the_quay(kind: str) -> None:
+    frame = _frame(elevation=np.full((128, 128), 6.0))
+    water = _window_water(frame)
+    water.ocean[:, :20] = True
+    water.lakes[:, 95:] = True
+    chyd = city_water_fields(frame, water, np.zeros_like(frame.elevation_m), 20)
+    lat, lon = frame.px_to_latlon(78, 64)
+    settlement = {
+        "id": "civ/settlement/harbor",
+        "tier": "town",
+        "population": 1800,
+        "functions": ["farm", "port"],
+        "water_source": {"kind": kind},
+        "site": {"lat": lat, "lon": lon},
+    }
+    plan = generate_city_plan(
+        frame,
+        chyd,
+        SmoothElevation(frame),
+        settlement,
+        style=get_style("voronoi"),
+        seed=42,
+        planet_id="synthetic",
+    )
+    assert plan["anchor"]["water_kind"] == kind
+    assert plan["anchor"]["distance_to_water_m"] <= plan["recipe"]["city_radius_m"]
+    quay, *piers = [Polygon(f["polygon"]) for f in plan["port"]["facilities"]]
+    assert piers and all(p.intersects(quay) for p in piers)
+    assert any(
+        LineString(s["points"]).intersects(quay) and s["points"][0] == [0, 0]
+        for s in plan["streets"]["lines"]
+    )
+    assert all(not Polygon(b["footprint"]).intersects(quay) for b in plan["buildings"])
+    assert plan["checks"]["passed"]
+    target = water.ocean if kind == "ocean" else water.lakes
+    target[:] = False
+    chyd = city_water_fields(frame, water, np.zeros_like(frame.elevation_m), 20)
+    with pytest.raises(ValueError, match=f"No {kind} shore"):
+        generate_city_plan(
+            frame,
+            chyd,
+            SmoothElevation(frame),
+            settlement,
+            style=get_style("voronoi"),
+            seed=42,
+            planet_id="synthetic",
+        )
 
 
 def test_refine_anchor_picks_river_bank_candidate() -> None:

@@ -110,6 +110,45 @@ def compute_city_hydrology(
     return city_water_fields(frame, region, discharge, clearance_margin_m)
 
 
+def river_segments(rivers: list[dict[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
+    """Directed reaches carry their upstream discharge and width."""
+    lines = []
+    widths = []
+    for river in rivers:
+        xy = np.asarray(river["points_m"], dtype=float)
+        if len(xy) < 2:
+            continue
+        lines.append(np.stack((xy[:-1], xy[1:]), axis=1))
+        widths.append(np.asarray(river["width_m"], dtype=float)[:-1])
+    if not lines:
+        return np.empty((0, 2, 2)), np.empty(0)
+    return np.concatenate(lines), np.concatenate(widths)
+
+
+def _reserve_river_banks(
+    frame: TileFrame, rivers: list[dict[str, Any]], margin: float, clearance: np.ndarray
+) -> None:
+    """A nearer tributary must not hide a wider reach. Update only local bank strips."""
+    lines, widths = river_segments(rivers)
+    cols, rows = frame.local_to_px(lines[:, :, 0], lines[:, :, 1])
+    for (x0, x1), (y0, y1), width in zip(cols, rows, widths, strict=True):
+        radius = width / 2 + margin
+        pad = radius / frame.dx_m + 1
+        left = max(0, int(min(x0, x1) - pad))
+        right = min(frame.width, int(max(x0, x1) + pad) + 1)
+        top = max(0, int(min(y0, y1) - pad))
+        bottom = min(frame.height, int(max(y0, y1) + pad) + 1)
+        if left >= right or top >= bottom:
+            continue
+        x = np.arange(left, right) - x0
+        y = np.arange(top, bottom)[:, None] - y0
+        dx, dy = x1 - x0, y1 - y0
+        t = np.clip((x * dx + y * dy) / max(dx * dx + dy * dy, 1e-12), 0, 1)
+        distance = np.hypot(x - t * dx, y - t * dy) * frame.dx_m
+        local = clearance[top:bottom, left:right]
+        np.minimum(local, distance - radius, out=local)
+
+
 def city_water_fields(
     frame: TileFrame,
     region: RegionHydrology | WindowWater,
@@ -133,6 +172,8 @@ def city_water_fields(
         clearance = np.full_like(elev, np.inf)
         nearest_ch_elev = np.full_like(elev, np.nan)
         nearest_ch_q = np.full_like(elev, np.nan)
+    if isinstance(region, WindowWater):
+        _reserve_river_banks(frame, region.rivers, clearance_margin_m, clearance)
     ocean = region.ocean if isinstance(region, WindowWater) else ocean_water_mask(elev)
     sea = region.sea_level_m if isinstance(region, WindowWater) else 0.0
     shore_mask = ocean | lakes

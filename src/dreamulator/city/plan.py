@@ -29,6 +29,7 @@ from dreamulator.city.city_hydrology import (
     CityHydrology,
     compute_city_hydrology,
     lake_summary,
+    river_segments,
     smooth_river_centerline,
     vectorize_lakes,
     vectorize_ocean,
@@ -42,12 +43,15 @@ from dreamulator.city.frame import (
     tile_ref_for_site,
 )
 from dreamulator.city.growth import (
+    ROAD_MAX_SLOPE_DEG,
     WATER_DISCHARGE_REFERENCE_M3S,
+    RegionalRoad,
     grow_city_roads,
     growth_radius_m,
     plan_regional_roads,
+    road_distance_raster,
 )
-from dreamulator.city.site import CityAnchor, refine_anchor
+from dreamulator.city.site import CityAnchor, anchor_candidates
 from dreamulator.city.styles import PlannedGridStyle, get_style
 from dreamulator.city.water_policy import accepts_city_water
 from dreamulator.entity_ids import settlement_display_name
@@ -589,6 +593,33 @@ def _street_conflicts(
     return conflicts
 
 
+def _protect_banks(
+    buildings: list[dict[str, Any]],
+    rivers: list[dict[str, Any]],
+    margin: float,
+    shores: list[dict[str, Any]],
+    port: PortLayout | None,
+) -> None:
+    """Check entire footprints, including villages and edges between raster samples."""
+    if not buildings:
+        return
+    footprints = shapely.STRtree([Polygon(b["footprint"]) for b in buildings])
+    skipped: set[int] = set()
+    lines, widths = river_segments(rivers)
+    if len(lines):
+        _, hits = footprints.query(
+            shapely.linestrings(lines), predicate="dwithin", distance=widths / 2 + margin
+        )
+        skipped.update(hits.tolist())
+    for body in shores:
+        water = shapely.make_valid(Polygon(body["exterior"], body["holes"]))
+        skipped.update(footprints.query(water, predicate="intersects").tolist())
+    if port:
+        for facility in port.facilities:
+            skipped.update(footprints.query(facility.polygon, predicate="intersects").tolist())
+    buildings[:] = [b for i, b in enumerate(buildings) if i not in skipped]
+
+
 def _clear_streets(
     buildings: list[dict[str, Any]], streets: list[dict[str, Any]], width_m: float
 ) -> None:
@@ -641,7 +672,7 @@ def _pixel_is_water(
 def _plan_port_layout(
     frame: TileFrame,
     chyd: CityHydrology,
-    anchor: Any,
+    anchor: CityAnchor,
     *,
     radius_m: float,
     street_width_m: float,
@@ -653,22 +684,21 @@ def _plan_port_layout(
     on that shoreline and extend into verified water.
     """
     dx = frame.dx_m
-    height, width = frame.height, frame.width
-    water = chyd.ocean_mask(frame) | chyd.region.lakes.astype(bool)
-    if not water.any():
+    water = (
+        chyd.ocean_mask(frame) if anchor.water_kind == "ocean" else chyd.region.lakes.astype(bool)
+    )
+    # Search only the known shore radius. Never recompute a full distance
+    # transform for every site rejected because of a headland or steep access.
+    ac, ar = int(anchor.px_col), int(anchor.px_row)
+    reach = math.ceil(anchor.distance_to_water_m / dx)
+    top, left = max(0, ar - reach), max(0, ac - reach)
+    rows, cols = np.nonzero(water[top : ar + reach + 1, left : ac + reach + 1])
+    if not rows.size:
         return None
-    ac = int(round(float(anchor.px_col)))
-    ar = int(round(float(anchor.px_row)))
-    ac = min(max(ac, 0), width - 1)
-    ar = min(max(ar, 0), height - 1)
-    dist_px, indices = distance_transform_edt(~water, return_indices=True)
-    shore_dist_px = float(dist_px[ar, ac])
-    if not math.isfinite(shore_dist_px) or shore_dist_px <= 0.0:
-        return None
-    if not (0.0 <= dist_px[ar, ac] * dx <= max(1400.0, radius_m * 2.4)):
-        return None
-    water_row = int(indices[0][ar, ac])
-    water_col = int(indices[1][ar, ac])
+    rows += top
+    cols += left
+    nearest = np.argmin((rows - ar) ** 2 + (cols - ac) ** 2)
+    water_row, water_col = rows[nearest], cols[nearest]
     wx, wy = frame.px_to_local(float(water_col), float(water_row))
     sea_x = float(np.asarray(wx).item()) - float(anchor.x_m)
     sea_y = float(np.asarray(wy).item()) - float(anchor.y_m)
@@ -677,7 +707,7 @@ def _plan_port_layout(
         return None
     seaward = (sea_x / sea_len, sea_y / sea_len)
     tangent = (-seaward[1], seaward[0])
-    shore_dist = max(0.0, shore_dist_px * dx - 0.5 * dx)
+    shore_dist = max(0.0, sea_len - 0.5 * dx)
     shore_x = seaward[0] * shore_dist
     shore_y = seaward[1] * shore_dist
     wharf_len = max(220.0, min(520.0, radius_m * 0.95))
@@ -687,20 +717,14 @@ def _plan_port_layout(
     probe_offsets = np.arange(-240.0, 241.0, 4.0)
 
     def _shoreline_crossing(base_x: float, base_y: float) -> tuple[float, float] | None:
-        wet = np.asarray(
-            [
-                _pixel_is_water(
-                    frame,
-                    water,
-                    anchor,
-                    base_x + seaward[0] * float(offset),
-                    base_y + seaward[1] * float(offset),
-                )
-                for offset in probe_offsets.tolist()
-            ],
-            dtype=bool,
+        cols, rows = frame.local_to_px(
+            anchor.x_m + base_x + seaward[0] * probe_offsets,
+            anchor.y_m + base_y + seaward[1] * probe_offsets,
         )
-        crossings = np.flatnonzero((~wet[:-1]) & wet[1:])
+        wet = np.zeros(len(probe_offsets), dtype=bool)
+        inside = frame.contains_px(cols, rows)
+        wet[inside] = water[np.rint(rows[inside]).astype(int), np.rint(cols[inside]).astype(int)]
+        crossings = np.flatnonzero(inside[:-1] & (~wet[:-1]) & wet[1:])
         valid_crossings: list[int] = []
         for crossing in crossings.tolist():
             first_wet = float(probe_offsets[crossing + 1])
@@ -763,44 +787,12 @@ def _plan_port_layout(
 
     facilities: list[PortFacility] = []
     apron_width = max(18.0, min(34.0, street_width_m * 2.5))
-    quay_quads: list[Polygon] = []
-    shore_coords = list(shore_line.coords)
-    for start_pt, end_pt in zip(shore_coords[:-1], shore_coords[1:], strict=True):
-        sx0, sy0 = float(start_pt[0]), float(start_pt[1])
-        sx1, sy1 = float(end_pt[0]), float(end_pt[1])
-        seg_len = math.hypot(sx1 - sx0, sy1 - sy0)
-        if seg_len <= 1e-6:
-            continue
-        tx = (sx1 - sx0) / seg_len
-        ty = (sy1 - sy0) / seg_len
-        nx, ny = -ty, tx
-        mid_x = (sx0 + sx1) / 2.0
-        mid_y = (sy0 + sy1) / 2.0
-        probe = min(8.0, apron_width * 0.4)
-        if _pixel_is_water(frame, water, anchor, mid_x + nx * probe, mid_y + ny * probe):
-            lx, ly = -nx, -ny
-        else:
-            lx, ly = nx, ny
-        quad = Polygon(
-            [
-                (sx0, sy0),
-                (sx1, sy1),
-                (sx1 + lx * apron_width, sy1 + ly * apron_width),
-                (sx0 + lx * apron_width, sy0 + ly * apron_width),
-            ]
-        )
-        if quad.is_valid and quad.area > 1.0:
-            quay_quads.append(quad)
-    if quay_quads:
-        quay_union = unary_union(quay_quads)
-        for quay_idx, quay_poly in enumerate(_polys(quay_union)):
-            facilities.append(
-                PortFacility(
-                    id=f"port_quay_{quay_idx:02d}",
-                    type="quay",
-                    polygon=quay_poly,
-                )
-            )
+    # Samples run along (-seaward.y, seaward.x). Their left side is inland.
+    # One connected apron also fills the gaps between successive angled quads.
+    apron = shore_line.buffer(apron_width, single_sided=True, join_style="bevel")
+    if apron.geom_type != "Polygon" or apron.is_empty:
+        return None
+    facilities.append(PortFacility(id="port_quay_00", type="quay", polygon=apron))
     pier_count = 4 if shore_line.length >= 380.0 else 3
     pier_len_max = max(32.0, min(85.0, radius_m * 0.12))
     pier_half_w = max(4.0, min(6.5, street_width_m * 0.55))
@@ -869,10 +861,10 @@ def _plan_port_layout(
                 )
         ring = [corners[0], corners[1], corners[3], corners[2]]
         pier = Polygon(ring)
-        if not pier.is_valid or pier.area <= 1.0:
+        if not pier.is_valid or pier.area <= 1.0 or not pier.intersects(apron):
             continue
         facilities.append(PortFacility(id=f"port_pier_{idx:02d}", type="pier", polygon=pier))
-    if not facilities:
+    if len(facilities) == 1:
         return None
     shoreline = [(float(x), float(y)) for x, y in shore_line.coords]
     return PortLayout(
@@ -880,6 +872,47 @@ def _plan_port_layout(
         shoreline=shoreline,
         shoreline_length_m=shore_len,
     )
+
+
+def _port_access(
+    frame: TileFrame,
+    surface: SmoothElevation,
+    chyd: CityHydrology,
+    anchor: CityAnchor,
+    layout: PortLayout,
+    width: float,
+) -> RegionalRoad | None:
+    """Try direct streets to the landward apron before accepting a harbor."""
+    origin = Point(0, 0)
+    quays = [f.polygon for f in layout.facilities if f.type == "quay"]
+    for quay in sorted(quays, key=origin.distance):
+        # End inside the platform so rounding does not reopen a gap.
+        inner = quay.buffer(-width / 2)
+        if inner.is_empty:
+            continue
+        end = shapely.shortest_line(origin, inner).coords[-1]
+        length = math.hypot(*end)
+        if length <= width:
+            continue
+        along = np.linspace(0, length, max(2, math.ceil(length / (frame.dx_m / 4)) + 1))
+        across = np.array([-width / 2, 0, width / 2])[:, None]
+        x = anchor.x_m + (along * end[0] - across * end[1]) / length
+        y = anchor.y_m + (along * end[1] + across * end[0]) / length
+        cols, rows = frame.local_to_px(x, y)
+        if not frame.contains_px(cols, rows).all():
+            continue
+        cells = (np.rint(rows).astype(int), np.rint(cols).astype(int))
+        if not chyd.land_mask(frame, cells).all() or (chyd.channel_clearance_m[cells] < 0).any():
+            continue
+        z = np.asarray(surface.elevation(x.ravel(), y.ravel())).reshape(x.shape)
+        if np.max(np.abs(np.diff(z, axis=1)) / np.diff(along)) > math.tan(
+            math.radians(ROAD_MAX_SLOPE_DEG)
+        ):
+            continue
+        return RegionalRoad(
+            [(0.0, 0.0), end], math.degrees(math.atan2(end[1], end[0])), length, "port"
+        )
+    return None
 
 
 def _polygon_ring(poly: Polygon) -> list[tuple[float, float]]:
@@ -1401,7 +1434,6 @@ def generate_city_plan(
             raise ValueError("Display water requires --local-preview")
         if not frame.contains_px(np.asarray(site_px[0]), np.asarray(site_px[1])):
             raise ValueError("Settlement site lies outside the registered city window")
-    anchor = refine_anchor(frame, surface, chyd, site_px, functions=functions, style=style)
     rng = np.random.default_rng(seed)
     density_ppha = round(float(rng.uniform(*style.density_ppha_range)), 1)
     block_size_m = round(float(rng.uniform(*style.block_size_m_range)), 1)
@@ -1409,18 +1441,45 @@ def generate_city_plan(
     main_street_width_m = round(street_width_m * style.main_street_width_ratio, 1)
     pitch = block_size_m + street_width_m if style.block_shape == "grid" else block_size_m
     area_m2 = population * 10000.0 / density_ppha
-    target_radius = math.sqrt(area_m2 / math.pi)
-    if target_radius <= 20.0:
+    radius_m = math.sqrt(area_m2 / math.pi)
+    if radius_m <= 20.0:
         raise ValueError("City footprint radius is too small.")
     half_tile_x = (frame.width - 1) / 2.0 * frame.dx_m
     half_tile_y = (frame.height - 1) / 2.0 * frame.dx_m
-    available_x = min(anchor.x_m + half_tile_x, half_tile_x - anchor.x_m)
-    available_y = min(anchor.y_m + half_tile_y, half_tile_y - anchor.y_m)
-    if isinstance(frame.ref, WindowRef) and min(available_x, available_y) < growth_radius_m(
-        target_radius
-    ):
-        raise ValueError("Window does not cover the city growth radius. Register a larger window.")
-    radius_m = target_radius
+    port_layout: PortLayout | None = None
+    access: RegionalRoad | None = None
+    candidates = anchor_candidates(
+        frame,
+        surface,
+        chyd,
+        site_px,
+        functions=functions,
+        style=style,
+        source=(settlement.get("water_source") or {}).get("kind"),
+        radius_m=radius_m,
+    )
+    for anchor in candidates:
+        available_x = half_tile_x - abs(anchor.x_m)
+        available_y = half_tile_y - abs(anchor.y_m)
+        if isinstance(frame.ref, WindowRef) and min(available_x, available_y) < growth_radius_m(
+            radius_m
+        ):
+            continue
+        if anchor.water_kind == "channel" or style.urban_style != "modern_mixed":
+            break
+        port_layout = _plan_port_layout(
+            frame, chyd, anchor, radius_m=radius_m, street_width_m=street_width_m
+        )
+        if port_layout is not None:
+            access = _port_access(frame, surface, chyd, anchor, port_layout, street_width_m)
+            if access is not None:
+                break
+        port_layout = None
+    else:
+        raise ValueError(
+            "No reachable city site with room for growth and required port access. "
+            "Register a larger window."
+        )
     nearby = _select_nearby_settlements(frame, anchor, settlement_id, settlements)
     roads, road_distance_m = plan_regional_roads(
         frame,
@@ -1431,13 +1490,17 @@ def generate_city_plan(
         corridor_half_m=max(0.55 * radius_m, 300.0),
         city_radius_m=radius_m,
     )
+    growth_roads = roads
+    if access is not None:
+        growth_roads = [*roads, access]
+        road_distance_m = road_distance_raster(frame, anchor, [r.points for r in growth_roads])
     growth = grow_city_roads(
         frame,
         surface,
         chyd,
         anchor,
         road_distance_m,
-        roads,
+        growth_roads,
         target_area_m2=area_m2,
         pitch=pitch,
         street_width_m=street_width_m,
@@ -1450,19 +1513,6 @@ def generate_city_plan(
     )
     collector_street_width_m = growth.collector_street_width_m
     candidate_polys = growth.blocks
-    port_layout: PortLayout | None = None
-    if (
-        "port" in functions
-        and anchor.water_kind in ("ocean", "lake")
-        and style.urban_style == "modern_mixed"
-    ):
-        port_layout = _plan_port_layout(
-            frame,
-            chyd,
-            anchor,
-            radius_m=radius_m,
-            street_width_m=street_width_m,
-        )
     port_line: LineString | None = None
     if port_layout is not None:
         port_line = LineString(port_layout.shoreline)
@@ -1496,6 +1546,8 @@ def generate_city_plan(
                     },
                 )
             )
+    if access is not None:
+        street_pairs.append((LineString(access.points), "street", {}))
     for segment in growth.roads:
         if len(segment.points) >= 2:
             street_pairs.append((LineString(segment.points), segment.cls, {}))
@@ -2046,6 +2098,49 @@ def generate_city_plan(
         )
     bridges = _detect_bridges(streets_out, rivers_out, radius_m)
 
+    lakes_out: list[dict[str, Any]] = []
+    for lake in vectorize_lakes(frame, chyd):
+        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in lake["exterior"]]
+        holes = [
+            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
+            for ring in lake["holes"]
+        ]
+        lakes_out.append(
+            {
+                "id": lake["id"],
+                "area_m2": lake["area_m2"],
+                "area_km2": _round_num(float(lake["area_m2"]) / 1e6, 4),
+                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
+                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
+            }
+        )
+    lake_info = lake_summary(chyd, frame.dx_m)
+    lake_info["polygon_count"] = len(lakes_out)
+    lake_info["polygons"] = lakes_out
+    ocean_out: list[dict[str, Any]] = []
+    # Water coverage follows the source window, independent of the city's farmland radius.
+    for ocean in vectorize_ocean(frame, chyd):
+        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ocean["exterior"]]
+        holes = [
+            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
+            for ring in ocean["holes"]
+        ]
+        ocean_out.append(
+            {
+                "id": ocean["id"],
+                "area_m2": ocean["area_m2"],
+                "area_km2": _round_num(float(ocean["area_m2"]) / 1e6, 4),
+                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
+                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
+            }
+        )
+    _protect_banks(
+        buildings_out,
+        rivers_out,
+        style.river_clearance_margin_m,
+        lakes_out + ocean_out,
+        port_layout,
+    )
     _clear_streets(buildings_out, streets_out, class_widths["street"])
     # A clipped building keeps its ID and parcel. Sync dependent records
     # even when no viable footprint remains.
@@ -2118,42 +2213,6 @@ def generate_city_plan(
         )
     else:
         tile_section.update(chart_id=ref.chart_id, tile_row=ref.tile_row, tile_col=ref.tile_col)
-    lakes_out: list[dict[str, Any]] = []
-    for lake in vectorize_lakes(frame, chyd):
-        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in lake["exterior"]]
-        holes = [
-            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
-            for ring in lake["holes"]
-        ]
-        lakes_out.append(
-            {
-                "id": lake["id"],
-                "area_m2": lake["area_m2"],
-                "area_km2": _round_num(float(lake["area_m2"]) / 1e6, 4),
-                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
-                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
-            }
-        )
-    lake_info = lake_summary(chyd, frame.dx_m)
-    lake_info["polygon_count"] = len(lakes_out)
-    lake_info["polygons"] = lakes_out
-    ocean_out: list[dict[str, Any]] = []
-    # Water coverage follows the source window, independent of the city's farmland radius.
-    for ocean in vectorize_ocean(frame, chyd):
-        exterior = [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ocean["exterior"]]
-        holes = [
-            [[x - float(anchor.x_m), y - float(anchor.y_m)] for x, y in ring]
-            for ring in ocean["holes"]
-        ]
-        ocean_out.append(
-            {
-                "id": ocean["id"],
-                "area_m2": ocean["area_m2"],
-                "area_km2": _round_num(float(ocean["area_m2"]) / 1e6, 4),
-                "exterior": _round_ring(np.asarray(exterior, dtype=np.float64)),
-                "holes": [_round_ring(np.asarray(ring, dtype=np.float64)) for ring in holes],
-            }
-        )
     hydrology_section: dict[str, Any] = {
         "river_min_q_m3s": river_min_q_m3s,
         "climate": {
