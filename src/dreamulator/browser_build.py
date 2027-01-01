@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from dreamulator import __version__
 from dreamulator.climate_trial import (
     BROWSER_TRIAL_MAX_CELLS,
     TrialUnavailableError,
@@ -77,7 +78,11 @@ def write_browser_trial(world: Path, planet: str, map_metadata: dict[str, object
 
 
 def build_world(
-    world: Path, solve_grid: FastGridSolver, report: Callable[[str], None], max_cells: int
+    world: Path,
+    solve_grid: FastGridSolver,
+    report: Callable[[str], None],
+    max_cells: int,
+    producer_version: str = __version__,
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
@@ -114,6 +119,7 @@ def build_world(
             config.seed.seed,
             force=True,
             on_progress=progress,
+            producer_version=producer_version,
             engine_parameters={"geological": {"truth_enabled": False, "direct_simulation": native}},
         )
         for result in results:

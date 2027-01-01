@@ -128,6 +128,8 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
 
 ## release/ — 发布与静态导出
 
+- [check_save_compatibility.py](release/check_save_compatibility.py) 在独立目录和全新浏览器环境里复验历次发布留存的真实存档。样本要求和命令见[存档回归检查](../docs/design/pipelines/frontend/world-project-reader.md#存档回归检查)。
+
 - `publish_world_data.py` — 发版一条命令：构建全部世界（earth 走 importer）+ 打包 +
   上传 GitHub Release（固定 tag `worlds-data`）。`deploy-pages.yml` 消费该产物。
   独立副本可通过 [`--earth-reference` 复用已核验的观测地图](../docs/usage/map-workflow.md#用已核验的观测地图演练发布)，公开气候分支仍需重建。

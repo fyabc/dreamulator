@@ -535,3 +535,35 @@ def test_region_and_world_build_share_compute_slot(setup):
         routes.region_jobs.get(job.id, cancel=True)
         routes.region_jobs.execute(job.id, RegionWork(root, td_repo))
     assert client.get(f"{PREFIX}/jobs/{job.id}").json()["state"] == "cancelled"
+
+
+def test_joint_write_rejected_before_job_or_raster_load(setup, tmp_path, monkeypatch):
+    from dreamulator.build_origin import ORIGIN
+
+    client, *_ = setup
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    world = tmp_path / "protected"
+    planet = world / "maps/gaia"
+    planet.mkdir(parents=True)
+    (world / "world.yaml").write_text("name: protected", encoding="utf-8")
+    path = world / "layers/geological/derived" / ORIGIN
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"damaged")
+    response = client.post(
+        f"{PREFIX}/jobs",
+        json={
+            "kind": "joint",
+            "world": "protected",
+            "planet": "gaia",
+            "root": "a" * 64,
+            "lat": 3,
+            "lon": 10,
+            "span_km": 90,
+            "span_km_y": 90,
+            "tier": "90m",
+            "water_mode": "simple",
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "protected" in response.text
+    assert not list(planet.iterdir())

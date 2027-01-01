@@ -2,6 +2,7 @@ import { simulationCells } from '../../api/resultContract'
 import { readBuildCheckpoint } from '../../projects/buildCheckpoint'
 import { missingWorldFeatures } from '../../projects/browserBuildSupport'
 import BuildCompatibility from './BuildCompatibility'
+import BuildOriginNotice from './BuildOriginNotice'
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -38,6 +39,12 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     }
   }, [visible, task, pending])
   const archive = project.creationSnapshot
+  const origin = useQuery({
+    queryKey: [...projectsKey, project.id, 'origin', project.updatedAt, project.build?.savedAt],
+    queryFn: async () => (await import('../../projects/buildOrigin')).browserBuildOrigin(project.build),
+    enabled: visible && Boolean(project.build), retry: false,
+  })
+  const protectedBuild = Boolean(project.build && (!origin.data || origin.data.protected_layers.length))
   const progress = useQuery({
     queryKey: ['build-progress', project.id, project.updatedAt],
     queryFn: async () => await readBuildCheckpoint(project.id, project.updatedAt) ?? null,
@@ -96,11 +103,13 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     actions={<>
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
-      <button type="button" disabled={!!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
+      <button type="button" disabled={protectedBuild || !!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit}
         className={buildPrimaryAction} data-tutorial-anchor={pending ? 'browserBuilding' : 'browserBuild'} title={t('browserBuild.scope')}
         onClick={build}>{t(task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
     {missing.length > 0 && <BuildCompatibility missing={missing} />}
+    {project.build && !pending && <BuildOriginNotice origin={origin.data} project={project} />}
+    {origin.isError && <p role="alert">{t('build.originError')}</p>}
     {archive && !project.build && !pending && !missing.length && !checkpoint && <p className="text-sm text-space-muted">{t('browserBuild.firstSteps')}</p>}
     {!archive && <p className="text-sm text-gray-400">{t('browserBuild.noSettings')}</p>}
     {beyondLimit && <p role="status" className="text-sm text-amber-200">{t('browserBuild.error.browser_grid_limit')}</p>}

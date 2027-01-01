@@ -13,7 +13,7 @@ export type UpgradeReport = {
   plates: 'same' | 'imported' | 'custom' | 'inactive' | 'optional' | 'unsupported'
   protected: boolean; revision: string
 }
-export type UpgradeRequest = { name: string; options: UpgradeOption[]; template: string; revision: string }
+export type UpgradeRequest = { name: string; options: UpgradeOption[]; template: string; revision: string; inputs_only?: boolean }
 
 const sky = 'layers/astronomy/input/stellar.yaml'
 const terrain = 'layers/geological/input/terrain_config.yaml'

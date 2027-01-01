@@ -133,6 +133,15 @@ def _environment(mode: RefinementMode, *, starting: bool) -> Path | None:
     return td
 
 
+def _check_region_write(world: Path, branch: str | None) -> None:
+    from dreamulator.build_origin import ProtectedWriteError, check_write
+
+    try:
+        check_write(world, branch, "region")
+    except ProtectedWriteError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def _joint_plan(source: JointRequest, starting: bool) -> tuple[RegionPlan, RegionWork]:
     if starting and local_compute_slot.locked():
         raise HTTPException(409, "Another local compute job is already active")
@@ -147,6 +156,8 @@ def _joint_plan(source: JointRequest, starting: bool) -> tuple[RegionPlan, Regio
         planet = scope / "maps" / source.planet
         if not planet.is_dir() or planet.resolve() != planet:
             raise FileNotFoundError(source.planet)
+        if starting:
+            _check_region_write(world, source.branch)
         joint, td = plan_joint(planet, source, RSS_LIMIT)
     except (OSError, KeyError, TypeError, ValueError, MemoryError) as exc:
         raise HTTPException(422, "Cannot use the selected terrain and water version") from exc
@@ -221,6 +232,8 @@ def _plan(
                 raise FileNotFoundError(source.world)
             if source.branch is not None:
                 BranchManager(world).get_branch(source.branch)
+            if starting:
+                _check_region_write(world, source.branch)
             maps = MapManager(world, source.branch)
             map_dir = maps._maps_dir(source.planet)
             meta_world = maps.get_map_metadata(source.planet)

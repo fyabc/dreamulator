@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useWriteProtection } from '../../components/world/useWriteProtection'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import AtlasIcon from '../../components/AtlasIcon'
@@ -177,6 +178,8 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const invalidThreshold = riverThreshold !== '' && (!Number.isInteger(threshold) || threshold < 1 || threshold > maxRiverThreshold)
   // Redraw is the default everywhere: blending keeps the input's coarse
   // coastline verbatim, which reads as a defect until the v2 blend lands.
+  const scope = isLocal && localSource?.kind === 'world' ? localSource : worldSource
+  const protection = useWriteProtection(scope?.world, scope?.branch ?? null, 'region')
   const repoMode = repository || (isLocal && localSource?.kind === 'world')
   const requestedGrid = localSource?.kind === 'world' ? localSource.input_px ?? 512 : null
   const localMethod: RefinementMethod = choice && methodSupported('local', choice) &&
@@ -249,7 +252,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
   const browserReady = !!browser && !!gpu && !!recipe && !!browser.raster &&
     (!worldSource || !!fixedSource || (conditions.isSuccess && !conditions.isFetching))
   const localReady = run.canStartLocal && !!request && !!localPlan.data && !localPlan.isFetching && !localPlan.isError
-  const canStart = !busy && (isLocal ? localReady : browserReady)
+  const canStart = !protection && !busy && (isLocal ? localReady : browserReady)
 
   const start = () => {
     if (!canStart) return
@@ -281,6 +284,7 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       : t('method.default', { method: t(`method.${follow}`) })
 
   return <div className="space-y-2 text-xs text-gray-400">
+    {protection && <p role="status" className="text-amber-200">{protection}</p>}
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         <button type="button"

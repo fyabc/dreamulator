@@ -8,6 +8,7 @@ import { worldParametersKey } from '../../api/worldParameters'
 import { tutorialBuildId, tutorialMilestone } from '../../tutorial/tutorialProgress'
 import WorldBuildCard, { buildPrimaryAction, buildSecondaryAction, WorldBuildGridStatus } from './WorldBuildCard'
 import WorldBuildProgress from './WorldBuildProgress'
+import BuildOriginNotice from './BuildOriginNotice'
 import { useBuildJob } from './useBuildJob'
 
 interface WorldBuildPanelProps {
@@ -88,7 +89,8 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
           type="button"
           data-tutorial-anchor="build"
           onClick={() => start.mutate()}
-          disabled={start.isPending || active || grid.isPending || Boolean(plannedClimate?.blocked || plan.data?.terrain_error)}
+          disabled={start.isPending || active || grid.isPending || plan.isPending ||
+            Boolean(plannedClimate?.blocked || plan.data?.terrain_error || plan.data?.build_origin?.protected_layers.length)}
           className={buildPrimaryAction}
           title={t('build.fullScope')}
         >
@@ -97,6 +99,7 @@ export default function WorldBuildPanel({ world, branch, readOnly, visible, hasM
       )}>
       {readOnly ? <p className="text-sm text-gray-400">{t('build.referenceRoot')}</p> : (
         <>
+          {(hasMap || !!plan.data?.build_origin?.protected_layers.length) && <BuildOriginNotice origin={plan.data?.build_origin} local={{ world, branch }} />}
           {plan.data?.terrain_error && !grid.data?.precision && <p role="alert" className="text-amber-200">
             {t('parameters.precision.invalid', { error: plan.data.terrain_error })}
           </p>}

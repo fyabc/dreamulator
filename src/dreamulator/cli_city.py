@@ -61,6 +61,7 @@ def city_build(
     """Generate a city plan with matching fine water, or explicitly request a local preview."""
     from pathlib import Path
 
+    from dreamulator.build_origin import check_write
     from dreamulator.city.plan import build_city_plan, write_city_plan
     from dreamulator.city_profile import (
         describe_city_build_profile,
@@ -76,6 +77,7 @@ def city_build(
         world_manager = WorldManager(resolve_city_profile_path(cfg.data_dir, loaded))
         world_dir = world_manager.world_dir(world)
         planet_dir = _resolve_planet_dir(world_dir, cfg.planet, cfg.branch)
+        check_write(world_dir, cfg.branch, "city")
         resolver = LayerResolver(world_dir, cfg.branch)
         derived_dir = resolver.find_derived_dir("civilization")
         if derived_dir is None:
@@ -138,11 +140,16 @@ def city_build(
         if not local_preview and not plan["checks"]["passed"]:
             raise ValueError(f"City geometry checks failed: {plan['checks']['violations']}")
         profile_output = resolve_city_profile_path(cfg.output, loaded)
-        destination = derived_dir / "cities"
+        # An inherited settlement catalog is read-only for the child.
+        scope = resolver.iter_scope_dirs()[0]
+        destination = scope / "layers" / "civilization" / "derived" / "cities"
+        if cfg.branch and not profile_output and derived_dir != destination.parent:
+            raise ValueError("Build civilization in this branch before saving a city here")
         if local_preview:
             destination = destination / "local-preview"
             console.print("[yellow]Local hydrology preview; not authoritative.[/yellow]")
         out_path = profile_output or destination / f"{entity_url_key(settlement)}.json"
+        check_write(world_dir, cfg.branch, "city")
         write_city_plan(out_path, plan)
     except (OSError, ValueError) as exc:
         console.print(f"[red]Error:[/red] {exc}")

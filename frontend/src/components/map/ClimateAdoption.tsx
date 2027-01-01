@@ -56,6 +56,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
   afterActions?: ReactNode
 }) {
   const { t } = useTranslation('playground')
+  const { t: worldText } = useTranslation('worlds')
   const location = useLocation()
   const dialog = useRef<HTMLDialogElement>(null)
   const dialogId = useId()
@@ -68,10 +69,14 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
   const browser = isStaticMode()
   const plan = useQuery({
     queryKey: buildPlanKey(world, branch), queryFn: () => api.getBuildPlan(world, branch),
-    enabled: !browser && available, staleTime: 10_000, retry: false,
+    enabled: !browser && (available || open), staleTime: 10_000, retry: false,
   }).data
   const canWriteHere = !plan || (!plan.read_only && plan.layers.some(layer => layer.name === 'climate'))
   const newBranch = saveAs || !canWriteHere
+  const operations = plan?.build_origin?.protected_operations
+  const noBranch = operations?.includes('branch')
+  const protection = operations?.includes('lab') ? worldText('build.writeProtection.lab')
+    : !canWriteHere && noBranch ? worldText('build.writeProtection.branch') : null
   const name = branchName.trim()
   const validName = isWorldBranchName(name)
   const changes = trialParameterDifferences(parameters, baseline, t)
@@ -133,8 +138,8 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
     <div className="flex flex-wrap items-center gap-1.5">
       {beforeActions}
       {onShow && <button type="button" className={button} onClick={onShow}>{showLabel ?? t('epsPreview.runBar.show')}</button>}
-      <button type="button" className={button} disabled={!!blocker || saving || tracker.active}
-        title={blocker ? t(`climateAdoption.${blocker}`) : label} aria-haspopup="dialog"
+      <button type="button" className={button} disabled={!!protection || !!blocker || saving || tracker.active}
+        title={protection ?? (blocker ? t(`climateAdoption.${blocker}`) : label)} aria-haspopup="dialog"
         onClick={() => {
           adopt.reset()
           setSaved(null)
@@ -147,6 +152,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
       </button>
       {afterActions}
     </div>
+    {available && protection && <p role="status" className="text-amber-200">{protection}</p>}
     {available && blocker && <p className="text-gray-400">{t(`climateAdoption.${blocker}`)}</p>}
     {createPortal(<dialog ref={dialog} aria-labelledby={dialogId} onClose={() => setOpen(false)}
       onCancel={event => { if (adopt.isPending) event.preventDefault() }}
@@ -156,7 +162,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
       <form className="mt-3 space-y-3 text-xs" onSubmit={event => {
         event.preventDefault()
         event.stopPropagation()
-        if (saving || blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)) return
+        if (protection || (newBranch && noBranch) || saving || blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)) return
         adopt.mutate(undefined, { onSuccess: () => dialog.current?.close() })
       }}>
         <p className="text-slate-300">{year == null ? t('climateAdoption.confirmFast') : t('climateAdoption.confirm', { year })}</p>
@@ -169,9 +175,10 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
           </label>
           {!canWriteHere && <p className="text-slate-400">{t('climateAdoption.inherited')}</p>}
           <label className="flex items-center gap-2">
-            <input type="radio" name={dialogId} checked={newBranch} onChange={() => setSaveAs(true)} />
+            <input type="radio" name={dialogId} checked={newBranch} disabled={noBranch} onChange={() => setSaveAs(true)} />
             {t('climateAdoption.saveAs')}
           </label>
+          {noBranch && <p className="text-amber-200">{worldText('build.writeProtection.branch')}</p>}
           {newBranch && <label className="grid gap-1">
             {t('common:context.branchName')}
             <input value={branchName} onChange={event => setBranchName(event.target.value)}
@@ -198,7 +205,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
           <button type="button" className={button} disabled={adopt.isPending}
             onClick={() => dialog.current?.close()}>{t('common:action.cancel')}</button>
           <button type="submit" className={`${button} text-neon-cyan`}
-            disabled={saving || !!blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)}>
+            disabled={!!protection || (newBranch && noBranch) || saving || !!blocker || tracker.active || !maySubmitChanges || (newBranch && !validName)}>
             {adopt.isPending ? t('climateAdoption.saving') : t('common:action.save')}
           </button>
         </div>

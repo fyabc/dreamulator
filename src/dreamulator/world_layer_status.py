@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Literal
 import yaml
 from pydantic import BaseModel
 
+from dreamulator.build_origin import build_compatibility
 from dreamulator.climate_support import ClimateBuildChoice  # noqa: TC001 — Pydantic model field.
 from dreamulator.models.layers import Layer
 from dreamulator.resolver import LayerResolver
@@ -92,6 +93,7 @@ class BuildPlan(BaseModel):
     recompute: list[str]
     climate_build: ClimateBuildChoice | None = None
     terrain_error: str | None = None
+    build_origin: dict[str, list[str]] | None = None
 
 
 def _tree_newest_mtime(root: Path | None) -> float | None:
@@ -313,6 +315,7 @@ def compute_build_plan(world_dir: Path, branch: str | None = None) -> BuildPlan:
         except (ValueError, yaml.YAMLError) as error:
             terrain_error = str(error)
     return BuildPlan(
+        build_origin=build_compatibility(resolver),
         terrain_error=terrain_error,
         branch=branch,
         fork_layer=fork.value if fork is not None else None,

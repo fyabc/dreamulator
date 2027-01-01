@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import yaml
 
 from dreamulator.branch_manager import BranchManager
+from dreamulator.build_origin import check_write, write_origin
 from dreamulator.climate_publication import publish_current_climate, stage_climate_inputs
 from dreamulator.climate_trial import (
     CLIMATE_FORCING_FILENAME,
@@ -18,6 +19,7 @@ from dreamulator.climate_trial import (
     resolve_trial_source,
     trial_config_json,
 )
+from dreamulator.engine.base import EngineResult
 from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path
 from dreamulator.io.loader import load_world
 from dreamulator.map.export import MESH_FILENAME
@@ -27,7 +29,7 @@ from dreamulator.map.plate_io import read_plate_records, write_plates
 from dreamulator.models.branch import ClimateSource
 from dreamulator.models.layers import Layer, get_layer_index
 from dreamulator.parameter_lab import _climate_forcing_path, _write_climate_forcing
-from dreamulator.parameter_projection import build_layer_engine, write_input_projection
+from dreamulator.parameter_projection import build_layer_engine
 from dreamulator.resolver import LayerResolver
 
 _FAST_MAP_FILES = {
@@ -64,6 +66,7 @@ def adopt_fast_climate(
     request = TrialRequest.model_validate_json((output / "request.json").read_bytes())
     inputs = TrialInputs.model_validate_json((output / "inputs.json").read_bytes())
     parent = request.branch
+    check_write(world, parent, "lab", fork=new_branch is not None)
     source = resolve_trial_source(world, planet, parent)
     if not source.primary:
         raise FastClimateAdoptionError("trial_primary_required")
@@ -168,7 +171,12 @@ def adopt_fast_climate(
             staging, Layer.CLIMATE, active_branch, load_world(world).seed.seed
         )
         assert engine is not None
-        write_input_projection(engine)
+        write_origin(
+            engine,
+            EngineResult(
+                engine_name="climate", success=True, output_files=["climate_summary.yaml"]
+            ),
+        )
 
         current_mesh = source.mesh_path.stat()
         if (current_mesh.st_ino, current_mesh.st_mtime_ns, current_mesh.st_size) != (
@@ -178,6 +186,7 @@ def adopt_fast_climate(
         ):
             raise FastClimateAdoptionError("trial_source_changed")
 
+        check_write(world, parent, "lab", fork=new_branch is not None)
         if new_branch is None:
             old_pin = target / "layers" / "climate" / "input" / GCM_FIELDS_FILENAME
             publish_current_climate(

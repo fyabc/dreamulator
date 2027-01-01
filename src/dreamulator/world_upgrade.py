@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from dreamulator.engine.geological import _CONFIG_FLAT_SECTIONS, GeologicalEngine
 from dreamulator.engine.physical_inputs import resolve_tidal_lock
@@ -33,7 +33,14 @@ class UpgradeCopy(BaseModel):
     name: str
     template: str
     revision: str
-    options: list[Option] = Field(min_length=1, max_length=2)
+    options: list[Option] = Field(max_length=2)
+    inputs_only: bool = False
+
+    @model_validator(mode="after")
+    def validate_mode(self) -> Self:
+        if self.inputs_only == bool(self.options):
+            raise ValueError("Choose inputs_only or one or more upgrade options")
+        return self
 
 
 def _read(path: Path | None) -> dict[str, Any]:
@@ -266,7 +273,7 @@ def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = 
     report = check_upgrade(world, request.template, branch)
     if report["revision"] != request.revision:
         raise ValueError("stale")
-    if not set(request.options).issubset(report["options"]):
+    if report["protected"] or not set(request.options).issubset(report["options"]):
         raise ValueError("unavailable")
     with TemporaryDirectory(prefix=".trial-", dir=world.parent) as temporary:
         staged = Path(temporary)
@@ -282,7 +289,8 @@ def create_upgrade_copy(world: Path, request: UpgradeCopy, branch: str | None = 
         (staged / "world.yaml").write_text(
             yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
         )
-        _apply(staged, request, report)
+        if not request.inputs_only:
+            _apply(staged, request, report)
         updated = check_upgrade(staged, request.template)
         if set(updated["options"]).intersection(request.options):
             raise ValueError("invalid")

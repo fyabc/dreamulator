@@ -2,12 +2,16 @@ import { readCreationSnapshot, sha256 } from './creationSnapshot'
 import type { BuildEvent, WorldBuildReply, WorldBuildRequest } from './worldBuild.worker'
 import type { BrowserWorldBuild } from './elevationProject'
 import { getProject, updateProject } from './projectStore'
+import { browserBuildOrigin } from './buildOrigin'
 
 export async function runBrowserWorldBuild(world: string, runtime: string, solver: string, signal: AbortSignal,
   onProgress: (event: BuildEvent | 'saving') => void) {
   const project = await getProject(world)
   const archive = project?.creationSnapshot
   if (!archive || project.published) throw new Error('No browser world inputs')
+  if ((await browserBuildOrigin(project.build)).protected_layers.length) {
+    throw new Error('Saved results protected. Create a new world from the inputs to rebuild.')
+  }
   const [snapshot, inputHash] = await Promise.all([readCreationSnapshot(archive), sha256(archive)])
   if (snapshot.id !== world) throw new Error('World snapshot identity mismatch')
   signal.throwIfAborted()

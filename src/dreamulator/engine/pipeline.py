@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 
+from dreamulator import __version__
+from dreamulator.build_origin import check_build_compatibility, write_origin
 from dreamulator.map.export import reuse_build_meshes
 from dreamulator.models.layers import LAYER_ORDER, Layer, get_layer_index
 from dreamulator.resolver import LayerResolver
@@ -82,6 +84,7 @@ def run_pipeline(
     start_layer: Layer | str | None = None,
     on_progress: Callable[[PipelineEvent], None] | None = None,
     engine_parameters: dict[str, dict[str, object]] | None = None,
+    producer_version: str = __version__,
 ) -> list[EngineResult]:
     """Run the engine pipeline in dependency order.
 
@@ -140,6 +143,8 @@ def run_pipeline(
 
     # Create resolver for layer-aware path resolution
     resolver = LayerResolver(world_dir, branch)
+    # Run before bootstrap or any write, including when --force was requested.
+    check_build_compatibility(resolver)
     layer_sources = resolver.resolve_all_layers()
 
     # Build layer_input_dirs map
@@ -169,6 +174,7 @@ def run_pipeline(
             resolver=resolver,
             on_progress=on_progress,
             engine_parameters=engine_parameters,
+            producer_version=producer_version,
         )
 
     results: list[EngineResult] = []
@@ -255,6 +261,8 @@ def run_pipeline(
             _attach_step_observer(engine, on_progress)
         try:
             result = engine.run((engine_parameters or {}).get(engine.name), force=should_force)
+            if result.success:
+                write_origin(engine, result, producer_version)
         except Exception as error:
             if on_progress:
                 on_progress(
@@ -297,16 +305,6 @@ def run_pipeline(
         _console.print(f"  [green]done[/green] [dim]({_elapsed:.1f}s)[/dim]")
         logger.info("Engine %s completed successfully", engine.name)
         profile_records.append(record)
-
-        # Record the authored inputs this layer consumed so later status checks
-        # can compare projections instead of file mtimes. A projection failure
-        # must not fail the build.
-        from dreamulator.parameter_projection import write_input_projection
-
-        try:
-            write_input_projection(engine)
-        except Exception:  # noqa: BLE001 - the build result remains valid
-            logger.warning("Could not write input projection for %s", engine.name, exc_info=True)
 
         # Register this engine's output as a derived source for subsequent engines
         layer_derived_dirs[engine_cls.layer.value] = layer_output_dir
@@ -364,6 +362,7 @@ def _bootstrap_missing_upstream(
     resolver: LayerResolver,
     on_progress: Callable[[PipelineEvent], None] | None = None,
     engine_parameters: dict[str, dict[str, object]] | None = None,
+    producer_version: str = __version__,
 ) -> None:
     """Build missing derived inputs from engines the fork filter excluded.
 
@@ -445,6 +444,8 @@ def _bootstrap_missing_upstream(
             _attach_step_observer(engine, on_progress, bootstrap=True)
         try:
             result = engine.run((engine_parameters or {}).get(engine.name))
+            if result.success:
+                write_origin(engine, result, producer_version)
         except Exception as error:
             if on_progress:
                 on_progress(

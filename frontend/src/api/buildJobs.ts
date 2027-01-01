@@ -17,8 +17,11 @@ export interface LayerBuildState {
   freshness_basis?: 'projection' | 'mtime' | string | null
 }
 
+export type ProtectedOperation = keyof typeof import('../../../src/dreamulator/build_revisions.json')['writers']
+
 /** Which layers are out of date and where a build should start. */
 export interface BuildPlan {
+  build_origin?: { versions: string[]; protected_layers: string[]; protected_operations?: ProtectedOperation[] } | null
   branch: string | null
   fork_layer: string | null
   read_only: boolean

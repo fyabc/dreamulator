@@ -144,6 +144,15 @@ class _Run:
 _runs: dict[str, _Run] = {}
 
 
+def _check_adoption(world: Path, parent: str | None, *, fork: bool) -> None:
+    from dreamulator.build_origin import ProtectedWriteError, check_write
+
+    try:
+        check_write(world, parent, "lab", fork=fork)
+    except ProtectedWriteError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def _source(world_name: str, planet_id: str, branch: str | None) -> tuple[Path, TrialSource]:
     if any(
         not re.fullmatch(r"[\w-][\w.-]*", value)
@@ -292,6 +301,7 @@ def adopt_eps_result(
     from dreamulator.gcm.eps_raster import EpsTerrainError
 
     world, _ = _source(world_name, planet_id, branch)
+    _check_adoption(world, branch, fork=new_branch is not None)
     if new_branch is not None:
         target = BranchManager(world).branches_dir / new_branch
         if target.exists() or target.is_symlink():
@@ -463,8 +473,13 @@ def save_trial_branch(
             run = _find(world_name, planet_id, job_id)
             if run.state != "succeeded":
                 raise HTTPException(409, "trial_not_finished")
+            world = _manager.world_dir(world_name)
+            parent = TrialRequest.model_validate_json(
+                (run.output / "request.json").read_bytes()
+            ).branch
+            _check_adoption(world, parent, fork=True)
             adopt_fast_climate(
-                _manager.world_dir(world_name),
+                world,
                 planet_id,
                 run.output,
                 branch.name,
@@ -503,6 +518,7 @@ def adopt_fast_trial(
         parent = TrialRequest.model_validate_json(
             (trial.output / "request.json").read_bytes()
         ).branch
+        _check_adoption(world, parent, fork=new_branch is not None)
         target = BranchManager(world).branches_dir / new_branch if new_branch is not None else None
         if target is not None and (target.exists() or target.is_symlink()):
             raise HTTPException(409, "trial_branch_exists")

@@ -39,6 +39,7 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
     })
     py.globals.set('world_root', root)
     py.globals.set('max_cells', maxWorldGridCells)
+    py.globals.set('producer_version', __APP_VERSION__)
     py.globals.set('report_build', (event: string) => send({ event: JSON.parse(event) as BuildEvent }))
     const maps = JSON.parse(await py.runPythonAsync(`
 from dreamulator.browser_build import build_world
@@ -48,7 +49,7 @@ def solve_civ(request, mesh, raster):
     Path('/civ-raster').write_bytes(raster)
     return solve_civilization(request)
 install_grid_solver(solve_civ)
-build_world(Path(world_root), solve_grid, report_build, max_cells)
+build_world(Path(world_root), solve_grid, report_build, max_cells, producer_version)
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })

@@ -82,3 +82,23 @@ def test_create_branch_from_selected_parent_without_editing_inputs(
     assert (
         client.post(base, json={**request, "name": "new", "parent": "missing"}).status_code == 404
     )
+
+
+def test_damaged_parent_refuses_fork_without_losing_reader(tmp_path,monkeypatch):
+    from dreamulator.build_origin import ORIGIN
+
+    manager = WorldManager(tmp_path)
+    world = manager.create_world("sample", template="minimal", seed=42)
+    monkeypatch.setattr(worlds_route, "_manager", manager)
+    branch = BranchManager(world).create_branch("existing", Layer.CLIMATE)
+    path = world / "layers/geological/derived" / ORIGIN
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"damaged")
+    app = FastAPI()
+    app.include_router(worlds_route.router)
+    client = TestClient(app)
+    base = "/api/worlds/sample/branches"
+    request = {"name": "fork", "parent": "existing", "fork_layer": "climate"}
+    assert client.post(base, json=request).status_code == 409
+    assert client.get(base).status_code == 200
+    assert branch.is_dir() and not (branch.parent / "fork").exists()

@@ -252,6 +252,24 @@ def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Pat
     )
 
     endpoint = f"{ENDPOINT}/{output.name}/adopt"
+    from dreamulator.build_origin import ORIGIN, read_origin
+
+    receipt = world / "layers/geological/derived" / ORIGIN
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_bytes(b"broken")
+    try:
+        assert client.post(endpoint).status_code == 409
+        eps = client.post(
+            "/api/worlds/sample/maps/planet_gaia/eps-climate",
+            params={"branch": "pinned"},
+            files={"file": ("result.json", b"{}", "application/json")},
+        )
+        assert eps.status_code == 409 and "protected" in eps.text
+        assert client.post(endpoint, params={"new_branch": "other"}).status_code == 409
+        assert not (world / "branches/other").exists()
+        assert pin.read_bytes() == b"old EPS climate"
+    finally:
+        receipt.unlink()
     rejected = client.post(endpoint).json()
     rejected_job = client.get(f"/api/worlds/sample/build-jobs/{rejected['id']}").json()
     assert rejected_job["result"]["errors"] == ["trial_parameters_changed"]
@@ -261,6 +279,11 @@ def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Pat
     assert response.status_code == 202, response.text
     job = client.get(f"/api/worlds/sample/build-jobs/{response.json()['id']}").json()
     assert job["state"] == "succeeded", job
+    adopted = read_origin(branch / "layers/climate/derived" / ORIGIN, "climate")
+    assert (
+        adopted["outputs"]["climate_summary.yaml"]
+        == hashlib.sha256((output / "climate_summary.yaml").read_bytes()).hexdigest()
+    )
     assert not pin.exists()
     assert not provenance_path(pin).exists()
     assert (

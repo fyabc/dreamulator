@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useWriteProtection } from '../../components/world/useWriteProtection'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
 import { windowSpanY, type RegionWindow } from '../map/regionWindow'
@@ -54,11 +55,13 @@ export default function JointRefinement({ world, planet, branch, desk, selection
     const timer = setTimeout(() => settle(key), 350)
     return () => clearTimeout(timer)
   }, [active, key])
+  const protection = useWriteProtection(active ? world : undefined, branch, 'region')
   const check = useQuery({
     queryKey: ['joint-plan', world, planet, branch, key],
     queryFn: () => api.planRegionRefinement(request),
-    enabled: active && stable === key, retry: false, staleTime: 30000, gcTime: 60000,
+    enabled: active && !protection && stable === key, retry: false, staleTime: 30000, gcTime: 60000,
   })
+  if (protection) return <p role="status" className="text-amber-200">{protection}</p>
   if (staticMode || !desk.parent) {
     return <p>{t(staticMode ? 'joint.browser' : desk.loading ? 'joint.checking' : 'joint.noRoot')}</p>
   }

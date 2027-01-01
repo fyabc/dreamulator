@@ -266,11 +266,19 @@ def load_input_projection(derived_dir: Path | None) -> InputProjection | None:
     if derived_dir is None:
         return None
     path = derived_dir / PROJECTION_FILENAME
-    if not path.is_file():
-        return None
     try:
-        projection = InputProjection.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+        if path.is_file():
+            projection = InputProjection.model_validate_json(path.read_text(encoding="utf-8"))
+        else:
+            # Portable snapshots omit hidden files. Recover the original projection
+            # from the receipt without writing anything when a world is opened.
+            from dreamulator.build_origin import ORIGIN, read_origin
+
+            if not (derived_dir / ORIGIN).is_file():
+                return None
+            origin = read_origin(derived_dir / ORIGIN, derived_dir.parent.name)
+            projection = InputProjection.model_validate(origin["inputs"])
+    except (OSError, ValueError, KeyError, RecursionError) as error:
         logger.warning("Ignoring corrupt input projection %s: %s", path, error)
         return None
     if projection.schema_version != PROJECTION_SCHEMA:

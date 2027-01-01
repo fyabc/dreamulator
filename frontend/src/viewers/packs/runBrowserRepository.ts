@@ -15,6 +15,9 @@ import type { prepareWorldRepositoryTile } from './worldTerrainSource'
 export async function runBrowserRepository(job: BrowserTerrainJob, gpu: HardwareGpu, base: string, hash: string,
   coarseKm: number, signal: AbortSignal, report: (state: TerrainProgress) => void): Promise<BrowserTerrainResult> {
   const selection = job.repository!
+  const { api } = await import('../../api/client')
+  const plan = await api.getBuildPlan(selection.world, selection.branch)
+  if (plan?.build_origin?.protected_operations?.includes('region')) throw new Error('region_write_protected')
   const tier = job.tier ?? '90m'
   const { window } = selection
   const spec = refinementWindowSpec(window)

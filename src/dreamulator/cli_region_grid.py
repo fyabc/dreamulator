@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path  # noqa: TC003 — Typer resolves Path annotations at runtime
 from typing import TYPE_CHECKING, Annotated
 
@@ -18,7 +19,12 @@ from dreamulator.map.models import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import numpy as np
+
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.map.refinement_tiers import TierSpec
 
 console = Console()
 
@@ -29,11 +35,19 @@ def _resolve_planet_dir(
     planet: str | None,
     branch: str | None,
     data_dir: Path | None,
+    writing: bool = False,
 ) -> Path:
     from dreamulator.world_manager import WorldManager
 
     manager = WorldManager(data_dir)
     world_dir = manager.world_dir(world)
+    if writing:
+        from dreamulator.build_origin import ProtectedWriteError, check_write
+
+        try:
+            check_write(world_dir, branch, "region")
+        except ProtectedWriteError as exc:
+            raise typer.BadParameter(str(exc)) from exc
     maps_dir = world_dir / "branches" / branch / "maps" if branch else world_dir / "maps"
     if not maps_dir.is_dir():
         raise typer.BadParameter(f"Maps directory not found: {maps_dir}")
@@ -92,7 +106,9 @@ def region_prepare(
     from dreamulator.map.refinement_grid import build_global_conditioning, conditioning_dir_for
     from dreamulator.map.refinement_tiers import REFINEMENT_TIERS
 
-    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    planet_dir = _resolve_planet_dir(
+        world, planet=planet, branch=branch, data_dir=data_dir, writing=True
+    )
     tier_id = next(
         (
             spec.tier_id
@@ -214,7 +230,9 @@ def region_refine(
     if mode not in ("blend", "redraw"):
         raise typer.BadParameter("mode must be 'blend' or 'redraw'")
     tier_spec = get_tier(tier)
-    planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    planet_dir = _resolve_planet_dir(
+        world, planet=planet, branch=branch, data_dir=data_dir, writing=True
+    )
     cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
     fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
     if not (cond_dir / "conditioning.json").is_file():
@@ -279,6 +297,62 @@ def region_refine(
     )
 
 
+@contextmanager
+def _export_store(
+    planet_dir: Path, tier_spec: TierSpec, branch: str | None
+) -> Iterator[tuple[RefinementStore, Path, bool, str]]:
+    """Keep export cache misses out of protected project directories."""
+    from tempfile import TemporaryDirectory
+
+    from dreamulator.build_origin import build_compatibility
+    from dreamulator.map.refinement_grid import (
+        build_global_conditioning,
+        conditioning_fingerprint,
+        fingerprint_matches,
+        load_global_conditioning,
+        resolve_conditioning_dir,
+        store_dir_for,
+    )
+    from dreamulator.map.refinement_store import RefinementStore
+    from dreamulator.resolver import LayerResolver
+
+    scope = planet_dir.parent.parent
+    world = scope.parent.parent if branch else scope
+    status = build_compatibility(LayerResolver(world, branch))
+    protected = "region" in status.get("protected_operations", [])
+    with TemporaryDirectory(prefix="dreamulator-region-export-") as temporary:
+        scratch = Path(temporary)
+        cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
+        fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
+        if not (cond_dir / "conditioning.json").is_file():
+            cond_dir = scratch / "conditions" if protected else cond_dir
+            grid, _, manifest = build_global_conditioning(
+                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+            )
+        else:
+            grid, _, manifest = load_global_conditioning(cond_dir)
+            if not fingerprint_matches(manifest, fingerprint):
+                cond_dir = scratch / "conditions" if protected else cond_dir
+                grid, _, manifest = build_global_conditioning(
+                    planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+                )
+
+        repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
+        store = (
+            RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
+            if (repo_dir / "store.json").is_file()
+            else RefinementStore(
+                scratch / "tiles" if protected else repo_dir,
+                grid,
+                planet_id=planet_dir.name,
+                conditioning_sha256=str(manifest.get("truth_sha256", "")),
+                pixels_per_cell=tier_spec.pixels_per_cell,
+                current_fingerprint=fingerprint,
+            )
+        )
+        yield store, cond_dir, not protected, str(manifest.get("truth_sha256", ""))
+
+
 def region_export(
     world: Annotated[str, typer.Argument(help="World name.")],
     lat: Annotated[float, typer.Option("--lat", help="Window center latitude (deg).")],
@@ -316,58 +390,25 @@ def region_export(
 
     import numpy as np
 
-    from dreamulator.map.refinement_grid import (
-        build_global_conditioning,
-        conditioning_fingerprint,
-        fingerprint_matches,
-        load_global_conditioning,
-        resolve_conditioning_dir,
-        store_dir_for,
-    )
-    from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier, make_truth_tile_provider
 
     tier_spec = get_tier(tier)
     planet_dir = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
-    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
-    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
-    if not (cond_dir / "conditioning.json").is_file():
-        grid, _, manifest = build_global_conditioning(
-            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
+    with _export_store(planet_dir, tier_spec, branch) as (store, _, persist, _):
+        provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
+        res = store.query_window(
+            lat,
+            lon,
+            span_km,
+            tier_id=tier_spec.tier_id,
+            profile_id=profile,
+            provider=provider,
+            output_px=output_px,
+            output_px_y=output_px_y,
+            span_km_y=span_km_y,
+            blend_boundaries=not no_blend,
+            persist_new_tiles=persist,
         )
-    else:
-        grid, _, manifest = load_global_conditioning(cond_dir)
-        if not fingerprint_matches(manifest, fingerprint):
-            grid, _, manifest = build_global_conditioning(
-                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
-            )
-
-    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
-    store = (
-        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
-        if (repo_dir / "store.json").is_file()
-        else RefinementStore(
-            repo_dir,
-            grid,
-            planet_id=planet_dir.name,
-            conditioning_sha256=str(manifest.get("truth_sha256", "")),
-            pixels_per_cell=tier_spec.pixels_per_cell,
-            current_fingerprint=fingerprint,
-        )
-    )
-    provider = make_truth_tile_provider(planet_dir, pixels_per_cell=tier_spec.pixels_per_cell)
-    res = store.query_window(
-        lat,
-        lon,
-        span_km,
-        tier_id=tier_spec.tier_id,
-        profile_id=profile,
-        provider=provider,
-        output_px=output_px,
-        output_px_y=output_px_y,
-        span_km_y=span_km_y,
-        blend_boundaries=not no_blend,
-    )
     output.mkdir(parents=True, exist_ok=True)
     np.save(output / "elevation.npy", res.elevation_m)
     meta = {
@@ -475,15 +516,6 @@ def region_minecraft(
 ) -> None:
     """Export a region window from the refinement repository as a playable MC Java world."""
     from dreamulator.map.minecraft_export import export_elevation_to_minecraft, minecraft_window
-    from dreamulator.map.refinement_grid import (
-        build_global_conditioning,
-        conditioning_fingerprint,
-        fingerprint_matches,
-        load_global_conditioning,
-        resolve_conditioning_dir,
-        store_dir_for,
-    )
-    from dreamulator.map.refinement_store import RefinementStore
     from dreamulator.map.refinement_tiers import get_tier
     from dreamulator.map.terrain_pyramid import TerrainPyramid
 
@@ -493,32 +525,6 @@ def region_minecraft(
         pyramid = TerrainPyramid(planet_dir)
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
-    cond_dir = resolve_conditioning_dir(planet_dir, tier_spec.tier_id)
-    fingerprint = conditioning_fingerprint(planet_dir, coarse_km=tier_spec.coarse_km)
-    if not (cond_dir / "conditioning.json").is_file():
-        grid, _, manifest = build_global_conditioning(
-            planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
-        )
-    else:
-        grid, _, manifest = load_global_conditioning(cond_dir)
-        if not fingerprint_matches(manifest, fingerprint):
-            grid, _, manifest = build_global_conditioning(
-                planet_dir, output_dir=cond_dir, coarse_km=tier_spec.coarse_km
-            )
-
-    repo_dir = store_dir_for(planet_dir, tier_spec.tier_id, tier_spec.coarse_km)
-    store = (
-        RefinementStore.open(repo_dir, current_fingerprint=fingerprint)
-        if (repo_dir / "store.json").is_file()
-        else RefinementStore(
-            repo_dir,
-            grid,
-            planet_id=planet_dir.name,
-            conditioning_sha256=str(manifest.get("truth_sha256", "")),
-            pixels_per_cell=tier_spec.pixels_per_cell,
-            current_fingerprint=fingerprint,
-        )
-    )
     eff_size = max(64, (size // 16) * 16)
     eff_size_y = max(64, (size_y // 16) * 16) if size_y is not None else eff_size
     default_m_per_block = {"30m": 30.0, "90m": 90.0, "truth": 1000.0}.get(tier_spec.tier_id, 90.0)
@@ -551,28 +557,29 @@ def region_minecraft(
     # the save is a projection of the engine climate, not an elevation heuristic.
     from dreamulator.map.refinement_tiers import make_conditioning_tile_provider
 
-    channel_rasters: dict[str, np.ndarray] = {}
-    for channel in ("temperature_sea_level_c", "precipitation_mm"):
-        chan_provider = make_conditioning_tile_provider(
-            cond_dir,
-            tier_id=tier_spec.tier_id,
-            pixels_per_cell=tier_spec.pixels_per_cell,
-            tile_cells=store.tile_cells,
-            channel=channel,
-        )
-        chan_res = store.query_window(
-            lat,
-            lon,
-            eff_span_km,
-            tier_id=tier_spec.tier_id,
-            profile_id=profile,
-            provider=chan_provider,
-            output_px=eff_size,
-            output_px_y=eff_size_y,
-            span_km_y=eff_span_km_y,
-            cache_tiles=False,
-        )
-        channel_rasters[channel] = chan_res.elevation_m
+    with _export_store(planet_dir, tier_spec, branch) as (store, cond_dir, _, truth_hash):
+        channel_rasters: dict[str, np.ndarray] = {}
+        for channel in ("temperature_sea_level_c", "precipitation_mm"):
+            chan_provider = make_conditioning_tile_provider(
+                cond_dir,
+                tier_id=tier_spec.tier_id,
+                pixels_per_cell=tier_spec.pixels_per_cell,
+                tile_cells=store.tile_cells,
+                channel=channel,
+            )
+            chan_res = store.query_window(
+                lat,
+                lon,
+                eff_span_km,
+                tier_id=tier_spec.tier_id,
+                profile_id=profile,
+                provider=chan_provider,
+                output_px=eff_size,
+                output_px_y=eff_size_y,
+                span_km_y=eff_span_km_y,
+                cache_tiles=False,
+            )
+            channel_rasters[channel] = chan_res.elevation_m
     summary = export_elevation_to_minecraft(
         elevation,
         output,
@@ -595,7 +602,7 @@ def region_minecraft(
         span_km_y=eff_span_km_y,
         tier=data["tier"],
         profile=profile,
-        conditioning_sha256=str(manifest.get("truth_sha256", "")),
+        conditioning_sha256=truth_hash,
         hydrology=hyd,
     )
     tall_note = ", tall=2032" if summary.tall_world else ""
@@ -625,7 +632,9 @@ def region_hydrology_build(
     from dreamulator.map.cube_grid import DEFAULT_FACE_PIXELS
     from dreamulator.map.terrain_pyramid import build_world_hydrology
 
-    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    directory = _resolve_planet_dir(
+        world, planet=planet, branch=branch, data_dir=data_dir, writing=True
+    )
     try:
         revision = build_world_hydrology(
             directory, cube_size=DEFAULT_FACE_PIXELS if cube else None, activate=not cube
@@ -723,7 +732,9 @@ def region_hydrology_refine(
     from dreamulator.map.native_td import NativeTD
     from dreamulator.map.terrain_pyramid import TerrainPyramid
 
-    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    directory = _resolve_planet_dir(
+        world, planet=planet, branch=branch, data_dir=data_dir, writing=True
+    )
     try:
         store = TerrainPyramid(directory, revision)
         levels = tuple(
@@ -843,7 +854,9 @@ def region_hydrology_join(
     from dreamulator.map.inland_pair import InlandPair, InlandRejectionError
     from dreamulator.map.terrain_pyramid import TerrainPyramid
 
-    directory = _resolve_planet_dir(world, planet=planet, branch=branch, data_dir=data_dir)
+    directory = _resolve_planet_dir(
+        world, planet=planet, branch=branch, data_dir=data_dir, writing=True
+    )
     try:
         store = TerrainPyramid(directory, revision)
         joint = InlandPair.join_cores(store, tuple(pair))

@@ -30,6 +30,7 @@ from dreamulator.build_jobs import (
     local_compute_slot,
     parameter_lab_writes,
 )
+from dreamulator.build_origin import ProtectedWriteError
 from dreamulator.climate_overview import climate_overview
 from dreamulator.climate_support import ClimateBuildChoice
 from dreamulator.engine.ephemeris import sky_ephemeris
@@ -415,6 +416,8 @@ def create_branch(world_name: str, request: BranchCreateRequest) -> dict[str, st
                 manager.get_branch(request.parent)
             manager.create_branch(request.name, request.fork_layer, parent=request.parent)
             return {"name": request.name}
+    except ProtectedWriteError as error:
+        raise HTTPException(409, str(error)) from error
     except FileExistsError as error:
         raise HTTPException(409, "branch_exists") from error
     except FileNotFoundError as error:
@@ -1447,6 +1450,8 @@ def save_parameter_lab_branch(
                 grid_update=update.grid,
             )
         return ParameterLabState.model_validate(state)
+    except ProtectedWriteError as error:
+        raise HTTPException(409, str(error)) from error
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except FileExistsError as error:
@@ -1579,6 +1584,12 @@ def _prepare_build(
     from dreamulator.models.layers import Layer, get_layer_index
 
     config, resolver, fork = _resolve_build_target(world_name, req.branch)
+    from dreamulator.build_origin import check_build_compatibility
+
+    try:
+        check_build_compatibility(resolver)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
     world_dir = resolver.world_dir
     if req.branch is None and (config.reference_anchor or world_name == "earth"):
         raise HTTPException(

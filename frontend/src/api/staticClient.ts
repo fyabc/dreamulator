@@ -562,9 +562,10 @@ export const staticApi = {
       if (branch || !project.creationSnapshot) return null
       const { sha256 } = await import('../projects/creationSnapshot')
       const fresh = project.build && project.build.inputHash === await sha256(project.creationSnapshot)
+      const { browserBuildOrigin } = await import('../projects/buildOrigin')
       const engines = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
       return { branch: null, fork_layer: null, read_only: false, start_layer: fresh ? null : 'astronomy',
-        recompute: fresh ? [] : engines,
+        build_origin: await browserBuildOrigin(project.build), recompute: fresh ? [] : engines,
         layers: engines.map(name => ({ name, derived_fresh: fresh ? 'fresh' : project.build ? 'stale' : 'absent',
           input_source: 'root', last_build_time: project.build?.savedAt ?? null })) }
     }

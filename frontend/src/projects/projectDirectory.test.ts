@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBlob, sha256 } from './creationSnapshot'
+import { browserBuildOrigin } from './buildOrigin'
+import { copyBuildInputs } from './worldImport'
+import { exportWorldData, importWorldData } from './worldDataArchive'
 import { exportStarterWorld } from './starterWorld'
 import { prepareDirectory, restoreDirectory, saveDirectory } from './projectDirectory'
 import type { LocalProject } from './elevationProject'
@@ -136,6 +139,10 @@ describe('world project folders', () => {
       elevation_max_m: 2000, sea_level_m: 0, format_version: '4',
       time: { reference_year_days: 365, reference_month_days: 365 / 12 } } },
       savedAt: created, inputHash: 'b'.repeat(64) }
+    expect(await browserBuildOrigin(source.build)).toEqual({ versions: [], protected_layers: [] })
+    const receipt = 'layers/astronomy/derived/build-origin.json'
+    const data = { algorithm: 99, format: 1, layer: 'astronomy', software: '2.0.0' }
+    files.set(receipt, jsonBlob({ ...data, revision: await sha256(jsonBlob(data)) }))
     const plan = await prepareDirectory(source)
     expect(plan.stale).toBe(true)
     expect(plan.files.has('maps/p/map.yaml')).toBe(false)
@@ -143,6 +150,18 @@ describe('world project folders', () => {
     const restored = await restoreDirectory(directory(plan.files))
     expect(restored.project.build?.inputHash).toBe(source.build.inputHash)
     expect(restored.project.build?.files.size).toBe(files.size)
+    const repacked = await importWorldData(await exportWorldData(restored.project))
+    expect(await browserBuildOrigin(repacked.build)).toEqual({ versions: ['2.0.0'], protected_layers: ['astronomy'],
+      protected_operations: ['region', 'city', 'lab', 'branch'] })
+    const changed = { ...data, algorithm: 1, writers: { branch: 2 } }
+    files.set(receipt, jsonBlob({ ...changed, revision: await sha256(jsonBlob(changed)) }))
+    expect((await browserBuildOrigin(source.build)).protected_operations).toEqual(['branch'])
+    const copy = await copyBuildInputs(repacked, { id: 'terra-copy', name: 'New' })
+    expect(copy.build).toBeUndefined()
+    expect(copy.creationSnapshot).toBeDefined()
+    expect(repacked.build?.files.get(receipt)).toBeDefined()
+    files.set(receipt, jsonBlob({ ...data, algorithm: 1, revision: await sha256(jsonBlob(data)) }))
+    expect((await browserBuildOrigin(source.build)).protected_layers).toEqual(['astronomy'])
   })
 
   it('imports a marked CLI starter only as inputs and rejects missing mandatory files', async () => {

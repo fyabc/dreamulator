@@ -49,6 +49,14 @@ export function suggestCopy(source: CopyIdentity, occupied: Set<string>, suffix:
   }
 }
 
+// Start from authored settings. Leave generated layers and experiments in the original.
+export async function copyBuildInputs(source: LocalProject, identity: CopyIdentity) {
+  if (!source.creationSnapshot || source.published) throw new Error('Missing build inputs')
+  const { id, name, updatedAt, creationKind, creationSnapshot, documents } = source
+  return copyWorldBackup({ id, name, updatedAt, creationKind, creationSnapshot, documents,
+    layers: source.layers.filter(layer => layer.kind === 'elevation-source') }, identity)
+}
+
 // Change only project identity. Planet names, entity IDs, layers and saved
 // experiments are scoped to a project and must retain their internal links.
 export async function copyWorldBackup(source: LocalProject, identity: CopyIdentity): Promise<LocalProject> {

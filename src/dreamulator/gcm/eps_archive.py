@@ -296,7 +296,10 @@ def adopt_eps_climate(
         raise ValueError("Invalid source branch name")
     if world.name == "earth" and parent is None:
         raise ValueError("Choose a model branch of Earth as the source")
+    from dreamulator.build_origin import check_write
+
     current_branch = branch is None
+    check_write(world, parent, "lab", fork=not current_branch)
     apply_trial_spin = save_trial_parameters or (not current_branch and not keep_source_parameters)
     active_branch = parent if current_branch else branch
     branches = BranchManager(world).branches_dir
@@ -501,6 +504,7 @@ def adopt_eps_climate(
             raise ValueError("The source EPS surface settings changed during adoption")
         if current.physical_input() != source.physical_input():
             raise ValueError("The source inputs changed while the EPS branch was building")
+        check_write(world, parent, "lab", fork=not current_branch)
         if current_branch:
             publish_current_climate(
                 branch_dir,

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from .build_origin import check_write
 from .models.branch import BranchMetadata, ClimateSource
 from .models.layers import Layer, get_layers_from
 
@@ -73,6 +74,8 @@ class BranchManager:
             tags=tags or [],
             climate_source=ClimateSource(climate_source),
         )
+
+        check_write(self.world_dir, parent, "branch")
 
         # Create branch directory structure
         branch_dir.mkdir(parents=True, exist_ok=True)
@@ -196,6 +199,7 @@ class BranchManager:
         if target_dir.exists():
             raise FileExistsError(f"World '{target_name}' already exists at {target_dir}")
 
+        check_write(self.world_dir, name, "branch")
         # Move branch to top-level
         shutil.move(str(branch_dir), str(target_dir))
 

@@ -47,6 +47,31 @@ def legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient,
     return TestClient(api), source
 
 
+def test_copy_only_keeps_original_inputs_and_leaves_results(
+    legacy: tuple[TestClient, Path],
+) -> None:
+    client, source = legacy
+    result = source / "layers/astronomy/derived/build-origin.json"
+    result.parent.mkdir(parents=True, exist_ok=True)
+    result.write_bytes(b"unsupported")
+    before = contents(source)
+    report = check_upgrade(source, "earthlike")
+    args = dict(
+        name="isolated",
+        template="earthlike",
+        revision=report["revision"],
+        inputs_only=True,
+        options=[],
+    )
+    assert client.post(ENDPOINT, json={**args, "options": ["plates"]}).status_code == 422
+    assert client.post(ENDPOINT, json=args).status_code == 201
+    copy = source.parent / "isolated"
+    assert (copy / SKY).read_bytes() == (source / SKY).read_bytes()
+    assert not (copy / result.relative_to(source)).exists()
+    assert client.post(ENDPOINT, json=args).status_code == 409
+    assert contents(source) == before
+
+
 def test_report_and_copy(legacy: tuple[TestClient, Path]) -> None:
     client, source = legacy
     (source / "maps").mkdir()

@@ -190,10 +190,19 @@ def plan_joint(planet: Path, source: JointRequest, limit: int) -> tuple[JointPla
     return plan, None
 
 
+def _check_writer(planet: Path, source: JointRequest) -> None:
+    from dreamulator.build_origin import check_write
+
+    scope = planet.parent.parent
+    world = scope.parent.parent if source.branch else scope
+    check_write(world, source.branch, "region")
+
+
 def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> None:
     from dreamulator.map.native_td import TDField
 
     source = plan.source
+    _check_writer(planet, source)
     check_root(planet, source.root)
     store = TerrainPyramid(planet, source.root)
     if store.grid is None:
@@ -245,6 +254,7 @@ def run_joint(plan: JointPlan, planet: Path, staging: Path, td: Path | None) -> 
 
 def register_window(planet: Path, plan: JointPlan, staging: Path) -> str:
     source = plan.source
+    _check_writer(planet, source)
     check_root(planet, source.root)
     path = staging / "window.json"
     payload = path.read_bytes()

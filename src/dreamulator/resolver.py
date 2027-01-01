@@ -115,7 +115,11 @@ class LayerResolver:
             current_branch = self.branch_name
             current_dir = self.world_dir / "branches" / current_branch
 
+            seen: set[str] = set()
             while current_branch is not None:
+                if current_branch in seen:
+                    raise ValueError("Circular branch inheritance")
+                seen.add(current_branch)
                 branch_yaml = current_dir / "branch.yaml"
                 if not branch_yaml.exists():
                     raise FileNotFoundError(f"Branch '{current_branch}' not found at {current_dir}")

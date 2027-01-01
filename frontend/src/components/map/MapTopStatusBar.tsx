@@ -233,7 +233,9 @@ export default function MapTopStatusBar({
               <p className="text-gray-500">{t('buildPlan.staticNote')}</p>
             ) : (
               <>
-                {data.start_layer && <>
+                {data.build_origin?.protected_layers.length ? <p className="text-amber-200">
+                  {t('worlds:build.protected', { layers: data.build_origin.protected_layers.map(label).join(' · ') })}
+                </p> : data.start_layer && <>
                   <button type="button" onClick={() => tracker.start.mutate()}
                     disabled={active || tracker.start.isPending}
                     className="inline-flex min-h-8 w-full items-center justify-center rounded border border-neon-cyan/40 bg-neon-cyan/10 px-3 text-sm font-medium text-neon-cyan hover:bg-neon-cyan/20 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-neon-cyan">

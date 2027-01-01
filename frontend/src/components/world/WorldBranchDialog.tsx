@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useWriteProtection } from './useWriteProtection'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../../api/client'
@@ -23,6 +24,7 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
   activeTrials: boolean
 }) {
   const { t } = useTranslation()
+  const protection = useWriteProtection(world, parent, 'branch')
   const queryClient = useQueryClient()
   const dialog = useRef<HTMLDialogElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
@@ -82,9 +84,10 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
     <h2 id={title} className="text-sm font-semibold">{t('context.saveAsBranch')}</h2>
     <form className="mt-3 space-y-3 text-xs" onSubmit={event => {
       event.preventDefault()
-      if (validName && !create.isPending && (!include || validDrafts)) create.mutate()
+      if (!protection && validName && !create.isPending && (!include || validDrafts)) create.mutate()
     }}>
       <p className="text-slate-300">{t('context.branchParent', { branch: parent ?? t('context.base') })}</p>
+      {protection && <p role="status" className="text-amber-200">{protection}</p>}
       {activeTrials && <div className="flex items-center justify-between gap-1 text-amber-200">
         <span title={t('context.activeTrialsHelp')}>{t('context.activeTrials')}</span>
         <HoverHelp label={t('context.activeTrialsHelpLabel')} align="right">{t('context.activeTrialsHelp')}</HoverHelp>
@@ -125,7 +128,7 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
           dialog.current?.close()
           onClose()
         }}>{t('action.cancel')}</button>
-        <button type="submit" className={`${button} text-neon-cyan`} disabled={!validName || create.isPending || (include && !validDrafts)}>
+        <button type="submit" className={`${button} text-neon-cyan`} disabled={!!protection || !validName || create.isPending || (include && !validDrafts)}>
           {create.isPending ? t('context.branchCreating') : t('action.create')}
         </button>
       </div>

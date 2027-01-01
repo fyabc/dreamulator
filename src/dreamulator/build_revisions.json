@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "writers": {
+    "region": {"revision": 1, "owner": "geological", "layers": ["astronomy", "geological", "climate"]},
+    "city": {"revision": 1, "owner": "civilization", "layers": ["astronomy", "geological", "climate", "ecology", "civilization"], "requires": ["region"]},
+    "lab": {"revision": 1, "owner": "climate", "layers": ["astronomy", "geological", "climate"]},
+    "branch": {"revision": 1, "owner": "astronomy", "layers": ["astronomy", "geological", "climate", "ecology", "civilization"]}
+  },
+  "algorithms": {
+    "astronomy": 1,
+    "geological": 1,
+    "climate": 1,
+    "ecology": 1,
+    "civilization": 1
+  }
+}

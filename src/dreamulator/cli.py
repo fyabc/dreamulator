@@ -364,6 +364,7 @@ def check_world_upgrade(
     template: str = typer.Option(..., help="Reference template, see dreamulator templates"),
     branch: str | None = typer.Option(None, help="Compare effective inputs on this branch"),
     copy_to: str | None = typer.Option(None, help="New, unbuilt world for the selected changes"),
+    inputs_only: bool = typer.Option(False, help="Copy effective inputs without template changes"),
     plates: bool = typer.Option(False, help="Try material plates in the copy"),
     orientation: bool = typer.Option(False, help="Fill missing observer angles in the copy"),
     data_dir: Path | None = typer.Option(None, help="Worlds data directory"),
@@ -380,10 +381,8 @@ def check_world_upgrade(
     try:
         source = WorldManager().world_dir(snapshot_world_id(world))
         report = check_upgrade(source, template, branch)
-        if bool(copy_to) != (plates or orientation):
-            raise ValueError(
-                "Specify --copy-to and at least one of --plates or --orientation together"
-            )
+        if bool(copy_to) != (plates or orientation or inputs_only):
+            raise ValueError("Use --copy-to with --inputs-only, --plates or --orientation")
         if copy_to:
             options: list[Option] = []
             if plates:
@@ -391,7 +390,11 @@ def check_world_upgrade(
             if orientation:
                 options.append("orientation")
             request = UpgradeCopy(
-                name=copy_to, template=template, revision=report["revision"], options=options
+                name=copy_to,
+                template=template,
+                revision=report["revision"],
+                options=options,
+                inputs_only=inputs_only,
             )
             report["copy"] = create_upgrade_copy(source, request, branch).name
         typer.echo(json.dumps(report, ensure_ascii=False, indent=2))
@@ -669,8 +672,15 @@ def build(
             console.print(f"[red]Unknown layer '{layer}'. Valid layers: {valid}[/red]")
             raise typer.Exit(code=1) from None
 
+    from dreamulator.build_origin import check_build_compatibility
     from dreamulator.resolver import LayerResolver
     from dreamulator.world_parameters import check_requested_build
+
+    try:
+        check_build_compatibility(LayerResolver(world_dir, branch))
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from None
 
     try:
         check_requested_build(
@@ -1175,7 +1185,7 @@ def branch_promote(
     except FileNotFoundError as e:
         console.print(f"[red]Error: {e}[/red]")
         raise typer.Exit(code=1) from None
-    except FileExistsError as e:
+    except (FileExistsError, ValueError) as e:
         console.print(f"[red]Error: {e}[/red]")
         raise typer.Exit(code=1) from None
 
