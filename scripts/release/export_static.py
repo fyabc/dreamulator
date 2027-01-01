@@ -1401,11 +1401,13 @@ def export_world(world_dir: Path, skip_branches: set[str] | None = None) -> dict
         )
     result["world"] = world_data
 
-    # 2. Branches metadata
+    # 2. Only publish the live catalog. Never export private branch-history blobs or manifests.
     branches: list[dict] = []
     branches_dir = world_dir / "branches"
     if branches_dir.exists():
         for branch_dir in sorted(branches_dir.iterdir()):
+            if branch_dir.is_symlink() or branch_dir.is_junction():
+                continue
             if not branch_dir.is_dir() or branch_dir.name in skip:
                 continue
             branch_yaml = branch_dir / "branch.yaml"
@@ -1606,6 +1608,8 @@ def main() -> None:
         branches_dir = world_dir / "branches"
         if branches_dir.exists():
             for branch_dir in sorted(branches_dir.iterdir()):
+                if branch_dir.is_symlink() or branch_dir.is_junction():
+                    continue
                 if not (branch_dir / "branch.yaml").is_file():
                     continue
                 branch_name = branch_dir.name

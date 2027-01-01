@@ -17,6 +17,7 @@ from ruamel.yaml.error import YAMLError as RoundTripYAMLError
 from starlette.background import BackgroundTask
 
 from dreamulator import doc_render, setting_files
+from dreamulator.branch_history import BranchHistory, HistoryAction
 from dreamulator.browser_creation import (
     MAX_CREATION_BYTES,
     browser_creation_files,
@@ -368,10 +369,17 @@ def read_world_creation_artifact(world_name: str, artifact: str) -> FileResponse
 @router.delete("/{world_name}", status_code=204)
 def delete_world(world_name: str) -> None:
     """Delete a world."""
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "busy")
     try:
-        _manager.delete_world(world_name)
+        with parameter_lab_writes:
+            _manager.delete_world(snapshot_world_id(world_name))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as error:
+        raise HTTPException(409, "history_present") from error
+    finally:
+        local_compute_slot.release()
 
 
 @router.get("/{world_name}/validate")
@@ -417,6 +425,44 @@ def download_world_snapshot(world_name: str) -> FileResponse:
         headers={"Cache-Control": "no-store"},
         background=BackgroundTask(rmtree, directory, ignore_errors=True),
     )
+
+
+@router.get("/{world_name}/branch-history")
+def branch_history(world_name: str) -> dict[str, Any]:
+    try:
+        world = _manager.world_dir(snapshot_world_id(world_name))
+        return BranchHistory(world).report()
+    except FileNotFoundError as error:
+        raise HTTPException(404, "missing") from error
+    except (ValueError, OSError) as error:
+        raise HTTPException(422, "history_invalid") from error
+
+
+@router.post("/{world_name}/branch-history")
+def change_history(world_name: str, request: HistoryAction) -> dict[str, Any]:
+    if not local_compute_slot.acquire(blocking=False):
+        raise HTTPException(409, "busy")
+    try:
+        with parameter_lab_writes:
+            world = _manager.world_dir(snapshot_world_id(world_name))
+            BranchHistory(world).apply(request)
+            return BranchHistory(world).report()
+    except FileExistsError as error:
+        raise HTTPException(409, "exists") from error
+    except FileNotFoundError as error:
+        raise HTTPException(404, "missing") from error
+    except (ValueError, yaml.YAMLError, OverflowError) as error:
+        if str(error) in {"stale", "unchanged", "capacity"}:
+            raise HTTPException(409, str(error)) from error
+        raise HTTPException(422, "history_invalid") from error
+    except OSError as error:
+        import errno
+
+        if error.errno == errno.ENOSPC:
+            raise HTTPException(507, "capacity") from error
+        raise HTTPException(422, "history_invalid") from error
+    finally:
+        local_compute_slot.release()
 
 
 @router.get("/{world_name}/branches")

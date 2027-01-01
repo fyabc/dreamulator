@@ -161,7 +161,7 @@ export function settlementUrlKey(id: string): string {
 }
 
 /** Search the whole document, including sites hidden at the current zoom. */
-export function findSettlements(records: SettlementRecord[], input: string, limit = 6) {
+export function findSettlements<T extends Pick<SettlementRecord, 'name' | 'id' | 'population'>>(records: T[], input: string, limit = 6) {
   const query = input.trim().toLowerCase()
   if (!query) return []
   const hits = []

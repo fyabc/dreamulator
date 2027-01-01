@@ -19,6 +19,7 @@ import FeaturedWorld from '../components/world/FeaturedWorld'
 import { loadLastWorld } from '../utils/lastWorld'
 import WorldSourceBadge from '../components/world/WorldSourceBadge'
 
+const BranchHistoryDialog = lazy(() => import('../components/world/BranchHistoryDialog'))
 const ProjectPreview = lazy(() => import('../components/world/ProjectPreview'))
 
 const linkClass = 'atlas-tool-button'
@@ -50,17 +51,26 @@ function WorldBranches({ world, panelId, readOnly, busy, remove }: {
     retry: false,
   })
   const items = branches.data ?? []
-  const parents = new Set(items.map(branch => branch.parent))
+  const [history, setHistory] = useState(false)
   const overview = worldOverviewPath(world)
 
   return <div id={panelId} className="mt-2 border-l border-space-border pl-3 sm:pl-5">
+    {branches.isSuccess && (readOnly
+      ? <p className="py-2 text-xs text-space-muted">{t('history.static')}</p>
+      : <div className="flex flex-wrap items-center gap-2 py-2">
+        <button type="button" className={linkClass} disabled={busy} onClick={() => setHistory(true)}>{t('history.title')}</button>
+        <span className="text-xs text-space-muted">{t('history.hint')}</span>
+      </div>)}
+    {history && <Suspense fallback={<p role="status">{t('status.loading')}</p>}>
+      <BranchHistoryDialog world={world} branches={items} close={() => setHistory(false)} />
+    </Suspense>}
     {branches.isPending && <p role="status" className="py-2 text-sm text-gray-300">{t('status.loading')}</p>}
     {branches.isError && <p role="alert" className="py-2 text-sm text-red-300">{t('branches.loadError')}</p>}
     {branches.isSuccess && items.length === 0 && <p className="py-2 text-sm text-gray-400">{t('branches.empty')}</p>}
     {items.length > 0 && <ul className="divide-y divide-space-border" aria-label={t('branches.toggle')}>
       {items.map(branch => {
         const search = new URLSearchParams({ branch: branch.name })
-        const hasChildren = parents.has(branch.name)
+        const children = items.filter(item => item.parent === branch.name).map(item => item.name)
         return <li key={branch.name} className="flex flex-col gap-y-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-5">
           <div className="min-w-0">
             <Link to={`${overview}?${search}`} className="block break-words text-sm font-medium text-gray-100 hover:text-neon-cyan focus-visible:outline focus-visible:outline-neon-cyan">
@@ -75,8 +85,8 @@ function WorldBranches({ world, panelId, readOnly, busy, remove }: {
           <div className="flex flex-wrap items-center gap-2 sm:max-w-[50%] sm:justify-end">
             <Link to={`${worldMapPath(world)}?${search}`} className={linkClass}>{t('action.openWorldMap')}</Link>
             <Link to={`${overview}?${search}`} className={linkClass}>{t('action.worldOverview')}</Link>
-            {!readOnly && (hasChildren
-              ? <span className="px-3 text-xs text-gray-400">{t('branches.hasChildren')}</span>
+            {!readOnly && (children.length > 0
+              ? <span className="px-3 text-xs text-gray-400">{t('branches.dependents', { names: children.join(', ') })}</span>
               : <button type="button" className={deleteClass} disabled={busy} onClick={() => remove(branch.name)}
                   aria-label={t('branches.deleteNamed', { name: branch.name })}>{t('branches.delete')}</button>)}
           </div>
@@ -180,7 +190,8 @@ export default function WorldList() {
         onClick={() => void catalog.refetch()}>{t('common:action.retry')}</button>
     </div>}
     {projects.isError && <div className="mb-3"><WorldStorageNotice query={projects} /></div>}
-    {erase.isError && <p role="alert" className="mb-3 text-sm text-red-300">{t('worldData.deleteFailed')}</p>}
+    {erase.isError && <p role="alert" className="mb-3 text-sm text-red-300">{erase.error?.message === 'history_present'
+      ? t('history.protected') : t('worldData.deleteFailed')}</p>}
     {eraseBranch.error && <p role="alert" className="mb-3 text-sm text-red-300">
       {eraseBranch.error instanceof ApiError
         ? t(`branches.errors.${eraseBranch.error.message}`, { defaultValue: t('branches.deleteFailed') })

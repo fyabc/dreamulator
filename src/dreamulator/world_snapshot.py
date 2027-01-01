@@ -28,6 +28,7 @@ WORLD_DIRS = {
     "layers",
     "maps",
     "branches",
+    "branch-history",
     "packs",
     "canvases",
     "design-notes",
@@ -81,7 +82,7 @@ class _SnapshotEntry(tarfile.TarInfo):
     _proc_gnusparse_10 = _reject_sparse
 
 
-def _files(world: Path) -> dict[str, tuple[int, int, int]]:
+def _files(world: Path, *, chain: set[str] | None = None) -> dict[str, tuple[int, int, int]]:
     files: dict[str, tuple[int, int, int]] = {}
     names: set[str] = set()
     total = 0
@@ -91,6 +92,13 @@ def _files(world: Path) -> dict[str, tuple[int, int, int]]:
         for path in sorted(directory.iterdir()):
             if path.name.startswith(".") or ".bak" in path.suffixes or path.name == "__pycache__":
                 continue
+            if chain is not None and (
+                path == world / "branch-history"
+                or (directory == world / "branches" and path.name not in chain)
+            ):
+                continue
+            if path.is_junction():
+                raise ValueError("Unsupported snapshot junction")
             metadata = path.lstat()
             name = path.relative_to(world).as_posix()
             if directory == world and name not in WORLD_DIRS and not _safe_entry(name):

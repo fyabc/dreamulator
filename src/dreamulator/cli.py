@@ -1005,6 +1005,9 @@ def delete(
                     raise typer.Abort()
             mgr.delete_world(world)
             console.print(f"[green]Deleted world '{world}'[/green]")
+    except ValueError as error:
+        console.print(f"[red]{error}[/red]")
+        raise typer.Exit(code=1) from None
     except FileNotFoundError:
         console.print(f"[red]World '{world}' not found[/red]")
         raise typer.Exit(code=1) from None
@@ -1177,6 +1180,9 @@ def branch_delete(
                 raise typer.Abort()
         branch_mgr.delete_branch(name)
         console.print(f"[green]Deleted branch '{name}' from '{world}'[/green]")
+    except ValueError as error:
+        console.print(f"[red]{error}[/red]")
+        raise typer.Exit(code=1) from None
     except FileNotFoundError:
         console.print(f"[red]Branch '{name}' not found[/red]")
         raise typer.Exit(code=1) from None

@@ -164,6 +164,19 @@ class BranchManager:
             raise FileNotFoundError(f"Branch '{name}' not found")
         return branch_dir
 
+    def ensure_leaf(self, name: str) -> None:
+        """Removing or moving a live ancestor would break file-level inheritance."""
+        from .world_snapshot import snapshot_world_id
+
+        folder = self.branch_dir(snapshot_world_id(name))
+        if any(p.is_symlink() or p.is_junction() for p in (self.branches_dir, folder)):
+            raise ValueError("Invalid branch directory")
+        if self.get_branch(name).name != name:
+            raise ValueError("Branch metadata mismatch")
+        children = [item.name for item in self.list_branches() if item.parent == name]
+        if children:
+            raise ValueError("Dependent branches: " + ", ".join(children))
+
     def delete_branch(self, name: str) -> None:
         """Delete a branch.
 
@@ -174,6 +187,7 @@ class BranchManager:
             FileNotFoundError: If branch does not exist.
         """
         branch_dir = self.branch_dir(name)
+        self.ensure_leaf(name)
         shutil.rmtree(branch_dir)
 
     def promote_branch(self, name: str, new_name: str | None = None) -> Path:
@@ -200,6 +214,7 @@ class BranchManager:
             raise FileExistsError(f"World '{target_name}' already exists at {target_dir}")
 
         check_write(self.world_dir, name, "branch")
+        self.ensure_leaf(name)
         # Move branch to top-level
         shutil.move(str(branch_dir), str(target_dir))
 

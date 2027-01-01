@@ -15,7 +15,7 @@ import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
 import type { ParameterLabState } from './parameterLab'
 import { worldParametersPath, type WorldGridUpdate, type WorldParameters, type WorldParameterUpdate } from './worldParameters'
-import type { WorldBranch } from './worldBranches'
+import type { BranchHistory, HistoryChange, WorldBranch } from './worldBranches'
 import { mappingFormFields } from './elevationImport'
 import type {
   ElevationImportResponse,
@@ -1354,6 +1354,16 @@ export const api = {
       archive, {},
     )
   },
+
+  branchHistory: (world: string) => isStaticMode()
+    ? staticApi.branchHistory()
+    : fetchJson<BranchHistory>(`/worlds/${encodeURIComponent(world)}/branch-history`, { cache: 'no-store' }),
+
+  changeHistory: (world: string, revision: string, change: HistoryChange) => isStaticMode()
+    ? staticApi.changeHistory()
+    : fetchJson<BranchHistory>(`/worlds/${encodeURIComponent(world)}/branch-history`, {
+      method: 'POST', body: JSON.stringify({ ...change, revision }),
+    }),
 
   createBranch: (world: string, name: string, forkLayer: string, parent: string | null) => isStaticMode()
     ? staticApi.createBranch()

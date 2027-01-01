@@ -932,6 +932,8 @@ export const staticApi = {
   },
 
   // Branches
+  branchHistory: async (): Promise<never> => notAvailable('branchHistory'),
+  changeHistory: async (): Promise<never> => notAvailable('changeHistory'),
   listBranches: async (name: string) =>
     await browserProject(name) ? [] : fetchStaticJson<WorldBranch[]>(`/worlds/${encodeURIComponent(name)}/branches.json`),
 

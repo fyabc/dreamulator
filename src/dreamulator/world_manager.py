@@ -325,6 +325,13 @@ class WorldManager:
             FileNotFoundError: If the world does not exist.
         """
         world_dir = self.world_dir(name)
+        history = world_dir / "branch-history"
+        if (
+            history.is_symlink()
+            or history.is_junction()
+            or (history.exists() and any(history.iterdir()))
+        ):
+            raise ValueError("World has saved branch history. Review it before deleting the world.")
         shutil.rmtree(world_dir)
 
     def validate_world(self, name: str) -> list[str]:

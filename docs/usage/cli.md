@@ -68,7 +68,7 @@ dreamulator branch delete earth pangea                   # 删除分支
 dreamulator branch promote earth pangea                  # 将分支提升为独立世界
 ```
 
-分支类似 Git——在某一层分叉，共享上层数据，仅存储分叉层及之后的数据。
+分支从指定层分叉，共享上层数据，仅存储分叉层及之后的数据。仍有子分支依赖时，删除和提升都会停止并列出直接子分支。要保留当时的父级资料，可以在本机网页[固定分支历史](build-progress.md#固定分支历史)。完整快照包含这些版本。删除整个世界前需要先处理它的历史资料。
 
 `--climate-source gcm` 建立固定气候分支：分支必须在 climate 层分叉，气候层直接使用一次
 ExoPlaSim GCM 运行的结果，`build` 只导入预先算好的逐格字段，不做模拟。建法和校验规则见
