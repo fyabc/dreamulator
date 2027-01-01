@@ -89,7 +89,8 @@ def test_sky_solver_is_standalone(export_static: Any, tmp_path: Path) -> None:
 
     export_static._export_sky_solver(_ROOT, tmp_path)
     with ZipFile(tmp_path / "sky_solver.zip") as archive:
-        for name in archive.namelist():
+        assert archive.read("LICENSE") == (_ROOT / "LICENSE").read_bytes()
+        for name in set(archive.namelist()) - {"LICENSE"}:
             assert archive.read(name) == (_ROOT / "src" / name).read_bytes()
         archive.extractall(tmp_path)
 

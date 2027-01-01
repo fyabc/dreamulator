@@ -30,7 +30,7 @@ A fantasy world building and simulation tool grounded in real science. Starting 
 | Scientific computing | NumPy, SciPy, Astropy |
 | Frontend | TypeScript, React, Vite, Tailwind CSS |
 | 3D visualization | Three.js via @react-three/fiber |
-| 2D maps | Three.js terrain plane + SVG overlays (main map); Leaflet via react-leaflet (civilization and region maps) |
+| 2D maps | Three.js terrain plane + SVG overlays (main map); Leaflet (civilization and region maps) |
 | Package management | uv (Python), npm (Node.js) |
 | AI narration | Anthropic SDK (Claude API) |
 
@@ -211,4 +211,4 @@ See [docs/design/roadmap.md](docs/design/roadmap.md) for the full roadmap, compe
 
 ## License
 
-MIT
+MIT for project code under the [root license](LICENSE). Third-party components retain their own terms. See the [computational sources and modifications](src/dreamulator/notices/SOURCES.txt) and the [ipapy mapping license](packages/conlang/src/conlang/IPAPY-LICENSE.txt).

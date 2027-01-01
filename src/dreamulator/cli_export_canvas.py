@@ -1022,7 +1022,7 @@ def canvas_mosaic(
         None,
         "--palette",
         help="Land colours (default: pastel for relief, adaptive for carto): adaptive, pastel, "
-        "gmt-etopo1, gmt-globe, gmt-relief, wikipedia, cross-blended",
+        "gmt-etopo1, gmt-globe, gmt-relief, cross-blended",
     ),
     sea: str | None = typer.Option(
         None,

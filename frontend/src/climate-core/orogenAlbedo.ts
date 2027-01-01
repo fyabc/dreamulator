@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 import { earthOrogenPlanet } from './orogenPlanet.ts'
 
 /** Integrate the Planck fraction on the bright side of the project's 1.1 µm ice band split. */

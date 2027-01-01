@@ -1,0 +1,52 @@
+﻿Dreamulator 计算组件的来源与修改说明
+===================================
+
+本清单覆盖下列计算组件和数据。各发行件只包含其中一部分。项目根目录的许可不替代上游许可。
+文本中的路径均相对源码仓库。第三方许可原文随本说明提供。
+
+1. 快速气候与 World Orogen
+
+Dreamulator 开发者自 2026 年 12 月起对照 raguilar011095 等 World Orogen 贡献者的
+JavaScript 实现和运行结果，在 frontend/src/climate-core/orogen*.ts 中实现快速气候。
+参考版本为 47edc28acc17719b6bed03e211d20eb87441c2be，采用 GNU GPL v3，见 GPL-3.0.txt。
+https://github.com/raguilar011095/planet_heightmap_generation/tree/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate
+
+重点对照关系包括 rain.js 与 orogenRainBudget.ts 的土壤水和融雪更新、
+circulation.js 与 orogenCirculation.ts 的纬圈加权，以及 temperature.js 与
+orogenLocalTemperature.ts 的局地海温修正。其余相关模块沿用季节温度、风、洋流与降水
+之间的耦合思路。涉及沿用的上游实现按其原许可处理。
+Dreamulator 使用 TypeScript，接入世界轨道日照、二氧化碳辐射强迫、恒星光谱与冰雪反照率，
+并在求解网格和世界网格之间传递月值。网页和 Python 安装包共用这套实现。
+
+2. 本机 ExoPlaSim 补丁
+
+src/dreamulator/gcm/fortran_patches.py 包含 ExoPlaSim 3.4.2 所附 PlaSim Fortran 源码
+片段和 Dreamulator 开发者于 2026 年 10 月至 11 月编写的替换代码。上游作者包括
+PlaSim 团队及 ExoPlaSim 贡献者。上游允许采用 GNU GPL v2 或后续版本，见
+ExoPlaSim-COPYING.txt 和 GPL-2.0.txt。原始发行件和许可可从以下位置取得。
+https://pypi.org/project/exoplasim/3.4.2/
+https://github.com/alphaparrot/ExoPlaSim/blob/5f8dff4aaa8d6cd8813e6e0cf21c49883cbfb7ff/exoplasim/COPYING
+
+补丁对 landmod.f90 的河道汇流分步并保留重启湿度，对 glaciermod.f90 的河道存量和时间层
+作保护，在 plasim.f90 中调整湿度输出。补丁仅应用于本机缓存中的副本。
+浏览器 EPS 使用单独的 TypeScript 和 WGSL 实现。各模块的依据见 frontend/eps-runtime-origins.json。
+网页求解器压缩包不包含上述 Fortran 补丁或 ExoPlaSim 可执行文件。
+
+3. GMT 高程色表
+
+Copyright (c) 1991-2026 by the GMT Team. GMT 采用 GNU LGPL v3 或后续版本，见
+LGPL-3.0.txt 和 GPL-3.0.txt。Dreamulator 将 CPT 高程与颜色断点转换为
+src/dreamulator/map/hypsometric_palettes.json，供地图渲染和导出使用。
+globe 来自 Lester M. Anderson。etopo1 在其工作上由 Jesse Varner 和 Elliot Lim 修改。
+relief 来自 P. Wessel 和 F. Martinez。各色表的原始说明见对应 CPT 文件。
+https://github.com/GenericMappingTools/gmt/tree/master/share/cpt/gmt
+https://github.com/GenericMappingTools/gmt/blob/master/LICENSE.TXT
+
+4. Terrain Diffusion
+
+Terrain Diffusion 的代码来自 Alexander Goslin，见 Terrain-Diffusion-MIT.txt。
+Dreamulator 适配地形窗口、输入输出与权重加载，浏览器路径使用转换的 ONNX 模型。
+模型按需另行取得。此清单不改变模型自身的使用条件，也不代表本包内附权重。
+https://github.com/xandergos/terrain-diffusion
+https://huggingface.co/xandergos/terrain-diffusion-90m/tree/2bb1a93141140040091d44f0770d4ba22c8cf145
+https://huggingface.co/xandergos/terrain-diffusion-30m/tree/9ef8030cb805b433b98ec25c5dddefbac07a9e26

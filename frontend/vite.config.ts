@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'child_process'
-import { cpSync, createReadStream, existsSync, readFileSync } from 'fs'
+import { cpSync, createReadStream, existsSync, readdirSync, readFileSync } from 'fs'
 import { parse } from 'yaml'
 import { ebmPackages, playgroundRuntime, playgroundRuntimePath } from './playgroundRuntime'
 
@@ -91,6 +91,22 @@ function gitCommitHash(): string {
   }
 }
 
+// Keep the same source notices in both web builds and the Python package.
+function sourceNotices(): Plugin {
+  const directory = path.resolve(__dirname, '../src/dreamulator/notices')
+  return {
+    name: 'dreamulator-source-notices',
+    apply: 'build',
+    generateBundle() {
+      const files = readdirSync(directory).filter(name => name.endsWith('.txt'))
+      for (const name of files) {
+        this.emitFile({ type: 'asset', fileName: `notices/${name}`, source: readFileSync(path.join(directory, name)) })
+      }
+      this.emitFile({ type: 'asset', fileName: 'notices/LICENSE.txt', source: readFileSync(path.resolve(__dirname, '../LICENSE')) })
+    },
+  }
+}
+
 /**
  * Stamp the deployment mode into the built index.html so the API server can
  * tell a static bundle (read-only site) from the API-mode app it is meant to
@@ -136,7 +152,7 @@ export default defineConfig(({ mode, isPreview }) => {
     // Static previews still answer missing data files with 404 via the
     // preview-only middleware below, matching GitHub Pages for map fallbacks.
 
-    plugins: [react(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(true)],
+    plugins: [react(), sourceNotices(), previewMissingData404(), buildModeStamp(env.VITE_STATIC_MODE === 'true'), cesiumStaticAssets(base), !isPreview && mode !== 'test' && playgroundRuntime(true)],
     worker: { format: 'es' },
 
     // Inject build-time constants so version numbers never go stale.

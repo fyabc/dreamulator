@@ -1,25 +1,14 @@
 #!/usr/bin/env python3
 """Geological timeline G3, step 2: compare an earth solve with a published reconstruction.
 
-Reads a solve of ``paleo_solve.py`` on the earth map and a published plate
-model (rotation files plus static polygons, e.g. Müller et al. 2019, read with
-pyGPlates from the ``validation`` extra).  Continental cells get their plate ID
-from the static polygons and are reconstructed with the published rotations;
-the same cells are moved with the solved block rotations and, as a baseline,
-with the present poles held fixed.  Absolute reference frames differ (the
-solver keeps the frame of the present poles), so at each epoch the best-fit
-global rotation between the two sets is removed before measuring the
-area-weighted angular misfit, overall and for the large continents.  Also
-reports the distance between the South American and African continental
-centroids and the contact welds of the solve (§9, item 3).
+Export a point sample for an independent reconstruction or compare the solve
+with its returned positions. Positions are aligned by a best-fit global rotation
+before area-weighted errors are computed.
 
 Usage::
 
-    uv run python scripts/geology/paleo_earth_compare.py data/worlds/earth/maps/planet_earth \\
-        --solve-dir /tmp/earth_solve \\
-        --rotations SimplifiedFiles/Muller_etal_2019_CombinedRotations.rot \\
-        --static-polygons SimplifiedFiles/Muller_etal_2019_Global_StaticPlatePolygons.gpmlz \\
-        --out-dir /tmp/earth_compare
+    python paleo_earth_compare.py MAP --out-dir OUT --write-points
+    python paleo_earth_compare.py MAP --out-dir OUT --reference positions.npz --solve-dir SOLVE
 """
 
 from __future__ import annotations
@@ -51,38 +40,26 @@ def to_lonlat(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return lon, lat
 
 
-def from_lonlat(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
-    lo, la = np.radians(lon), np.radians(lat)
-    return np.stack([np.cos(la) * np.cos(lo), np.sin(la), np.cos(la) * np.sin(lo)], axis=1)
-
-
-def published(
-    rotation_files: list[Path],
-    static_polygons: Path,
-    lon: np.ndarray,
-    lat: np.ndarray,
-    epochs: tuple[float, ...],
+def read_reference(
+    path: Path, lon: np.ndarray, lat: np.ndarray
 ) -> tuple[np.ndarray, dict[float, np.ndarray]]:
-    """Plate IDs of the points and their positions at each epoch (engine xyz)."""
-    import pygplates
-
-    model = pygplates.RotationModel([str(p) for p in rotation_files])
-    partitioner = pygplates.PlatePartitioner(str(static_polygons), model)
-    pid = np.full(lon.size, -1, dtype=np.int64)
-    for i, (lo, la) in enumerate(zip(lon, lat, strict=True)):
-        poly = partitioner.partition_point(pygplates.PointOnSphere(float(la), float(lo)))
-        if poly is not None:
-            pid[i] = poly.get_feature().get_reconstruction_plate_id()
-    out: dict[float, np.ndarray] = {}
-    for t in epochs:
-        lon_t, lat_t = lon.copy(), lat.copy()
-        for p in np.unique(pid[pid >= 0]):
-            rot = model.get_rotation(float(t), int(p))
-            for i in np.flatnonzero(pid == p):
-                q = rot * pygplates.PointOnSphere(float(lat[i]), float(lon[i]))
-                lat_t[i], lon_t[i] = q.to_lat_lon()
-        out[t] = from_lonlat(lon_t, lat_t)
-    return pid, out
+    """Require the same ordered sample and epochs, even across different maps of equal size."""
+    with np.load(path, allow_pickle=False) as archive:
+        for key, expected in (
+            ("longitude_deg", lon),
+            ("latitude_deg", lat),
+            ("epochs_myr", EPOCHS),
+        ):
+            if not np.array_equal(archive[key], expected):
+                raise ValueError(f"Reference {key} does not match the requested sample")
+        pid, xyz = archive["plate_id"], archive["positions_xyz"]
+    if pid.shape != lon.shape or pid.dtype.kind != "i" or not (pid >= 0).any():
+        raise ValueError("Expected a signed plate ID per point and at least one assigned point")
+    if xyz.shape != (len(EPOCHS), lon.size, 3) or xyz.dtype.kind != "f":
+        raise ValueError("Expected floating-point positions indexed by epoch, point and axis")
+    if not np.allclose(np.linalg.norm(xyz, axis=2), 1.0, atol=1e-7, rtol=0):
+        raise ValueError("Reference positions must be finite unit vectors")
+    return pid, dict(zip(EPOCHS, xyz, strict=True))
 
 
 def best_fit(a: np.ndarray, b: np.ndarray, w: np.ndarray) -> np.ndarray:
@@ -102,18 +79,21 @@ def misfit_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("map_dir", type=Path)
-    ap.add_argument("--solve-dir", type=Path, required=True)
-    ap.add_argument("--rotations", type=Path, nargs="+", required=True)
-    ap.add_argument("--static-polygons", type=Path, required=True)
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write-points", action="store_true", help="Write points.npz and exit")
+    mode.add_argument("--reference", type=Path, help="Reconstructed positions for this sample")
+    ap.add_argument("--solve-dir", type=Path, help="Required when comparing positions")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--points", type=int, default=6000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--plot", action="store_true", help="earth_compare.png: solved over published")
     args = ap.parse_args()
 
-    summary = json.loads((args.solve_dir / "summary.json").read_text(encoding="utf-8"))
-    stage = summary["config"]["stage_myr"]
-    stage_omega = np.load(args.solve_dir / "solve.npz")["stage_omega"]
+    if args.reference and not args.solve_dir:
+        ap.error("--reference requires --solve-dir")
+    if args.points < 1:
+        ap.error("--points must be positive")
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     w = World(args.map_dir)
     # absolute speeds refer to the no-net-rotation frame (PB2002 holds the Pacific fixed)
     w.kin = replace(w.kin, omega=no_net_rotation(w.kin))
@@ -129,7 +109,15 @@ def main() -> None:
     x0 = kin.xyz[pick]
     area = kin.area_km2[pick]
     lon, lat = to_lonlat(x0)
-    pid, pub = published(args.rotations, args.static_polygons, lon, lat, EPOCHS)
+    if args.write_points:
+        np.savez(
+            args.out_dir / "points.npz", longitude_deg=lon, latitude_deg=lat, epochs_myr=EPOCHS
+        )
+        return
+    pid, pub = read_reference(args.reference, lon, lat)
+    summary = json.loads((args.solve_dir / "summary.json").read_text(encoding="utf-8"))
+    stage = summary["config"]["stage_myr"]
+    stage_omega = np.load(args.solve_dir / "solve.npz")["stage_omega"]
     ok = pid >= 0
     plate_codes = w.plate_ids
     code = np.array([plate_codes[i] for i in w.kin.plate[pick]])
@@ -195,7 +183,6 @@ def main() -> None:
         "all_contact_welds": summary.get("contact_welds", []),
     }
     print(json.dumps({"contact_welds_SA_AF": welds}, ensure_ascii=False))
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "earth_compare.json").write_text(
         json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -231,7 +218,7 @@ def _plot(
     fig, axes = plt.subplots(rows, 1, figsize=(13, 6.2 * rows), squeeze=False)
     for ax, (t, solved, pub) in zip(axes[:, 0], frames, strict=True):
         lon_p, lat_p = to_lonlat(pub[ok])
-        ax.scatter(lon_p, lat_p, s=7, c="0.72", lw=0, label="Müller et al. 2019")
+        ax.scatter(lon_p, lat_p, s=7, c="0.72", lw=0, label="published reconstruction")
         lon_s, lat_s = to_lonlat(solved[ok])
         col = [colours.get(c, "0.35") for c in code[ok]]
         ax.scatter(lon_s, lat_s, s=2, c=col, lw=0)

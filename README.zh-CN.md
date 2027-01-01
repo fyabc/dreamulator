@@ -30,7 +30,7 @@
 | 科学计算 | NumPy, SciPy, Astropy |
 | 前端 | TypeScript, React, Vite, Tailwind CSS |
 | 3D 可视化 | Three.js (@react-three/fiber) |
-| 2D 地图 | Three.js 地形平面 + SVG 叠加（主地图）；Leaflet (react-leaflet)（文明与区域地图） |
+| 2D 地图 | Three.js 地形平面 + SVG 叠加（主地图）；Leaflet（文明与区域地图） |
 | 包管理 | uv (Python), npm (Node.js) |
 | AI 叙述 | Anthropic SDK (Claude API) |
 
@@ -208,4 +208,4 @@ uv run dreamulator serve
 
 ## 许可证
 
-MIT
+适用[项目许可](LICENSE)的自有代码采用 MIT。第三方组件沿用各自的许可，详见[计算组件来源与修改说明](src/dreamulator/notices/SOURCES.txt)和 [ipapy 映射表许可](packages/conlang/src/conlang/IPAPY-LICENSE.txt)。

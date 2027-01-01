@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 const stefanBoltzmannWm2K4 = 5.670374419e-8
 const dryAirGasConstantJkgK = 287.05
 const dryAirHeatCapacityJkgK = 1004

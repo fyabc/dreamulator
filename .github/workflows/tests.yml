@@ -61,9 +61,6 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # Pin the interpreter: pygplates (validation extra) ships wheels only up
-      # to cp313. The runner's default python3 is newer and would fall back to
-      # a source build that needs OpenGL dev headers we don't install.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -99,9 +96,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Pin the interpreter: pygplates (validation extra) ships wheels only up
-      # to cp313. The runner's default python3 is newer and would fall back to
-      # a source build that needs OpenGL dev headers we don't install.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -121,9 +115,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Pin the interpreter: pygplates (validation extra) ships wheels only up
-      # to cp313. The runner's default python3 is newer and would fall back to
-      # a source build that needs OpenGL dev headers we don't install.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -146,9 +137,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Pin the interpreter: pygplates (validation extra) ships wheels only up
-      # to cp313. The runner's default python3 is newer and would fall back to
-      # a source build that needs OpenGL dev headers we don't install.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -36,7 +36,6 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
 
 import msgpack
 import yaml
@@ -57,6 +56,7 @@ def _ensure_importable() -> None:
 _ensure_importable()
 
 from browser_solver import export_browser_solver as _export_browser_solver  # noqa: E402
+from browser_solver import export_sky_solver as _export_sky_solver  # noqa: E402
 from local_branches import local_only_branches  # noqa: E402
 
 from dreamulator import doc_render  # noqa: E402
@@ -458,26 +458,6 @@ def _export_browser_trial(
         print(f"\n  WARNING: Browser trial unavailable for {scope}: {error}")
         ready = json.dumps({**manifest, "reason": "build_inputs"})
     (output / "climate_trial.json").write_text(ready, encoding="utf-8")
-
-
-def _export_sky_solver(root: Path, output: Path) -> None:
-    """Package the Python sky query without importing the world-building pipeline.
-
-    Pyodide unpacks these modules as namespace packages. The regular package
-    initializers also import engine discovery, all world models, and the RNG,
-    which would pull NumPy and Astropy into a scalar ephemeris query.
-    """
-    source = root / "src" / "dreamulator"
-    modules = (
-        "engine/ephemeris.py",
-        "engine/sky_geometry.py",
-        "engine/stellar_physics.py",
-        "models/catalog.py",
-        "query_registry.py",
-    )
-    with ZipFile(output / "sky_solver.zip", "w", ZIP_DEFLATED) as archive:
-        for module in modules:
-            archive.write(source / module, f"dreamulator/{module}")
 
 
 def _same_bytes(path_a: Path, path_b: Path) -> bool:

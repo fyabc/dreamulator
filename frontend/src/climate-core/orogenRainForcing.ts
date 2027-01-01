@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 import { latitudeCentersDeg } from './climateGrid.ts'
 import { dailySolarWm2, seasonSolarPosition, type OrogenPlanet } from './orogenPlanet.ts'
 import { smoothTemperatureField } from './orogenLocalTemperature.ts'

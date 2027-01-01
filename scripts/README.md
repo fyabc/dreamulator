@@ -124,7 +124,7 @@ Diviner 为观测级地表温度例外），provenance 随导出文件走。原�
   时刻栅格化并报告拓扑规则；`--walk` 跑逐步倒推（地壳质点、体积账本、作者缝合带，保留作对照），
   `--plot` 画出各时刻的边界类型与三联点。设计见 `docs/design/proposals/geology/geological-timeline.md`
   （板块拓扑层在附录 A）。
-- `ocean_crust_transport.py` 提供外部历史模型示踪的搬运助手。它用已确认归属选择有效板块或变形网络，再调用 pyGPlates 的原生点搬运接口；未知重叠保留未确认状态，数值移除与俯冲消费另行核查。
+- `paleo_earth_compare.py` 使用 `--write-points` 在输出目录生成 `points.npz`，其中经纬度以度为单位，epochs_myr 表示距今年代，单位为百万年。独立重建工具需原样返回 longitude_deg、latitude_deg、epochs_myr 和点序，另附有符号整数 plate_id（未归属取 -1）和浮点数组 positions_xyz（年代数 × 点数 × 3）。单位球坐标的正 Y 指北，正 X 和正 Z 分别指向赤道上的零度经线与东经 90 度。用相同地图与抽样参数传入 `--reference positions.npz` 和 `--solve-dir` 即可比较。
 
 ## release/ — 发布与静态导出
 

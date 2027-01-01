@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 import { averageClimateGrid, latitudeCentersDeg, refineClimateGrid } from './climateGrid.ts'
 import { rainMonthSeconds, solveRainBudget } from './orogenRainBudget.ts'
 import { prepareRainAnchor, rainGeometry } from './orogenRainForcing.ts'

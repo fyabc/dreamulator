@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 /** Zero-forcing anchor for the reference longwave fit, independent of each world's CO₂ input. */
 export const referenceCo2MoleFraction = 362e-6
 

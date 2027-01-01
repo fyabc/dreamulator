@@ -1,5 +1,10 @@
 """Source patches for ExoPlaSim 3.4.2's PlaSim Fortran, built into a private copy.
 
+Fortran excerpts and adaptations from PlaSim in ExoPlaSim 3.4.2
+(GPL-2.0-or-later). Dreamulator contributors modified routing, restart
+and humidity output in October-November 2026. See notices/SOURCES.txt
+and notices/ExoPlaSim-COPYING.txt in the dreamulator package.
+
 The installed ``exoplasim`` package stays untouched.  :func:`patched_source_dir`
 copies the package's build tree into a cache directory keyed by the patch hash,
 applies every :class:`FortranPatch` by exact anchor replacement and compiles the

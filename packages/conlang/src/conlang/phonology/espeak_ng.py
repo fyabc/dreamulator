@@ -5,7 +5,7 @@ notation based on the Kirshenbaum system. This module converts Unicode
 IPA strings to that format, wrapped in ``[[ ]]`` for eSpeak input.
 
 Mapping data extracted from ipapy's ``kirshenbaum.dat``:
-    - Source: https://github.com/pettarin/ipapy (MIT License)
+    - Source: https://github.com/pettarin/ipapy (MIT License, see conlang/IPAPY-LICENSE.txt)
     - Author: Alberto Pettarin (Copyright 2016-2019)
     - Only the mapping table was extracted; no ipapy runtime code is used.
 

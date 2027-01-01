@@ -1,3 +1,5 @@
+// Climate reference: World Orogen by raguilar011095 et al. (47edc28, GPL v3).
+// Dreamulator TypeScript implementation, Dec 2026. Adaptations: src/dreamulator/notices/SOURCES.txt.
 import { solveEccentricAnomaly } from '../eps/stellarForcing.ts'
 
 /** Physical boundary conditions of the fast climate model, which averages over each spin. */

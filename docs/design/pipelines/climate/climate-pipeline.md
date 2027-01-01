@@ -22,7 +22,7 @@
 
 快速气候核心以 World Orogen 的气候算法为复现基线，对照提交 `47edc28` 的源码与运行结果。核心沿用季节温度、风、洋流和降水之间的耦合顺序。Dreamulator 加入了由世界参数驱动的轨道日照与 CO₂ 辐射强迫、考虑恒星光谱的冰雪反照率，以及球面 CVT 网格和气候图层的适配。[World Orogen 气候源码](https://github.com/raguilar011095/planet_heightmap_generation/tree/47edc28acc17719b6bed03e211d20eb87441c2be/v2/js/climate)
 
-World Orogen 的该参考版本按 GNU GPL v3.0 发布。当前快速核心各模块的代码来源与分发许可尚待逐项核对。[上游许可证](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/LICENSE)
+World Orogen 的该参考版本按 GNU GPL v3.0 发布。快速核心的重点对照模块和改动见[来源与修改说明](../../../../src/dreamulator/notices/SOURCES.txt)。[上游许可证](https://github.com/raguilar011095/planet_heightmap_generation/blob/47edc28acc17719b6bed03e211d20eb87441c2be/LICENSE)
 
 ### 快速引擎的输入和网格
 

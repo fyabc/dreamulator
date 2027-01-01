@@ -916,7 +916,7 @@ dreamulator canvas mosaic data/worlds/<world>/canvases/<画布名> --step 2
 - `window` 只裁切已有画布预览。水文缺失、地表或河道阈值不匹配时，命令会提示先显式运行 `canvas hydrology`。
 - `mosaic` 缺省 `--step 4`（约 360 m 一像素），写 JPEG 到 `exports/mosaic/<布局根名>/`；JPEG 每边不超过 65535 像素，
   原生分辨率（`--step 1`）请输出 `.png` 或 `.tif`。`--style relief|carto` 选画法（缺省 `relief`），`--palette` 选陆地
-  色表（`adaptive`、`pastel`、`gmt-etopo1`、`gmt-globe`、`gmt-relief`、`wikipedia`、`cross-blended`），`--sea` 选海洋颜色，
+  色表（`adaptive`、`pastel`、`gmt-etopo1`、`gmt-globe`、`gmt-relief`、`cross-blended`），`--sea` 选海洋颜色，
   `--intertidal LO,HI` 把海平面附近的高程带画成潮间带色（缺省 `-2,2`，`off` 关闭），`--exaggeration` 是晕渲的高程
   放大倍数（缺省 4），`--ice/--no-ice` 选是否叠加覆冰，`--quality` 是 JPEG 质量（缺省 95）。不加选项时就是共用的印刷
   外观，见[画布链 2.8 节](../design/pipelines/map/canvas-chain.md#28-总览图)。`--surface` 与 `hydrology` 同义。
