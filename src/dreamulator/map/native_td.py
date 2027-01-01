@@ -31,8 +31,10 @@ from .refinement_tiers import get_tier, make_td_tile_provider
 from .td_core import recipe_constants
 
 if TYPE_CHECKING:
+    from .cube_grid import CubeGrid
     from .cube_pair import CubePair
     from .inland_review import Box
+    from .native_e3 import E3Field
     from .refinement_store import TileProvider
     from .terrain_pyramid import TerrainPyramid
 
@@ -97,6 +99,30 @@ def check_td_domain(lat: np.ndarray, lon: np.ndarray, high: float) -> None:
         raise ValueError("Native TD requires nonpolar latitude belts without date-line wrap")
 
 
+def cube_generator(grid: CubeGrid, tier: str, base: CubePair | None) -> str:
+    """Resolve the wire-level model choice without changing any existing recipe."""
+    from .native_e3 import E3Field
+    from .parent_flow import ParentField
+
+    depth, ratio, generator = {
+        "90m": (3, 8, ParentField.GENERATOR),
+        "30m": (4, 3, E3Field.GENERATOR),
+    }[tier]
+    preferred = generator if grid.level(depth).ratio == ratio else GENERATOR
+    if base is not None:
+        for level in base.manifest["levels"]:
+            if level["depth"] != depth:
+                continue
+            if not level.get("td"):
+                raise ValueError("Cannot change an existing cube terrain generator")
+            recipes = {record.get("generator") for record in level["td"]}
+            if recipes == {GENERATOR}:
+                return GENERATOR
+            if recipes != {preferred}:
+                raise ValueError("Unknown cube TD recipe")
+    return preferred
+
+
 class TDField:
     """One immutable model recipe and a private inference cache for one build and tier."""
 
@@ -108,24 +134,16 @@ class TDField:
         checkout: Path | None,
         directory: Path,
         base: CubePair | None,
-    ) -> TDField:
-        if tier == "90m" and store.grid is not None and store.grid.level(3).ratio == 8:
-            from .parent_flow import ParentField
+    ) -> TDField | E3Field:
+        from .native_e3 import E3Field
+        from .parent_flow import ParentField
 
-            existing = (
-                next((level for level in base.manifest["levels"] if level["depth"] == 3), None)
-                if base
-                else None
-            )
-            if existing is not None:
-                records = existing.get("td")
-                if not records:
-                    raise ValueError("Cannot change an existing cube terrain generator")
-                generator = records[0].get("generator")
-                if generator == GENERATOR:
-                    return cls(store, tier, checkout, directory)
-                if generator != ParentField.GENERATOR:
-                    raise ValueError("Unknown cube TD recipe")
+        if store.grid is None:
+            raise ValueError("Expected a cube model grid")
+        generator = cube_generator(store.grid, tier, base)
+        if generator == E3Field.GENERATOR:
+            return E3Field(store)
+        if generator == ParentField.GENERATOR:
             return ParentField(store, tier, checkout, directory)
         return cls(store, tier, checkout, directory)
 

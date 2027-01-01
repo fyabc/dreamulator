@@ -120,7 +120,7 @@ export interface JointPlan {
     transition: number
     pixels: number
     faces: number[]
-    generator: 'valleys' | 'spline' | 'td'
+    generator: 'valleys' | 'spline' | 'td' | 'e3'
   }[]
   reuse: boolean
   estimate_bytes: number

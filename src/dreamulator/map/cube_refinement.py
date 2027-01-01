@@ -31,8 +31,9 @@ from .native_spline import NativeSpline
 from .world_hydrology import OCEAN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
+    from .native_e3 import E3Field
     from .native_td import TDField
     from .terrain_pyramid import TerrainPyramid
     from .world_hydrology import WorldWater
@@ -153,7 +154,7 @@ class CubeTerrain:
         store: TerrainPyramid,
         method: Terrain720m = DEFAULT_TERRAIN_720M,
         *,
-        fields: dict[int, TDField] | None = None,
+        fields: Mapping[int, TDField | E3Field] | None = None,
         valley_recipe: ValleyRecipe | None = DEFAULT_VALLEY_RECIPE,
         water_mode: WaterMode = DEFAULT_CUBE_WATER,
     ) -> None:
@@ -260,17 +261,24 @@ class CubeTerrain:
             return conserve(self._blend(tile, factor))
         spline = NativeSpline.fit(parent, weights).render(0, 0, *parent.shape).astype(float)
         surface = spline
-        if tile.depth in self.fields:
+        from .native_e3 import E3Field
+
+        model = self.fields.get(tile.depth)
+        if model is not None and not isinstance(model, E3Field):
             from .native_td import transfer
 
             lat, lon = td_coordinates(self.grid, tile)
-            donor, record = self.fields[tile.depth].sample(lat, lon)
+            donor, record = model.sample(lat, lon)
             surface = transfer(parent, surface, donor, weights).astype(float)
             self.records[tile] = record
         if valleys:
             surface = spline.copy()
             surface[rim:-rim, rim:-rim] = self._blend(tile, factor)
         surface = crop(conserve(surface))
+        if isinstance(model, E3Field):
+            detail, self.records[tile] = model.detail(self, tile)
+            correction = aggregate(detail, crop(areas), factor)
+            surface = surface + detail - correction.repeat(factor, 0).repeat(factor, 1)
         if corners is not None and transition and (valleys or tile.depth in self.fields):
             field = corner_field(surface.shape[0], surface.shape[1], corners)
             margin_parent = parent[margin:-margin, margin:-margin]

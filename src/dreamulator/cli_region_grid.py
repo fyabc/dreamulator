@@ -715,7 +715,8 @@ def region_hydrology_refine(
         FineTerrain | None,
         typer.Option(
             "--terrain-30m",
-            help="New inland 30m detail generator (default: spline; inherit existing cube tiers).",
+            help="New 30m detail (default: spline). td selects bundled E3 on threefold cube "
+            "grids, otherwise Terrain Diffusion. Existing tiers keep their model.",
         ),
     ] = None,
     td_repo: Annotated[

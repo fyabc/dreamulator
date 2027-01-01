@@ -1603,14 +1603,15 @@ def test_cube_td_recipe_selection(cube_store: TerrainPyramid, tmp_path: Path) ->
     assert select().identity == native_td.model_identity("90m")
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
-    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cube_store: TerrainPyramid, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
     from scipy.spatial import cKDTree
     from typer.testing import CliRunner
 
     from dreamulator.cli import app
-    from dreamulator.map import native_td, parent_flow, parent_flow_worker
+    from dreamulator.map import native_e3, native_td, parent_flow, parent_flow_worker
     from dreamulator.map.cube_pair import CubePair
 
     calls = []
@@ -1664,15 +1665,34 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     monkeypatch.setattr(parent_flow, "run_worker", lambda *args: pytest.fail("recomputed parent"))
     parent = [*args, "--parent", base.output.strip(), "--tier", "30m"]
     assert runner.invoke(app, [*parent, "--terrain-90m", "spline"]).exit_code != 0
-    refined = runner.invoke(app, [*parent, "--terrain-30m", "td"])
+    with monkeypatch.context() as historical:
+        if legacy:
+            resolve = native_td.cube_generator
+            historical.setattr(
+                native_td,
+                "cube_generator",
+                lambda grid, tier, base: (
+                    native_td.GENERATOR if tier == "30m" else resolve(grid, tier, base)
+                ),
+            )
+        refined = runner.invoke(app, [*parent, "--terrain-30m", "td"])
     assert refined.exit_code == 0, refined.output
     pair = CubePair.open(cube_store, refined.output.strip())
-    assert {call[0] for call in calls} == {"90m", "30m"}
+    assert {call[0] for call in calls} == ({"90m", "30m"} if legacy else {"90m"})
     for record in pair.manifest["levels"][1]["td"]:
         assert record["generator"] == parent_flow.ParentField.GENERATOR
         assert len(record["conditioning"]) == record["tiles"]
     for level, tier in zip(pair.manifest["levels"][1:], ("90m", "30m"), strict=True):
         assert len(level["td"]) == len(level["tiles"])
+        if tier == "30m" and not legacy:
+            assert all(
+                record["model_revision"] == native_e3.REVISION
+                and record["generator"] == native_e3.E3Field.GENERATOR
+                and record["parent_sha256"]
+                and record["detail_sha256"]
+                for record in level["td"]
+            )
+            continue
         assert all(
             record["model_revision"] == native_td.model_identity(tier)["model_revision"]
             for record in level["td"]
@@ -1684,6 +1704,114 @@ def test_cube_td_cli_reuses_model_blocks_and_pins_recipe(
     )
     rerun = runner.invoke(app, [*args, "--tier", "30m", "--parent", pair.revision])
     assert rerun.output.strip() == pair.revision
+
+
+def test_e3_frozen_support_and_integrity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dreamulator.map import native_e3
+
+    params = native_e3.load_weights()
+    parent = np.random.default_rng(42).normal(600, 12, (80, 96))
+
+    def predict(surface):
+        return native_e3.predict(surface, np.full((80, 3), 1 / 3), np.array([85.0, 93.0]), params)
+
+    delta = predict(parent)
+    np.testing.assert_array_equal(predict(-parent), -delta)
+    np.testing.assert_allclose(delta.reshape(80, 3, 96, 3).mean((1, 3)), 0, atol=1e-5)
+    np.testing.assert_array_equal(delta[:, 96:144], predict(parent[:, :80])[:, 96:144])
+    np.testing.assert_array_equal(predict(np.full_like(parent, 12)), 0)
+    path = tmp_path / "e3.npz"
+    monkeypatch.setattr(native_e3, "WEIGHTS", path)
+    with pytest.raises(ValueError, match="Missing E3"):
+        native_e3.load_weights()
+    path.write_bytes(b"invalid")
+    with pytest.raises(ValueError, match="Unexpected E3"):
+        native_e3.load_weights()
+
+
+def test_joint_e3_needs_no_td_checkout_at_rotated_seam(
+    cube_store: TerrainPyramid,
+    planet: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import msgpack
+
+    from dreamulator.map import native_e3
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.cube_view import window_tiles
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.models import Terrain720m
+    from dreamulator.map.region_sheet import region_ground, region_sheet
+    from dreamulator.region_joint import JointRequest, plan_joint, register_window, run_joint
+
+    terrain = CubeTerrain(cube_store, Terrain720m.SPLINE)
+    parent = CubePair.build(terrain, window_tiles(terrain.grid, "90m", 45, 90, 2, 2))
+    request = JointRequest.model_validate(
+        dict(
+            kind="joint",
+            world="test",
+            planet="test",
+            root=cube_store.revision,
+            parent=parent.revision,
+            lat=45,
+            lon=90,
+            span_km=0.5,
+            span_km_y=0.5,
+            water_mode="simple",
+            tier="30m",
+            detail="td",
+        )
+    )
+    with monkeypatch.context() as missing:
+        missing.setattr(native_e3, "WEIGHTS", tmp_path / "missing.npz")
+        assert plan_joint(planet, request, 1)[0].reason == "model"
+    plan, checkout = plan_joint(planet, request, 1)
+    assert not plan.reason and checkout is None and plan.estimate_bytes > 0
+    assert [level.generator for level in plan.levels] == ["spline", "spline", "e3"]
+    assert len(plan.levels[-1].faces) == 2
+    run_joint(plan, planet, tmp_path, checkout)
+    digest = register_window(planet, plan, tmp_path)
+    manager = MapManager(tmp_path)
+    payload = published_windows(manager, "test")[f"windows/{digest}.json"]
+    sheet = msgpack.unpackb(region_sheet(payload, digest), raw=False)
+    packet = msgpack.unpackb(region_ground(manager, payload, digest, tier="30m"), raw=False)
+    assert sheet["ground"] and sheet["digest"] == packet["digest"] == digest
+    assert packet["lod"] == packet["rivers"]["tier"] == "30m"
+    assert packet["pair"] == json.loads(payload)["pair"]
+
+
+def test_e3_rotated_seam_extension_with_fixed_parent(cube_store: TerrainPyramid) -> None:
+    from dreamulator.map.cube_drainage import water_coverage
+    from dreamulator.map.cube_grid import Edge, Tile
+    from dreamulator.map.cube_pair import CubePair
+    from dreamulator.map.cube_refinement import CubeTerrain
+    from dreamulator.map.models import Terrain720m, WaterMode
+    from dreamulator.map.native_e3 import E3Field
+
+    def fresh() -> CubeTerrain:
+        return CubeTerrain(
+            cube_store,
+            Terrain720m.SPLINE,
+            fields={4: E3Field(cube_store)},
+            water_mode=WaterMode.SIMPLE,
+        )
+
+    grid = fresh().grid
+    count = grid.level(4).count
+    core = Tile(4, count + count // 2, 0)
+    other, edge = grid.neighbour(core, Edge.NORTH)
+    assert edge in (Edge.WEST, Edge.EAST)
+    plan = water_coverage(grid, [core, other])
+    parent = CubePair.build(
+        CubeTerrain(cube_store, Terrain720m.SPLINE, water_mode=WaterMode.SIMPLE), plan[3]
+    )
+    together = CubePair.build(fresh(), [core, other], base=parent)
+    for start, end in ((core, other), (other, core)):
+        first = CubePair.build(fresh(), [start], base=parent)
+        extended = CubePair.build(fresh(), [end], base=CubePair.open(cube_store, first.revision))
+        assert extended.revision == together.revision
 
 
 @pytest.mark.parametrize("mode", ["display", "simple"])
