@@ -1,5 +1,6 @@
 {
   "schema": "static-capability-matrix-v1",
+  "grid_labels": {"draft": "快速", "standard": "标准", "fine": "精细"},
   "rows": [
     {
       "id": "webgl-view-check",
@@ -61,7 +62,7 @@
       "static": "可新建浏览器世界，发布世界保持只读。",
       "api": "可创建本机世界，也可为符合条件的已有世界导入高程。",
       "cli": "可用 init 指定模板或高度图。模板创建支持用 --config 和 --export-config 交换 JSON。",
-      "notes": "静态站在选择起点前检查工程库能否读取。浏览器禁止存储时，可以重试或浏览已发布世界。两端网页都支持模板、种子、网格和常用天体参数，可编辑、载入和下载模板创建请求。环境模拟格数、地形或导入图的水文精度、文明细分阶数可以分别选择。类地模板默认用 Material 联合生成板块和陆壳，创建时可选快速算法 Cortial 2019。本机和浏览器的 Material、Cortial 和高度图导入共用每面边长 96、160 和 192 格的六面模拟网格。后两种入口还支持自定预算，保存前会显示实际格数。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
+      "notes": "静态站在选择起点前检查工程库能否读取。浏览器禁止存储时，可以重试或浏览已发布世界。两端网页都支持模板、种子、网格和常用天体参数，可编辑、载入和下载模板创建请求。环境模拟格数、地形或导入图的水文精度、文明细分阶数可以分别选择。类地模板默认用 Material 联合生成板块和陆壳，创建时可选快速算法 Cortial 2019。各入口的默认值和自定预算限制见[世界构建配置与精度](#世界构建配置与精度)。保存前会显示实际格数。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/HomePage.tsx",
@@ -86,6 +87,10 @@
         "src/dreamulator/world_manager.py",
         "src/dreamulator/world_creation.py",
         "src/dreamulator/world_creation.json",
+        "src/dreamulator/build_precision.py",
+        "src/dreamulator/map/elevation_input.py",
+        "frontend/src/hooks/useIsDesktop.ts",
+        "frontend/src/projects/browserBuildSupport.ts",
         "frontend/src/projects/worldCreation.ts",
         "frontend/src/projects/starterWorld.ts",
         "frontend/src/projects/heightmapWorld.ts",
@@ -111,6 +116,7 @@
         "frontend/src/projects/heightmapWorld.test.ts",
         "tests/test_world_snapshot.py",
         "tests/test_world_creation.py",
+        "tests/test_capability_contract.py",
         "frontend/src/projects/worldCreation.test.ts",
         "tests/test_export_static.py",
         "frontend/src/api/starterTemplates.test.ts",
@@ -248,11 +254,11 @@
     },
     {
       "id": "full-build",
-      "name": "引擎全量 build（天文/地质/气候/生态/文明）",
-      "static": "可（浏览器自建世界可用模板或高度图运行五层构建。基础世界和分支可自动复用已核验的上游结果、指定起点重建、强制全部重建或使用一次临时种子。Material 最多支持 221,184 格。生成地形采用原生六面高程，导入图保留原始影像。两者都生成全球河湖。已发布世界只读。）",
-      "api": "可",
-      "cli": "可",
-      "notes": "已发布副本和只读参照世界按构建记录核对输入，缺少可核对记录的已有成果显示为未核实。浏览器、CLI 与本机 API 从逐月气候和登记的地形计算全球河网及湖泊。内陆平原范围和起伏等地形高级参数在 terrain_config.yaml 的 advanced 段设置，网页不提供专门控件。浏览器完整执行地形细节、侵蚀与六面水文。生成地形默认每面宽 320 像素，可选 640 像素。浏览器经 Pyodide 运行同一 Python 管线，气候计算调用共享的 TypeScript 核心。两种板块算法都能读取已有的 geography.yaml，网页不提供轮廓编辑器。构建前按实际输出检查栅格尺寸。静态站在窄屏新建 Material 世界时默认使用 55,296 格。恢复备份时核对网格、地形、水文版本和各列摘要。构建前检查浏览器能力，同一标签页切换站内页面时继续构建。中断后可查看最后记录的进度。浏览器按层比较输入、种子和上游记录，复用前核对成果文件。浏览器、命令行和本机网页均在本次计算全部成功后替换成果。本机计算使用同一磁盘的临时副本。指定起点时先检查上游。临时种子从分叉层开始生效，世界设定保持不变。星空和星系沿用天文成果的种子。CLI 另有单引擎构建与批量种子比较。如果完整的地质检查点与当前输入及版本相符，可从气候层续算。静态发布可复用经清单校验的地球与太阳系观测地图，天文目录和公开分支仍需重新构建。",
+      "name": "构建天文、地质、气候、生态和文明五层",
+      "static": "浏览器自建世界可用模板或高度图运行五层构建。基础世界和分支可自动复用已核验的上游结果、指定起点重建、强制全部重建或使用一次临时种子。生成地形采用原生六面高程，导入图保留原始影像。两者都生成全球河湖。已发布世界只读。",
+      "api": "支持按需复用、指定起始层和强制重建。构建请求可指定单个引擎，使用工程种子。",
+      "cli": "支持按需复用、指定起始层、强制重建、单次临时种子、单引擎构建和批量种子比较。开发选项 `--no-truth` 会跳过高分辨率地形，不参加完整构建对照。",
+      "notes": "已发布副本和只读参照世界按构建记录核对输入，缺少可核对记录的已有成果显示为未核实。浏览器、CLI 与本机 API 从逐月气候和登记的地形计算全球河网及湖泊。内陆平原范围和起伏等地形高级参数在 terrain_config.yaml 的 advanced 段设置，网页不提供专门控件。浏览器完整执行地形细节、侵蚀与六面水文。精度及跨端对照条件见[世界构建配置与精度](#世界构建配置与精度)。浏览器经 Pyodide 运行同一 Python 管线，气候计算调用共享的 TypeScript 核心。两种板块算法都能读取已有的 geography.yaml，网页不提供轮廓编辑器。构建前按实际输出检查栅格尺寸。恢复备份时核对网格、地形、水文版本和各列摘要。构建前检查浏览器能力，同一标签页切换站内页面时继续构建。中断后可查看最后记录的进度。浏览器按层比较输入、种子和上游记录，复用前核对成果文件。浏览器、命令行和本机网页均在本次计算全部成功后替换成果。本机计算使用同一磁盘的临时副本。指定起点时先检查上游。临时种子从分叉层开始生效，世界设定保持不变。星空和星系沿用天文成果的种子。如果完整的地质检查点与当前输入及版本相符，可从气候层续算。静态发布可复用经清单校验的地球与太阳系观测地图，天文目录和公开分支仍需重新构建。",
       "ui": ["world", "map2d", "map3d"],
       "files": [
         "src/dreamulator/browser_build.py",

@@ -18,6 +18,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path("docs/design/pipelines/frontend/static-capability-manifest.json")
 MATRIX = Path("docs/design/pipelines/frontend/static-capability-matrix.md")
+CREATION = Path("src/dreamulator/world_creation.json")
 START = "<!-- capability-matrix:start -->"
 END = "<!-- capability-matrix:end -->"
 EXPORT_SCRIPT = Path("scripts/release/export_static.py")
@@ -57,8 +58,52 @@ def _cell(value: str) -> str:
     return value.replace("|", "\\|")
 
 
-def render_table(manifest: dict[str, Any]) -> str:
+def _build_tables(grid: dict[str, Any], labels: dict[str, str]) -> str:
+    faces = grid["faces"]
+    pixels = grid["terrainFaces"]
+    limit = grid["browserMaxTerrainFace"]
+    max_cells = 6 * max(faces.values()) ** 2
+    lines = [
+        "#### 环境模拟档位",
+        "",
+        "| 两端共用的档位 | 每面边长 | 全球格数 |",
+        "|---|---:|---:|",
+    ]
+    for key, side in faces.items():
+        lines.append(f"| {labels[key]} `{key}` | {side} 格 | {6 * side**2:,} 格 |")
+    lines.extend(
+        [
+            "",
+            f"Cortial 和高度图导入还可指定 {grid['min']:,} 至 {max_cells:,} 格的预算。"
+            "系统将每面边长取到最接近的偶数，至少为 6 格。Material 只接受表中档位对应的格数。",
+            "",
+            "#### 生成地形的默认配置",
+            "",
+            "表中列出首次进入新建页且没有导入配置时的类地 Material 默认值。"
+            "窄屏指视口宽度小于 1024 个 CSS 像素。CLI 和直接调用 API 均不依赖屏幕宽度。",
+            "",
+            "| 创建入口 | 环境模拟 | 地形与水文每面默认边长 | 可选边长（像素） |",
+            "|---|---|---:|---|",
+        ]
+    )
+    for entry, quality, static in (
+        ("静态站宽屏", "standard", True),
+        ("静态站窄屏", "draft", True),
+        ("本机 API 网页宽屏", "standard", False),
+        ("本机 API 网页窄屏", "draft", False),
+        ("CLI 和直接调用 API", "standard", False),
+    ):
+        choices = "、".join(str(p) for p in pixels if not static or p <= limit)
+        default = pixels[0] if static else max(pixels)
+        lines.append(f"| {entry} | {labels[quality]} | {default} 像素 | {choices} |")
+    return "\n".join(lines)
+
+
+def render_table(manifest: dict[str, Any], root: Path = ROOT) -> str:
     lines = [_TABLE_HEADER]
+    if "grid_labels" in manifest:
+        grid = json.loads((root / CREATION).read_text(encoding="utf-8"))["grid"]
+        lines.insert(0, _build_tables(grid, manifest["grid_labels"]) + "\n\n### 各端操作与限制\n")
     for row in manifest["rows"]:
         lines.append(
             f"| {_cell(row['name'])} | {_cell(row['static'])} | {_cell(row['api'])} | "
@@ -157,7 +202,7 @@ def matrix_issues(
         issues.append(f"{MATRIX}: 缺少能力矩阵生成标记 {START} / {END}")
     else:
         current = text[bounds[0] : bounds[1]].strip("\n")
-        expected = render_table(manifest)
+        expected = render_table(manifest, root)
         if current != expected:
             issues.append(f"{MATRIX}: 能力矩阵表与 {MANIFEST} 不一致；运行 --update 重新生成")
     return issues
@@ -177,7 +222,7 @@ def update_matrix(
     if bounds is None:
         raise ValueError(f"{matrix_path} lacks {START} / {END}")
     matrix_path.write_text(
-        text[: bounds[0]] + "\n" + render_table(manifest) + "\n" + text[bounds[1] :],
+        text[: bounds[0]] + "\n" + render_table(manifest, root) + "\n" + text[bounds[1] :],
         encoding="utf-8",
     )
 
