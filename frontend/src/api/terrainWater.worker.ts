@@ -22,8 +22,12 @@ self.onmessage = async ({ data }: MessageEvent<SiteRequest>) => {
     const python = await ready
     python.FS.writeFile('/water.json', new Uint8Array(data.payload))
     try {
-      if (python.runPython(`with open('/water.json', encoding='utf-8') as window_file:
-    cube_window = json.load(window_file).get('schema') == CUBE_SCHEMA
+      // This probe only selects dependencies. Leave damaged windows to the shared validator.
+      if (python.runPython(`try:
+    with open('/water.json', encoding='utf-8') as window_file:
+        cube_window = json.load(window_file).get('schema') == CUBE_SCHEMA
+except (ValueError, AttributeError):
+    cube_window = False
 cube_window`)) await python.loadPackage('numpy')
       python.globals.set('planet_id', data.planet)
       python.globals.set('query_json', JSON.stringify(data.query))

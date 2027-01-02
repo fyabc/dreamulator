@@ -104,9 +104,15 @@ export type TerrainWaterSnapshot = RegisteredWater & ({
   water: (string | null)[]
 })
 
+// Some static hosts serve the SPA entry page for an absent optional asset.
+export function missingTerrainWater(response: Response) {
+  return response.status === 404 || response.status === 204 ||
+    (response.ok && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/html')
+}
+
 export async function readTerrainWaterIndex(url: string, planet: string): Promise<TerrainWaterIndex | null> {
   const response = await fetch(url, { cache: 'no-cache' })
-  if (response.status === 204 || response.status === 404) return null
+  if (missingTerrainWater(response)) return null
   if (!response.ok) throw new Error(`terrain_water_index_${response.status}`)
   const index: TerrainWaterIndex = await response.json()
   if ((index.schema !== undefined && index.schema !== WINDOW_INDEX_SCHEMA) ||
@@ -131,7 +137,7 @@ export async function readTerrainWaterWindow(
 ): Promise<TerrainWaterSnapshot | null> {
   if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('terrain_water_invalid_digest')
   const response = await fetch(url, { cache: 'no-cache' })
-  if (response.status === 404) return null
+  if (missingTerrainWater(response)) return null
   if (!response.ok) throw new Error(`terrain_water_window_${response.status}`)
   return decodeTerrainWaterWindow(await response.blob(), planet, parent, digest, pair, allowFallback, requireStrict)
 }

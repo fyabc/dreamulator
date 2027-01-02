@@ -6,6 +6,23 @@ import type { TerrainWaterQuery } from './terrainWater'
 describe('published terrain and water snapshots', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
+  it('treats an HTML fallback as missing for all static window reads but propagates server errors', async () => {
+    vi.stubEnv('VITE_STATIC_MODE', 'true')
+    const query: TerrainWaterQuery = {
+      parent: 'a'.repeat(64), revision: 'b'.repeat(64), lat: 0, lon: 10,
+      radius_km: 1, max_spacing_m: 100, kinds: ['lake'],
+    }
+    const html = (status: number) => new Response('<html>', { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
+    vi.stubGlobal('fetch', async () => html(200))
+    expect(await api.getTerrainWaterIndex('demo', 'gaia')).toBeNull()
+    expect(await api.getTerrainWaterWindow('demo', 'gaia', query.parent, query.revision)).toBeNull()
+    expect(await api.queryTerrainWaterSite('demo', 'gaia', query)).toEqual({
+      status: 'missing', revision: query.revision, distance_km: null,
+    })
+    vi.stubGlobal('fetch', async () => html(503))
+    await expect(api.queryTerrainWaterSite('demo', 'gaia', query)).rejects.toThrow('terrain_water_window_503')
+  })
+
   it.each(['true', 'false'])('reads a cube seam without truncating addresses in static mode %s', async mode => {
     vi.stubEnv('VITE_STATIC_MODE', mode)
     const parent = 'a'.repeat(64)

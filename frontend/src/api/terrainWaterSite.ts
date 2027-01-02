@@ -1,4 +1,4 @@
-import type { TerrainWaterQuery, TerrainWaterSite } from './terrainWater'
+import { missingTerrainWater, type TerrainWaterQuery, type TerrainWaterSite } from './terrainWater'
 import type { SiteReply, SiteRequest } from './terrainWater.worker'
 
 let worker: Worker | undefined
@@ -11,7 +11,7 @@ export function readTerrainWaterSite(url: string, planet: string, query: Terrain
       throw new Error('terrain_water_invalid_digest')
     }
     const response = await fetch(url, { cache: 'no-cache' })
-    if (response.status === 404) return { revision: request.revision, status: 'missing', distance_km: null }
+    if (missingTerrainWater(response)) return { revision: request.revision, status: 'missing', distance_km: null }
     if (!response.ok) throw new Error(`terrain_water_window_${response.status}`)
     const payload = await response.arrayBuffer()
     const runtime = new URL(`${import.meta.env.BASE_URL}${__PLAYGROUND_RUNTIME_PATH__}`, document.baseURI).href
