@@ -40,7 +40,8 @@ interface MapCellInspectorProps {
   trial?: TemperaturePreview | null
   trialMode?: boolean
   /** Point climate from the displayed trial frame. */
-  climateDetails?: ReactNode
+  showKoppenBasis?: boolean
+  climateDetails?: (terrainLand?: boolean) => ReactNode
   cursor?: { lon: number; lat: number } | null
   cell: VoronoiCell | null
   cvtMesh: CVTMesh | null
@@ -388,6 +389,7 @@ function CellDetails({
   cellIndexById,
   isEarth = true,
   temperature,
+  showKoppenBasis,
   climateDetails,
   seaLevelM,
   settlement,
@@ -404,7 +406,8 @@ function CellDetails({
   /** Earth reference world — gates the ΔT/ΔP deviation rows. */
   isEarth?: boolean
   temperature?: { value: number; window?: string; coldMonths: number | null }
-  climateDetails?: ReactNode
+  showKoppenBasis?: boolean
+  climateDetails?: (terrainLand?: boolean) => ReactNode
   settlement?: SettlementRecord | null
 }) {
   const { t } = useTranslation('map')
@@ -415,6 +418,7 @@ function CellDetails({
   const obs = devMode && isEarth ? reference.data : undefined
   const experimental = useExperimentalStore((s) => s.experimental)
   const details = useMapDisplaySettings((s) => s.inspectorDetails)
+  const basis = useMapDisplaySettings(s => s.koppenBasis)
   const highlightGroup = activeColorMode ? COLOR_MODE_TO_GROUP[activeColorMode] ?? null : null
   const elevM = cell.elevation
   const koppen = displayKoppenClass(cell, seaLevelM)
@@ -669,14 +673,15 @@ function CellDetails({
           </FieldGroup>
         )}
 
-        {climateDetails ?? (hasClimate && (
+        {climateDetails?.(isLand) ?? (hasClimate && (
           <FieldGroup
             icon="climate"
             label={hasMonthly || temperature?.window ? `${t('inspector.climate')} · ${temperature?.window ?? monthName}` : t('inspector.climate')}
             key={`climate-${displayMode}-${highlightGroup}`}
             defaultOpen={displayMode === 'full' || highlightGroup === 'climate'}
           >
-            {koppen && <KoppenField code={koppen} />}
+            {koppen && <KoppenField code={koppen} basis={showKoppenBasis
+              ? `${t('source.mesh')} · ${t(`koppenYear.${basis}`)}` : undefined} />}
             {seasonal && <FieldValue label={t(`help:layer.${seasonal}.label`)} hint={t(`help:layer.${seasonal}.desc`)}>
               {seasonValue != null && Number.isFinite(seasonValue) ? `${seasonValue.toFixed(1)} ${seasonal === 'temperatureRange'
                 ? '°C' : t('playground:epsPreview.world.precipitationRateUnit')}` : '—'}
@@ -1264,6 +1269,7 @@ function WorldStats({ cvtMesh, planetName, yearlyData, trialMode, trial, seaLeve
 export default function MapCellInspector({
   trial,
   trialMode,
+  showKoppenBasis,
   climateDetails,
   cursor,
   cell,
@@ -1307,11 +1313,12 @@ export default function MapCellInspector({
           yearlyData={trialMode ? null : yearlyData}
           cellIndexById={cellIndexById}
           isEarth={!trialMode && isEarth}
+          showKoppenBasis={showKoppenBasis}
           climateDetails={climateDetails}
           temperature={trial ? { value: sampleTemperature(trial.field, cell), window, coldMonths: trialColdMonths(trial, cell) } : undefined}
           settlement={settlement}
         />
-      ) : climateDetails ?? (trial && cursor ? (
+      ) : climateDetails?.() ?? (trial && cursor ? (
         <FieldGroup icon="climate" label={window ? `${t('inspector.climate')} · ${window}` : t('inspector.climate')} defaultOpen>
           <TemperatureRow value={sampleTemperature(trial.field, cursor)} monthly={Boolean(window)} hint={t('playground:trial.cursorSample')} />
           {cursorColdMonths != null && <ColdMonthsRow count={cursorColdMonths} />}

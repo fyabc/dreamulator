@@ -8,7 +8,7 @@ export const seasonalLayerByGroup = {
 } as const
 export type SeasonalClimateGroup = keyof typeof seasonalLayerByGroup
 export const climateMonths = 12
-const referenceMonthDays = 365.25 / climateMonths
+export const referenceMonthDays = 365.25 / climateMonths
 
 /** Recognize summaries that always cover the whole orbit. */
 export function isSeasonalClimateLayer(layer: string | null | undefined): layer is SeasonalClimateLayer {

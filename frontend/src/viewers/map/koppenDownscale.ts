@@ -11,10 +11,13 @@ export const marineKoppenBands = {
   SeaPermIce: '#e2f801',
 } as const
 
+export function isMarineKoppenBand(code: string): code is keyof typeof marineKoppenBands {
+  return Object.prototype.hasOwnProperty.call(marineKoppenBands, code)
+}
+
 /** Colour used by the map for a displayed land or marine class. */
 export function koppenClassColor(code: string): string | undefined {
-  return Object.prototype.hasOwnProperty.call(marineKoppenBands, code)
-    ? marineKoppenBands[code as keyof typeof marineKoppenBands] : KOPPEN_COLORS[code]
+  return isMarineKoppenBand(code) ? marineKoppenBands[code] : KOPPEN_COLORS[code]
 }
 
 export function classifyKoppenOcean(coldestMonthC: number | null | undefined) {
@@ -33,10 +36,10 @@ export function hasKoppenMonths(data: MonthlyClimateData | null, cellCount: numb
     data.tMonthly.length === cellCount * MONTHS && data.pMonthly.length === cellCount * MONTHS
 }
 
-export function classifyKoppenLand(temperature: Float64Array, rain: Float64Array, order: Uint8Array) {
+export function classifyKoppenLand(temperature: Float64Array, rain: Float64Array, order: Uint8Array, rainScale = 1) {
   let coldest = Infinity, hottest = -Infinity, temperatureSum = 0, warmMonths = 0, annualRain = 0, driest = Infinity
   for (let month = 0; month < MONTHS; month++) {
-    const temp = temperature[month], precip = rain[month]
+    const temp = temperature[month], precip = rain[month] * rainScale
     coldest = Math.min(coldest, temp)
     hottest = Math.max(hottest, temp)
     temperatureSum += temp
@@ -55,7 +58,7 @@ export function classifyKoppenLand(temperature: Float64Array, rain: Float64Array
 
   let summerRain = 0, winterRain = 0, drySummer = Infinity, wetSummer = 0, dryWinter = Infinity, wetWinter = 0
   for (let rank = 0; rank < MONTHS / 2; rank++) {
-    const summer = rain[order[rank + MONTHS / 2]], winter = rain[order[rank]]
+    const summer = rain[order[rank + MONTHS / 2]] * rainScale, winter = rain[order[rank]] * rainScale
     summerRain += summer
     winterRain += winter
     drySummer = Math.min(drySummer, summer)
@@ -76,6 +79,8 @@ export function classifyKoppenLand(temperature: Float64Array, rain: Float64Array
 }
 
 export interface KoppenRasterInput extends ClimateClassRasterInput {
+  /** Only scale classification totals. Lapse correction must use the original climate. */
+  rainScale?: number
   cells: (ClimateClassRasterInput['cells'][number] & Pick<VoronoiCell, 'koppen_class'>)[]
 }
 
@@ -86,7 +91,7 @@ export function koppenRasterPixels(input: KoppenRasterInput) {
   return climateClassRasterPixels(input, {
     landLapseCPerM: temperatureLapseCPerM,
     classify: (temperature, rain, land) => colors.get(land
-      ? classifyKoppenLand(temperature, rain, order) : classifyKoppenOcean(Math.min(...temperature))),
+      ? classifyKoppenLand(temperature, rain, order, input.rainScale) : classifyKoppenOcean(Math.min(...temperature))),
     fallback: (index, land) => colors.get(land ? input.cells[index]?.koppen_class ?? '' : 'Ocean'),
   })
 }

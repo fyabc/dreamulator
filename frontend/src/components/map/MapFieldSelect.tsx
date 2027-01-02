@@ -5,6 +5,7 @@ import { mapTopic, switchField } from './mapTopics'
 import type { LayerState } from './MapLayerPanel'
 import { activeMainLayerId } from './layerStateInit'
 import { useMapDisplaySettings } from '../../stores/mapDisplaySettings'
+import { KoppenBasisControl } from './KoppenBasisControl'
 import AtlasIcon from '../AtlasIcon'
 import TimeModeToggle from './TimeModeToggle'
 
@@ -46,7 +47,8 @@ function NamingViewSelect() {
 export function FormalMapViewControls({ state, onLayerChange, available, view, earth }: {
   state: LayerState; onLayerChange: (state: LayerState) => void; available: ReadonlySet<ColorMode>
   view: Pick<PlanetViewState, 'timeLayer' | 'monthlyData' | 'monthlyMode' | 'monthlyOnly' | 'monthlyMonth' |
-    'selectMonth' | 'handleMonthlyModeChange' | 'hillshade' | 'setHillshade'>
+    'selectMonth' | 'handleMonthlyModeChange' | 'hillshade' | 'setHillshade' |
+    'koppenYearDays' | 'koppenTexture' | 'cvtMesh' | 'meta' | 'smoothPending'>
   earth: boolean
 }) {
   const { t } = useTranslation('map')
@@ -60,6 +62,8 @@ export function FormalMapViewControls({ state, onLayerChange, available, view, e
     if (layer) onLayerChange(switchField(state, layer, field))
   }
   return <div className="map-topic-controls flex items-center gap-1.5 empty:hidden">
+    {layer === 'koppen' && view.koppenYearDays != null && <KoppenBasisControl days={view.koppenYearDays}
+      mesh={view.cvtMesh} texture={view.koppenTexture} sea={view.meta?.sea_level_m} pending={view.smoothPending} />}
     {layer === 'namingRegions' && <NamingViewSelect />}
     {topic && options && layer && <>
       <div className="atlas-segmented map-topic-buttons" role="group" aria-label={t(`topic.${topic.name}`)}>

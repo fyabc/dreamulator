@@ -1,3 +1,4 @@
+import { useMapDisplaySettings, type KoppenBasis } from '../../stores/mapDisplaySettings'
 import { useEffect, useRef, useState } from 'react'
 import type { EpsDisplayTerrain, EpsKoppenYear, EpsLiveGrid } from '../../playground/epsLiveClimate'
 import type { ClimateRasterTerrain } from './climateDownscale'
@@ -7,41 +8,44 @@ import type { EpsRasterReply, EpsRasterRequest } from './epsMapRaster.worker'
 export function useEpsMapRaster(grid: EpsLiveGrid | null, model: EpsDisplayTerrain | null, raster: ClimateRasterTerrain | null,
   year: EpsKoppenYear | null) {
   const [deltaM, setDeltaM] = useState<Float32Array<ArrayBuffer> | null>(null)
-  const [koppen, setKoppen] = useState<Extract<EpsRasterReply, { type: 'koppen' }> | null>(null)
+  const basis = useMapDisplaySettings(s => s.koppenBasis)
+  type Results = Partial<Record<KoppenBasis, Extract<EpsRasterReply, { type: 'koppen' }>>>
+  const [results, setResults] = useState<Results>({})
   const [failed, setFailed] = useState<EpsRasterRequest['type'] | null>(null)
-  const job = useRef<{ request: (value: EpsKoppenYear) => void } | null>(null)
+  const job = useRef<{ request: (value: EpsKoppenYear, basis: KoppenBasis) => void } | null>(null)
 
   useEffect(() => {
     setDeltaM(null)
-    setKoppen(null)
+    setResults({})
     setFailed(null)
     if (!grid || !model || !raster) return
     const worker = new Worker(new URL('./epsMapRaster.worker.ts', import.meta.url), { type: 'module' })
     let activeYear = 0
-    let completedYear = 0
-    let pending: EpsKoppenYear | null = null
+    const completed = { reference: 0, local: 0 }
+    let pending: { climate: EpsKoppenYear; basis: KoppenBasis } | null = null
     let stopped = false
-    const request = (climate: EpsKoppenYear) => {
-      if (stopped || climate.year <= Math.max(activeYear, completedYear)) return
+    const request = (climate: EpsKoppenYear, basis: KoppenBasis) => {
+      if (stopped) return
+      pending = null
+      if (climate.year <= completed[basis]) return
       if (activeYear) {
-        pending = climate
+        pending = { climate, basis }
         return
       }
       activeYear = climate.year
       setFailed(null)
-      worker.postMessage({ type: 'classify', climate } satisfies EpsRasterRequest)
+      worker.postMessage({ type: 'classify', climate, basis } satisfies EpsRasterRequest)
     }
     job.current = { request }
     worker.onerror = () => { stopped = true; setFailed(activeYear ? 'classify' : 'prepare') }
     worker.onmessage = ({ data }: MessageEvent<EpsRasterReply>) => {
       if (data.type === 'terrain') setDeltaM(data.deltaM)
       if (data.type === 'koppen') {
-        completedYear = data.year
+        completed[data.basis] = data.year
         activeYear = 0
-        setKoppen(data)
+        setResults(prev => ({ ...prev, [data.basis]: data }))
       }
       if (data.type === 'error') {
-        completedYear = activeYear
         activeYear = 0
         stopped = data.phase === 'prepare'
         setFailed(data.phase)
@@ -49,7 +53,7 @@ export function useEpsMapRaster(grid: EpsLiveGrid | null, model: EpsDisplayTerra
       if (!activeYear && pending) {
         const next = pending
         pending = null
-        request(next)
+        request(next.climate, next.basis)
       }
     }
     worker.postMessage({ type: 'prepare', grid, model, raster } satisfies EpsRasterRequest)
@@ -61,8 +65,8 @@ export function useEpsMapRaster(grid: EpsLiveGrid | null, model: EpsDisplayTerra
   }, [grid, model, raster])
 
   useEffect(() => {
-    if (year) job.current?.request(year)
-  }, [grid, model, raster, year])
+    if (year) job.current?.request(year, basis)
+  }, [grid, model, raster, year, basis])
 
-  return { deltaM, koppen, failed }
+  return { deltaM, koppen: year ? results[basis] ?? null : null, failed }
 }

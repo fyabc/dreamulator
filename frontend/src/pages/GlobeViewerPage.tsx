@@ -442,10 +442,11 @@ export default function GlobeViewerPage() {
         branch={selectedBranch}
       />
     )}
-    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor}
+    <MapCellInspector trialMode={Boolean(epsDemo)} cursor={cursor} showKoppenBasis={!epsDemo && vs.koppenYearDays != null}
     climateDetails={epsDemo && epsPoint
-      ? <EpsCellClimate trial={epsDemo} point={epsPoint} sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
-        sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
+      ? terrainLand => <EpsCellClimate trial={epsDemo} terrainLand={terrainLand} point={epsPoint}
+          sampleTemperature={epsMap.sampleTemperature} sampleHydrology={epsMap.sampleHydrology}
+          sampleDiagnostic={epsMap.sampleDiagnostic} sampleSeasonal={epsMap.sampleSeasonal}
           koppen={epsMap.sampleKoppen(epsPoint.lat, epsPoint.lon)} /> : undefined}
     cell={inspectorCell} cvtMesh={cvtMesh} planetName={currentPlanet?.name ?? selectedPlanet} selectedCells={selectedCellObjects}
     activeColorMode={epsDemo ? display.trialInspectionLayer : vs.activeColorMode} monthlyMode={monthlyMode} monthIndex={monthlyMonth}
@@ -556,7 +557,7 @@ export default function GlobeViewerPage() {
         backTo={(!meta?.browser_heightmap && searchParams.has('climateResult')) ? worldDataPath(worldName, selectedBranch) :
           `/worlds/${worldName}${selectedBranch ? `?branch=${encodeURIComponent(selectedBranch)}` : ''}`}
         switchTo={selectedPlanet ? `/worlds/${worldName}/map/${selectedPlanet}${mapQS}` : undefined}
-        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} />
+        timeControls={emptyMap ? undefined : epsDemo ? <EpsMapViewControls trial={epsDemo} texture={epsMap.koppenTexture} />
           : <FormalMapViewControls state={display.state} onLayerChange={display.onChange} available={display.available}
             view={vs} earth={worldName === 'earth'} />}
         regionControls={selectedPlanet && (elevation || cvtMesh) ? (

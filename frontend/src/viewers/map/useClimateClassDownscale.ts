@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KoppenBasis } from '../../stores/mapDisplaySettings'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { YearlyClimateData } from '../../api/yearlyClimate'
 import type { ClimateRasterTerrain } from './climateDownscale'
@@ -11,7 +12,7 @@ import type { ClimateClassWorkerInput } from './climateClassDownscale.worker'
 import { uccDownscaleSettings } from './uccDownscale'
 
 // Immutable source arrays are replaced when a query or a trial is refreshed.
-// Weak identities let us retain one RGBA image without retaining its source
+// Weak identities let us retain one RGBA image per requested basis without retaining its source
 // grid, the ID raster or the worker's copy of the per-cell records.
 const identities = new WeakMap<object, number>()
 let nextIdentity = 1
@@ -36,16 +37,20 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
   monthly: MonthlyClimateData | null, yearly: YearlyClimateData | null,
   scope: string, mesh: CVTMesh | null, cellIds: Uint32Array | null, meshWidth: number, meshHeight: number,
   seaLevelM: number, native: ClimateRasterTerrain | null,
-  outputWidth = Math.min(meshWidth, 4096), outputHeight = Math.min(meshHeight, 2048)) {
+  outputWidth = Math.min(meshWidth, 4096), outputHeight = Math.min(meshHeight, 2048),
+  rainScale = 1) {
+  const basis: KoppenBasis = rainScale === 1 ? 'reference' : 'local'
   const ucc = useMemo(() => kind === 'ucc' && monthly ? uccDownscaleSettings(monthly, yearly) : null,
     [kind, monthly, yearly])
   const available = useMemo(() => !!(kind && mesh && monthly && hasKoppenMonths(monthly, mesh.cells.length) &&
     (kind === 'ucc' ? ucc : mesh.cells.some(cell => cell.koppen_class || Number.isFinite(cell.temperature_coldest_month_C)))),
     [kind, mesh, monthly, ucc])
   const width = Math.min(outputWidth, 4096), height = Math.min(outputHeight, 2048)
-  const key = climateClassKey(scope, kind, mesh, monthly, yearly, native,
+  const key = climateClassKey(JSON.stringify([scope, rainScale]), kind, mesh, monthly, yearly, native,
     seaLevelM, meshWidth, meshHeight, width, height)
-  const [cache, setResult] = useState<{ key: string; pixels: Uint8Array | null; speculative?: boolean } | null>(null)
+  type Entry = { key: string; pixels: Uint8Array | null; speculative?: boolean }
+  const [results, setResults] = useState<Partial<Record<KoppenBasis, Entry>>>({})
+  const cache = results[basis]
   // A failed warm-up never disables a user's explicit request.
   const failedWarmup = cache?.key === key && cache.speculative && !cache.pixels
   const result = cache?.key === key && !failedWarmup ? cache : null
@@ -58,6 +63,7 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
 
   useEffect(() => {
     if (!available || !mesh || !monthly || pending.current || result) return
+    const setResult = (entry: Entry) => setResults(prev => ({ ...prev, [basis]: entry }))
     const start = (ids: Uint32Array) => {
       if (pending.current) return
       let worker: Worker
@@ -82,7 +88,7 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
         cellIds: ids, meshWidth, meshHeight, width, height, seaLevelM, native,
         tMonthly: monthly.tMonthly, pMonthly: monthly.pMonthly,
       }
-      const input: ClimateClassWorkerInput = ucc ? { ...common, kind: 'ucc', ...ucc } : { ...common, kind: 'koppen' }
+      const input: ClimateClassWorkerInput = ucc ? { ...common, kind: 'ucc', ...ucc } : { ...common, kind: 'koppen', rainScale }
       try {
         worker.postMessage(input)
       } catch {
@@ -95,7 +101,7 @@ export function useClimateClassDownscale(kind: 'koppen' | 'ucc' | null, enabled:
     }
     if (failedWarmup || !warmKoppen || kind !== 'koppen' || typeof Worker === 'undefined') return
     return onIdleMap(() => loadCellIdMap(mesh, meshWidth, meshHeight, true), start)
-  }, [key, kind, enabled, warmKoppen, failedWarmup, available, result, mesh, monthly, cellIds,
+  }, [key, basis, rainScale, kind, enabled, warmKoppen, failedWarmup, available, result, mesh, monthly, cellIds,
     meshWidth, meshHeight, width, height, seaLevelM, native, ucc])
 
   const rasterCoast = !!native

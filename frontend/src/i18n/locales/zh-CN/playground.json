@@ -394,6 +394,10 @@
       "koppenHelp": "按最近一个完整模式年的 12 个月数据计算柯本分类。",
       "koppenPreparing": "正在生成柯本气候图…",
       "koppenYear": "柯本气候 · 第 {{year}} 模式年",
+      "koppenLocalBasis": "柯本分类使用当地一年各模式月的实际降水总量。",
+      "koppenRainBasis": "柯本分类将降水折算到 365.25 天。降水图仍显示当地实际雨量。",
+      "koppenMarineCell": "此处的地形格为陆地，柯本图在当前精度下按海洋分类。",
+      "koppenLandCell": "此处的地形格为水域，柯本图在当前精度下按陆地分类。",
       "koppenYearShort": "第 {{year}} 模式年",
       "firstClimateDescription": "首个完整模式年结束后可查看气候描述。",
       "temperatureLabels": {

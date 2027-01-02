@@ -47,7 +47,7 @@
     "koppen": {
       "label": "Köppen Climate",
       "desc": "Köppen–Geiger on land, with a marine temperature extension",
-      "detail": "Land uses the Köppen–Geiger colors. The ocean is tropical where the coldest monthly temperature exceeds 18 °C and non-tropical elsewhere. Dark blue marks ocean without classification data. These bands do not indicate sea ice."
+      "detail": "For simulations with a known orbit and monthly data, switch between Earth-equivalent and local years in the toolbar. Observed classes stay unchanged. Land uses the Köppen–Geiger colors. The ocean is tropical where the coldest monthly temperature exceeds 18 °C and non-tropical elsewhere. Dark blue marks ocean without classification data. These bands do not indicate sea ice."
     },
     "temperature": {
       "label": "Temperature",
