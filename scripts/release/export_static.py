@@ -1428,6 +1428,10 @@ def _upgrade_reports(world: Path, branch: str | None = None) -> dict:
 
 
 def _export_starter_templates(output_dir: Path) -> None:
+    """Export the same template metadata used to validate creation JSON in either UI.
+
+    Project copies read private storage directly. Published worlds remain read-only.
+    """
     templates = {}
     for info in WorldManager.list_templates(starters_only=True):
         info.precision.validate_grid(info.num_nodes, allow_truth=False)

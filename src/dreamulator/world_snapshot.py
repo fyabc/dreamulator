@@ -82,7 +82,9 @@ class _SnapshotEntry(tarfile.TarInfo):
     _proc_gnusparse_10 = _reject_sparse
 
 
-def _files(world: Path, *, chain: set[str] | None = None) -> dict[str, tuple[int, int, int]]:
+def _files(
+    world: Path, *, chain: set[str] | None = None, archive_limits: bool = True
+) -> dict[str, tuple[int, int, int]]:
     files: dict[str, tuple[int, int, int]] = {}
     names: set[str] = set()
     total = 0
@@ -113,7 +115,7 @@ def _files(world: Path, *, chain: set[str] | None = None) -> dict[str, tuple[int
             names.add(name.casefold())
             files[name] = (metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
             total += metadata.st_size
-            if len(files) > MAX_FILES or total > MAX_BYTES:
+            if archive_limits and (len(files) > MAX_FILES or total > MAX_BYTES):
                 raise ValueError("World exceeds snapshot size limits")
 
     if world.is_symlink() or not world.is_dir():

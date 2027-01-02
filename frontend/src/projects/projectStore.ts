@@ -93,8 +93,14 @@ function lookup(id: string) {
 
 // The database transaction only switches pointers. All file I/O has already
 // completed. Promotion changes both records in the same transaction.
-function publish(changes: Array<{ id: string; prior?: Stored; next?: Row }>) {
+function publish(changes: Array<{ id: string; prior?: Stored; next?: Row }>, source?: Stored) {
   return transact<void>('readwrite', (store, _done, fail) => {
+    if (source) {
+      const request = store.get(source.id)
+      request.onsuccess = () => {
+        if (token(request.result) !== token(source)) fail(new Error('stale'))
+      }
+    }
     const keys = store.getAllKeys()
     keys.onsuccess = () => {
       for (const { id, prior, next } of changes) {
@@ -154,7 +160,7 @@ function item(project: LocalProject, folder = false) {
   return { id: project.id, revision: crypto.randomUUID(), catalog: catalog(project, folder), history: !!project.history?.size }
 }
 
-async function save(project: LocalProject, prior?: Stored, extra?: Row) {
+async function save(project: LocalProject, prior?: Stored, extra?: Row, source?: Stored) {
   assertProjectCapacity(project)
   const { id } = project
   let next: Row | undefined
@@ -172,7 +178,9 @@ async function save(project: LocalProject, prior?: Stored, extra?: Row) {
     } else {
       next = { ...item(project), data: await stagePrivate({ ...project, workingFolder: undefined }, privateData(prior)) }
     }
-    await publish([{ id, prior: pending ?? prior, next }, ...(extra ? [{ id: extra.id, next: extra }] : [])])
+    // A large private copy can take long enough for the original folder to change.
+    if (indexed(source) && source.folder) await (await import('./workingDirectory')).checkFolder(source.folder)
+    await publish([{ id, prior: pending ?? prior, next }, ...(extra ? [{ id: extra.id, next: extra }] : [])], source)
   } catch (error) {
     if (pending) await recover(pending)
     if (next?.data) await collectPrivate(next.data, privateData(prior))
@@ -228,19 +236,32 @@ export function projectIds() {
   })
 }
 
+// The immutable row token also covers changes that leave the build timestamp intact.
+export function readForCopy(id: string) {
+  return exclusive(async () => {
+    const row = await recover(await lookup(id))
+    const source = await hydrate(row)
+    if (!source?.creationSnapshot || source.published || id === 'earth') throw new Error('reference')
+    return { source, revision: token(row)! }
+  })
+}
+
 export function copyRevision(source: LocalProject) {
   // Document writes deliberately do not change the creation/build timestamp.
   return JSON.stringify([source.id, source.updatedAt, source.documentsUpdatedAt, source.build?.savedAt,
     source.creationSnapshot?.size, source.documents, source.layers.map(layer => layer.id)])
 }
 
-export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string; promotedBranch?: string }) {
+export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string; storedRevision?: string; promotedBranch?: string }) {
   assertProjectCapacity(project)
   return exclusive(async () => {
+    let reviewedSource: Stored | undefined
     if (reviewed) {
       const prior = await recover(await lookup(reviewed.id))
+      reviewedSource = prior
       const source = await hydrate(prior)
       if (!source || copyRevision(source) !== reviewed.revision) throw new Error('stale')
+      if (reviewed.storedRevision !== undefined && token(prior) !== reviewed.storedRevision) throw new Error('stale')
       if (reviewed.promotedBranch) {
         const branches = source.branches?.filter(b => b.name !== reviewed.promotedBranch)
         const extra = { ...item(project), data: await stagePrivate({ ...project, workingFolder: undefined }) }
@@ -253,7 +274,7 @@ export async function addProject(project: LocalProject, reviewed?: { id: string;
         return project.id
       }
     }
-    await save(project)
+    await save(project, undefined, undefined, reviewedSource)
     return project.id
   })
 }

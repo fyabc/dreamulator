@@ -39,6 +39,7 @@ from dreamulator.life_overview import life_overview
 from dreamulator.models.catalog import load_entities
 from dreamulator.models.layers import Layer  # noqa: TC001 — Pydantic model field.
 from dreamulator.planet_catalog import geological_planets
+from dreamulator.project_copy import ProjectCopy, copy_project, review_copy
 from dreamulator.stellar_parameters import (
     Addition,
     OrbitUpdate,
@@ -125,6 +126,50 @@ def write_setting_document(world_name: str, edit: NoteEdit) -> None:
         raise HTTPException(409, "Document changed") from exc
     except (OSError, ValueError) as exc:
         raise HTTPException(422, "Cannot save document") from exc
+
+
+@router.get("/{world_name}/copy")
+def preview_project_copy(
+    world_name: str, branch: str | None = None, full: bool = False
+) -> dict[str, Any]:
+    return _project_copy(world_name, branch, full, None)
+
+
+@router.post("/{world_name}/copy", status_code=201)
+def create_project_copy(
+    world_name: str, request: ProjectCopy, branch: str | None = None
+) -> dict[str, Any]:
+    return _project_copy(world_name, branch, request.full, request)
+
+
+def _project_copy(
+    world_name: str, branch: str | None, full: bool, request: ProjectCopy | None
+) -> dict[str, Any]:
+    import errno
+
+    # A dismissed dialog may still be completing its read-only inventory.
+    if not local_compute_slot.acquire(timeout=1 if request is None else 0):
+        raise HTTPException(409, "busy")
+    try:
+        with parameter_lab_writes:
+            world = _manager.world_dir(snapshot_world_id(world_name))
+            if request is None:
+                return review_copy(world, branch, full)
+            return {"id": copy_project(world, branch, request).name}
+    except FileExistsError as error:
+        raise HTTPException(409, "exists") from error
+    except FileNotFoundError as error:
+        raise HTTPException(404, "missing") from error
+    except (ValueError, yaml.YAMLError) as error:
+        if str(error) in {"stale", "capacity", "browser_folder", "reference"}:
+            raise HTTPException(409, str(error)) from error
+        raise HTTPException(422, "invalid") from error
+    except OSError as error:
+        if error.errno == errno.ENOSPC:
+            raise HTTPException(507, "capacity") from error
+        raise HTTPException(422, "invalid") from error
+    finally:
+        local_compute_slot.release()
 
 
 @router.get("/{world_name}/upgrade/terrain")

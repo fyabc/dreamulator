@@ -117,12 +117,12 @@ class CopyPlan:
             if _digest(target) != self.hashes[key]:
                 raise ValueError("stale")
 
-    def stage_as(self, destination: Path, name: str) -> None:
+    def stage_as(self, destination: Path, name: str, title: str | None = None) -> None:
         self.stage(destination)
         path = destination / "world.yaml"
         data = yaml.safe_load(path.read_bytes())
         now = datetime.now(UTC).isoformat()
-        data["metadata"].update(name=name, description=name, created=now, modified=now)
+        data["metadata"].update(name=name, description=title or name, created=now, modified=now)
         path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 

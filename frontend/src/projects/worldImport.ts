@@ -56,11 +56,10 @@ function authored(source: LocalProject): LocalProject {
   if (!source.creationSnapshot || source.published) throw new Error('Missing build inputs')
   const { id, name, updatedAt, creationKind, creationSnapshot, documents } = source
   return { id, name, updatedAt, creationKind, creationSnapshot, documents,
-    layers: source.layers.filter(layer => layer.kind === 'elevation-source').map(layer => {
+    layers: source.layers.filter(layer => layer.kind === 'elevation-source').filter(layer => !layer.location?.branch).map(layer => {
       if (!layer.location?.climateResult) return layer
       // Keep the raw raster without referencing a trial left in the original.
-      const { planet, branch } = layer.location
-      return { ...layer, location: { planet, branch } }
+      return { ...layer, location: { planet: layer.location.planet, branch: null } }
     }) }
 }
 
@@ -97,7 +96,7 @@ export async function copyWorldBackup(source: LocalProject, identity: CopyIdenti
   if (source.published || id === source.id.toLowerCase() || !isCreationWorldId(id) || !isCreationTitle(name)) {
     throw new Error('Invalid copy identity')
   }
-  const copy = { ...source, id, name, updatedAt: Date.now() }
+  const copy = { ...source, id, name, workingFolder: undefined, updatedAt: Date.now() }
   if (!source.creationSnapshot) return copy
   const snapshot = await readCreationSnapshot(source.creationSnapshot)
   const root = await snapshot.parse('world.yaml')

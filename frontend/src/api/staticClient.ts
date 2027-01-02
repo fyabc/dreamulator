@@ -641,6 +641,13 @@ export const staticApi = {
   createWorld: () => notAvailable('createWorld'),
   deleteWorld: () => notAvailable('deleteWorld'),
   deleteBranch: async (id: string, name: string) => (await import('../projects/browserBranches')).removeLocalBranch(id, name),
+  async reviewProjectCopy(id: string, branch: string | null, full: boolean) {
+    return (await import('../projects/projectCopy')).reviewProjectCopy(id, branch, full)
+  },
+  async createProjectCopy(id: string, branch: string | null, request: import('../projects/projectCopy').CopyRequest) {
+    const catalog = await staticApi.listWorlds()
+    return (await import('../projects/projectCopy')).createProjectCopy(id, branch, request, catalog)
+  },
   validateWorld: async (id: string) => (await import('../projects/browserBranches')).validateLocal(id),
 
   // Local builds and their live progress snapshots are not available in static mode.

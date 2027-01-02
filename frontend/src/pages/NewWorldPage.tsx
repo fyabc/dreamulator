@@ -12,6 +12,7 @@ import WorldStorageNotice from '../components/world/WorldStorageNotice'
 import AtlasIcon from '../components/AtlasIcon'
 import { folderPicker } from '../projects/projectDirectory'
 import DirectoryTransfer from '../components/world/DirectoryTransfer'
+import CreationConfig from '../components/world/CreationConfig'
 import CreationChoices from '../components/world/CreationChoices'
 import CreationPlanetFields from '../components/world/CreationPlanetFields'
 import { creationChanges, creationFields, heightmapDefaults, rotation, tilt, type ParameterDraft } from '../projects/creationParameters'
@@ -61,6 +62,7 @@ function WorldForm() {
   const { t: guide } = useTranslation('tutorial')
   const starter = start === 'template'
   const templates = useStarterTemplates(starter)
+  const [configDraft, setConfigDraft] = useState<string>()
   const [name, setName] = useState('')
   const desktop = useIsDesktop()
   // Rotating the device must not reset a draft or silently change its resolution.
@@ -198,7 +200,10 @@ function WorldForm() {
     changes && isCreationSeed(seed) && validCells(cells, native) && !precisionError(precision, cells, isStaticMode()) &&
     (starter ? templates.selected : input && (outline ? !mappingAdvice.length : paramsValid) && mappingValid &&
       (!isStaticMode() || (waterPixels ?? Infinity) <= creationRules.grid.browserMaxTerrainFace))) && !busy
-  const canSave = valid && !storage.isError
+  const editingConfig = starter && configDraft !== undefined
+  const oversized = starter && terrainFace && isStaticMode() && pixels > creationRules.grid.browserMaxTerrainFace
+  const ready = valid && !editingConfig && !oversized
+  const canSave = ready && !storage.isError
   const thresholdLevels = input ? (input.raster.depth === 8 ? 255 : 65535) : 255
   const changeMode = (next: typeof mappingMode) => {
     if (next === 'threshold' && params.elevMaxM > 0) setThreshold(previous => ({ ...previous, max_m: params.elevMaxM }))
@@ -249,6 +254,7 @@ function WorldForm() {
   </>
 
   const saveFooter = <>
+    {editingConfig && <p role="status" className="text-sm text-amber-200">{t('config.ready')}</p>}
     {!changes && <p role="alert" className="text-sm text-red-300">{t('creation.planet.invalid')}</p>}
     <p className="max-w-prose text-sm text-gray-400">
       {t(isStaticMode() ? starter ? 'creation.starter.browserSave' : 'creation.browserSave' : 'creation.localSave')}
@@ -257,7 +263,7 @@ function WorldForm() {
       <button type="submit" data-tutorial-anchor="saveWorld" disabled={!canSave} className={saveAction}>
         {t(save.isPending ? 'worldData.saving' : 'creation.save')}
       </button>
-      {isStaticMode() && <DirectoryTransfer disabled={!valid} create={folderProject} />}
+      {isStaticMode() && <DirectoryTransfer disabled={!ready} create={folderProject} />}
     </div>
     {save.isError && <p role="alert" className="break-words text-sm text-red-300">
       {issue ? t(issue) : save.error instanceof MapImageError ? t(`creation.issue.${save.error.reason}`) : conflict ? t('creation.idConflict') : `${t(starter ? 'creation.starter.saveError' : 'creation.saveError')} ${save.error.message}`}
@@ -285,6 +291,23 @@ function WorldForm() {
           {identityFields}
         </div>
         <div className="min-w-0 border-t border-space-border pt-3 lg:border-s lg:border-t-0 lg:ps-8 lg:pt-0">{planetFields}</div>
+      </fieldset>
+      <fieldset disabled={busy} className="min-w-0">
+        <CreationConfig templates={templates.options} draft={configDraft} setDraft={setConfigDraft}
+          current={valid ? starterSettings(trimTitle(name)) : undefined} apply={({ settings, native, draft }) => {
+            save.reset()
+            templates.select(settings.template)
+            templates.setAlgorithm(settings.plate_algorithm)
+            setName(settings.title)
+            setIdOverride(settings.id)
+            setSeed(settings.seed)
+            setLevel(settings.civilization_level ?? 1)
+            setNaming(settings.naming ?? 'regional')
+            if (settings.truth_face_pixels) setPixels(settings.truth_face_pixels)
+            const key = 'template/' + settings.template
+            setGridEdits(previous => ({ ...previous, [native ? key + '/cube' : key]: String(settings.num_cells) }))
+            setPlanetEdits(previous => ({ ...previous, [key]: draft }))
+          }} />
       </fieldset>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-space-border pt-4">{saveFooter}</div>
     </form> : <form key="heightmap" noValidate onSubmit={event => { event.preventDefault(); if (canSave) save.mutate() }} className="world-form space-y-6">

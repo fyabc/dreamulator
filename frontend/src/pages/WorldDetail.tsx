@@ -26,6 +26,7 @@ import '../components/world/worldOverview.css'
 import WorldCityEntry from '../components/world/WorldCityEntry'
 import LifeOverview from '../components/world/LifeOverview'
 import { hasDesignRecord } from '../components/world/designNotes'
+import ProjectCopy from '../components/world/ProjectCopy'
 import WorldUpgrade from '../components/world/WorldUpgrade'
 import WorldHeightmapImport from '../components/world/WorldHeightmapImport'
 import TemperatureTrialEntry from '../components/world/TemperatureTrialEntry'
@@ -334,6 +335,9 @@ export default function WorldDetail() {
                   <WorldPlaceholder className="h-11 w-28 md:h-[38px]" />
                   <WorldPlaceholder className="h-11 w-24 md:h-[38px]" />
                 </div> : <div className="flex flex-wrap items-center gap-2">
+                  {!offlineData && worldName !== 'earth' && (staticMode ? !!rootWorld?.creationSnapshot && !rootWorld.published
+                    : !!world && !world.reference_anchor) && <ProjectCopy key={JSON.stringify([worldName, selectedBranch, "copy"])}
+                    world={worldName} branch={selectedBranch} title={title} />}
                   {!offlineData && (!localWorld || localWorld.creationSnapshot) && <WorldUpgrade
                     key={JSON.stringify([worldName, selectedBranch])} world={worldName}
                     branch={selectedBranch} published={staticMode && !localWorld} />}

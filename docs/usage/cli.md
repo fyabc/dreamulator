@@ -35,6 +35,29 @@ dreamulator init coast --heightmap coast.png --seed 42 --quality standard
 
 例如，运行 `dreamulator init archipelago --template earthlike --seed 42 --quality standard --truth-face-pixels 320`，再运行 `dreamulator build archipelago`。要与浏览器比较，须匹配模板、种子、行星参数、板块算法、环境模拟格数、地形宽度和文明细分阶数。单面宽度可选 320、640 或 2560 像素，浏览器默认使用 320 像素，最高支持 640 像素。导入图不指定该参数时，程序根据原图尺寸和模拟格数选取水文网格。若超出浏览器预算，可显式选择较小的水文网格，或在本机用相同输入构建。
 
+### 交换模板创建配置
+
+网页的「新建世界」选择模板后，可在「高级选项与创建配置」中下载表单配置，或载入 JSON 并应用到表单。配置使用 `POST /api/worlds` 的请求字段。`name` 是世界 ID，`title` 是显示名称。保存前请核对模板、种子和精度。预设会展开为可编辑的参数。静态站遇到超出浏览器构建上限的地形精度时保留原值，用户可以自行选择支持的精度或在本机创建。
+
+```bash
+dreamulator init coastline --seed 0 --quality draft --truth-face-pixels 640 --preset seasons --export-config coast.json
+dreamulator init second --config coast.json
+```
+
+第一条命令只写新文件，不创建世界，也不覆盖已有文件。第二条命令用位置参数 `second` 作为新 ID，其他创建设置从文件读取。不要同时传入模板参数或高度图。模板版本会影响结果，要保留原始输入、文档和成果，请使用世界快照。
+
+### 复制世界
+
+```bash
+dreamulator copy coastline alternate --title "另一片海岸"
+dreamulator copy coastline dryland --branch dry
+dreamulator copy coastline archive --full
+```
+
+默认复制输入和设定文档，副本需要重新构建。`--branch` 会将分支的有效输入和继承的设定合并到新世界，原分支保留。`--full` 仅用于基础世界，它复制磁盘工程内的分支、历史、试算和构建成果。浏览器工作文件夹的完整复制请在静态站进行，以便同步更新浏览器工程索引。目标 ID 已存在时停止，地球参照世界不能作为复制来源。
+
+本机网页使用 `GET /api/worlds/{world_name}/copy` 核对文件和空间。可传 `branch` 或 `full=true`。确认时向相同路径提交 POST 请求，正文包含 `name`、可选的 `title`、`full` 和预览返回的 `revision`。选择分支时保留相同的 `branch` 查询参数。来源改变后需重新核对。
+
 ### 检查已有世界的升级选项
 
 `check-upgrade` 读取指定世界的输入。用 `--template` 选择参照，不根据世界名称或种子猜测来源。加 `--branch` 可以检查分支继承后的输入。报告中的 `current` 和 `target` 分别列出当前值与模板值，`missing` 列出可补的角度，`options` 列出可在副本中试算的项目，`impact` 说明重建影响。

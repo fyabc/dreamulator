@@ -1404,6 +1404,21 @@ export const api = {
       `/worlds/${encodeURIComponent(world)}/upgrade/terrain${query}`, { cache: 'no-store', signal })
   },
 
+  reviewProjectCopy(world: string, branch: string | null, full: boolean) {
+    if (isStaticMode()) return staticApi.reviewProjectCopy(world, branch, full)
+    const query = new URLSearchParams({ full: String(full) })
+    if (branch) query.set('branch', branch)
+    return fetchJson<import('../projects/projectCopy').CopyReview>(
+      `/worlds/${encodeURIComponent(world)}/copy?${query}`, { cache: 'no-store' })
+  },
+
+  createProjectCopy(world: string, branch: string | null, request: import('../projects/projectCopy').CopyRequest) {
+    if (isStaticMode()) return staticApi.createProjectCopy(world, branch, request)
+    const query = branch ? '?' + new URLSearchParams({ branch }) : ''
+    return fetchJson<{ id: string }>(`/worlds/${encodeURIComponent(world)}/copy${query}`,
+      { method: 'POST', body: JSON.stringify(request) })
+  },
+
   // Only the live server can report the local input inventory and free space.
   // Browser projects are reviewed directly in their own IndexedDB store.
   checkUpgrade(world: string, branch: string | null, template: string, signal?: AbortSignal): Promise<UpgradeReport> {

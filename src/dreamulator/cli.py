@@ -75,6 +75,37 @@ guard_app = typer.Typer(
 app.add_typer(guard_app, name="guard")
 
 
+@app.command("copy")
+def copy_world(
+    world: str = typer.Argument(help="Source world ID"),
+    name: str = typer.Argument(help="New world ID"),
+    title: str | None = typer.Option(None, help="New display title"),
+    branch: str | None = typer.Option(
+        None, "--branch", "-b", help="Use the effective inputs of this branch"
+    ),
+    full: bool = typer.Option(
+        False, "--full", help="Include all branches, history and results of the base project"
+    ),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
+) -> None:
+    """Copy authored inputs and notes to an independent world, or copy the whole project."""
+    from yaml import YAMLError
+
+    from dreamulator.project_copy import ProjectCopy, copy_project, review_copy
+    from dreamulator.world_snapshot import snapshot_world_id
+
+    _set_data_dir(data_dir)
+    try:
+        source = WorldManager().world_dir(snapshot_world_id(world))
+        plan = review_copy(source, branch, full)
+        request = ProjectCopy(name=name, title=title, full=full, revision=plan["revision"])
+        result = copy_project(source, branch, request)
+    except (ValueError, OSError, YAMLError) as error:
+        typer.echo(f"Copy failed: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"World copied to {result}")
+
+
 @snapshot_app.command("export")
 def snapshot_export(
     world: str = typer.Argument(help="World ID (directory name)"),
@@ -434,6 +465,7 @@ def check_world_upgrade(
 
 @app.command()
 def init(
+    ctx: typer.Context,
     name: str = typer.Argument(help="World ID (lowercase letters, digits, - and _)"),
     seed: int | None = typer.Option(None, help="RNG seed (random if omitted)"),
     template: str = typer.Option(
@@ -468,6 +500,17 @@ def init(
         None, exists=True, dir_okay=False, help="Global 2:1 elevation image"
     ),
     mapping: str | None = typer.Option(None, help="ElevationMapping JSON for --heightmap"),
+    config: Path | None = typer.Option(
+        None,
+        exists=True,
+        dir_okay=False,
+        help="Read a template creation request. NAME sets the new ID.",
+    ),
+    export_config: Path | None = typer.Option(
+        None,
+        dir_okay=False,
+        help="Write a new template request JSON file without creating the world",
+    ),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Create a new world with template configuration files."""
@@ -476,24 +519,42 @@ def init(
     try:
         import json
 
-        request = WorldCreateRequest(
-            name=name,
-            seed=seed,
-            template=template,
-            title=title,
-            num_cells=cells,
-            quality=quality,
-            truth_face_pixels=truth_face_pixels,
-            naming=naming,
-            civilization_level=2
-            if civilization_level == 2
-            else 1
-            if civilization_level == 1
-            else None,
-            plate_algorithm=plate_algorithm,
-            preset=preset,
-            parameters=json.loads(parameters),
-        )
+        if (config or export_config) and (heightmap or mapping is not None):
+            raise ValueError("Creation JSON is for templates. Use a world backup for heightmaps.")
+        if config:
+            for key in ctx.params:
+                if key not in {"name", "config", "export_config", "data_dir"}:
+                    source = ctx.get_parameter_source(key)
+                    if source is not None and source.name == "COMMANDLINE":
+                        raise ValueError(f"Cannot combine --config with --{key.replace('_', '-')}")
+            request = WorldCreateRequest.model_validate_json(config.read_text(encoding="utf-8"))
+            request = WorldCreateRequest.model_validate({**request.model_dump(), "name": name})
+        else:
+            request = WorldCreateRequest(
+                name=name,
+                seed=seed,
+                template=template,
+                title=title,
+                num_cells=cells,
+                quality=quality,
+                truth_face_pixels=truth_face_pixels,
+                naming=naming,
+                civilization_level=2
+                if civilization_level == 2
+                else 1
+                if civilization_level == 1
+                else None,
+                plate_algorithm=plate_algorithm,
+                preset=preset,
+                parameters=json.loads(parameters),
+            )
+        if export_config:
+            request.seed = request.resolve_seed()
+            mgr.get_template(request.template)
+            with export_config.open("x", encoding="utf-8") as config_file:
+                config_file.write(request.model_dump_json(exclude_none=True, indent=2) + "\n")
+            typer.echo(f"Saved creation settings to {export_config}")
+            return
         if heightmap is not None:
             from dreamulator.map.heightmap_import import GLOBAL_HEIGHTMAP_MAX_MIB
             from dreamulator.map.models import ElevationMapping

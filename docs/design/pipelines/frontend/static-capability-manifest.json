@@ -60,8 +60,8 @@
       "name": "从模板或全球高度图新建世界",
       "static": "可新建浏览器世界，发布世界保持只读。",
       "api": "可创建本机世界，也可为符合条件的已有世界导入高程。",
-      "cli": "可用 init 指定模板或高度图。",
-      "notes": "静态站在选择起点前检查工程库能否读取。浏览器禁止存储时，可以重试或浏览已发布世界。两端网页都支持模板、种子、网格和常用天体参数。环境模拟格数、地形或导入图的水文精度、文明细分阶数可以分别选择。类地模板默认用 Material 联合生成板块和陆壳，创建时可选快速算法 Cortial 2019。本机和浏览器的 Material、Cortial 和高度图导入共用每面边长 96、160 和 192 格的六面模拟网格。后两种入口还支持自定预算，保存前会显示实际格数。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
+      "cli": "可用 init 指定模板或高度图。模板创建支持用 --config 和 --export-config 交换 JSON。",
+      "notes": "静态站在选择起点前检查工程库能否读取。浏览器禁止存储时，可以重试或浏览已发布世界。两端网页都支持模板、种子、网格和常用天体参数，可编辑、载入和下载模板创建请求。环境模拟格数、地形或导入图的水文精度、文明细分阶数可以分别选择。类地模板默认用 Material 联合生成板块和陆壳，创建时可选快速算法 Cortial 2019。本机和浏览器的 Material、Cortial 和高度图导入共用每面边长 96、160 和 192 格的六面模拟网格。后两种入口还支持自定预算，保存前会显示实际格数。首页可分开进入示例、模板和地图导入。新建页接受 2∶1 的非交错灰度或等通道 RGB PNG，JPG 先转为灰度。手绘轮廓可反选海陆，预览像素比例，按假设高程试算并保留原图。保存后需要另行构建。",
       "ui": ["world", "data"],
       "files": [
         "frontend/src/pages/HomePage.tsx",
@@ -72,6 +72,8 @@
         "frontend/src/components/world/WorldSummary.tsx",
         "frontend/src/components/world/FeaturedWorld.tsx",
         "frontend/src/components/world/CreationChoices.tsx",
+        "frontend/src/components/world/CreationConfig.tsx",
+        "frontend/src/projects/creationConfig.ts",
         "frontend/src/components/world/WorldArchiveImport.tsx",
         "frontend/src/components/world/useWorldImport.ts",
         "frontend/src/components/StarterTemplatePicker.tsx",
@@ -97,6 +99,8 @@
         "frontend/src/components/world/WorldSummary.tsx",
         "frontend/src/components/world/FeaturedWorld.tsx",
         "frontend/src/components/world/CreationChoices.tsx",
+        "frontend/src/components/world/CreationConfig.tsx",
+        "frontend/src/projects/creationConfig.ts",
         "frontend/src/components/world/WorldArchiveImport.tsx",
         "frontend/src/components/world/useWorldImport.ts",
         "frontend/src/projects/starterWorld.ts",
@@ -110,6 +114,7 @@
         "frontend/src/projects/worldCreation.test.ts",
         "tests/test_export_static.py",
         "frontend/src/api/starterTemplates.test.ts",
+        "frontend/src/projects/creationConfig.test.ts",
         "frontend/src/projects/creationParameters.test.ts"
       ],
       "static_client": [
@@ -132,6 +137,29 @@
       "static_evidence": ["frontend/src/stellar/storage.ts", "frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx"],
       "tests": ["frontend/src/stellar/controls.test.ts", "frontend/src/projects/heightmapWorld.test.ts", "tests/test_api/test_world_parameters.py", "frontend/src/projects/starterWorld.test.ts"],
       "static_client": ["getWorldParameters", "saveWorldParameters", "getStellarParameters", "saveStellarParameters"]
+    },
+    {
+      "id": "project-copy",
+      "name": "复制工程与从分支独立建世界",
+      "static": "自建工程可复制设定或完整复制到浏览器，已发布世界只读。",
+      "api": "可以预览和复制本机工程。带浏览器工作索引的文件夹须在浏览器内完整复制。",
+      "cli": "copy 默认复制设定，--branch 指定分支，--full 复制整个基础工程。",
+      "notes": "分支副本使用有效输入并保留原分支。仅复制设定后需要重新构建。写入前核对来源、目标 ID 和空间。",
+      "ui": ["world", "data"],
+      "files": [
+        "src/dreamulator/project_copy.py",
+        "src/dreamulator/world_copy.py",
+        "src/dreamulator/api_routes/worlds.py",
+        "src/dreamulator/cli.py",
+        "frontend/src/pages/WorldDetail.tsx",
+        "frontend/src/components/world/ProjectCopy.tsx",
+        "frontend/src/projects/projectCopy.ts",
+        "frontend/src/projects/projectStore.ts",
+        "frontend/src/projects/worldImport.ts"
+      ],
+      "static_evidence": ["frontend/src/projects/projectCopy.ts", "frontend/src/projects/projectStore.ts"],
+      "tests": ["tests/test_project_copy.py", "frontend/src/projects/projectCopy.test.ts"],
+      "static_client": ["reviewProjectCopy", "createProjectCopy"]
     },
     {
       "id": "world-upgrade",
