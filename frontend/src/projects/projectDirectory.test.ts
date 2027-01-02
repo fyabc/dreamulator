@@ -1,3 +1,4 @@
+import { discardJournal, inspectFolder, readFolder, rollback, writeFolder, type Journal } from './workingDirectory'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBlob, sha256 } from './creationSnapshot'
 import { browserBuildOrigin } from './buildOrigin'
@@ -36,6 +37,7 @@ function directory(entries = new Map<string, Blob>(), fail?: string) {
           seen.add(leaf)
         }
       },
+      async removeEntry(leaf: string) { entries.delete(prefix + leaf) },
       async getDirectoryHandle(child: string) { return handle(prefix + child + '/', child) },
       async getFileHandle(leaf: string, opts?: FileSystemGetFileOptions) {
         const path = prefix + leaf
@@ -62,6 +64,42 @@ function directory(entries = new Map<string, Blob>(), fail?: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('world project folders', () => {
+  it('rolls a failed directory commit back without touching files outside the plan', async () => {
+    const { files } = await prepareDirectory(await project())
+    files.set('notes.txt', new Blob(['private']))
+    const { folder, project: current } = await inspectFolder(directory(files, header))
+    const pending: Journal[] = []
+    const next = { ...current, documents: { 'documents/new.md': 'Not committed' } }
+    await expect(writeFolder(folder, next, async journal => { pending.push(journal) })).rejects.toMatchObject({ name: 'QuotaExceededError' })
+    expect(files.has('documents/new.md')).toBe(true)
+    await rollback(folder.root, pending[0])
+    await rollback(folder.root, pending[0])
+    await discardJournal(folder.root, pending[0])
+    expect(files.has('documents/new.md')).toBe(false)
+    expect(await files.get('notes.txt')?.text()).toBe('private')
+    expect((await readFolder(folder)).id).toBe(id)
+  })
+
+  it('rejects concurrent edits, then reads the native notes and CLI branches on explicit reopen', async () => {
+    const source = await project()
+    source.documents = { 'documents/test.md': 'A' }
+    const { files } = await prepareDirectory(source)
+    const dir = directory(files)
+    const { folder } = await inspectFolder(dir)
+    files.set('documents/test.md', new Blob(['B']))
+    await expect(writeFolder(folder, source, async () => {})).rejects.toMatchObject({ code: 'changed' })
+    await expect(restoreDirectory(dir)).rejects.toThrow()
+    files.set('branches/ice/branch.yaml', new Blob(['name: ice\nfork_layer: climate\ntags: [north]\ncreated: ' + created]))
+    const opened = await inspectFolder(dir)
+    expect(opened.project.documents).toEqual({ 'documents/test.md': 'B' })
+    expect(opened.project.branches?.[0]).toMatchObject({ name: 'ice', tags: ['north'] })
+    const changed = { ...opened.project, documents: { 'documents/test.md': 'C' } }
+    const saved = await writeFolder(opened.folder, changed, async () => {})
+    const confirmed = await readFolder(saved)
+    expect(confirmed.documents).toEqual(changed.documents)
+    expect(confirmed.branches?.[0].tags).toEqual(['north'])
+  })
+
   it('reviews the authored files even when quota estimates are unavailable and rechecks before saving', async () => {
     vi.stubGlobal('navigator', {})
     const source = await project()

@@ -10,7 +10,6 @@ import { terrainRecipe } from '../viewers/packs/terrainRecommendation'
 import { maxTemperatureDrafts, type TemperatureDraft } from '../playground/temperatureDraft'
 import { browserClimateAssets, maxBrowserClimateTrials, type SavedBrowserEbm } from '../api/climateTrials'
 
-export const maxProjectBytes = 256 * 2 ** 20
 export const maxSourceBytes = 32 * 2 ** 20
 export const maxSourceSide = 4096
 const maxLayers = 128
@@ -45,7 +44,7 @@ export type BrowserWorldBuild = {
   files: Map<string, Blob>
 }
 
-export type LocalProject = { history?: Map<string, Blob>; branches?: import('./branchFiles').LocalBranch[]; documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
+export type LocalProject = { workingFolder?: boolean; history?: Map<string, Blob>; branches?: import('./branchFiles').LocalBranch[]; documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
 
 export function hasProjectHeightmap(project: LocalProject) {
   return !!project.creationSnapshot && project.creationKind !== 'starter'
@@ -97,7 +96,7 @@ export function makeElevationResult(name: string, sourceId: string, { raster, ..
 export function assertProjectCapacity(project: LocalProject) {
   if (project.layers.length > maxLayers || (project.temperatureDrafts?.length ?? 0) > maxTemperatureDrafts ||
       (project.climateTrials?.length ?? 0) > maxBrowserClimateTrials ||
-      projectBytes(project) > maxProjectBytes) throw new Error('Project capacity exceeded')
+      !Number.isSafeInteger(projectBytes(project))) throw new Error('Project capacity exceeded')
 }
 
 export const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -156,7 +155,7 @@ export function exportProject(project: LocalProject) {
 }
 
 export async function importProject(file: Blob): Promise<LocalProject> {
-  if (file.size < 4 || file.size > maxProjectBytes + maxHeaderBytes + 4) throw new Error('Invalid project file size')
+  if (file.size < 4 || !Number.isSafeInteger(file.size)) throw new Error('Invalid project file size')
   const headerSize = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0, true)
   let offset = 4 + headerSize
   if (headerSize > maxHeaderBytes || offset > file.size) throw new Error('Invalid project header size')

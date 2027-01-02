@@ -1,11 +1,11 @@
-import { identifyNote, maxNoteBytes, maxNotes, type SettingsFiles } from './settingFiles'
-import { assertProjectCapacity, importProject, maxProjectBytes, readElevationLayers, record,
+import { identifyNote, maxNoteBytes, type SettingsFiles } from './settingFiles'
+import { assertProjectCapacity, importProject, readElevationLayers, record,
   type BrowserWorldBuild, type ElevationSource, type LocalProject, type ProjectLayer } from './elevationProject'
 import { maxTemperatureDrafts, restoreTemperatureDraft } from '../playground/temperatureDraft'
 import { browserClimateAssets, maxBrowserClimateTrials } from '../api/climateTrials'
 import { restoreBrowserEbm } from '../playground/savedBrowserEbm'
 import { downloadBlob } from '../utils/downloadBlob'
-import { addChecksums, BackupIntegrityError, checkBuild, maxIndexBytes, readBackupJson, verifyChecksums } from './worldDataIntegrity'
+import { addChecksums, BackupIntegrityError, checkBuild, readBackupJson, verifyChecksums } from './worldDataIntegrity'
 
 const currentVersion = 2
 const encoder = new TextEncoder()
@@ -15,10 +15,11 @@ const maxMetadata = 16 * 1024
 const worldId = /^[a-zA-Z0-9_-]{1,100}$/
 const layerId = /^[a-f0-9-]{36}$/
 const archivePath = /^[a-zA-Z0-9_./-]{1,100}$/
-const maxFiles = maxNotes + 128 + 128 * 3 + maxTemperatureDrafts * 2 + maxBrowserClimateTrials * (browserClimateAssets.length + 2)
-const maxArchive = maxProjectBytes + maxIndexBytes + maxFiles * (maxMetadata + 2 * blockSize) + 2 * blockSize
+const maxFiles = 4096
 
 function tarHeader(path: string, bytes: number) {
+  // The USTAR size field is eleven octal digits per member.
+  if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes >= 8 ** 11) throw new Error('Invalid TAR member size')
   const header = new Uint8Array(blockSize)
   const split = encoder.encode(path).length > 100 ? path.lastIndexOf('/') : -1
   const name = encoder.encode(path.slice(split + 1))
@@ -47,7 +48,7 @@ export function writeTar(files: Map<string, Blob>) {
 }
 
 export async function readTar(file: Blob, allowPrefix = false, creation = false) {
-  if (file.size < 3 * blockSize || file.size > maxArchive || file.size % blockSize) throw new Error('Invalid world archive size')
+  if (file.size < 3 * blockSize || !Number.isSafeInteger(file.size) || file.size % blockSize) throw new Error('Invalid world archive size')
   const files = new Map<string, Blob>()
   let extended = false
   let longPath: string | undefined

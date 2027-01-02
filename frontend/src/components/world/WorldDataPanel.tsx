@@ -95,7 +95,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
           </>}
         </div>
         {staticMode ? <div className="mt-auto flex flex-wrap items-center gap-2">
-          {world.creationSnapshot && !world.published && <DirectoryTransfer create={async () => world} disabled={busy} />}
+          {world.creationSnapshot && !world.published && <DirectoryTransfer move={!world.workingFolder} create={async () => world} disabled={busy} />}
           {hasLocalData && <BrowserBackupButton project={world} dataPage disabled={busy} />}
           <WorldImportButton restore={restore} disabled={busy} />
         </div> : <div className="mt-auto flex flex-wrap gap-2" ref={snapshotHost} />}
@@ -108,7 +108,7 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
     <section aria-labelledby="browser-data-heading" className="space-y-4">
       <header className="space-y-1">
         <h2 id="browser-data-heading" className="text-xl font-semibold text-gray-100">{t('browserData')}</h2>
-        <p className="text-sm text-gray-400">{t('usage', { size: `${size} ${bytes >= 1e6 ? 'MB' : 'kB'}` })}</p>
+        <p className="text-sm text-gray-400">{t(world.workingFolder ? 'folderUsage' : 'usage', { size: `${size} ${bytes >= 1e6 ? 'MB' : 'kB'}` })}</p>
       </header>
       {world.creationSnapshot && <p className="text-sm text-gray-400">{t(world.creationKind === 'starter' ? 'storedSettings' : 'storedHeightmap')}</p>}
       {!staticMode && <div className="space-y-2 text-sm">
@@ -181,10 +181,10 @@ export default function WorldDataPanel({ id, published, publishedAvailable, plan
 
     {(!published || hasLocalData) && <details className="space-y-3 border-t border-space-border pt-2 text-sm">
       <summary className="min-h-11 cursor-pointer content-center font-medium text-gray-300">{t('manageStorage')}</summary>
-      <p className="max-w-2xl text-gray-400">{t(published ? 'clearHelp' : 'deleteWorldHelp', { name: world.name })}</p>
+      <p className="max-w-2xl text-gray-400">{t(published ? 'clearHelp' : world.workingFolder ? 'detachHelp' : 'deleteWorldHelp', { name: world.name })}</p>
       <button type="button" className="min-h-11 rounded border border-space-border px-3 text-red-300 hover:border-red-300 disabled:opacity-50"
-        disabled={busy} onClick={() => { if (window.confirm(t(published ? 'confirmClear' : 'confirmDelete', { name: world.name }))) erase.mutate() }}>
-        {t(published ? 'clear' : 'deleteWorld')}
+        disabled={busy} onClick={() => { if (window.confirm(t(published ? 'confirmClear' : world.workingFolder ? 'confirmDetach' : 'confirmDelete', { name: world.name }))) erase.mutate() }}>
+        {t(published ? 'clear' : world.workingFolder ? 'detach' : 'deleteWorld')}
       </button>
       {erase.isError && <p role="alert" className="text-red-300">{t('deleteFailed')}</p>}
     </details>}

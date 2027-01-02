@@ -1,8 +1,9 @@
+import { remainingStorage } from './projectIO'
 import { busy, startBrowserBuild, useBrowserBuild } from './browserBuildTask'
 import { missingWorldFeatures } from './browserBuildSupport'
 import { climatePin, jsonBlob, pinMetadata, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import type { browserTrialForCopy } from '../playground/browserEbm'
-import { maxProjectBytes, type LocalProject } from './elevationProject'
+import type { LocalProject } from './elevationProject'
 import { terrainPinned, terrainPinPath } from './buildOrigin'
 import { copyRevision, getProject, updateProject } from './projectStore'
 import { browserBuildResources, runBuildWorker } from './runBrowserWorldBuild'
@@ -78,7 +79,7 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
   target?: { root: LocalProject; name: string; parent: string | null }) {
   const current = await getProject(source.id)
   if (!current || copyRevision(current) !== copyRevision(target?.root ?? source)) throw new Error('stale')
-  if (!target && estimate > maxProjectBytes) throw new Error('capacity')
+  if (!target && estimate > (await remainingStorage() ?? Infinity)) throw new Error('capacity')
   if (busy(useBrowserBuild.getState().task)) throw new Error('busy')
   const branch = target && await (await import('./browserBranches')).newBranch(current, target.name,
     'climate', target.parent, trial && 'archive' in trial ? 'gcm' : 'engine')

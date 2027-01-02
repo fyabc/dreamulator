@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { canEditPinned } from './worldParameters'
 import { browserBaseline, checkBrowserTerrain, climateCopyEstimate, saveClimateCopy } from './browserClimateCopy'
 import { jsonBlob, writeCreationSnapshot } from './creationSnapshot'
-import { maxProjectBytes, type LocalProject } from './elevationProject'
+import type { LocalProject } from './elevationProject'
 import { getProject } from './projectStore'
 import { runBuildWorker } from './runBrowserWorldBuild'
 
@@ -37,7 +37,9 @@ it('refuses missing evidence, stale copies and oversized projects before startin
   vi.mocked(getProject).mockResolvedValueOnce({ ...source, documentsUpdatedAt: 2 })
   await expect(saveClimateCopy(source, target, 1)).rejects.toThrow('stale')
   vi.mocked(getProject).mockResolvedValueOnce(source)
-  await expect(saveClimateCopy(source, target, maxProjectBytes + 1)).rejects.toThrow('capacity')
+  vi.stubGlobal('navigator', { storage: { estimate: async () => ({ quota: 1000, usage: 900 }) } })
+  try { await expect(saveClimateCopy(source, target, 101)).rejects.toThrow('capacity') }
+  finally { vi.unstubAllGlobals() }
   expect(runBuildWorker).not.toHaveBeenCalled()
 })
 

@@ -1,17 +1,17 @@
 import { identifyNote, maxNoteBytes, maxNotes, noteBytes, locations, type SettingsFiles } from './settingFiles'
 import { parse } from 'yaml'
 import { isPinFile, jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
-import { maxProjectBytes, record, type LocalProject } from './elevationProject'
+import { writeChecked } from './projectIO'
+import { record, type LocalProject } from './elevationProject'
 import type { ReadOnlyFiles } from './projectReader'
-import { readStarterSnapshot } from './starterWorld'
-import { importWorldFiles, worldDataFiles } from './worldDataArchive'
+import { heightmapCreationPath, heightmapPlanet } from './heightmapWorld'
+import { importWorldFiles, readWorldBackup, worldDataFiles } from './worldDataArchive'
 import { BackupIntegrityError, maxIndexBytes, readBackupJson } from './worldDataIntegrity'
 import { isCreationWorldId } from './worldCreation'
 
 const descriptor = 'dreamulator-project.json'
 const recovery = 'experiments/browser-project/'
 const config = 'world.yaml'
-const limit = maxProjectBytes + 32 * 2 ** 20
 
 type Picker = (options: { mode: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>
 export const folderPicker = () => (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.bind(window)
@@ -26,7 +26,7 @@ function check(ok: unknown, reason: DirectoryError['code'] = 'invalid'): asserts
   if (!ok) throw new DirectoryError(reason)
 }
 
-function parts(path: string) {
+export function parts(path: string) {
   const names = path.split('/')
   if (identifyNote(path)) return names
   check(path.length <= 256 && names.length <= 32 && names.every(name =>
@@ -106,16 +106,7 @@ async function writeFile(root: FileSystemDirectoryHandle, path: string, blob: Bl
   await ensureAbsent(dir, leaf)
   const file = await dir.getFileHandle(leaf, { create: true })
   check((await file.getFile()).size === 0, 'occupied')
-  const stream = await file.createWritable()
-  try {
-    await stream.write(blob)
-    await stream.close()
-  } catch (e) {
-    await stream.abort().catch(() => {})
-    throw e
-  }
-  const written = await file.getFile()
-  check(written.size === blob.size && await sha256(written) === await sha256(blob), 'changed')
+  await writeChecked(file, blob)
 }
 
 export async function saveDirectory(parent: FileSystemDirectoryHandle, plan: DirectoryPlan,
@@ -147,14 +138,13 @@ export async function saveDirectory(parent: FileSystemDirectoryHandle, plan: Dir
   })
 }
 
-// A restored project must survive loss of directory permission. Detach File
-// objects from disk one at a time before committing the copy to IndexedDB.
+// Read a lazy slice. The private store detaches external files on import.
 async function copyFile(files: ReadOnlyFiles, path: string, capacity: number, expected?: number) {
   const file = await files.file(path)
   if (!file) throw new BackupIntegrityError('missing', path)
   if (expected !== undefined) check(file.size === expected, 'changed')
   check(file.size <= capacity, 'large')
-  return new Blob([await file.arrayBuffer()])
+  return file
 }
 
 async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalProject> {
@@ -164,25 +154,46 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
   check(typeof id === 'string' && isCreationWorldId(id), 'unsupported')
   check(Array.isArray(data.planet_ids) && data.planet_ids.every((id: unknown) =>
     typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id)), 'unsupported')
-  const inputs = new Map([[config, jsonBlob(data)]])
+  const inputs = new Map([[config, (await root.text()).trimStart().startsWith('{') ? root : jsonBlob(data)]])
+  const heightmap = await files.file(heightmapCreationPath)
   let available = maxSnapshotBytes - root.size
+  async function add(path: string) {
+    check(inputPath(path) && inputs.size < 48, 'unsupported')
+    const file = await copyFile(files, path, available)
+    available -= file.size
+    inputs.set(path, file)
+  }
+  if (heightmap) {
+    await add(heightmapCreationPath)
+    for (const path of ['maps/' + heightmapPlanet + '/map.yaml', 'maps/' + heightmapPlanet + '/terrain/exchange.png',
+      'maps/' + heightmapPlanet + '/elevation.png', 'layers/climate/derived/browser-temperature/metadata.json',
+      'layers/climate/derived/browser-temperature/temperature.json']) {
+      if (await files.file(path)) await add(path)
+    }
+  }
   for await (const layer of files.names('layers', 'directory')) {
     check(/^[a-z]+$/.test(layer), 'unsupported')
     const dir = 'layers/' + layer + '/input'
     for await (const name of files.names(dir, 'directory')) {
-      if (name) throw new DirectoryError('unsupported')
+      check(heightmap && layer === 'geological' && name === 'elevation_sources', 'unsupported')
+      const sources = dir + '/' + name
+      for await (const leaf of files.names(sources, 'file')) await add(sources + '/' + leaf)
     }
     for await (const name of files.names(dir, 'file')) {
       if (name.startsWith('.') || identifyNote(dir + '/' + name)) continue
       const path = dir + '/' + name
-      check((/^[a-z0-9_-]+\.yaml$/.test(name) || isPinFile(path)) && inputs.size < 20, 'unsupported')
-      const file = await copyFile(files, path, available)
-      available -= file.size
-      inputs.set(path, file)
+      await add(path)
     }
   }
-  const { title } = await readStarterSnapshot({ id, files: inputs, parse: async () => data })
+  const snapshot = await writeCreationSnapshot(id, inputs)
+  const project = await readWorldBackup(new File([snapshot], 'creation.tar.gz'))
     .catch(() => { throw new DirectoryError('unsupported') })
+  const documents = await readNotes(files)
+  if (Object.keys(documents).length) project.documents = documents
+  return project
+}
+
+async function readNotes(files: ReadOnlyFiles) {
   const documents: SettingsFiles = {}
   let remaining = 16 * maxNoteBytes
   for (const { folder } of locations) {
@@ -196,14 +207,12 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
     }
   }
   noteBytes(documents)
-  return { id, name: title, updatedAt: Date.now(), layers: [], creationKind: 'starter',
-    ...(Object.keys(documents).length && { documents }),
-    creationSnapshot: await writeCreationSnapshot(id, inputs) }
+  return documents
 }
 
-export async function restoreDirectory(handle: FileSystemDirectoryHandle) {
+export async function restoreDirectory(handle: FileSystemDirectoryHandle, working = false, source?: ReadOnlyFiles) {
   const { directoryFiles, projectSources } = await import('./projectReader')
-  const files = directoryFiles(handle)
+  const files = source ?? directoryFiles(handle)
   const header = await files.file(descriptor)
   const world = await files.file(config)
   check(world?.size, 'incomplete')
@@ -217,9 +226,13 @@ export async function restoreDirectory(handle: FileSystemDirectoryHandle) {
   check(record(meta) && meta.format === 1, 'version')
   check(typeof meta.id === 'string' && isCreationWorldId(meta.id) && typeof meta.stale === 'boolean' &&
     typeof meta.generation === 'string' && record(meta.index) && Array.isArray(meta.index.entries))
-  const archive = new Map<string, Blob>([['checksums.json', jsonBlob(meta.index)]])
-  let remaining = limit
-  for (const entry of meta.index.entries) {
+  // Native editors may add, remove or revise Markdown notes. Explicit working
+  // folder opens take these from disk. Independent restores verify the exact backup.
+  const entries = working ? meta.index.entries.filter(entry =>
+    !(record(entry) && typeof entry.path === 'string' && identifyNote(entry.path))) : meta.index.entries
+  const archive = new Map<string, Blob>([['checksums.json', jsonBlob({ ...meta.index, entries })]])
+  let remaining = Number.MAX_SAFE_INTEGER
+  for (const entry of entries) {
     check(record(entry) && typeof entry.path === 'string' && !archive.has(entry.path))
     const path = location(entry.path, meta.stale)
     check(typeof entry.bytes === 'number' && Number.isSafeInteger(entry.bytes) && entry.bytes >= 0)
@@ -228,6 +241,7 @@ export async function restoreDirectory(handle: FileSystemDirectoryHandle) {
     archive.set(entry.path, blob)
   }
   const project = await importWorldFiles(archive)
+  if (working) project.documents = await readNotes(files)
   check(project.id === meta.id && project.creationSnapshot && !project.published)
   const { inputs, build, stale } = await projectSources(project, true)
   check(stale === meta.stale, 'changed')

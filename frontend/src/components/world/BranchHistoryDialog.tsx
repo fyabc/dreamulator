@@ -129,7 +129,7 @@ export default function BranchHistoryDialog({ world, branches, close }: Props) {
             }}>{t('history.pin')}</button>
           </div>
           <p className="text-xs leading-relaxed text-space-muted">{t(isStaticMode() ? 'history.browserSpace' : 'history.space', {
-            size: bytes(data.stored), free: bytes(data.available),
+            size: bytes(data.stored), free: Number.isFinite(data.available) ? bytes(data.available) : t('migration.unknown'),
           })}</p>
         </div>
         {save.isPending && <p role="status" className="text-neon-cyan">{t('history.saving')}</p>}

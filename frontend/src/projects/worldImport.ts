@@ -1,5 +1,6 @@
+import { remainingStorage } from './projectIO'
 import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
-import { assertProjectCapacity, projectBytes, maxProjectBytes, record, type LocalProject } from './elevationProject'
+import { assertProjectCapacity, projectBytes, record, type LocalProject } from './elevationProject'
 import { heightmapCreationPath } from './heightmapWorld'
 import { creationRules, isCreationTitle, isCreationWorldId, suggestCreationId, trimTitle } from './worldCreation'
 import { BackupIntegrityError, readBackupJson } from './worldDataIntegrity'
@@ -63,13 +64,6 @@ function authored(source: LocalProject): LocalProject {
     }) }
 }
 
-async function remainingStorage() {
-  try {
-    const { quota, usage } = await navigator.storage.estimate()
-    if (quota !== undefined && usage !== undefined) return Math.max(0, quota - usage)
-  } catch { /* Estimates are optional. The final transaction still enforces the quota. */ }
-  return null
-}
 
 export async function browserCopyImpact(source: LocalProject): Promise<CopyImpact> {
   return { bytes: projectBytes(authored(source)), available: await remainingStorage(),
@@ -91,7 +85,7 @@ export async function saveReviewedCopy(source: LocalProject, identity: CopyIdent
 
 export async function publishReviewedCopy(source: LocalProject, copy: LocalProject) {
   const available = await remainingStorage()
-  if (projectBytes(copy) > Math.min(available ?? Infinity, maxProjectBytes)) throw new Error('capacity')
+  if (projectBytes(copy) > (available ?? Infinity)) throw new Error('capacity')
   return addProject(copy, { id: source.id, revision: copyRevision(source) })
 }
 

@@ -28,7 +28,7 @@ from dreamulator.world_creation import STARTER_TAG, validate_creation_id
 from dreamulator.world_snapshot import _safe_entry, _SnapshotEntry, restore_snapshot
 
 # The web writer emits plain USTAR files. Only these small descriptors need parsing.
-_LIMITS = {"world-data.json": 16 * 1024, "world.yaml": 16 * 1024, "checksums.json": 256 * 1024}
+_LIMITS = {"world-data.json": 16 * 1024, "world.yaml": 16 * 1024, "checksums.json": 2 * 1024**2}
 _CREATION = "creation.tar.gz"
 _INDEX = "checksums.json"
 _Digest = dict[str, tuple[int, str]]
@@ -140,8 +140,6 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
     remaining = setting_files.MAX_TOTAL
     # Keep the browser's exact two-block terminator. Do not accept appended archives.
     size = source.stat().st_size
-    if size > 512 * 1024**2:  # 256 MiB of project data plus headers and metadata.
-        raise ValueError("Browser backup exceeds size limits")
     with tarfile.open(source, "r:", tarinfo=_SnapshotEntry) as archive:
         for entry in archive:
             path = entry.name

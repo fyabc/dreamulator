@@ -1,3 +1,5 @@
+import { collectPrivate, loadPrivate, stagePrivate, type PrivateFiles } from './privateFiles'
+import type { Folder, Journal } from './workingDirectory'
 import { changeNote, type NoteChange } from './settingFiles'
 import { discardTerrain } from './buildCheckpointStore'
 import { worldOverviewPath } from './worldRoutes'
@@ -24,6 +26,8 @@ export function projectRegionPath(id: string, layerId: string, branch?: string |
 }
 
 export function storageIssue(error: unknown) {
+  if (error instanceof Error && (error.message === 'changed' ||
+    ['NotFoundError', 'NotReadableError'].includes(error.name))) return 'worldData.folderChanged'
   if (!(error instanceof DOMException)) return
   if (error.name === 'QuotaExceededError') return 'worldData.storageFull'
   if (error.name === 'SecurityError' || error.name === 'NotAllowedError') return 'worldData.storageBlocked'
@@ -57,24 +61,162 @@ async function transact<Result>(mode: IDBTransactionMode, action: (
   } finally { database.close() }
 }
 
-export function getProject(id: string) {
-  return transact<LocalProject | null>('readonly', (store, done) => {
+function catalog(project: LocalProject, folder = false) {
+  const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
+  const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
+  return { id: project.id, name: project.name, updatedAt: Math.max(project.updatedAt, project.documentsUpdatedAt ?? 0),
+    published: project.published, folder, branchable: !!project.creationSnapshot, layers: project.layers.length,
+    bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet, builtPlanet }
+}
+
+type Row = { id: string; revision: string; catalog: ReturnType<typeof catalog>; history: boolean } & (
+  { data: PrivateFiles; folder?: never; pending?: never } |
+  { folder: Folder; pending?: Journal; data?: never }
+)
+type Stored = LocalProject | Row
+const indexed = (stored?: Stored): stored is Row => !!stored && 'catalog' in stored
+const token = (stored?: Stored) => indexed(stored) ? stored.revision : stored && copyRevision(stored)
+const privateData = (stored?: Stored) => indexed(stored) ? stored.data : undefined
+const lockName = 'dreamulator-projects-write'
+
+async function exclusive<T>(run: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request(lockName, run) : run()
+}
+
+function lookup(id: string) {
+  return transact<Stored | undefined>('readonly', (store, done) => {
     const request = store.get(id)
-    request.onsuccess = () => done(request.result ?? null)
+    request.onsuccess = () => done(request.result)
   })
 }
 
+// The database transaction only switches pointers. All file I/O has already
+// completed. Promotion changes both records in the same transaction.
+function publish(changes: Array<{ id: string; prior?: Stored; next?: Row }>) {
+  return transact<void>('readwrite', (store, _done, fail) => {
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      for (const { id, prior, next } of changes) {
+        if (!prior && keys.result.some(key => String(key).toLowerCase() === id.toLowerCase())) {
+          return fail(new DOMException('World ID already exists', 'ConstraintError'))
+        }
+        const request = store.get(id)
+        request.onsuccess = () => {
+          if (token(request.result) !== token(prior)) return fail(new Error('stale'))
+          if (next) store.put(next)
+          else store.delete(id)
+        }
+      }
+    }
+  })
+}
+
+async function recover(stored?: Stored) {
+  if (!indexed(stored) || !stored.pending) return stored
+  const { rollback, discardJournal } = await import('./workingDirectory')
+  await rollback(stored.folder.root, stored.pending)
+  const next = { ...stored, revision: crypto.randomUUID(), pending: undefined }
+  await publish([{ id: stored.id, prior: stored, next }])
+  await discardJournal(stored.folder.root, stored.pending)
+  return next
+}
+
+async function hydrate(stored?: Stored): Promise<LocalProject | null> {
+  if (!indexed(stored)) return stored ?? null
+  if (stored.data) return loadPrivate(stored.data)
+  const { readFolder } = await import('./workingDirectory')
+  const project = await readFolder(stored.folder)
+  if (project.id !== stored.id) throw new Error('changed')
+  return { ...project, workingFolder: true }
+}
+
+export async function getProject(id: string) {
+  const read = async () => {
+    const row = await lookup(id)
+    return indexed(row) && row.pending ? undefined : hydrate(row)
+  }
+  const result = await (navigator.locks ? navigator.locks.request(lockName, { mode: 'shared' }, read) : read())
+  if (result !== undefined) return result
+  return exclusive(async () => hydrate(await recover(await lookup(id))))
+}
+
 export function listProjects() {
-  return transact<LocalProject[]>('readonly', (store, done) => {
+  return transact<Stored[]>('readonly', (store, done) => {
     const request = store.getAll()
     request.onsuccess = () => done(request.result)
-  }).then((projects) => projects.map((project) => {
-    const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
-    const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
-    return { id: project.id, name: project.name, updatedAt: Math.max(project.updatedAt, project.documentsUpdatedAt ?? 0), published: project.published,
-      branchable: !!project.creationSnapshot, layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet, builtPlanet }
-  })
+  }).then(projects => projects.map(row => indexed(row) ? row.catalog : catalog(row))
     .sort((left, right) => right.updatedAt - left.updatedAt))
+}
+
+function item(project: LocalProject, folder = false) {
+  return { id: project.id, revision: crypto.randomUUID(), catalog: catalog(project, folder), history: !!project.history?.size }
+}
+
+async function save(project: LocalProject, prior?: Stored, extra?: Row) {
+  assertProjectCapacity(project)
+  const { id } = project
+  let next: Row | undefined
+  let pending: Row | undefined
+  try {
+    if (indexed(prior) && prior.folder) {
+      const { writeFolder } = await import('./workingDirectory')
+      const folder = await writeFolder(prior.folder, project, async journal => {
+        if (!prior.folder) throw new Error('stale')
+        const row = { ...prior, revision: crypto.randomUUID(), pending: journal }
+        await publish([{ id, prior, next: row }])
+        pending = row
+      })
+      next = { ...item(project, true), folder }
+    } else {
+      next = { ...item(project), data: await stagePrivate({ ...project, workingFolder: undefined }, privateData(prior)) }
+    }
+    await publish([{ id, prior: pending ?? prior, next }, ...(extra ? [{ id: extra.id, next: extra }] : [])])
+  } catch (error) {
+    if (pending) await recover(pending)
+    if (next?.data) await collectPrivate(next.data, privateData(prior))
+    throw error
+  }
+  if (pending?.pending) await (await import('./workingDirectory')).discardJournal(pending.folder.root, pending.pending)
+  await collectPrivate(privateData(prior), next.data)
+}
+
+export function previewFolder(root: FileSystemDirectoryHandle) {
+  return exclusive(async () => {
+    const prior = await lookup(root.name)
+    if (indexed(prior) && prior.pending && await root.isSameEntry(prior.folder.root)) await recover(prior)
+    return (await import('./workingDirectory')).inspectFolder(root)
+  })
+}
+
+// Opening an existing folder can only replace its own handle. Switching from
+// browser storage requires a freshly saved, checked copy of the reviewed revision.
+export function connectFolder(root: FileSystemDirectoryHandle, from?: LocalProject, expected?: Map<string, Blob>) {
+  return exclusive(async () => {
+    if (!navigator.locks) throw new DOMException('Writer lock unavailable', 'NotAllowedError')
+    const prior = await recover(await lookup(root.name))
+    const { inspectFolder } = await import('./workingDirectory')
+    const { project, folder } = await inspectFolder(root)
+    if (expected) {
+      const { sha256 } = await import('./projectIO')
+      if (folder.hashes.size !== expected.size) throw new Error('changed')
+      for (const [path, file] of expected) {
+        if (folder.hashes.get(path) !== await sha256(file)) throw new Error('changed')
+      }
+    }
+    if (from && project.id !== from.id) throw new Error('stale')
+    if (prior) {
+      if (from) {
+        const current = await hydrate(prior)
+        if (!expected || !current || copyRevision(current) !== copyRevision(from)) throw new Error('stale')
+      } else if (!indexed(prior) || !prior.folder || !await root.isSameEntry(prior.folder.root)) {
+        throw new DOMException('World ID already exists', 'ConstraintError')
+      }
+    }
+    folder.refinementConditioning = from?.refinementConditioning
+    await publish([{ id: project.id, prior, next: { ...item(project, true), folder } }])
+    await collectPrivate(privateData(prior))
+    return project.id
+  })
 }
 
 export function projectIds() {
@@ -92,62 +234,48 @@ export function copyRevision(source: LocalProject) {
 
 export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string; promotedBranch?: string }) {
   assertProjectCapacity(project)
-  // Recheck within the insert transaction. Another tab may have taken the ID
-  // while the user was editing a copy name. Legacy project IDs allowed capitals.
-  await transact<void>('readwrite', (store, _done, fail) => {
+  return exclusive(async () => {
     if (reviewed) {
-      const source = store.get(reviewed.id)
-      source.onsuccess = () => {
-        if (!source.result || copyRevision(source.result) !== reviewed.revision) fail(new Error('stale'))
-        else if (reviewed.promotedBranch) {
-          const branches = (source.result as LocalProject).branches?.filter(b => b.name !== reviewed.promotedBranch)
-          store.put({ ...source.result, branches, updatedAt: Math.max(Date.now(), source.result.updatedAt + 1) })
+      const prior = await recover(await lookup(reviewed.id))
+      const source = await hydrate(prior)
+      if (!source || copyRevision(source) !== reviewed.revision) throw new Error('stale')
+      if (reviewed.promotedBranch) {
+        const branches = source.branches?.filter(b => b.name !== reviewed.promotedBranch)
+        const extra = { ...item(project), data: await stagePrivate({ ...project, workingFolder: undefined }) }
+        try {
+          await save({ ...source, branches, updatedAt: Math.max(Date.now(), source.updatedAt + 1) }, prior, extra)
+        } catch (error) {
+          await collectPrivate(extra.data)
+          throw error
         }
+        return project.id
       }
     }
-    const keys = store.getAllKeys()
-    keys.onsuccess = () => {
-      if (keys.result.some(id => String(id).toLowerCase() === project.id.toLowerCase())) {
-        fail(new DOMException('World ID already exists', 'ConstraintError'))
-        return
-      }
-      store.add(project)
-    }
+    await save(project)
+    return project.id
   })
-  return project.id
 }
 
 export function updateProject(id: string, update: (project: LocalProject) => LocalProject, initial?: LocalProject) {
-  return transact<void>('readwrite', (store, _done, fail) => {
-    const request = store.get(id)
-    request.onsuccess = () => {
-      try {
-        const current: LocalProject | undefined = request.result ?? initial
-        if (!current) throw new Error('World is missing')
-        if (initial && current.published !== initial.published) throw new Error('World identity conflict')
-        const next = { ...update(current), updatedAt: Math.max(Date.now(), current.updatedAt + 1) }
-        assertProjectCapacity(next)
-        store.put(next)
-      } catch (error) { fail(error) }
-    }
+  return exclusive(async () => {
+    const prior = await recover(await lookup(id))
+    const current = await hydrate(prior) ?? initial
+    if (!current) throw new Error('World is missing')
+    if (initial && current.published !== initial.published) throw new Error('World identity conflict')
+    const next = { ...update(current), updatedAt: Math.max(Date.now(), current.updatedAt + 1) }
+    if (next.id !== id) throw new Error('World identity conflict')
+    await save(next, prior)
   })
 }
 
-// Keep the creation/build revision stable. Read the latest project inside this transaction
-// so a concurrent build or another tab's edits to different notes are retained.
+// Preserve the build revision when editing notes.
 export function saveProjectNote(id: string, change: NoteChange) {
-  return transact<void>('readwrite', (store, _done, fail) => {
-    const request = store.get(id)
-    request.onsuccess = () => {
-      try {
-        const current: LocalProject | undefined = request.result
-        if (!current || current.published) throw new Error('Read-only world')
-        const documents = changeNote(current.documents ?? {}, change)
-        const next = { ...current, documents, documentsUpdatedAt: Date.now() }
-        assertProjectCapacity(next)
-        store.put(next)
-      } catch (error) { fail(error) }
-    }
+  return exclusive(async () => {
+    const prior = await recover(await lookup(id))
+    const current = await hydrate(prior)
+    if (!current || current.published) throw new Error('Read-only world')
+    const documents = changeNote(current.documents ?? {}, change)
+    await save({ ...current, documents, documentsUpdatedAt: Date.now() }, prior)
   })
 }
 
@@ -197,12 +325,12 @@ function copyLayers(world: LocalProject): LocalProject['layers'] {
 }
 
 export async function deleteProject(id: string) {
-  await transact<void>('readwrite', (store, _done, fail) => {
-    const read = store.get(id)
-    read.onsuccess = () => {
-      if (read.result?.history?.size) fail(new Error('history_present'))
-      else store.delete(id)
-    }
+  await exclusive(async () => {
+    const prior = await lookup(id)
+    if (!prior) return
+    if (indexed(prior) ? prior.pending || (!prior.folder && prior.history) : prior.history?.size) throw new Error('history_present')
+    await publish([{ id, prior }])
+    await collectPrivate(privateData(prior))
   })
   await discardTerrain(id)
 }

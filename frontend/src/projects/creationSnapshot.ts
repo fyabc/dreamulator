@@ -1,3 +1,4 @@
+import { sha256 } from './projectIO'
 import { creationRules, isCreationWorldId } from './worldCreation'
 import { readTar, writeTar } from './worldDataArchive'
 
@@ -8,8 +9,7 @@ export const pinMetadata = climatePin + '.provenance.json'
 export const isPinFile = (name: string) => name === climatePin || name === pinMetadata
 
 export const jsonBlob = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' })
-export const sha256 = async (blob: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-  await blob.arrayBuffer())), value => value.toString(16).padStart(2, '0')).join('')
+export { sha256 }
 
 export async function writeCreationSnapshot(id: string, contents: Map<string, Blob>): Promise<Blob> {
   const files = new Map<string, Blob>()

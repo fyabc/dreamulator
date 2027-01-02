@@ -123,8 +123,8 @@ export async function buildBranch(id: string, name: string) {
 export async function localHistory(id: string, revision?: string, change?: HistoryChange) {
   const root = await authorProject(id)
   const { report, history } = await inspect(root, undefined, change ? { ...change, revision } : {})
-  const { maxProjectBytes, projectBytes } = await import('./elevationProject')
-  report.available = Math.max(0, maxProjectBytes - projectBytes({ ...root, history }))
+  const { remainingStorage } = await import('./projectIO')
+  report.available = await remainingStorage() ?? Infinity
   if (change?.action === 'restore') {
     const { restoreCheckpoint } = await import('./branchHistory')
     const copy = await restoreCheckpoint(history, change.checkpoint, change.target)

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useBrowserBuild } from '../../projects/browserBuildTask'
 import { api } from '../../api/client'
-import { maxProjectBytes, type LocalProject } from '../../projects/elevationProject'
+import type { LocalProject } from '../../projects/elevationProject'
 import { getProject, projectIds, projectsKey, worldDataPath } from '../../projects/projectStore'
 import { isCreationWorldId } from '../../projects/worldCreation'
 import type { CopyImpact } from '../../projects/worldUpgrade'
@@ -153,7 +153,7 @@ export default function UpgradeImpactDialog({ local, project, close }: Props) {
   const source = plan.data?.source
   const check = useTerrainCheck(local, source)
   const bytes = (pin ? plan.data?.estimate : info?.bytes) ?? 0
-  const full = info && (bytes > (info.available ?? Infinity) || (!local && bytes > maxProjectBytes))
+  const full = info && bytes > (info.available ?? Infinity)
   const ready = !pin || (check.isSuccess && !check.isFetching && check.data.status === 'ready')
   const valid = isCreationWorldId(target) && !conflict && !full
   const copy = useMutation({

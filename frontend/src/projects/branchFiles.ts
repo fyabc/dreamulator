@@ -1,6 +1,6 @@
 import { isWorldBranchName, type WorldBranch } from '../api/worldBranches'
 import { decompressBounded, isPinFile, jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
-import { maxProjectBytes, record, type BrowserWorldBuild, type LocalProject } from './elevationProject'
+import { record, type BrowserWorldBuild, type LocalProject } from './elevationProject'
 import { BackupIntegrityError, checkBuild, readBackupJson } from './worldDataIntegrity'
 
 export const layers = ['physics', 'chemistry', 'astronomy', 'geological', 'climate', 'ecology', 'civilization']
@@ -8,6 +8,7 @@ type StoredBuild = BrowserWorldBuild & { gzip?: Record<string, number> }
 
 export type LocalBranch = WorldBranch & {
   fork_layer: string
+  tags?: string[]
   parent: string | null
   created: string
   climate_source: 'engine' | 'gcm'
@@ -31,7 +32,7 @@ export function branchChain(branches: LocalBranch[], name?: string | null) {
 }
 export function metadata(b: LocalBranch) {
   return { name: b.name, parent: b.parent, fork_layer: b.fork_layer, created: b.created,
-    description: b.description ?? '', climate_source: b.climate_source }
+    description: b.description ?? '', climate_source: b.climate_source, ...(b.tags && { tags: b.tags }) }
 }
 export function inputLayer(path: string) {
   const layer = /^layers\/([a-z]+)\/input\/[a-zA-Z0-9_-]+\.yaml$/.exec(path)?.[1]
@@ -95,17 +96,14 @@ export async function branchProduct(build: StoredBuild | undefined, key: string)
   const blob = build?.files.get(key)
   const size = build?.gzip?.[key]
   if (size === undefined) return blob
-  if (!blob || !compressible(key) || !Number.isSafeInteger(size) || size <= 0 || size > maxProjectBytes) return invalid(key)
+  if (!blob || !compressible(key) || !Number.isSafeInteger(size) || size <= 0 || size > 512 * 1024 ** 2) return invalid(key)
   const data = await decompressBounded(blob, size)
   return data.size === size ? data : invalid(key)
 }
 
 async function expandBuild({ files, gzip, ...info }: StoredBuild): Promise<BrowserWorldBuild> {
   const products = new Map(files)
-  let size = 0
-  for (const [key, file] of products) {
-    size += gzip?.[key] ?? file.size
-    if (size > maxProjectBytes) return invalid(key)
+  for (const key of products.keys()) {
     if (gzip?.[key] !== undefined) products.set(key, (await branchProduct({ ...info, files, gzip }, key))!)
   }
   return { ...info, files: products }
@@ -120,7 +118,7 @@ export async function shareProducts(root: LocalProject, build: BrowserWorldBuild
     const base = root.build?.files.get(key)
     if (base && base.size === file.size && await sha256(base) === await sha256(file)) {
       products.set(key, base)
-    } else if (compressible(key) && file.size > 65536) {
+    } else if (compressible(key) && file.size > 65536 && file.size <= 512 * 1024 ** 2) {
       const packed = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob()
       if (packed.size < file.size) {
         products.set(key, packed)
@@ -168,9 +166,10 @@ export async function readBranches(world: string, names: unknown, files: Map<str
       typeof meta.created !== 'string' || typeof meta.description !== 'string' ||
       (meta.parent !== null && typeof meta.parent !== 'string') ||
       (meta.climate_source !== 'engine' && meta.climate_source !== 'gcm')) return invalid(prefix)
+    if (meta.tags !== undefined && (!Array.isArray(meta.tags) || !meta.tags.every(tag => typeof tag === 'string'))) return invalid(prefix)
     const inputs = new Map<string, Blob>()
     const branch: LocalBranch = { name, parent: meta.parent, fork_layer: meta.fork_layer,
-      created: meta.created, description: meta.description, climate_source: meta.climate_source, inputs }
+      created: meta.created, ...(meta.tags && { tags: meta.tags }), description: meta.description, climate_source: meta.climate_source, inputs }
     if (files.has(prefix + 'build.json')) {
       const data = await json('build.json')
       if (!record(data) || typeof data.inputHash !== 'string' || typeof data.savedAt !== 'string' || !record(data.maps)) return invalid(prefix)

@@ -1,6 +1,6 @@
 {
   "localBranch": {
-    "capacity": "Storage is full or the world exceeds 256 MiB. Back up the world before clearing unused results.",
+    "capacity": "Storage is full. Back up your world before clearing unused results.",
     "conflict": "This name is already in use. Choose another name.",
     "dependent": "A child branch, saved trial or region still needs this branch.",
     "protected": "Protected results cannot be branched.",
@@ -258,6 +258,14 @@
     "checking": "Checking world link…"
   },
   "directory": {
+    "continue": "Save and continue in folder",
+    "open": "Open working folder",
+    "connect": "Edit in place",
+    "linked": "Local folder",
+    "release": "Release the browser copy after verifying the new folder. To keep both, use Save to folder instead.",
+    "peak": "No download is needed. Allow at least {{size}} MiB on the destination drive, including temporary space for the largest file. The browser cannot verify available disk space in advance.",
+    "moveHint": "Future edits go to the verified folder. The browser releases its internal copy after switching. Other folders remain intact. Close other writers first.",
+    "liveHint": "Select the directory named after the world ID. Edits will go directly to it. Close other writers first. Notes and supported new branches are read from disk. Reopen the same folder to renew permission.",
     "save": "Save to folder",
     "restore": "Restore from folder",
     "checking": "Checking the project and files…",
@@ -277,12 +285,13 @@
     "choose": "Choose destination",
     "confirm": "Restore to browser",
     "errors": {
+      "duplicate": "World ID in use. Back up and disconnect or remove the existing project, or restore a separate copy.",
       "busy": "Another tab is saving this world. Try again later.",
       "occupied": "This folder contains files. Choose a different parent or an empty folder with the same name.",
       "invalid": "Invalid project structure. Choose the folder containing world.yaml.",
       "incomplete": "Missing configuration or recovery index. Choose a finished project.",
       "changed": "Files are missing or changed. Preview the folder or restore a known backup.",
-      "large": "This project exceeds the browser limit. Use the local app.",
+      "large": "An individual file or metadata record exceeds its format limits. Open it in the local app.",
       "unsupported": "This project cannot be restored directly. Use Preview project or the local app.",
       "version": "Update Dreamulator to read this project format.",
       "permission": "Select the folder again and allow access. Use an empty folder after an interrupted write.",
@@ -529,6 +538,9 @@
     "merge": "Merge data"
   },
   "worldData": {
+    "detach": "Disconnect folder",
+    "confirmDetach": "Disconnect the folder for {{name}}? All files on disk will be kept.",
+    "detachHelp": "Disconnecting leaves the folder on disk. Reopen it at any time.",
     "serverSnapshotHelp": "Restore locally with dreamulator snapshot restore. Back up browser additions separately.",
     "restoreHere": "Import additions",
     "packing": "Checking and packing…",
@@ -583,7 +595,9 @@
     "openSaved": "Open saved result",
     "saveFailed": "Could not save. Check browser storage and available space. Existing data is unchanged; you can still download the current result.",
     "browsePublished": "Browse published worlds",
-    "storageBlocked": "Local storage is unavailable for this site. You can still explore published worlds. Allow this site to store data and retry to create, import or open your own worlds.",
+    "folderUsage": "Tracked project data in the working folder uses about {{size}}.",
+    "folderChanged": "Files changed, moved or are unavailable. Stop other writers and reopen the original working folder in Worlds.",
+    "storageBlocked": "For a linked world, reopen the working folder and renew access. Local storage is unavailable for this site. You can still explore published worlds. Allow this site to store data and retry to create, import or open your own worlds.",
     "storageFull": "Not enough browser storage to save. Back up your worlds before freeing device space or removing unused projects. Do not clear this site’s data.",
     "unreadable": "Could not read world data in this browser.",
     "importFailed": "Check the file format, size and available browser storage. Restore full local snapshots with the CLI.",

@@ -11,7 +11,7 @@ export class BackupIntegrityError extends Error {
 }
 
 const indexPath = 'checksums.json'
-export const maxIndexBytes = 256 * 1024
+export const maxIndexBytes = 2 * 1024 ** 2
 const digest = /^[a-f0-9]{64}$/
 
 // The index covers the descriptor too. Hash one Blob at a time so a large

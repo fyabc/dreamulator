@@ -141,7 +141,7 @@ export default function WorldList() {
       source: 'offline' as const, map: null })) : []),
   ]
   const busy = restore.isPending || erase.isPending || eraseBranch.isPending
-  const bytes = projects.data?.reduce((total, project) => total + project.bytes, 0)
+  const bytes = projects.data?.reduce((total, project) => total + (project.folder ? 0 : project.bytes), 0)
   const size = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format((bytes ?? 0) / 1e6)
   const loading = catalog.isLoading || projects.isLoading
 
@@ -159,7 +159,7 @@ export default function WorldList() {
           aria-label={t('preview.title')} onClick={() => setPreview(true)}>
           <AtlasIcon name="folder" className="size-[18px]" />{t('preview.title')}
         </button>
-        {staticMode && <DirectoryTransfer restore={folder => restore.mutate({ folder })} disabled={busy || projects.isError} />}
+        {staticMode && <DirectoryTransfer publishedIds={publishedIds} restore={folder => restore.mutate({ folder })} disabled={busy || projects.isError} />}
         {staticMode && <WorldImportButton restore={restore} disabled={busy || projects.isError} />}
         <Link to="/new-world" className="atlas-primary">
           <AtlasIcon name="plus" className="size-[18px]" />
@@ -218,6 +218,7 @@ export default function WorldList() {
       {visible.map(({ id, name, source, map }) => {
         const overview = worldOverviewPath(id)
         const target = source === 'offline' ? worldDataPath(id) : overview
+        const folder = source === 'browser' && local.some(p => p.id === id && p.folder)
         const branchable = source === 'catalog' || (source === 'browser' && local.some(p => p.id === id && p.branchable))
         const showBranches = branchable && expandedWorld === id
         const panelId = `world-branches-${id}`
@@ -230,7 +231,8 @@ export default function WorldList() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link to={target} className="break-words text-base font-semibold hover:text-neon-cyan">{name}</Link>
-                  {staticMode && <WorldSourceBadge source={source === 'catalog' ? 'published' : source} />}
+                  {folder && <span className="text-xs text-neon-cyan">{t('directory.linked')}</span>}
+                  {staticMode && !folder && <WorldSourceBadge source={source === 'catalog' ? 'published' : source} />}
                   {branchable && <button type="button" aria-expanded={showBranches}
                     aria-controls={showBranches ? panelId : undefined} aria-label={t('branches.forWorld', { world: name })}
                     onClick={() => setExpandedWorld(showBranches ? null : id)}
@@ -249,10 +251,10 @@ export default function WorldList() {
               {source !== 'catalog' && <Link className={linkClass} to={worldDataPath(id)}>{t('worldData.title')}</Link>}
               {(!staticMode || source === 'browser') && <button type="button" className={deleteClass} disabled={busy}
                 onClick={() => {
-                  if (window.confirm(t(source === 'browser' ? 'worldData.confirmDelete' : 'confirm.deleteWorld', { name }))) {
+                  if (window.confirm(t(folder ? 'worldData.confirmDetach' : source === 'browser' ? 'worldData.confirmDelete' : 'confirm.deleteWorld', { name }))) {
                     erase.mutate({ id, browser: source === 'browser' })
                   }
-                }}>{t('action.deleteWorld')}</button>}
+                }}>{t(folder ? 'worldData.detach' : 'action.deleteWorld')}</button>}
             </div>
           </div>
           {showBranches && <WorldBranches key={id} world={id} panelId={panelId} readOnly={staticMode && source !== 'browser'} busy={busy}
