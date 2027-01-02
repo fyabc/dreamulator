@@ -311,9 +311,16 @@ def _cube_evidence(
         else:
             raise ValueError("Missing native terrain for civilization")
         if raw is not None and raw.ndim == 2:
-            from dreamulator.map.elevation_input import imported_face_pixels
+            # Geology resolves the requested or automatic face size before
+            # hydrology runs. Only older rasters lack this registration.
+            if "water_face_pixels" in info:
+                n = info["water_face_pixels"]
+                if type(n) is not int or n < 2:
+                    raise ValueError("Invalid registered heightmap water resolution")
+            else:
+                from dreamulator.map.elevation_input import imported_face_pixels
 
-            n = imported_face_pixels(raw.shape[1], raw.shape[0], size)
+                n = imported_face_pixels(raw.shape[1], raw.shape[0], size)
     water, stale = registered_water(manager, planet)
     if requires_water and (stale or water is None or not water.cube):
         raise ValueError("Missing or stale cube hydrology; rebuild climate before civilization")

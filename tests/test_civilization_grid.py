@@ -230,3 +230,46 @@ def test_native_terrain_evidence_uses_original_faces(
     mesh.cells.column("elevation")[0] += 1
     with pytest.raises(ValueError, match="Terrain does not match"):
         prepare(mesh, "test", MapManager(tmp_path), np.ones(n), 1)
+
+
+def test_retained_heightmap_uses_registered_water_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.engine import civilization_grid
+    from dreamulator.engine.civilization_water import WaterGrid
+    from dreamulator.map.elevation_input import world_elevation_source
+    from dreamulator.map.manager import MapManager
+    from dreamulator.map.material_grid import material_grid
+    from tests.test_browser_terrain import terrain_fixture
+
+    terrain_fixture(tmp_path, imported=True)
+    mesh = material_grid(TerrainPipelineConfig(seed=42), 6)
+    source = world_elevation_source(tmp_path, None, "terra")
+    assert source
+    directory = tmp_path / "maps/terra"
+    (directory / "map.yaml").write_text("planet_id: terra", encoding="utf-8")
+    manifest = directory / "terrain/truth.json"
+    info = json.loads(manifest.read_bytes())
+    info.update(retained_path=source[0].relative_path, sea_level_m=0.0)
+    manager = MapManager(tmp_path)
+
+    def prepare(pixels: int, *, stale: bool = False) -> civilization_grid.SpatialInputs:
+        water = WaterGrid(pixels, pixels, bytes(6 * pixels**2 // 4), "a" * 64, cube=True)
+        monkeypatch.setattr(civilization_grid, "registered_water", lambda *_: (water, stale))
+        manifest.write_text(json.dumps(info), encoding="utf-8")
+        return civilization_grid.prepare(mesh, "terra", manager, np.ones(mesh.num_cells), 1)
+
+    # The mapped 8 by 4 raster uses the simulation face of 6 by default.
+    assert prepare(6).meta["width"] == 24
+    for edge in (8, 32):
+        info["water_face_pixels"] = edge
+        inputs = prepare(edge)
+        assert inputs.meta["width"] == 4 * edge
+        assert inputs.meta["sourceLand"]["offset"] == 6 * edge**2
+        with pytest.raises(ValueError, match="Hydrology does not match"):
+            prepare(6)
+    with pytest.raises(ValueError, match="Missing or stale cube hydrology"):
+        prepare(32, stale=True)
+    info["water_face_pixels"] = 6.0
+    with pytest.raises(ValueError, match="Invalid registered heightmap"):
+        prepare(6)
