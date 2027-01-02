@@ -18,12 +18,11 @@ export function parseBuildSeed(value: string) {
 
 export function startIndex(plan: BuildPlan, options: Schedule) {
   if (options.seed != null && (!Number.isSafeInteger(options.seed) || options.seed < 0)) throw new Error('invalid_seed')
-  if (options.seed != null) return 0
   const needed = plan.start_layer ? stages.indexOf(plan.start_layer) : stages.length
   const fork = plan.fork_layer ? Math.max(0, stages.indexOf(plan.fork_layer)) : 0
   const requested = options.start_layer ? stages.indexOf(options.start_layer) : stages.length
   if (requested < 0 || needed < 0) throw new Error('invalid_layer')
-  return Math.min(needed, options.force ? fork : Math.max(fork, requested))
+  return Math.min(needed, options.force || options.seed != null ? fork : Math.max(fork, requested))
 }
 
 async function proof(build: BrowserWorldBuild) {
@@ -33,11 +32,15 @@ async function proof(build: BrowserWorldBuild) {
   const cache = data.browser_cache
   if (!cache?.outputs || Object.keys(cache.outputs).length !== build.files.size - 1 ||
     !stages.every(key => build.files.has(receipt(key)))) return
-  return cache as Awaited<ReturnType<typeof buildProof>>
+  return { cache: cache as Awaited<ReturnType<typeof buildProof>>, saved: data }
+}
+
+function sameSeeds(saved: Record<string, number> | undefined, seeds: Record<string, number>) {
+  return stages.every(layer => saved?.[layer] === seeds[layer])
 }
 
 export async function verifyReuse(build: BrowserWorldBuild, signal: AbortSignal) {
-  const cache = await proof(build)
+  const cache = (await proof(build))?.cache
   if (!cache) return false
   for (const [path, file] of build.files) {
     signal.throwIfAborted()
@@ -50,54 +53,82 @@ export async function buildSource(root: LocalProject, branch?: string | null, ex
   const project = await branchView(root, branch, expand)
   const chain = branchChain(root.branches ?? [], branch)
   const row = chain[chain.length - 1]
-  // A new fork can consume verified parent products up to its fork point.
-  const base = project.build ?? (row ? (await branchView(root, row.parent, expand)).build : undefined)
-  return { project, chain, row, base }
+  // A child can inherit several different temporary seeds along the parent chain.
+  const inheritedSeeds: Record<string, number> = {}
+  if (row) {
+    const owners = [...chain.slice(0, -1)].reverse()
+    for (const layer of stages.slice(0, Math.max(0, stages.indexOf(row.fork_layer)))) {
+      const owner = owners.find(b => layers.indexOf(b.fork_layer) <= layers.indexOf(layer))
+      const file = (owner ? owner.build : root.build)?.files.get(profile)
+      if (!file) continue
+      const seed = JSON.parse(await file.text()).temporary_seed
+      if (seed != null) {
+        if (!Number.isSafeInteger(seed) || seed < 0) throw new Error('invalid_seed')
+        inheritedSeeds[layer] = seed
+      }
+    }
+  }
+  // A new fork or a change of upstream seed can reuse the current parent's prefix.
+  let base = project.build
+  let usingParent = !!row && !row.build
+  if (row) {
+    const own = row.build?.files.get(profile)
+    const saved = own && JSON.parse(await own.text())
+    if (!base || (!sameSeeds(saved?.inherited_seeds, inheritedSeeds) &&
+        !(await browserBuildOrigin(base)).protected_layers.length)) {
+      const parent = await branchView(root, row.parent, expand)
+      if (parent.build) {
+        base = parent.build
+        usingParent = true
+      }
+    }
+  }
+  return { project, chain, row, base, inheritedSeeds, usingParent }
 }
 
 type Source = Awaited<ReturnType<typeof buildSource>>
 const pending = new Map<string, Promise<BuildPlan>>()
 
-async function projected(id: string, files: Map<string, Blob>, inputHash: string, base: BrowserWorldBuild) {
+async function projected(id: string, files: Map<string, Blob>, inputHash: string, base: BrowserWorldBuild, inheritedSeeds: Record<string, number>) {
   const origins = new Map(stages.map(layer => [receipt(layer), base.files.get(receipt(layer))!]))
-  const key = JSON.stringify([id, inputHash, ...await Promise.all([...origins.values()].map(sha256))])
+  const key = JSON.stringify([id, inputHash, inheritedSeeds, ...await Promise.all([...origins.values()].map(sha256))])
   const running = pending.get(key)
   if (running) return running
   const { browserBuildResources, runBuildWorker } = await import('./runBrowserWorldBuild')
   if (pending.has(key)) return pending.get(key)!
-  const task = runBuildWorker({ ...browserBuildResources(), id, inputHash, files, origins, planOnly: true },
+  const task = runBuildWorker({ ...browserBuildResources(), id, inputHash, files, origins, inheritedSeeds, planOnly: true },
     new AbortController().signal, () => {})
   pending.set(key, task)
   void task.then(() => { if (pending.size > 8) pending.delete(pending.keys().next().value!) }, () => pending.delete(key))
   return task
 }
 
-export async function schedulePlan({ project, chain, row, base }: Source): Promise<BuildPlan> {
+export async function schedulePlan({ project, chain, row, base, inheritedSeeds, usingParent }: Source): Promise<BuildPlan> {
   const archive = project.creationSnapshot!
   const origin = await browserBuildOrigin(base)
-  const inherited = !!row && !row.build && row.inputs.size > 0
+  const inherited = !!row && usingParent && (!!row.build || row.inputs.size > 0)
   let first = 0
   let verified = false
   let temporary: number | undefined
   if (base) {
-    const cache = await proof(base)
+    const { cache, saved } = await proof(base) ?? {}
     const hash = await sha256(archive)
-    if (cache && base.inputHash === hash) {
+    if (cache && sameSeeds(saved.inherited_seeds, inheritedSeeds) && base.inputHash === hash && saved.temporary_seed == null) {
       first = stages.length
       verified = true
     } else if (cache && !origin.protected_layers.length) {
       const snapshot = await readCreationSnapshot(archive)
-      const saved = JSON.parse(await base.files.get(profile)!.text())
-      if (saved.temporary_seed != null) temporary = saved.temporary_seed
-      else if (cache.world === await sha256(snapshot.files.get('world.yaml')!)) {
-        const plan = await projected(project.id, snapshot.files, hash, base)
+      if (saved.temporary_seed != null && !usingParent) temporary = saved.temporary_seed
+      // A temporary branch seed leaves the verified layers before its fork intact.
+      if ((temporary == null || row) && cache.world === await sha256(snapshot.files.get('world.yaml')!)) {
+        const plan = await projected(project.id, snapshot.files, hash, base, inheritedSeeds)
         first = plan.layers.findIndex(s => s.derived_fresh !== 'fresh' || s.freshness_basis !== 'projection')
         if (first < 0) first = stages.length
         verified = true
       }
     }
   }
-  if (row && inherited && first > 0) first = Math.min(first, Math.max(0, stages.indexOf(row.fork_layer)))
+  if (row && (inherited || temporary != null) && first > 0) first = Math.min(first, Math.max(0, stages.indexOf(row.fork_layer)))
   const layers = stages.map((name, index) => ({
     name, derived_fresh: !base ? 'absent' : index < first ? 'fresh' : verified || temporary != null ? 'stale' : 'unverified',
     input_source: [...chain].reverse().find(b => [...b.inputs.keys()].some(path => path.startsWith('layers/' + name + '/input/')))?.name ?? 'root',

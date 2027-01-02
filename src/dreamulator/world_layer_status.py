@@ -270,7 +270,11 @@ def enrich_layer_summaries(
 
 
 def compute_build_plan(
-    world_dir: Path, branch: str | None = None, *, published: bool = False
+    world_dir: Path,
+    branch: str | None = None,
+    *,
+    published: bool = False,
+    inherited_seeds: dict[str, int] | None = None,
 ) -> BuildPlan:
     """Describe the out-of-date engine layers of a world in build order.
 
@@ -307,7 +311,7 @@ def compute_build_plan(
                 world_dir,
                 layer,
                 branch=branch,
-                seed=config.seed.seed,
+                seed=(inherited_seeds or {}).get(layer.value, config.seed.seed),
                 snapshot=read_only or published,
             )
         except ValueError:
@@ -337,7 +341,9 @@ def compute_build_plan(
         from dreamulator.world_parameters import validate_build_grid
 
         try:
-            validate_build_grid(resolver, config.seed.seed)
+            validate_build_grid(
+                resolver, (inherited_seeds or {}).get(Layer.GEOLOGICAL.value, config.seed.seed)
+            )
         except (ValueError, yaml.YAMLError) as error:
             terrain_error = str(error)
     return BuildPlan(

@@ -751,7 +751,7 @@
     "from": "Rebuild from {{layer}}",
     "seed": "Temporary seed",
     "default": "World seed",
-    "help": "Automatic builds reuse verified results. A chosen start also includes missing or outdated prerequisites. A temporary seed runs a full build once and replaces the current results on success. The world seed stays unchanged.",
+    "help": "Automatic builds reuse verified results. A chosen start also includes missing or outdated prerequisites. A temporary seed applies once, starting at the fork for a branch. Inherited layers keep their own seeds. A successful build replaces the current results and leaves the world seed unchanged.",
     "invalid": "Enter an integer from 0 to 9007199254740991.",
     "run": "Scheduled layers: {{layers}}",
     "fresh": "All layer inputs match the last build.",

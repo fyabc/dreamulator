@@ -14,8 +14,8 @@ export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors
 type Inputs = { id: string; files: Map<string, Blob> }
 export type WorldBuildRequest = Inputs & {
   runtime: string; solver: string; inputHash: string
-  planOnly?: boolean; origins?: Map<string, Blob>
-  reuse?: Map<string, Blob>; startLayer?: string; seed?: number
+  planOnly?: boolean; origins?: Map<string, Blob>; inheritedSeeds?: Record<string, number>
+  reuse?: Map<string, Blob>; startLayer?: string; forkLayer?: string; seed?: number
   checkpoint?: boolean; resume?: Map<string, Blob>
   terrain?: Inputs; checkOnly?: boolean; prepareEps?: { planet: string; archive: Blob }
 }
@@ -51,19 +51,21 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
     py.globals.set('world_root', root)
     if (data.planOnly && data.origins) {
       await mount(py, root, data.origins)
+      py.globals.set('prefix_seeds', JSON.stringify(data.inheritedSeeds ?? {}))
       const plan = JSON.parse(await py.runPythonAsync(`
 import sys
 from pathlib import Path
 sys.path.insert(0, '/solver')
+import json
 from dreamulator.browser_build import browser_plan
-browser_plan(Path(world_root))
+browser_plan(Path(world_root), json.loads(prefix_seeds))
 `)) as BuildPlan
       send({ plan })
       return
     }
     if (data.reuse) await mount(py, root, data.reuse)
     if (data.resume) await mount(py, root, data.resume)
-    py.globals.set('schedule', JSON.stringify({ start_layer: data.startLayer, seed: data.seed }))
+    py.globals.set('schedule', JSON.stringify({ start_layer: data.startLayer, fork_layer: data.forkLayer, inherited_seeds: data.inheritedSeeds, seed: data.seed }))
     py.globals.set('resume_build', !!data.resume)
     await installBrowserGridSolver(py, () => {})
     if (data.prepareEps) {
@@ -138,6 +140,7 @@ json.dumps(life_overview(Path(world_root)), allow_nan=False)
     const profile = JSON.parse(py.FS.readFile(`${root}/build_profile.json`, { encoding: 'utf8' }))
     profile.browser_cache = await buildProof(files, data.files.get('world.yaml')!)
     if (data.seed != null) profile.temporary_seed = data.seed
+    if (data.inheritedSeeds && Object.keys(data.inheritedSeeds).length) profile.inherited_seeds = data.inheritedSeeds
     files.set('build_profile.json', new Blob([JSON.stringify(profile)], { type: 'application/json' }))
     send({ build: { inputHash: data.inputHash, savedAt: new Date().toISOString(), maps, files } })
   } catch (error) {

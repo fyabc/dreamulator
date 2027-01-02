@@ -321,11 +321,14 @@ def world_galaxy_neighborhood(
     world_dir: Path, *, branch: str | None = None, count: int = 120
 ) -> GalaxyNeighborhood:
     """Generate the deterministic host galaxy context for a world or branch."""
+    from dreamulator.build_origin import astronomy_seed
     from dreamulator.io.loader import load_world
     from dreamulator.resolver import LayerResolver
 
     config = load_world(world_dir)
-    stellar = LayerResolver(world_dir, branch).load_layer_yaml("astronomy", "stellar.yaml")
+    resolver = LayerResolver(world_dir, branch)
+    seed = astronomy_seed(resolver.find_derived_dir("astronomy"), config.seed.seed)
+    stellar = resolver.load_layer_yaml("astronomy", "stellar.yaml")
     host_name = world_dir.name
     host_spectral = "G"
     if isinstance(stellar, dict):
@@ -334,7 +337,7 @@ def world_galaxy_neighborhood(
             host_name = str(stars[0].get("name") or host_name)
             host_spectral = str(stars[0].get("spectral_class") or host_spectral)
     return generate_galaxy_neighborhood(
-        config.seed.seed,
+        seed,
         host_star_name=host_name,
         host_spectral_class=host_spectral,
         count=max(20, min(300, count)),

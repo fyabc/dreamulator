@@ -69,3 +69,18 @@ def test_galaxy_neighborhood_endpoint_matches_shared_helper(
         mode="json"
     )
     assert client.get("/api/worlds/no-such/galaxy-neighborhood").status_code == 404
+
+
+def test_temporary_astronomy_seed_drives_sky_and_galaxy(workspace: tuple[TestClient, Path]) -> None:
+    from dreamulator.engine import get_all_engines
+    from dreamulator.engine.pipeline import run_pipeline
+    from dreamulator.engine.sky_background import enrich_sky_background
+
+    client, world = workspace
+    for seed in (0, 7):
+        run_pipeline(get_all_engines(), world, seed, only_engine="astronomy")
+        raw = yaml.safe_load((world / "layers/astronomy/derived/sky_background.yaml").read_bytes())
+        expected = enrich_sky_background(raw, seed=seed, world_name=world.name)
+        endpoint = "/api/worlds/galaxy-world/"
+        assert client.get(endpoint + "sky/background").json() == expected
+        assert client.get(endpoint + "galaxy-neighborhood").json()["seed"] == seed

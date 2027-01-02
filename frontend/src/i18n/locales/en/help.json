@@ -394,7 +394,7 @@
         },
         {
           "title": "Choose a build scope and temporary seed",
-          "content": "Open Build options in a browser world or branch. Automatic builds verify layer inputs and saved outputs. A pressure change starts at climate. You can force a full rebuild or choose a starting layer. Missing or outdated prerequisites are rebuilt first.\n\nA temporary seed, including zero, runs a full build once. On success it replaces the current results. The next default build uses the unchanged world seed. Back up the project or create a branch first to keep both results."
+          "content": "Open Build options in a browser world or branch. Automatic builds verify layer inputs and saved outputs. A pressure change starts at climate. You can force a full rebuild or choose a starting layer. Missing or outdated prerequisites are rebuilt first.\n\nA temporary seed, including zero, applies to one build. A climate branch uses it from climate onward and inherits the sky, galaxy and terrain from its parent. On success it replaces the current results. The next default build uses the unchanged world seed. Back up the project or create a branch first to keep both results."
         },
         {
           "title": "Edit parameters by planet",

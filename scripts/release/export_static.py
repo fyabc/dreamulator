@@ -341,8 +341,12 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
                 except (FileNotFoundError, ValueError, yaml.YAMLError):
                     world_cfg = None
                 if world_cfg is not None:
+                    from dreamulator.build_origin import astronomy_seed
+
                     background = enrich_sky_background(
-                        background, seed=world_cfg.seed.seed, world_name=world_dir.name
+                        background,
+                        seed=astronomy_seed(derived_dir, world_cfg.seed.seed),
+                        world_name=world_dir.name,
                     )
             result["sky_background"] = background
             civilization = resolver.get_derived_dir("civilization")

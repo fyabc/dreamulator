@@ -368,3 +368,17 @@ def test_build_job_accepts_a_start_layer_and_rejects_an_unknown_one(setup):
     accepted = client.post("/api/worlds/sample/build-jobs", json={"start_layer": "astronomy"})
     assert accepted.status_code == 202
     assert accepted.json()["start_layer"] == "astronomy"
+
+
+def test_requested_start_includes_missing_prerequisites(setup):
+    client, manager, _ = setup
+    url = "/api/worlds/sample/build-jobs"
+    request = {"start_layer": "climate", "force": True}
+    first = client.post(url, json=request)
+    assert first.json()["start_layer"] == "astronomy"
+    upstream = manager.world_dir("sample") / "layers/astronomy/derived/first.json"
+    assert upstream.is_file()
+    second = client.post(url, json=request)
+    assert second.json()["start_layer"] == "climate"
+    upstream.unlink()
+    assert client.post(url, json=request).json()["start_layer"] == "astronomy"

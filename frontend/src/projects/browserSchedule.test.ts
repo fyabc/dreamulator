@@ -19,9 +19,32 @@ describe('browser build scheduling', () => {
     expect(startIndex(clean, { seed: 0 })).toBe(0)
     const branch = { ...clean, fork_layer: 'climate', branch: 'air' }
     expect(stages[startIndex(branch, { force: true })]).toBe('climate')
+    expect(stages[startIndex(branch, { seed: 0 })]).toBe('climate')
+    expect(stages[startIndex({ ...branch, start_layer: 'geological' }, { seed: 0 })]).toBe('geological')
+    expect(() => startIndex(clean, { seed: 0, start_layer: 'invalid' })).toThrow()
     expect(stages[startIndex({ ...branch, start_layer: 'geological' }, { force: true })]).toBe('geological')
     expect(() => startIndex(clean, { start_layer: 'missing' })).toThrow()
     expect(() => startIndex(clean, { seed: -1 })).toThrow()
+  })
+
+  it('keeps each owner’s active seed and refreshes a child after its parent changes seed', async () => {
+    const build = (seed?: number, inherited?: Record<string, number>): BrowserWorldBuild => ({
+      maps: {}, savedAt: 'now', inputHash: 'hash',
+      files: new Map([['build_profile.json', jsonBlob({ temporary_seed: seed, inherited_seeds: inherited })]]),
+    })
+    const common = { created: '2027-01-02', inputs: new Map<string, Blob>(), climate_source: 'engine' as const }
+    const root: LocalProject = { id: 'test', name: 'Test', updatedAt: 1, layers: [], creationSnapshot: new Blob(),
+      build: build(0), branches: [
+        { ...common, name: 'land', fork_layer: 'geological', parent: null, build: build(7, { astronomy: 0 }) },
+        { ...common, name: 'air', fork_layer: 'climate', parent: 'land', build: build(8, { astronomy: 0, geological: 7 }) },
+      ] }
+    const current = await buildSource(root, 'air')
+    expect(current.inheritedSeeds).toEqual({ astronomy: 0, geological: 7 })
+    expect(current.usingParent).toBe(false)
+    root.build = build()
+    const changed = await buildSource(root, 'air')
+    expect(changed.inheritedSeeds).toEqual({ geological: 7 })
+    expect(changed.usingParent).toBe(true)
   })
 
   it('distinguishes seed zero from automatic and rejects rounded or fractional values', () => {

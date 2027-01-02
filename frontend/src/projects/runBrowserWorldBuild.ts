@@ -54,7 +54,7 @@ export async function scheduledBuild(source: Awaited<ReturnType<typeof buildSour
   const custom = options.force || options.start_layer || options.seed != null
   const resume = !row && !custom ? await verifiedTerrain(world, project.updatedAt, hash) : undefined
   let first = 0
-  if (!resume && base && (!options.force || row) && options.seed == null) {
+  if (!resume && base && (row || (!options.force && options.seed == null))) {
     first = startIndex(await schedulePlan(source), options)
     if (first && !await verifyReuse(base, signal)) first = 0
   } else if (options.seed != null && (!Number.isSafeInteger(options.seed) || options.seed < 0)) {
@@ -85,7 +85,7 @@ export async function scheduledBuild(source: Awaited<ReturnType<typeof buildSour
   const inputHash = seed == null ? hash : await sha256(new Blob([JSON.stringify([hash, seed])]))
   let saving: Promise<void> | undefined
   const build = await runBuildWorker({ id: world, files: snapshot.files, inputHash, runtime, solver,
-    reuse, startLayer: first ? stages[first] : undefined, seed,
+    reuse, startLayer: first ? stages[first] : undefined, forkLayer: row?.fork_layer, inheritedSeeds: source.inheritedSeeds, seed,
     resume, checkpoint: !row && !resume && options.seed == null && first < stages.indexOf('climate') }, signal, onProgress, files => {
     saving = keepTerrain(world, project.updatedAt, inputHash, files).catch(() => {
       console.warn('Not enough storage to retain the terrain checkpoint')

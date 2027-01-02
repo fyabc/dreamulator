@@ -731,8 +731,8 @@ def build(
 ) -> None:
     """Run the simulation pipeline for a world or branch."""
     _set_data_dir(data_dir)
-    from dreamulator.engine.pipeline import run_pipeline
-    from dreamulator.models.layers import Layer
+    from dreamulator.engine.pipeline import resolve_build_start, run_pipeline
+    from dreamulator.models.layers import Layer, get_layer_index
 
     mgr = WorldManager()
     try:
@@ -772,14 +772,25 @@ def build(
     from dreamulator.world_parameters import check_requested_build
 
     try:
-        check_build_compatibility(LayerResolver(world_dir, branch))
+        resolver = LayerResolver(world_dir, branch)
+        check_build_compatibility(resolver)
+        if effective_seed < 0:
+            raise ValueError("Invalid seed")
+        requested = Layer(layer) if layer else None
+        minimum = requested or resolver.get_fork_layer()
+        if only is not None and minimum is not None:
+            selected = next(e for e in engines if e.name == only)
+            if get_layer_index(selected.layer) < get_layer_index(minimum):
+                raise ValueError("Engine is before the requested start layer or branch fork")
+        if requested:
+            layer = resolve_build_start(engines, resolver, effective_seed, requested).value
     except ValueError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1) from None
 
     try:
         check_requested_build(
-            LayerResolver(world_dir, branch),
+            resolver,
             effective_seed,
             only=only,
             start=Layer(layer) if layer else None,

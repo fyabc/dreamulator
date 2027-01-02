@@ -23,6 +23,7 @@ from dreamulator.engine.sky_background import enrich_sky_background
 from dreamulator.io.loader import load_world
 from dreamulator.map.export import defer_cvt_mesh_packing
 from dreamulator.map.manager import MapManager
+from dreamulator.models.layers import LAYER_ORDER, Layer, get_layer_index
 from dreamulator.resolver import LayerResolver
 from dreamulator.world_creation import BROWSER_MAX_TERRAIN_FACE, MIN_BUILD_CELLS
 from dreamulator.world_parameters import grid_engine, grid_precision, validate_build_grid
@@ -77,11 +78,13 @@ def write_browser_trial(world: Path, planet: str, map_metadata: dict[str, object
     (planet_dir / "climate_trial.json").write_text(ready, encoding="utf-8")
 
 
-def browser_plan(world: Path) -> str:
+def browser_plan(world: Path, inherited_seeds: dict[str, int] | None = None) -> str:
     """Read only portable receipts and authored inputs. Worker file times have no meaning."""
     from dreamulator.world_layer_status import compute_build_plan
 
-    return compute_build_plan(world, published=True).model_dump_json()
+    return compute_build_plan(
+        world, published=True, inherited_seeds=inherited_seeds
+    ).model_dump_json()
 
 
 def build_world(
@@ -94,6 +97,8 @@ def build_world(
     terrain_source: Path | None = None,
     resume: bool = False,
     start_layer: str | None = None,
+    fork_layer: str | None = None,
+    inherited_seeds: dict[str, int] | None = None,
     seed: int | None = None,
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
@@ -103,7 +108,16 @@ def build_world(
         raise ValueError("Invalid seed")
     if (resume or terrain_source) and (start_layer or seed is not None):
         raise ValueError("Checkpoint and custom build options cannot be combined")
-    engine = grid_engine(LayerResolver(world), effective_seed)
+    # The browser flattens branch inputs into a temporary root. A cold worker
+    # must reconstruct each inherited layer with its owner's seed.
+    inherited = {
+        layer.value: (inherited_seeds or {}).get(layer.value, config.seed.seed)
+        for layer in LAYER_ORDER[: get_layer_index(fork_layer) if fork_layer else 0]
+    }
+    if any(type(value) is not int or value < 0 for value in inherited.values()):
+        raise ValueError("Invalid inherited seed")
+    terrain_seed = inherited.get(Layer.GEOLOGICAL.value, effective_seed)
+    engine = grid_engine(LayerResolver(world), terrain_seed)
     cells, reuses_mesh = engine.preview_mesh_cells()
     requested = engine._load_terrain_config()[0].num_nodes
     if (
@@ -124,7 +138,7 @@ def build_world(
         raise ValueError("Choose a terrain resolution to build global hydrology")
     if (precision.terrain_face_pixels or 0) > BROWSER_MAX_TERRAIN_FACE:
         raise ValueError(f"browser_native_grid_limit: {BROWSER_MAX_TERRAIN_FACE}")
-    validate_build_grid(LayerResolver(world), effective_seed, browser=True)
+    validate_build_grid(LayerResolver(world), terrain_seed, browser=True)
 
     class BrowserClimate(ClimateEngine):
         fast_grid_solver = staticmethod(solve_grid)
@@ -137,16 +151,16 @@ def build_world(
     if {engine.name for engine in engines} != expected or len(engines) != len(expected):
         raise RuntimeError("The browser runtime could not load the complete world pipeline")
     if start_layer is not None:
-        from dreamulator.models.layers import get_layer_index
-
         if start_layer not in expected:
             raise ValueError("Unknown build layer")
-        plan = json.loads(browser_plan(world))
+        plan = json.loads(browser_plan(world, inherited))
         prefix = [
             s for s in plan["layers"] if get_layer_index(s["name"]) < get_layer_index(start_layer)
         ]
-        if (prefix and effective_seed != config.seed.seed) or any(
-            s["derived_fresh"] != "fresh" for s in prefix
+        if any(
+            s["derived_fresh"] != "fresh"
+            or (s["name"] not in inherited and effective_seed != config.seed.seed)
+            for s in prefix
         ):
             raise ValueError("Missing or stale upstream results")
     pin = None
@@ -166,6 +180,7 @@ def build_world(
             effective_seed,
             start_layer="climate" if pin or resume else start_layer,
             staged_climate_copy=pin is not None,
+            inherited_seeds=inherited,
             force=True,
             on_progress=progress,
             producer_version=producer_version,
@@ -184,7 +199,9 @@ def build_world(
             background = yaml.safe_load(bg_path.read_text(encoding="utf-8"))
             if isinstance(background, dict):
                 enriched = enrich_sky_background(
-                    background, seed=effective_seed, world_name=world.name
+                    background,
+                    seed=inherited.get(Layer.ASTRONOMY.value, effective_seed),
+                    world_name=world.name,
                 )
                 bg_path.write_text(
                     yaml.safe_dump(enriched, allow_unicode=True, sort_keys=False),

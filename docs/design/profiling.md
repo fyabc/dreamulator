@@ -8,8 +8,7 @@
 
 ## 1. 日常开发：构建耗时档案（自动，零配置）
 
-每次 `dreamulator build` 结束后自动写入 `<world_dir>/build_profile.json`，
-控制台同步打印阶段耗时占比表。**每次引擎改动后检查此文件即是最低成本的性能验证。**
+构建基础世界时，程序把耗时记录写入 `<world_dir>/build_profile.json`。构建分支时，记录写入 `<world_dir>/branches/<branch>/build_profile.json`。控制台同步打印阶段耗时占比表。**每次引擎改动后检查此文件即是最低成本的性能验证。**
 
 ### 1.1 读取当前数据
 

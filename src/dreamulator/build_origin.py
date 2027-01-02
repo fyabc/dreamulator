@@ -46,6 +46,25 @@ def read_origin(path: Path, name: str) -> dict[str, Any]:
     return data
 
 
+def recorded_seed(directory: Path, layer: Layer) -> int:
+    value = read_origin(directory / ORIGIN, layer.value).get("seed")
+    if not isinstance(value, str) or not value.isdecimal():
+        raise ValueError("Invalid build seed")
+    return int(value)
+
+
+def astronomy_seed(directory: Path | None, default: int) -> int:
+    """Sky and neighborhood belong to the last successful astronomy build."""
+    if directory is None or not (directory / ORIGIN).is_file():
+        return default
+    try:
+        return recorded_seed(directory, Layer.ASTRONOMY)
+    except (OSError, ValueError, RecursionError):
+        # Older or damaged worlds remain viewable. Build compatibility still
+        # prevents writing over a damaged receipt.
+        return default
+
+
 def saved_origins(resolver: LayerResolver) -> dict[str, dict[str, Any]]:
     """Read only bounded metadata, never the maps. Preserve unknown formats on disk."""
     origins = {}

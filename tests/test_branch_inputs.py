@@ -139,8 +139,11 @@ def test_bootstrap_writes_catalog_only_in_owning_branch(world: Path, root_built:
             raise StopError
 
     with pytest.raises(StopError):
-        run_pipeline(engines, world, 42, branch="mesh", on_progress=stop)
+        run_pipeline(engines, world, 0, branch="mesh", on_progress=stop)
     parent = world / "branches/tilted/layers/astronomy/derived/system_catalog.yaml"
+    from dreamulator.build_origin import ORIGIN, read_origin
+
+    assert read_origin(parent.parent / ORIGIN, "astronomy")["seed"] == "42"
     data = yaml.safe_load(parent.read_text(encoding="utf-8"))
     assert data["bodies"][0]["physical"]["axial_tilt_deg"] == 33
     assert (root.read_bytes() if root.exists() else None) == original

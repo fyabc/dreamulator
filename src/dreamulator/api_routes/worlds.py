@@ -855,9 +855,9 @@ def get_sky(
     return dict[str, Any](result.model_dump())
 
 
-_SKY_BACKGROUND: OrderedDict[tuple[str, str | None], tuple[int, int, dict[str, Any]]] = (
-    OrderedDict()
-)
+_SKY_BACKGROUND: OrderedDict[
+    tuple[str, str | None, int | None], tuple[int, int, dict[str, Any]]
+] = OrderedDict()
 
 
 @router.get("/{world_name}/sky/background")
@@ -879,8 +879,14 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     bg_path = derived_dir / "sky_background.yaml" if derived_dir is not None else None
     if bg_path is None or not bg_path.exists():
         return None
+    from dreamulator.build_origin import astronomy_seed
+
+    try:
+        seed = astronomy_seed(derived_dir, _manager.load_world(world_name).seed.seed)
+    except FileNotFoundError:
+        seed = None
     stat = bg_path.stat()
-    key = (world_name, branch)
+    key = (world_name, branch, seed)
     cached = _SKY_BACKGROUND.get(key)
     if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
         _SKY_BACKGROUND.move_to_end(key)
@@ -889,14 +895,10 @@ def get_sky_background(world_name: str, branch: str | None = None) -> dict[str, 
     if not isinstance(loaded, dict):
         raise HTTPException(status_code=404, detail="sky_background.yaml is unreadable")
     data: dict[str, Any] = dict(loaded)
-    try:
-        world_cfg = _manager.load_world(world_name)
-    except FileNotFoundError:
-        world_cfg = None
-    if world_cfg is not None:
+    if seed is not None:
         from dreamulator.engine.sky_background import enrich_sky_background
 
-        data = enrich_sky_background(data, seed=world_cfg.seed.seed, world_name=world_name)
+        data = enrich_sky_background(data, seed=seed, world_name=world_name)
     _SKY_BACKGROUND[key] = (stat.st_mtime_ns, stat.st_size, data)
     _SKY_BACKGROUND.move_to_end(key)
     while len(_SKY_BACKGROUND) > _SKY_CACHE_CAP:
@@ -1723,7 +1725,7 @@ def _prepare_build(
 ) -> tuple[Path, Callable[[Callable[[PipelineEvent], None]], BuildSummary]]:
     """Validate requests before reserving a background writer."""
     from dreamulator.engine import get_all_engines
-    from dreamulator.engine.pipeline import run_pipeline
+    from dreamulator.engine.pipeline import resolve_build_start, run_pipeline
     from dreamulator.models.layers import Layer, get_layer_index
 
     config, resolver, fork = _resolve_build_target(world_name, req.branch)
@@ -1763,6 +1765,12 @@ def _prepare_build(
                 raise HTTPException(
                     status_code=422, detail="Engine is before the requested start layer"
                 )
+
+        try:
+            start_layer = resolve_build_start(engines, resolver, config.seed.seed, start_layer)
+        except (ValueError, yaml.YAMLError) as error:
+            raise HTTPException(409, str(error)) from error
+        req.start_layer = start_layer.value
 
     if any(engine.layer == Layer.GEOLOGICAL for engine in buildable):
         try:

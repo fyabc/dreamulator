@@ -76,9 +76,7 @@ def main() -> None:
         seed = int(seed_val)
 
         tracemalloc.start()
-        results = run_pipeline(
-            get_all_engines(), world_dir, seed, force=True, branch=args.branch
-        )
+        results = run_pipeline(get_all_engines(), world_dir, seed, force=True, branch=args.branch)
         snapshot = tracemalloc.take_snapshot()
         print("\nTop allocation sites (tracemalloc):")
         for stat in snapshot.statistics("lineno")[:15]:
@@ -93,7 +91,7 @@ def main() -> None:
         if completed.returncode != 0:
             sys.exit(completed.returncode)
 
-    _print_profile(world_dir)
+    _print_profile(world_dir / "branches" / args.branch if args.branch else world_dir)
 
 
 if __name__ == "__main__":

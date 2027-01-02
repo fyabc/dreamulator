@@ -8,7 +8,9 @@ from rich.console import Console
 
 from dreamulator import __version__
 from dreamulator.build_origin import (
+    ORIGIN,
     check_build_compatibility,
+    recorded_seed,
     refresh_catalog_atmosphere,
     write_origin,
 )
@@ -76,6 +78,42 @@ def topological_sort(engines: list[type[BaseEngine]]) -> list[type[BaseEngine]]:
     return result
 
 
+def resolve_build_start(
+    engines: list[type[BaseEngine]], resolver: LayerResolver, seed: int, requested: Layer
+) -> Layer:
+    """Include missing or outdated prerequisites without writing above the fork."""
+    fork = resolver.get_fork_layer()
+    if fork is not None and get_layer_index(requested) < get_layer_index(fork):
+        raise ValueError("Build start is before the branch fork")
+    for cls in topological_sort(engines):
+        if get_layer_index(cls.layer) >= get_layer_index(requested):
+            break
+        inherited = fork is not None and get_layer_index(cls.layer) < get_layer_index(fork)
+        owner = resolver.layer_owner(cls.layer) if inherited else resolver
+        scope = owner.iter_scope_dirs()[0]
+        output = scope / "layers" / cls.layer.value / "derived"
+        active_seed = seed
+        if inherited:
+            # The owner may be using a temporary seed. Never overwrite it from
+            # a downstream branch. Missing catalogs use the normal bootstrap.
+            if not (output / ORIGIN).is_file():
+                continue
+            active_seed = recorded_seed(output, cls.layer)
+        engine = cls(
+            resolver.world_dir,
+            active_seed,
+            resolver=owner,
+            layer_output_dir=output,
+            maps_output_dir=scope / "maps",
+        )
+        if _outputs_exist(engine) and not _is_dirty(engine):
+            continue
+        if inherited:
+            raise ValueError(f"Rebuild {cls.layer.value} in {owner.branch_name or 'root'} first")
+        return cls.layer
+    return requested
+
+
 @reuse_build_meshes()
 def run_pipeline(
     engines: list[type[BaseEngine]],
@@ -90,6 +128,7 @@ def run_pipeline(
     engine_parameters: dict[str, dict[str, object]] | None = None,
     producer_version: str = __version__,
     staged_climate_copy: bool = False,
+    inherited_seeds: dict[str, int] | None = None,
 ) -> list[EngineResult]:
     """Run the engine pipeline in dependency order.
 
@@ -101,6 +140,7 @@ def run_pipeline(
         only_engine: If set, run only this engine and its dependencies.
         branch: Branch name to build (None for root world).
         start_layer: Start building from this layer (skip earlier layers).
+        inherited_seeds: Upstream seeds when a browser materializes a branch in isolation.
         on_progress: Observe engine boundaries and reported steps without estimating progress.
 
     Returns:
@@ -201,7 +241,7 @@ def run_pipeline(
 
         engine = engine_cls(
             world_dir,
-            seed,
+            (inherited_seeds or {}).get(engine_cls.layer.value, seed),
             resolver=resolver,
             layer_input_dirs=layer_input_dirs,
             layer_derived_dirs=layer_derived_dirs,
@@ -325,7 +365,7 @@ def run_pipeline(
     try:
         import json
 
-        profile_path = world_dir / "build_profile.json"
+        profile_path = resolver.iter_scope_dirs()[0] / "build_profile.json"
         with profile_path.open("w", encoding="utf-8") as f:
             json.dump(profile, f, indent=2, ensure_ascii=False)
         logger.info("Build profile written: %s", profile_path)
@@ -413,9 +453,14 @@ def _bootstrap_missing_upstream(
             source,
             output_dir,
         )
+        source_seed = seed
+        if owner.branch_name != resolver.branch_name and (world_dir / "world.yaml").is_file():
+            from dreamulator.io.loader import load_world
+
+            source_seed = load_world(world_dir).seed.seed
         engine = producer(
             world_dir,
-            seed,
+            source_seed,
             resolver=owner,
             layer_output_dir=output_dir,
             maps_output_dir=scope / "maps",

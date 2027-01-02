@@ -281,7 +281,7 @@ dreamulator build earth --branch climate-dev --only climate
 | 选项 | 说明 | 示例 |
 |------|------|------|
 | `--only` | 运行指定引擎并检查其依赖 | `--only climate` |
-| `--layer, -l` | 从指定层开始 | `--layer climate` |
+| `--layer, -l` | 先检查上游，从需要补算的最早一层或指定层开始 | `--layer climate` |
 | `--force, -f` | 强制重算（跳过输出存在检查 + 禁用子阶段缓存） | `--force` |
 | `--seed` | 本次使用指定种子，保留世界设定中的种子 | `--seed 123` |
 | `--data-dir` | 自定义数据目录 | `--data-dir data/worlds` |
@@ -290,6 +290,8 @@ dreamulator build earth --branch climate-dev --only climate
 > 开发调试时使用 `build --only geological`；地形参数在 `terrain_config.yaml` 中配置。
 
 已有构建记录时，命令行和网页按各层实际使用的输入、随机种子和上游版本判断是否需要重算。只改气压会更新天体目录中的大气信息，并从气候层重算。原样再次运行 `build` 时，已有完整且匹配的结果可以复用。没有构建记录的旧磁盘工程仍按文件时间检查。
+
+使用 `--layer civilization --force` 时，如果上游完整且有效，程序只重算文明。若气候已经过期，程序会从气候层开始补算。分支只能指定分叉层及之后的层。若构建记录显示继承的上游已经过期，命令行和本机服务会提示先在所属世界或分支重建，避免覆盖父级成果。使用 `--seed 0` 时，基础世界从天文层开始使用 0，气候分支只在气候层及其下游使用 0。星空与星系使用天文成果记录的种子。下次省略 `--seed` 时，当前世界或分支恢复使用设定中的种子。
 
 浏览器自建世界的[构建选项](build-progress.md#浏览器构建选项)提供自动判断、强制全部重建、指定起点重建和单次临时种子。只生成某个引擎及其依赖的成果，请使用 CLI 的 `--only`。批量比较地形仍使用 `explore-seeds`。
 
