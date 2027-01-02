@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798871133115,
+  "lastUpdate": 1798875381981,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2996,6 +2996,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0024084063115268318",
             "extra": "mean: 15.415247400005683 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "35879c39d9a44315370b1dd402037188bf7a2454",
+          "message": "perf(map): 加速浏览器地形与全球水文计算，固定 E3 裁窗推理并验证存档回滚",
+          "timestamp": "2027-01-02T15:34:25+08:00",
+          "tree_id": "c07382bee2927bd96defa1960f88eaffd6dd4bad",
+          "url": "https://github.com/fyabc/dreamulator/commit/35879c39d9a44315370b1dd402037188bf7a2454"
+        },
+        "date": 1798875381338,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 3.2018148193770886,
+            "unit": "iter/sec",
+            "range": "stddev: 0.31939643630770875",
+            "extra": "mean: 312.32287199999575 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 3.407938359828218,
+            "unit": "iter/sec",
+            "range": "stddev: 0.45731910551234933",
+            "extra": "mean: 293.4325373333356 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 531.6886431311872,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0000432217006543219",
+            "extra": "mean: 1.880799999997862 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 97.1865334374963,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00003384183380555184",
+            "extra": "mean: 10.289491399990425 msec\nrounds: 5"
           }
         ]
       }
