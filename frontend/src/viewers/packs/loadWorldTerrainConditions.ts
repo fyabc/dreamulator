@@ -1,3 +1,4 @@
+import { hashKey } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import type { WorldTerrainInput, WorldTerrainRequest, WorldTerrainSample } from '../../workers/worldTerrainSource.worker'
@@ -15,14 +16,41 @@ type TerrainInputSelection = WorldTerrainSelection & { truthBlob?: Blob }
 
 export async function regionalTrial(world: string, planet: string, branch: string | null, id: string) {
   const { getProject } = await import('../../projects/projectStore')
-  const result = (await getProject(world))?.climateTrials?.find(({ metadata }) =>
+  const project = await getProject(world)
+  const result = project?.climateTrials?.find(({ metadata }) =>
     metadata.id === id && metadata.planet === planet && metadata.branch === branch && metadata.surface.browser_heightmap)
-  if (!result) throw new Error('Missing climate result for the selected region')
-  return result
+  if (!project || !result) throw new Error('Missing climate result for the selected region')
+  const { surface } = result.metadata
+  if (!surface.truth?.hash || result.assets.terrain) return { ...result, view: undefined }
+  const view = branch ? await (await import('../../projects/branchFiles')).branchView(project, branch, false) : project
+  const map = view.build?.maps[planet]
+  if (map?.truth?.hash !== surface.truth.hash || map.terrain_product?.cube_sha256 !== surface.terrain_product?.cube_sha256 ||
+      map.terrain_product?.authority !== surface.terrain_product?.authority ||
+      hashKey([map.elevation_import]) !== hashKey([surface.elevation_import]) ||
+      map.truth.encoding?.scale_m !== surface.truth.encoding?.scale_m || map.truth.encoding?.offset_m !== surface.truth.encoding?.offset_m) {
+    throw new Error('The saved trial requires a different terrain revision')
+  }
+  return { ...result, view }
+}
+
+async function nativeInput(view: import('../../projects/elevationProject').LocalProject, planet: string,
+  branch: string | null, trial?: import('../../api/climateTrials').SavedBrowserEbm): Promise<WorldTerrainInput> {
+  const { browserConditioning, browserTruth } = await import('../../projects/browserTerrain')
+  const { packet, native } = await browserConditioning(view, planet, branch, trial)
+  const bytes = await packet.arrayBuffer()
+  const source = decodeWorldTerrainSource(bytes)
+  const grid = trial?.metadata.surface.simulation_grid?.id
+  if (!source || (trial && source.cells !== trial.metadata.cells) ||
+      (grid && (!('grid' in source) || source.grid?.id !== grid))) {
+    throw new Error('Invalid regional terrain packet')
+  }
+  const truth = source.truth && await browserTruth(view, planet, branch)
+  if (source.truth && !truth) throw new Error('Missing authoritative TD elevation')
+  return { bytes, native, truth }
 }
 
 async function trialTerrainInput(world: string, planet: string, branch: string | null, id: string, signal: AbortSignal) {
-  const { metadata, assets } = await regionalTrial(world, planet, branch, id)
+  const { metadata, assets, view } = await regionalTrial(world, planet, branch, id)
   signal.throwIfAborted()
   // A direct heightmap trial includes a packet bound to the original PNG.
   // Trials on built worlds store the exact mesh and monthly climate instead.
@@ -35,6 +63,7 @@ async function trialTerrainInput(world: string, planet: string, branch: string |
   // inputs.mesh_sha256 identifies the pre-solver mesh. The archived mesh
   // includes trial output, so check the grid identity and cell count instead.
   if (!assets.mesh || !assets.monthly) throw new Error('Missing trial terrain inputs')
+  if (view) return nativeInput(view, planet, branch, { metadata, assets })
   return terrainSourceFromClimate(assets.mesh, assets.monthly, metadata.cells, metadata.surface.simulation_grid?.id)
 }
 
@@ -56,7 +85,9 @@ export async function fetchWorldTerrainInput(selection: TerrainInputSelection, s
       const view = branch ? await (await import('../../projects/branchFiles')).branchView(project, branch, false) : project
       signal.throwIfAborted()
       if (!view.build && !branch) return null // An unbuilt heightmap can still supply elevation.
-      const input = view.build && await terrainSourceFromBuildFiles(view.build.files, planet)
+      const input = view.build?.maps[planet]?.truth?.hash
+        ? await nativeInput(view, planet, branch)
+        : view.build && await terrainSourceFromBuildFiles(view.build.files, planet)
       signal.throwIfAborted()
       if (!input) throw new Error('Missing conditioning data for the selected build')
       return input

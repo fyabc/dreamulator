@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 # Keep local imports inside functions: many are only reached during a build.
 _ENTRIES = (
     "browser_build",
+    "browser_terrain",
     "climate_copy",
     "climate_input",
     "climate_support",
@@ -85,6 +86,10 @@ def export_browser_solver(root: Path, output: Path) -> None:
     with ZipFile(output / "climate_solver.zip", "w", ZIP_DEFLATED) as archive:
         package = source / "dreamulator"
         archive.write(root / "LICENSE", "LICENSE")
+        archive.write(
+            root / "frontend/src/td-core/tdRecipe.json",
+            "dreamulator/_node_td/td-core/tdRecipe.json",
+        )
         for notice in sorted((package / "notices").glob("*.txt")):
             archive.write(notice, f"notices/{notice.name}")
         files = [*browser_modules(source), *package.rglob("*.json")]

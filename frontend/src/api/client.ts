@@ -818,7 +818,7 @@ const readApi = {
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/td-source${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal),
 
   getTerrainNativeElevation: (world: string, planet: string, branch: string | null, digest: string, signal: AbortSignal) =>
-    isStaticMode() ? staticApi.getTerrainNativeElevation(world, digest, signal) : fetchBlob(
+    isStaticMode() ? staticApi.getTerrainNativeElevation(world, planet, branch, digest, signal) : fetchBlob(
       `/worlds/${encodeURIComponent(world)}/maps/${encodeURIComponent(planet)}/td-native-elevation/${encodeURIComponent(digest)}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}`, signal),
 
   getVoronoi: (name: string, planetId: string, branch?: string | null) =>

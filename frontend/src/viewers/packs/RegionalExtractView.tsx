@@ -686,7 +686,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
     : savedRasters.data?.original ?? (preview ? height.sampleWindow : undefined))
   const exportSource = cut ? 'window:'+desk.current!.digest+':'+(desk.current!.water_mode??'strict') : showingResult ? result?.pack ?? current
     : !condTier && selectedTier !== 'truth' ? selectedTier
-    : savedRasters.data ? saved!.source.id : elevationSource.truth ? 'truth' : 'exchange'
+    : savedRasters.data ? saved!.source.id : elevationSource.truth ? 'truth' : elevation?.retained ? 'retained' : 'exchange'
 
   return (
       <RegionDesk backTo={globalReturn} desk={desk} selection={selection} radius={radiusKm} explore={explorePath}

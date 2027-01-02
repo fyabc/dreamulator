@@ -9,6 +9,12 @@ export interface ElevationRaster {
   bounds?: { lon0: number; lat0: number; lon1: number; lat1: number }
 }
 
+// Keep imported doubles or the original 16-bit codes until the window is sampled.
+export type GlobalElevation = Omit<ElevationRaster, 'values'> & (
+  | { values: Float32Array | Float64Array; encoding?: undefined }
+  | { values: Uint16Array; encoding: { scale_m: number; offset_m: number } }
+)
+
 export type ElevationFormat = 'png' | 'tiff'
 
 /** Read a little-endian float32 .npy elevation window (refinement-repo/window). */
@@ -119,6 +125,13 @@ export async function grayscalePng8(width: number, height: number, samples: Uint
 }
 
 type TruthMetadata = { width: number; height: number; sha256: string }
+
+export type TruthSource = TruthMetadata & { offset_m: number; scale_m: number }
+
+export async function readProjectedElevation(blob: Blob, truth: TruthSource): Promise<GlobalElevation> {
+  const raster = await decodeElevationPng(blob, 0, 65535, size => new Uint16Array(size), false, truth)
+  return { ...raster, encoding: truth }
+}
 
 export function readElevationPng(blob: Blob, min: number, max: number, strict = false,
   truth?: TruthMetadata): Promise<ElevationRaster & { depth: 8 | 16 }> {
@@ -276,21 +289,28 @@ export function readElevationNpy(buffer: ArrayBuffer): ElevationRaster {
   return { width, height, values }
 }
 
-export function interpolate({ values, width, height }: Omit<ElevationRaster, 'values'> & { values: Float32Array | Float64Array }, col: number, row: number, wrap = false) {
+export function elevationAt(source: GlobalElevation, index: number) {
+  const value = source.values[index]
+  return source.encoding ? source.encoding.offset_m + source.encoding.scale_m * value : value
+}
+
+export function interpolate(source: GlobalElevation, col: number, row: number, wrap = false) {
+  const { width, height } = source
   const boundedRow = Math.max(0, Math.min(height - 1, row))
-  const boundedCol = wrap ? ((col % width) + width) % width : Math.max(0, Math.min(width - 1, col))
+  const remainder = col % width
+  const boundedCol = wrap ? (remainder < 0 ? remainder + width : remainder) : Math.max(0, Math.min(width - 1, col))
   const left = Math.floor(boundedCol)
   const right = wrap ? (left + 1) % width : Math.min(width - 1, left + 1)
   const top = Math.floor(boundedRow)
   const bottom = Math.min(height - 1, top + 1)
   const fractionX = boundedCol - left
   const fractionY = boundedRow - top
-  const upper = values[top * width + left] * (1 - fractionX) + values[top * width + right] * fractionX
-  const lower = values[bottom * width + left] * (1 - fractionX) + values[bottom * width + right] * fractionX
+  const upper = elevationAt(source, top * width + left) * (1 - fractionX) + elevationAt(source, top * width + right) * fractionX
+  const lower = elevationAt(source, bottom * width + left) * (1 - fractionX) + elevationAt(source, bottom * width + right) * fractionX
   return upper * (1 - fractionY) + lower * fractionY
 }
 
-export function sampleGlobalElevation(source: ElevationRaster, window: PackWindow, size: number, pixelCentres = false,
+export function sampleGlobalElevation(source: GlobalElevation, window: PackWindow, size: number, pixelCentres = false,
   tile?: { x: number; y: number; span: number }): ElevationRaster {
   if (tile) window = { ...window, extentKmX: tile.span, extentKmY: tile.span }
   const width = Math.max(1, Math.round(size * window.extentKmX / Math.max(window.extentKmX, window.extentKmY)))
@@ -310,10 +330,9 @@ export function sampleGlobalElevation(source: ElevationRaster, window: PackWindo
         const y = (b.lat0 - lat) / (b.lat0 - b.lat1) * (source.height - 1)
         values[row * width + col] = interpolate(source, x, y, false)
       } else {
-        const x = (lon + 180) / 360 * source.width
-        const y = (90 - lat) / 180
-        values[row * width + col] = interpolate(source, pixelCentres ? x - 0.5 : x,
-          pixelCentres ? y * source.height - 0.5 : y * (source.height - 1), true)
+        const x = (lon + 180) * source.width / 360
+        const y = (90 - lat) * (pixelCentres ? source.height : source.height - 1) / 180
+        values[row * width + col] = interpolate(source, pixelCentres ? x - 0.5 : x, pixelCentres ? y - 0.5 : y, true)
       }
     }
   }

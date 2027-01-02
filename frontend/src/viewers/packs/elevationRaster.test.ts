@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { elevationPng, elevationTiff, isJpegBytes, jpegToGrayscalePng, readElevationNpy, readElevationPng, readElevationCodes,
-  resizeElevation, sampleGlobalElevation } from './elevationRaster'
+  interpolate, readProjectedElevation, resizeElevation, sampleGlobalElevation } from './elevationRaster'
 import { gridToKm, kmToLonLat, lonLatToKm, type PackWindow } from './packCoords'
 
 const window: PackWindow = { centerLat: 30, centerLon: -180, extentKmX: 550, extentKmY: 550,
@@ -34,6 +34,12 @@ describe('region elevation', () => {
     expect(sampleGlobalElevation(source, { ...atPixel, centerLon: -180 }, 1, true).values[0]).toBeCloseTo(5.5)
   })
 
+  it('interpolates the original doubles before rounding the window to float32', () => {
+    const source = { width: 2, height: 2, values: Float64Array.of(-1000, 1000.00002, -1000, 1000.00002) }
+    const atSeam = { ...window, centerLat: 0, centerLon: 180 }
+    expect(sampleGlobalElevation(source, atSeam, 1, true).values[0]).toBeCloseTo(0.00001, 9)
+  })
+
   it('decodes grayscale16 without losing the low byte and reverses PNG filters', async () => {
     const header = new Uint8Array([0, 0, 0, 2, 0, 0, 0, 5, 16, 0, 0, 0, 0])
     const filtered = new Uint8Array([
@@ -51,6 +57,10 @@ describe('region elevation', () => {
     const truth = { width: 2, height: 5, sha256: createHash('sha256').update(codes).digest('hex') }
     const raw = await readElevationCodes(png, -5, 65530)
     expect(raw.values).toEqual(Uint16Array.of(1, 2, 3, 4, 5, 6, 7, 9, 10, 12))
+    const scale = 20000 / 65535
+    const projected = await readProjectedElevation(png, { ...truth, offset_m: -11000, scale_m: scale })
+    expect(projected.values).toEqual(raw.values)
+    expect(interpolate(projected, .5, .5)).toBeCloseTo(-11000 + 2.5 * scale, 10)
     const raster = await readElevationPng(png, -5, 65530, false, truth)
     expect([raster.width, raster.height]).toEqual([2, 5])
     expect(Array.from(raster.values)).toEqual([-4, -3, -2, -1, 0, 1, 2, 4, 5, 7])

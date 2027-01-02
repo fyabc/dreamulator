@@ -1,11 +1,12 @@
 import { encode } from '@msgpack/msgpack'
 import { describe, expect, it, vi } from 'vitest'
 import type { SavedBrowserEbm } from '../../api/climateTrials'
+import { resultVersion } from '../../api/resultContract'
 import { writeCreationSnapshot } from '../../projects/creationSnapshot'
 import type { LocalBranch } from '../../projects/branchFiles'
 import { getProject } from '../../projects/projectStore'
 import { terrainSourceFromBuildFiles } from './browserBuildTerrainSource'
-import { fetchWorldTerrainInput } from './loadWorldTerrainConditions'
+import { fetchWorldTerrainInput, regionalTrial } from './loadWorldTerrainConditions'
 import { decodeWorldTerrainSource } from './worldTerrainSource'
 
 vi.mock('../../api/client', () => ({ api: {} }))
@@ -94,6 +95,27 @@ describe('regional climate source', () => {
     await expect(read('wet', 'trial')).rejects.toThrow()
     saved.metadata.planet = 'another'
     await expect(read(branch, 'trial')).rejects.toThrow()
+  })
+
+  it('checks both the original file and the height mapping before using a saved trial', async () => {
+    const project = await fixture()
+    const saved = await trial(null, 3)
+    const surface = saved.metadata.surface
+    const provenance = { source_resolution: [32, 16], output_resolution: [8, 4], was_resampled: true,
+      mapping: { mode: 'range', min_m: -2000 } }
+    surface.truth = { hash: 'a'.repeat(64) }
+    surface.elevation_import = provenance
+    surface.terrain_product = { source: 'heightmap', authority: 'retained' }
+    const map = { ...structuredClone(surface), format_version: resultVersion,
+      time: { reference_year_days: 365, reference_month_days: 365 / 12 } }
+    vi.mocked(getProject).mockResolvedValue({ ...project, climateTrials: [saved],
+      build: { ...project.build, maps: { [planet]: map } } })
+    expect((await regionalTrial(world, planet, null, 'trial')).view?.build?.maps[planet]).toEqual(map)
+    provenance.mapping.min_m = -1000
+    await expect(read(null, 'trial')).rejects.toThrow('different terrain revision')
+    provenance.mapping.min_m = -2000
+    surface.truth.hash = 'b'.repeat(64)
+    await expect(read(null, 'trial')).rejects.toThrow('different terrain revision')
   })
 
   it('rejects a mismatched mesh, cell count or missing monthly data without using the formal build', async () => {

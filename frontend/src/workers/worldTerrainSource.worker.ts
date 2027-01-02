@@ -2,7 +2,7 @@ import { decodeWorldTerrainSource, prepareWorldRepositoryTile, prepareWorldTerra
 import type { PackWindow } from '../viewers/packs/packCoords'
 import type { RefinementChart } from '../viewers/packs/refinementGrid'
 import type { RepositoryTile } from '../td-core/tdWindow'
-import { readElevationPng } from '../viewers/packs/elevationRaster'
+import { readElevationPng, readProjectedElevation } from '../viewers/packs/elevationRaster'
 import { sha256 } from '../projects/creationSnapshot'
 
 export type WorldTerrainInput = { bytes: ArrayBuffer; native: Blob | null; truth?: Blob | null; png?: { blob: Blob; min: number; max: number } }
@@ -19,7 +19,7 @@ self.onmessage = async ({ data }: MessageEvent<WorldTerrainRequest>) => {
     const truth = source.truth
     if (truth && !data.truth) throw new Error('Missing authoritative TD elevation')
     const native = truth && data.truth
-      ? await readElevationPng(data.truth, truth.offset_m, truth.offset_m + 65535 * truth.scale_m, false, truth)
+      ? await readProjectedElevation(data.truth, truth)
       : png ? await readElevationPng(png.blob, png.min, png.max)
         : data.native ? await readNativeTerrain(data.native) : null
     if (data.kind === 'tile') self.postMessage(prepareWorldRepositoryTile(source, native, data.chart, data.tile, data.blend))

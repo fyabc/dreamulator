@@ -698,7 +698,8 @@ export const staticApi = {
       const { planet_id, projection, width, height, elevation_min_m, elevation_max_m, sea_level_m,
         voronoi_seed, voronoi_num_cells, simulation_grid, pipeline_version, elevation_import, browser_heightmap } = meta
       return [{ planet_id, projection, width, height, elevation_min_m, elevation_max_m, sea_level_m,
-        voronoi_seed, voronoi_num_cells, simulation_grid, pipeline_version, elevation_import, browser_heightmap }, elevation]
+        voronoi_seed, voronoi_num_cells, simulation_grid, pipeline_version, elevation_import, browser_heightmap,
+        ...(browser_heightmap && { truth: meta.truth, terrain_product: meta.terrain_product }) }, elevation]
     })
   },
   saveClimateTrialBranch: async (): Promise<never> => notAvailable('saveClimateTrialBranch'),
@@ -1116,7 +1117,13 @@ export const staticApi = {
     const project = await browserProject(name, branch)
     if (project) {
       const map = project.build?.maps[planetId]
-      if (map) return checkedMapResult(map.browser_heightmap ? map : { ...map, browser_heightmap: true })
+      if (map) {
+        const meta = checkedMapResult(map.browser_heightmap ? map : { ...map, browser_heightmap: true })
+        if (meta.terrain_product?.authority !== 'cube' || meta.cube_terrain) return meta
+        const { browserCube } = await import('../projects/browserTerrain')
+        const { cube } = await browserCube(project, planetId, branch ?? null)
+        return checkedMapResult({ ...meta, cube_terrain: cube })
+      }
       const { heightmapPlanet, heightmapMapMetadata } = await import('../projects/heightmapWorld')
       const world = !branch && planetId === heightmapPlanet ? await browserHeightmap(name) : null
       if (!world) throw new Error(`No browser map metadata for ${planetId}`)
@@ -1259,13 +1266,26 @@ export const staticApi = {
   },
 
   getCubeTerrain: async (name: string, planet: string, branch: string | null, revision: string, size: number, signal?: AbortSignal) => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name, branch)
+    if (project) {
+      if (project.build?.maps[planet]?.terrain_product?.cube_sha256 !== revision) return null
+      const { browserCube } = await import('../projects/browserTerrain')
+      const { cube, packets } = await browserCube(project, planet, branch)
+      signal?.throwIfAborted()
+      return cube.revision === revision ? packets.get(size) ?? null : null
+    }
     const path = `/maps/${planet}/cube-${revision}-${size}.bin`
     return fetchBranchAwareBlob(name, branch, path, path, signal)
   },
 
   getTruthPngBlob: async (name: string, planetId: string, branch?: string | null, signal?: AbortSignal) => {
-    if (await browserProject(name)) return null
+    const project = await browserProject(name, branch)
+    if (project) {
+      const { browserTruth } = await import('../projects/browserTerrain')
+      const truth = await browserTruth(project, planetId, branch ?? null)
+      signal?.throwIfAborted()
+      return truth
+    }
     const path = `/maps/${planetId}/truth.png`
     return fetchBranchAwareBlob(name, branch, path, path, signal)
   },
@@ -1276,7 +1296,14 @@ export const staticApi = {
   },
 
   getTerrainSource: async (world: string, planet: string, branch: string | null, signal: AbortSignal) => {
-    if (await browserProject(world)) return null
+    const project = await browserProject(world, branch)
+    if (project) {
+      if (!project.build?.maps[planet]?.truth?.hash) return null
+      const { browserConditioning } = await import('../projects/browserTerrain')
+      const { packet } = await browserConditioning(project, planet, branch)
+      signal.throwIfAborted()
+      return packet
+    }
     // Inherited packets must share the same geometry and climate fields. The
     // shared decoder handles both point coordinates and six-face addressing.
     const path = `/maps/${encodeURIComponent(planet)}/td-source.msgpack`
@@ -1286,8 +1313,20 @@ export const staticApi = {
     return result
   },
 
-  getTerrainNativeElevation: (world: string, digest: string, signal: AbortSignal) =>
-    fetchStaticBlob(`/worlds/${encodeURIComponent(world)}/td-elevation/${encodeURIComponent(digest)}.bin.gz`, signal),
+  getTerrainNativeElevation: async (world: string, planet: string, branch: string | null, digest: string, signal: AbortSignal) => {
+    const project = await browserProject(world, branch)
+    if (project) {
+      const { browserConditioning } = await import('../projects/browserTerrain')
+      const { native, packet } = await browserConditioning(project, planet, branch)
+      signal.throwIfAborted()
+      const { decodeWorldTerrainSource } = await import('../viewers/packs/worldTerrainSource')
+      if (!native || decodeWorldTerrainSource(await packet.arrayBuffer())?.native !== digest) {
+        throw new Error('Missing native terrain revision')
+      }
+      return native
+    }
+    return fetchStaticBlob(`/worlds/${encodeURIComponent(world)}/td-elevation/${encodeURIComponent(digest)}.bin.gz`, signal)
+  },
 
   getVoronoi: async (name: string, planetId: string, branch?: string | null) => {
     if (await browserProject(name)) return null

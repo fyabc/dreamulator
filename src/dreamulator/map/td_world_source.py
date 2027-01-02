@@ -94,7 +94,13 @@ def terrain_source(
     return packet, inputs.retained
 
 
-def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None) -> bytes:
+def terrain_packet(
+    map_dir: Path,
+    mesh_path: Path,
+    native_key: str | None = None,
+    *,
+    truth: TruthRaster | None = None,
+) -> bytes:
     """Encode co-registered conditioning fields from a single climate result directory."""
     mesh = load_surface_grid(mesh_path)
     cube = isinstance(mesh, CubeSurfaceGrid)
@@ -119,7 +125,8 @@ def terrain_packet(map_dir: Path, mesh_path: Path, native_key: str | None = None
     heights = cell_column(mesh.cells, "elevation")
     from .terrain_truth import read_truth
 
-    truth = read_truth(map_dir)
+    if truth is None:
+        truth = read_truth(map_dir)
     truth_raster = None
     if truth is not None:
         from .pipeline_types import xyz_to_lonlat

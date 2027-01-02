@@ -1,7 +1,7 @@
 import { maxWorldGridCells } from '../api/worldParameters'
 import { buildProof } from './buildProof'
 import type { BuildPlan, BuildStage, BuildStep } from '../api/buildJobs'
-import { installBrowserGridSolver, loadBrowserSolver } from '../playground/browserSolverRuntime'
+import { installBrowserGridSolver, loadBrowserSolver, mount } from '../playground/browserSolverRuntime'
 import type { BrowserWorldBuild } from './elevationProject'
 import type { MapResultMetadata } from '../api/resultContract'
 import type { TerrainReuse } from './worldUpgrade'
@@ -28,17 +28,6 @@ function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string,
     const path = `${directory}/${name}`
     if (fs.isDir(fs.stat(path).mode)) filesUnder(fs, root, path, files)
     else files.set(path.slice(root.length + 1), new Blob([new Uint8Array(fs.readFile(path))]))
-  }
-}
-
-async function mount(py: PyodideInterface, root: string, files: Map<string, Blob>) {
-  for (const [path, blob] of files) {
-    if (path.split('/').some(part => !part || part === '..' || part === '.' || part.includes('\\'))) {
-      throw new Error('Invalid project path')
-    }
-    const target = `${root}/${path}`
-    py.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
-    py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
   }
 }
 

@@ -36,3 +36,14 @@ def solve_grid(surface, forcing):
     return np.fromfile('/climate.f32', dtype='<f4'), metadata
 `)
 }
+
+export async function mount(py: PyodideInterface, root: string, files: Map<string, Blob>) {
+  for (const [path, blob] of files) {
+    if (path.split('/').some(part => !part || part === '..' || part === '.' || part.includes('\\'))) {
+      throw new Error('Invalid project path')
+    }
+    const target = `${root}/${path}`
+    py.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
+    py.FS.writeFile(target, new Uint8Array(await blob.arrayBuffer()))
+  }
+}

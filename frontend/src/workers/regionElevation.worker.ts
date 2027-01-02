@@ -2,8 +2,8 @@ import type { SitingWater } from '../api/settlements'
 import type { LonLat } from '../viewers/map/utils/mapCoords'
 import { regionLanding } from '../viewers/packs/regionLanding'
 import {
-  elevationPng, elevationTiff, readElevationNpy, readElevationPng, resizeElevation, sampleGlobalElevation,
-  type ElevationFormat, type ElevationRaster,
+  elevationPng, elevationTiff, readElevationNpy, readElevationPng, readProjectedElevation, resizeElevation, sampleGlobalElevation,
+  type ElevationFormat, type ElevationRaster, type GlobalElevation, type TruthSource,
 } from '../viewers/packs/elevationRaster'
 import type { PackWindow } from '../viewers/packs/packCoords'
 
@@ -14,7 +14,7 @@ import type { PackWindow } from '../viewers/packs/packCoords'
  */
 export type ElevationWorkerRequest =
   | {
-    kind: 'global'; blob: Blob; min: number; max: number; window: PackWindow; pixelCentres: boolean; context?: PackWindow | null
+    kind: 'global'; blob: Blob; retained?: boolean; projected?: TruthSource; min: number; max: number; window: PackWindow; pixelCentres: boolean; context?: PackWindow | null
     /** Identifies the blob across requests, so the decoded form can be reused. */
     cacheKey?: number
     locate?: { sea: number; water?: SitingWater }
@@ -40,7 +40,7 @@ export type ElevationWorkerResult =
 /** Side of the quick first picture of a selection, in pixels. */
 const COARSE_PREVIEW_SIZE = 160
 
-let source: ElevationRaster | undefined
+let source: GlobalElevation | undefined
 let window: PackWindow | undefined
 let pixelCentres = false
 let decodedKey: number | undefined
@@ -68,7 +68,10 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope | 
   try {
     if (data.kind === 'global') {
       if (data.cacheKey === undefined || data.cacheKey !== decodedKey || !source) {
-        source = await readElevationPng(data.blob, data.min, data.max)
+        source = data.retained
+          ? await (await import('../viewers/packs/worldTerrainSource')).readNativeTerrain(data.blob)
+          : data.projected ? await readProjectedElevation(data.blob, data.projected)
+            : await readElevationPng(data.blob, data.min, data.max)
         decodedKey = data.cacheKey
       }
       window = data.window
@@ -104,23 +107,30 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope | 
       window = undefined
       reply({ kind: 'ready', width: source.width, height: source.height })
     } else if (data.kind === 'pack') {
-      source = readElevationNpy(await data.blob.arrayBuffer())
+      const packed = readElevationNpy(await data.blob.arrayBuffer())
+      source = packed
       window = undefined
       if (data.previewSide) {
         const { width, height } = source
         const scale = Math.min(1, data.previewSide / Math.max(width, height))
-        const raster = resizeElevation(source, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
+        const raster = resizeElevation(packed, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
         reply({ kind: 'preview', raster, sourceWidth: width, sourceHeight: height, coarse: false }, [raster.values.buffer])
         self.close()
       } else reply({ kind: 'ready', width: source.width, height: source.height })
     } else {
       const { size } = data
+      // A native float64 source is always sampled into a window before export.
       const input = data.raster ?? source
       if (!input) throw new Error('Missing elevation export source')
       const longest = Math.max(input.width, input.height)
-      const raster = data.raster ?? (size === null ? input : window ? sampleGlobalElevation(input, window, size, pixelCentres)
-        : resizeElevation(input, Math.max(1, Math.round(size * input.width / longest)),
-          Math.max(1, Math.round(size * input.height / longest))))
+      let raster = data.raster
+      if (!raster && window && size !== null) raster = sampleGlobalElevation(input, window, size, pixelCentres)
+      if (!raster) {
+        if (!(input.values instanceof Float32Array)) throw new Error('Missing native selection size')
+        const packed = { ...input, values: input.values }
+        raster = size === null ? packed : resizeElevation(packed, Math.max(1, Math.round(size * input.width / longest)),
+          Math.max(1, Math.round(size * input.height / longest)))
+      }
       const blob = data.format === 'png' ? await elevationPng(raster, data.metadata) : elevationTiff(raster, data.metadata)
       reply({ kind: 'file', blob })
     }
@@ -132,7 +142,7 @@ self.onmessage = async ({ data }: MessageEvent<ElevationWorkerRequestEnvelope | 
 
 type Reply = (message: ElevationWorkerResult, transfer?: Transferable[]) => void
 
-function sendContext(source: ElevationRaster, frame: PackWindow, pixelCentres: boolean, reply: Reply) {
+function sendContext(source: GlobalElevation, frame: PackWindow, pixelCentres: boolean, reply: Reply) {
   const raster = sampleGlobalElevation(source, frame, 768, pixelCentres)
   reply({ kind: 'context', raster }, [raster.values.buffer])
 }

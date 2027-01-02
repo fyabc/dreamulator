@@ -218,13 +218,14 @@ def _ensure_truth_png(planet_dir: Path, truth: TruthRaster | None) -> Path | Non
     layout = PlanetLayout.for_planet(planet_dir)
     tiff = layout.read_path("truth_tif")
     if tiff is None:
-        truth = read_truth(planet_dir)
+        if truth is None:
+            truth = read_truth(planet_dir)
         tiff = layout.read_path("truth_tif")
-        if tiff is None:
+        if truth is None:
             return None
     png = layout.path("truth_png", for_write=True)
     try:
-        if png.stat().st_mtime_ns >= tiff.stat().st_mtime_ns:
+        if tiff is not None and png.stat().st_mtime_ns >= tiff.stat().st_mtime_ns:
             return png
     except OSError:
         pass
@@ -242,7 +243,13 @@ def _ensure_truth_png(planet_dir: Path, truth: TruthRaster | None) -> Path | Non
     else:
         import tifffile
 
+        assert tiff is not None
         values = tifffile.imread(tiff).astype(np.uint16)
+    _write_truth_png(png, values)
+    return png
+
+
+def _write_truth_png(png: Path, values: np.ndarray) -> None:
     from PIL import Image
 
     with NamedTemporaryFile(dir=png.parent, delete=False) as stream:
@@ -252,7 +259,6 @@ def _ensure_truth_png(planet_dir: Path, truth: TruthRaster | None) -> Path | Non
         os.replace(partial, png)
     finally:
         partial.unlink(missing_ok=True)
-    return png
 
 
 def read_cube_codes(planet_dir: Path, meta: dict[str, Any]) -> np.ndarray:
@@ -554,7 +560,12 @@ def materialize_truth(
         _write_exchange(truth_path, full)
     else:
         truth_path.unlink(missing_ok=True)
-    (out_dir / "truth.png").unlink(missing_ok=True)
+    # MEMFS has no TIFF cache. Keep the already projected codes for region views
+    # instead of repeating the spherical overlap calculation after every reload.
+    if sys.platform == "emscripten" and cube_size:
+        _write_truth_png(out_dir / "truth.png", full)
+    else:
+        (out_dir / "truth.png").unlink(missing_ok=True)
     meta: dict[str, Any] = {
         "version": TRUTH_VERSION,
         "generator": GENERATOR,

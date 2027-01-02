@@ -216,11 +216,15 @@ def build_world(
                 json.dumps(galaxy.model_dump(mode="json"), allow_nan=False, separators=(",", ":")),
                 encoding="utf-8",
             )
+    from dreamulator.map.cube_display import display_source
+
     maps = MapManager(world)
     metadata = {}
     for planet in config.planet_ids:
         if result_metadata := maps.get_map_metadata_result(planet):
             map_metadata = {**result_metadata, "browser_heightmap": True}
+            if cube := display_source(maps.map_overlay_dirs(planet), map_metadata):
+                map_metadata["cube_terrain"] = cube.source
             metadata[planet] = map_metadata
             write_browser_trial(world, planet, map_metadata)
     return json.dumps(metadata, allow_nan=False)

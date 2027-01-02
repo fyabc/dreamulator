@@ -1,7 +1,7 @@
 import type { SitingWater } from '../../api/settlements'
 import { sitingDryLand } from '../map/sitingMask'
 import type { LonLat } from '../map/utils/mapCoords'
-import { interpolate, type ElevationRaster } from './elevationRaster'
+import { elevationAt, interpolate, type GlobalElevation } from './elevationRaster'
 import { kmToLonLat, type PackWindow } from './packCoords'
 
 type Dry = (lon: number, lat: number) => boolean
@@ -9,8 +9,8 @@ const rad = Math.PI / 180
 
 /** Scan rows from the equator out. On each row only the first dry point in
  * order of absolute longitude can improve the spherical distance to (0, 0). */
-function nearestLand(source: ElevationRaster, sea: number, centred: boolean, dry?: Dry) {
-  const { width, height, values } = source
+function nearestLand(source: GlobalElevation, sea: number, centred: boolean, dry?: Dry) {
+  const { width, height } = source
   const dy = 180 / Math.max(1, centred ? height : height - 1)
   const dx = 360 / width
   const x0 = width / 2 - (centred ? .5 : 0)
@@ -24,7 +24,7 @@ function nearestLand(source: ElevationRaster, sea: number, centred: boolean, dry
     if (cosLat <= best) break
     for (let j = 0; j < width; j++) {
       const x = Math.floor(x0) + direction * (j % 2 ? (j + 1) / 2 : -j / 2)
-      if (x >= width || !(values[y * width + x] > sea)) continue
+      if (x >= width || !(elevationAt(source, y * width + x) > sea)) continue
       const lon = (x - x0) * dx
       const cosine = cosLat * Math.cos(lon * rad)
       if (cosine <= best) break
@@ -70,7 +70,7 @@ function inland(near: LonLat, frame: PackWindow, dry: Dry) {
   return winner
 }
 
-export function regionLanding(source: ElevationRaster, frame: PackWindow, pixelCentres: boolean,
+export function regionLanding(source: GlobalElevation, frame: PackWindow, pixelCentres: boolean,
   sea: number, water?: SitingWater): LonLat | null {
   const dry = sitingDryLand(water)
   const land = (lon: number, lat: number) => {

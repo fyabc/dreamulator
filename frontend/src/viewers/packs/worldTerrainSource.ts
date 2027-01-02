@@ -2,7 +2,7 @@ import { decode } from '@msgpack/msgpack'
 import { readSimulationGrid } from '../../api/meshColumns'
 import { cubeCellId } from '../map/cubeProjection'
 import { KDTree3D } from '../../components/map/utils/kdtree'
-import { interpolate, type ElevationRaster } from './elevationRaster'
+import { interpolate, type GlobalElevation, type TruthSource } from './elevationRaster'
 import { pxToLonLat, type PackWindow } from './packCoords'
 import { prepareTerrainConditions, terrainClimateFields, type TerrainClimateConditions } from './terrainConditions'
 import { cellToLatlon, makeGlobalGrid, selectChart } from './refinementGrid'
@@ -13,8 +13,6 @@ import type { RefinementChart } from './refinementGrid'
 const fields = ['elevation_m', ...terrainClimateFields] as const
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
 const littleEndian = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1
-
-type TruthSource = { width: number; height: number; offset_m: number; scale_m: number; sha256: string }
 
 function isTruthSource(value: unknown): value is TruthSource {
   if (!record(value)) return false
@@ -71,7 +69,7 @@ export async function readNativeTerrain(blob: Blob) {
 }
 
 type WorldTerrainSource = NonNullable<ReturnType<typeof decodeWorldTerrainSource>>
-type NativeTerrain = Awaited<ReturnType<typeof readNativeTerrain>> | ElevationRaster | null
+type NativeTerrain = GlobalElevation | null
 type Coord = { lat: number; lon: number }
 
 function cellLocator(source: WorldTerrainSource) {

@@ -41,6 +41,10 @@ def test_browser_solver_imports_and_notices(tmp_path: Path) -> None:
             }
         )
         assert b'"wikipedia"' not in archive.read("dreamulator/map/hypsometric_palettes.json")
+        assert (
+            archive.read("dreamulator/_node_td/td-core/tdRecipe.json")
+            == (ROOT / "frontend/src/td-core/tdRecipe.json").read_bytes()
+        )
         archive.extractall(tmp_path)
 
     # Verify the actual Python imports in the workers sharing this ZIP. Other
