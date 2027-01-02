@@ -23,6 +23,7 @@ interface Props {
   world: string
   planet: string
   branch: string | null
+  climateResult?: string
   lat: number
   lon: number
   spanKm: number
@@ -53,6 +54,7 @@ export default function RefinementRepoPanel({
   world,
   planet,
   branch,
+  climateResult,
   lat,
   lon,
   spanKm,
@@ -76,9 +78,9 @@ export default function RefinementRepoPanel({
   const queryClient = useQueryClient()
   const spanY = spanKmY ?? spanKm
   const { data: repository, isError, refetch } = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY],
+    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY, climateResult],
     queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
-      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
+      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }, climateResult),
     retry: false,
   })
   const data = useMemo(() => {
@@ -91,6 +93,7 @@ export default function RefinementRepoPanel({
   const invalidateRepo = () => {
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoWindow', world, planet, branch] })
+    void queryClient.invalidateQueries({ queryKey: ['refinementConditioningWindow', world, planet, branch] })
     void queryClient.invalidateQueries({ queryKey: ['browser-projects'] })
     void queryClient.invalidateQueries({ queryKey: ['browser-refinement-tiles'] })
   }
@@ -101,16 +104,16 @@ export default function RefinementRepoPanel({
   const deleteMutation = useMutation({
     mutationFn: async (tile: { chartId: string; row: number; col: number; browserLayerId?: string }) => {
       if (tile.browserLayerId) await deleteBrowserRefinementTile(tile.browserLayerId)
-      else await api.deleteRefinementTile(world, planet, tile.chartId, tile.row, tile.col, tier, branch)
+      else await api.deleteRefinementTile(world, planet, tile.chartId, tile.row, tile.col, tier, branch, climateResult)
     },
     onSuccess: invalidateRepo,
   })
   const deleteConditioningMutation = useMutation({
-    mutationFn: (target: string) => api.deleteRefinementConditioning(world, planet, target, branch),
+    mutationFn: (target: string) => api.deleteRefinementConditioning(world, planet, target, branch, climateResult),
     onSuccess: invalidateRepo,
   })
   const deleteTilesMutation = useMutation({
-    mutationFn: (target: string) => api.deleteRefinementTierTiles(world, planet, target, branch),
+    mutationFn: (target: string) => api.deleteRefinementTierTiles(world, planet, target, branch, climateResult),
     onSuccess: invalidateRepo,
   })
   const prepareWindowMutation = useMutation({
@@ -125,7 +128,7 @@ export default function RefinementRepoPanel({
   })
   const deleteBlockMutation = useMutation({
     mutationFn: (block: { tier: string; chartId: string; row: number; col: number }) =>
-      api.deleteRefinementConditioningBlock(world, planet, block.tier, block.chartId, block.row, block.col, branch),
+      api.deleteRefinementConditioningBlock(world, planet, block.tier, block.chartId, block.row, block.col, branch, climateResult),
     onSuccess: invalidateRepo,
   })
 

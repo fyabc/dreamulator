@@ -8,10 +8,8 @@ export const currentBrowserRefinement = 'current-browser-refinement'
 
 export function browserRegionResults(project: LocalProject | null | undefined,
   location: NonNullable<ElevationSource['location']>) {
-  if (!project || (!project.published && (!project.creationSnapshot ||
-    (project.creationKind === 'starter' && !project.build)))) return []
-  return browserRegionTiles(project, location.planet, location.branch)
-    .filter(({ source }) => source.location?.climateResult === location.climateResult)
+  if (!project?.published && !project?.creationSnapshot) return []
+  return browserRegionTiles(project, location.planet, location.branch, location.climateResult)
 }
 
 function sameResultFrame(frame: PackWindow, window: PackWindow) {

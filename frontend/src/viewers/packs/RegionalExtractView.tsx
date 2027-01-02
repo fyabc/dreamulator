@@ -90,7 +90,8 @@ export default function RegionalExtractView(props: Omit<Props, 'selection'> & { 
   const { world, planet, branch, meta, radiusKm, selection, regionParams } = props
   const { state } = useLocation()
   const { t } = useTranslation('map')
-  const elevationSource = useRegionElevationSource(meta.data, world, planet, branch)
+  const elevationSource = useRegionElevationSource(meta.data, world, planet, branch,
+    isStaticMode() ? regionParams.get('climateResult') || undefined : undefined)
   const elevation = elevationSource.source
   const settlements = useSettlements(world, branch, meta.data?.static_layers?.settlements !== false)
   const doc = settlements.data?.planet.id === planet ? settlements.data : null
@@ -280,14 +281,14 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
     [inventory.data, window.radiusKm])
   const condTier = selectedTier.startsWith('cond-') ? selectedTier.slice(5) : null
   const condRaster = useQuery({
-    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, spanY, condTier, staticMode],
+    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, spanY, condTier, staticMode, climateResult],
     enabled: condTier !== null && (staticMode ? condTier === '90m' : condTier === '90m' || condTier === '30m'),
     retry: false,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
       const blob = await api.getRefinementConditioningWindow(
-        world, planet, lat, lon, spanKm, staticMode ? 'browser' : condTier!, 512, branch, spanY,
+        world, planet, lat, lon, spanKm, staticMode ? 'browser' : condTier!, 512, branch, spanY, undefined, climateResult,
       )
       return blob ? readElevationNpy(await blob.arrayBuffer()) : null
     },
@@ -325,11 +326,11 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
   })
   // In the static site the repository lives in this browser's project storage.
   const repoStatusBrowser = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm, spanY],
+    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm, spanY, climateResult],
     enabled: staticMode,
     retry: false,
     queryFn: () => api.getRefinementRepoStatus(world, planet, 'browser', 'default', branch,
-      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }),
+      { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }, climateResult),
   })
   const serverTiles = useMemo(() => {
     const tiles = (status: typeof repoStatus90.data) => status?.charts.flatMap(chart =>
@@ -614,7 +615,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
     )
     if (!grid) throw new Error('Conditioning inputs are unavailable for this selection')
     await saveRefinementConditioning(world, {
-      key: refinementConditioningKey(planet, branch, window),
+      key: refinementConditioningKey(planet, branch, window, climateResult),
       snapshot: snapshotTerrainConditions(grid),
       updatedAt: Date.now(),
       fingerprint: {
@@ -622,7 +623,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
         truthWidth: meta.data?.truth?.width ?? null,
         version: grid.version,
       },
-    })
+    }, meta.data?.browser_heightmap)
   }
   const invalidateRepo = () => {
     void queryClient.invalidateQueries({ queryKey: ['refinementRepoStatus', world, planet, branch] })
@@ -755,7 +756,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
           </div>
         }
         repoOverlay={repoOpen ? (
-          <RefinementRepoPanel world={world} planet={planet} branch={branch} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
+          <RefinementRepoPanel world={world} planet={planet} branch={branch} climateResult={climateResult} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
             tier={selectedTier === '30m' || selectedTier === 'cond-30m' ? '30m' : '90m'}
             browserTiles={fixedTiles}
             nativeManifest={native.data?.manifest}

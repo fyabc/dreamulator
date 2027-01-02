@@ -360,31 +360,37 @@ export async function deleteProject(id: string) {
 
 /** Saved browser refinement products of one planet/branch, in storage order; the
  *  repository inspector and the delete endpoint share this ordering. */
-export function browserRegionTiles(project: LocalProject | null | undefined, planet: string, branch: string | null) {
+export function browserRegionTiles(project: LocalProject | null | undefined, planet: string, branch: string | null, climateResult?: string) {
   if (!project) return []
   const out: { layer: import('./elevationProject').ElevationResult; source: import('./elevationProject').ElevationSource }[] = []
   for (const layer of project.layers) {
     if (layer.kind !== 'elevation-result') continue
     const source = elevationSourceOf(project.layers, layer)
     if (!source || source.location?.planet !== planet || (source.location.branch ?? null) !== (branch ?? null)) continue
+    if (source.location.climateResult !== climateResult) continue
     out.push({ layer, source })
   }
   return out
 }
 
-/** Identity of one prepared conditioning field: planet, branch and selection window. */
+// Keep existing formal keys intact. A colon cannot occur in a branch name.
+export function refinementConditioningPrefix(planet: string, branch: string | null, climateResult?: string) {
+  const scope = branch ?? ''
+  return planet + '|' + scope + (climateResult ? ':' + encodeURIComponent(climateResult) : '') + '|'
+}
+
 export function refinementConditioningKey(planet: string, branch: string | null,
-  window: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }) {
-  const base = `${planet}|${branch ?? ''}|${window.centerLat},${window.centerLon},${window.extentKmX}`
+  window: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }, climateResult?: string) {
+  const base = `${refinementConditioningPrefix(planet, branch, climateResult)}${window.centerLat},${window.centerLon},${window.extentKmX}`
   return window.extentKmY !== undefined && window.extentKmY !== window.extentKmX
     ? `${base},${window.extentKmY}`
     : base
 }
 
-export function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord) {
+export function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord, browserWorld?: true) {
   return updateProject(worldId, (project) => ({ ...project,
     refinementConditioning: [record, ...(project.refinementConditioning ?? []).filter((item) => item.key !== record.key)],
-  }), publishedWorld(worldId))
+  }), browserWorld ? undefined : publishedWorld(worldId))
 }
 
 export function deleteProjectLayer(worldId: string, layerId: string) {

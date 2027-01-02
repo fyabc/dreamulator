@@ -319,11 +319,12 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
       </summary>
       <div className="atlas-parameter-fields mt-1.5 space-y-2">
       {!busy && <>
-        {onBrowser && browserPlan && (fixedSource ? <p>{t('conditions.repository')}</p> : worldSource && conditions.isError ? <div className="space-y-1">
+        {onBrowser && browserPlan && (fixedSource ? <p>{t(fixedSource.climateResult
+          ? 'conditions.trialRepository' : 'conditions.repository')}</p> : worldSource && conditions.isError ? <div className="space-y-1">
           <p role="alert" className="text-red-300">{t('conditions.failed')}</p>
           <button type="button" className={button} onClick={() => void conditions.refetch()}>{t('conditions.retry')}</button>
         </div> : <p role="status">{t(worldSource && (conditions.isPending || conditions.isFetching) ? 'conditions.loading'
-          : conditions.data ? worldSource?.browserWorld ? 'conditions.browserClimate' : 'conditions.climate' : 'conditions.elevation',
+          : conditions.data ? worldSource?.climateResult ? 'conditions.browserClimate' : 'conditions.climate' : 'conditions.elevation',
           { size: browserPlan.inputSizeX })}</p>)}
         {onBrowser && !browserPlan && <p>{t('windowLimit', { min: minTerrainSpanKm, max: maxTerrainSpanKm })}</p>}
         {fit && <button className={button} type="button" onClick={() => browser?.resize?.(fit.width, fit.height)}>

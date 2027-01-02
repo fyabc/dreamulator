@@ -1799,9 +1799,10 @@
       },
       "conditions": {
         "repository": "按世界格网固定瓦片读取高程和气候。",
+        "trialRepository": "按世界格网固定瓦片读取所选试算保存的高程和气候。",
         "loading": "正在准备当前区域的 TD 条件…",
         "climate": "使用正式高程和气候。TD 条件网格：{{size}} × {{size}}。",
-        "browserClimate": "使用此世界的原始高程和已保存的气候试算。TD 条件网格：{{size}} × {{size}}。",
+        "browserClimate": "使用所选试算保存的高程和气候。TD 条件网格：{{size}} × {{size}}。",
         "elevation": "没有可用的配套气候，仅使用高程。TD 条件网格：{{size}} × {{size}}。",
         "failed": "无法读取所选数据的 TD 条件，暂不能运行。",
         "retry": "重新读取条件"

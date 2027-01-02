@@ -31,14 +31,23 @@ export interface RegionElevationSource {
  * heightmap of import worlds).  Returns null while loading; `fallback` marks a
  * truth that failed to load, in which case the exchange raster is used.
  */
-export function useRegionElevationSource(meta: MapMetadata | undefined, world: string, planet: string, branch: string | null) {
-  const palette = useMemo(() => truthPalette(meta), [meta])
+export function useRegionElevationSource(meta: MapMetadata | undefined, world: string, planet: string, branch: string | null,
+  climateResult?: string) {
+  const saved = useQuery({ queryKey: ['regionTrialSurface', world, planet, branch, climateResult],
+    enabled: !!climateResult, retry: false,
+    queryFn: async () => {
+      const { regionalTrial } = await import('./loadWorldTerrainConditions')
+      const { assets, metadata: { surface } } = await regionalTrial(world, planet, branch, climateResult!)
+      return { blob: assets.elevation, min: surface.elevation_min_m, max: surface.elevation_max_m,
+        sea: surface.sea_level_m, pixelCentres: Boolean(surface.elevation_import) } satisfies RegionElevationSource
+    } })
+  const palette = useMemo(() => climateResult ? null : truthPalette(meta), [meta, climateResult])
   const truth = useQuery({ queryKey: ['truthBlob', world, planet, branch], enabled: Boolean(palette),
     queryFn: () => api.getTruthPngBlob(world, planet, branch), retry: false, staleTime: Infinity })
   const fallback = Boolean(palette) && !truth.isPending && !truth.data
   const exchange = useQuery({ queryKey: ['elevationBlob', world, planet, branch],
     queryFn: () => api.getElevationBlob(world, planet, branch), retry: false,
-    enabled: !!meta && (!palette || fallback) })
+    enabled: !climateResult && !!meta && (!palette || fallback) })
   // The source object must keep a stable identity across renders: consumers
   // memoise their worker input on it and would otherwise restart the worker
   // on every render.
@@ -53,6 +62,11 @@ export function useRegionElevationSource(meta: MapMetadata | undefined, world: s
   // the "missing elevation" error: the truth PNG can be tens of megabytes.
   const pending = (Boolean(palette) && (truth.isPending || truth.isFetching)) ||
     (exchange.isEnabled && (exchange.isPending || exchange.isFetching))
+  if (climateResult) {
+    const source = saved.isError ? null : saved.data ?? null
+    return { source, locator: source, truth: false, pending: saved.isPending || saved.isFetching, fallback: false,
+      retry: async () => { await saved.refetch() } }
+  }
   const source = palette && !fallback ? truthSource : exchangeSource
   // An exchange raster cached on the global map can locate the selection
   // while truth is in flight. Never use this shortcut for numeric sampling.

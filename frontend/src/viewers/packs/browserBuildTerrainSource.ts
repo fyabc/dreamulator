@@ -57,9 +57,15 @@ export async function terrainSourceFromBuildFiles(files: ReadonlyMap<string, Blo
   const meshFile = files.get(`maps/${planet}/mesh/cvt_mesh.msgpack.gz`)
   const climateFile = files.get(`maps/${planet}/climate/climate_monthly.msgpack`)
   if (!meshFile || !climateFile) return null
+  return terrainSourceFromClimate(meshFile, climateFile)
+}
+
+export async function terrainSourceFromClimate(meshFile: Blob, climateFile: Blob,
+  expectedCells?: number, expectedGrid?: string): Promise<WorldTerrainInput> {
   const { cells, grid } = meshSurface(await meshPayload(meshFile))
   const climate = decodeMonthlyClimate(await climateFile.arrayBuffer())
-  if (climate.gridId !== grid?.id || !cells.length || climate.numCells !== cells.length || climate.months !== 12) {
+  if (climate.gridId !== grid?.id || !cells.length || climate.numCells !== cells.length || climate.months !== 12 ||
+      (expectedCells !== undefined && cells.length !== expectedCells) || (expectedGrid && grid?.id !== expectedGrid)) {
     throw new Error('Invalid browser build TD source')
   }
   const count = cells.length

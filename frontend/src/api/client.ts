@@ -930,8 +930,8 @@ const readApi = {
   cancelRegionRefinement: (id: string) => isStaticMode() ? staticApi.cancelRegionRefinement()
     : fetchJson<RegionRefinementJob>(`/region-refinement/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   getRefinementRepoStatus: (world: string, planet: string, tier = '90m', profile = 'default', branch?: string | null,
-    window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }) => {
-    if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile, branch ?? null, window)
+    window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }, climateResult?: string) => {
+    if (isStaticMode()) return staticApi.getRefinementRepoStatus(world, planet, tier, profile, branch ?? null, window, climateResult)
     const params = new URLSearchParams({ tier, profile })
     if (branch) params.set('branch', branch)
     return fetchJson<RefinementRepoStatus>(
@@ -956,9 +956,9 @@ const readApi = {
   },
 
   deleteRefinementConditioningBlock: (world: string, planet: string, tier: string, chartId: string,
-    tileRow: number, tileCol: number, branch?: string | null) => {
+    tileRow: number, tileCol: number, branch?: string | null, climateResult?: string) => {
     if (isStaticMode()) {
-      return staticApi.deleteRefinementConditioningBlock(world, planet, tier, chartId, tileRow, tileCol, branch ?? null)
+      return staticApi.deleteRefinementConditioningBlock(world, planet, tier, chartId, tileRow, tileCol, branch ?? null, climateResult)
     }
     const params = new URLSearchParams()
     if (branch) params.set('branch', branch)
@@ -969,8 +969,8 @@ const readApi = {
     )
   },
 
-  deleteRefinementConditioning: (world: string, planet: string, tier: string, branch?: string | null) => {
-    if (isStaticMode()) return staticApi.deleteRefinementConditioning(world, planet, tier, branch ?? null)
+  deleteRefinementConditioning: (world: string, planet: string, tier: string, branch?: string | null, climateResult?: string) => {
+    if (isStaticMode()) return staticApi.deleteRefinementConditioning(world, planet, tier, branch ?? null, climateResult)
     const params = new URLSearchParams()
     if (branch) params.set('branch', branch)
     const q = params.size ? `?${params}` : ''
@@ -980,8 +980,8 @@ const readApi = {
     )
   },
 
-  deleteRefinementTierTiles: (world: string, planet: string, tier: string, branch?: string | null) => {
-    if (isStaticMode()) return staticApi.deleteRefinementTierTiles(world, planet, tier, branch ?? null)
+  deleteRefinementTierTiles: (world: string, planet: string, tier: string, branch?: string | null, climateResult?: string) => {
+    if (isStaticMode()) return staticApi.deleteRefinementTierTiles(world, planet, tier, branch ?? null, climateResult)
     const params = new URLSearchParams({ tier, profile: 'default' })
     if (branch) params.set('branch', branch)
     return fetchJson<{ deleted: number }>(
@@ -998,8 +998,9 @@ const readApi = {
     tileCol: number,
     tier = '90m',
     branch?: string | null,
+    climateResult?: string,
   ) => {
-    if (isStaticMode()) return staticApi.deleteRefinementTile(world, planet, chartId, tileRow, tileCol, tier, branch ?? null)
+    if (isStaticMode()) return staticApi.deleteRefinementTile(world, planet, chartId, tileRow, tileCol, tier, branch ?? null, climateResult)
     const params = new URLSearchParams({ tier, profile: 'default' })
     if (branch) params.set('branch', branch)
     return fetchJson<{ deleted: boolean }>(
@@ -1042,9 +1043,10 @@ const readApi = {
     branch?: string | null,
     spanKmY?: number,
     sizeY?: number,
+    climateResult?: string,
   ): Promise<Blob | null> => {
     if (isStaticMode()) {
-      return staticApi.getRefinementConditioningWindow(world, planet, lat, lon, spanKm, tier, branch ?? null, spanKmY)
+      return staticApi.getRefinementConditioningWindow(world, planet, lat, lon, spanKm, tier, branch ?? null, spanKmY, climateResult)
     }
     const params = new URLSearchParams({
       lat: String(lat), lon: String(lon), span_km: String(spanKm), tier, size: String(size),

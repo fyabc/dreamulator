@@ -304,7 +304,7 @@ function ExploreInner({ world, planet, branch, radiusKm, tier, lat, lon, heightK
           onClose={closePanel} />
       ) : panel === 'repo' ? (
         <ExplorePanelFrame className="explore-repository" title={t('packs.repo.title')} onClose={closePanel}>
-          <RefinementRepoPanel world={world} planet={planet} branch={branch}
+          <RefinementRepoPanel world={world} planet={planet} branch={branch} climateResult={climateResult}
             lat={repoWindow.lat} lon={repoWindow.lon} spanKm={repoWindow.spanKm} spanKmY={repoWindow.spanKmY}
             tier={tier} onTierChange={next => setSearch(previous => {
               const params = new URLSearchParams(previous)

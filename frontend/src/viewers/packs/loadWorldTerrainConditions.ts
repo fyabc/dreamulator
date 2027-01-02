@@ -1,7 +1,7 @@
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import type { WorldTerrainInput, WorldTerrainRequest, WorldTerrainSample } from '../../workers/worldTerrainSource.worker'
-import { terrainSourceFromBuildFiles } from './browserBuildTerrainSource'
+import { terrainSourceFromBuildFiles, terrainSourceFromClimate } from './browserBuildTerrainSource'
 import type { PackWindow } from './packCoords'
 import type { TerrainConditionGrid } from './terrainConditions'
 import { decodeWorldTerrainSource } from './worldTerrainSource'
@@ -13,42 +13,65 @@ export type WorldTerrainSelection = { world: string; planet: string; branch: str
 // Never substitute its lower-resolution display fallback for TD input.
 type TerrainInputSelection = WorldTerrainSelection & { truthBlob?: Blob }
 
+export async function regionalTrial(world: string, planet: string, branch: string | null, id: string) {
+  const { getProject } = await import('../../projects/projectStore')
+  const result = (await getProject(world))?.climateTrials?.find(({ metadata }) =>
+    metadata.id === id && metadata.planet === planet && metadata.branch === branch && metadata.surface.browser_heightmap)
+  if (!result) throw new Error('Missing climate result for the selected region')
+  return result
+}
+
+async function trialTerrainInput(world: string, planet: string, branch: string | null, id: string, signal: AbortSignal) {
+  const { metadata, assets } = await regionalTrial(world, planet, branch, id)
+  signal.throwIfAborted()
+  // A direct heightmap trial includes a packet bound to the original PNG.
+  // Trials on built worlds store the exact mesh and monthly climate instead.
+  if (assets.terrain) {
+    const bytes = await assets.terrain.arrayBuffer()
+    if (decodeWorldTerrainSource(bytes)?.cells !== metadata.cells) throw new Error('Invalid trial terrain packet')
+    const { elevation_min_m: min, elevation_max_m: max } = metadata.surface
+    return { bytes, native: null, png: { blob: assets.elevation, min, max } }
+  }
+  // inputs.mesh_sha256 identifies the pre-solver mesh. The archived mesh
+  // includes trial output, so check the grid identity and cell count instead.
+  if (!assets.mesh || !assets.monthly) throw new Error('Missing trial terrain inputs')
+  return terrainSourceFromClimate(assets.mesh, assets.monthly, metadata.cells, metadata.surface.simulation_grid?.id)
+}
+
 export async function fetchWorldTerrainInput(selection: TerrainInputSelection, signal: AbortSignal): Promise<WorldTerrainInput | null> {
   const { world, planet, branch, browserWorld, climateResult } = selection
-  if (isStaticMode() && !branch) {
+  signal.throwIfAborted()
+  if (isStaticMode() || browserWorld) {
+    if (climateResult) {
+      const input = await trialTerrainInput(world, planet, branch, climateResult, signal)
+      signal.throwIfAborted()
+      return input
+    }
     const { getProject } = await import('../../projects/projectStore')
     const project = await getProject(world)
-    if (project && !project.published && project.build) {
-      const input = await terrainSourceFromBuildFiles(project.build.files, planet)
-      if (input) {
-        signal.throwIfAborted()
-        return input
-      }
+    if (browserWorld && (!project || project.published)) throw new Error('Missing browser world')
+    if (project && !project.published) {
+      // Use the map's inherited view. The mesh and monthly data need no expansion
+      // of unrelated branch caches (settlements and native arrays).
+      const view = branch ? await (await import('../../projects/branchFiles')).branchView(project, branch, false) : project
+      signal.throwIfAborted()
+      if (!view.build && !branch) return null // An unbuilt heightmap can still supply elevation.
+      const input = view.build && await terrainSourceFromBuildFiles(view.build.files, planet)
+      signal.throwIfAborted()
+      if (!input) throw new Error('Missing conditioning data for the selected build')
+      return input
     }
   }
-  let packet: Blob | null
-  let png: WorldTerrainRequest['png']
-  if (browserWorld) {
-    if (!climateResult) return null
-    const { getProject } = await import('../../projects/projectStore')
-    const result = (await getProject(world))?.climateTrials?.find(({ metadata }) =>
-      metadata.id === climateResult && metadata.planet === planet && metadata.branch === branch && metadata.surface.browser_heightmap)
-    if (!result?.assets.terrain) throw new Error('Missing conditioning data for the selected climate result')
-    packet = result.assets.terrain
-    const { elevation_min_m: min, elevation_max_m: max } = result.metadata.surface
-    png = { blob: result.assets.elevation, min, max }
-  } else {
-    packet = await api.getTerrainSource(world, planet, branch, signal)
-  }
+  const packet = await api.getTerrainSource(world, planet, branch, signal)
   if (!packet) return null
   const bytes = await packet.arrayBuffer()
   const source = decodeWorldTerrainSource(bytes)
   if (!source) return null
   const truth = source.truth && (selection.truthBlob ?? await api.getTruthPngBlob(world, planet, branch, signal))
   if (source.truth && !truth) throw new Error('Missing authoritative TD elevation')
-  const native = !truth && !png && source.native ? await api.getTerrainNativeElevation(world, planet, branch, source.native, signal) : null
+  const native = !truth && source.native ? await api.getTerrainNativeElevation(world, planet, branch, source.native, signal) : null
   signal.throwIfAborted()
-  return { bytes, native, png, truth }
+  return { bytes, native, truth }
 }
 
 export async function sampleWorldTerrain<T>(input: WorldTerrainInput, sample: WorldTerrainSample, signal: AbortSignal): Promise<T> {

@@ -729,17 +729,19 @@ export const staticApi = {
   // The browser repository is the project storage: saved refinement products are
   // its tiles and a prepared conditioning snapshot marks the field ready.
   getRefinementRepoStatus: async (world: string, planet: string, tier = 'browser', profile = 'default',
-    branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number }): Promise<RefinementRepoStatus> => {
-    const [{ getProject, browserRegionTiles, refinementConditioningKey }, { browserTileCharts, listBrowserRefinementTiles }] = await Promise.all([
+    branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number },
+    climateResult?: string): Promise<RefinementRepoStatus> => {
+    const [{ getProject, browserRegionTiles, refinementConditioningKey, refinementConditioningPrefix }, { browserTileCharts, listBrowserRefinementTiles }] = await Promise.all([
       import('../projects/projectStore'), import('../viewers/packs/browserRefinementTiles'),
     ])
     const project = await getProject(world)
-    const tiles = browserRegionTiles(project, planet, branch)
-    const charts = browserTileCharts(await listBrowserRefinementTiles({ world, planet, branch }), tier)
-    const prefix = `${planet}|${branch ?? ''}|`
-    const key = window ? refinementConditioningKey(planet, branch, window) : null
+    const tiles = browserRegionTiles(project, planet, branch, climateResult)
+    const charts = browserTileCharts(await listBrowserRefinementTiles({ world, planet, branch, climateResult }), tier)
+    const prefix = refinementConditioningPrefix(planet, branch, climateResult)
+    const records = (project?.refinementConditioning ?? []).filter(record => record.key.startsWith(prefix))
+    const key = window ? refinementConditioningKey(planet, branch, window, climateResult) : null
     const conditioningReady = Boolean(
-      project?.refinementConditioning?.some((record) => (key ? record.key === key : record.key.startsWith(prefix)))
+      records.some(record => !key || record.key === key)
       || tiles.some(({ layer }) => layer.settings.conditioning),
     )
     return {
@@ -759,8 +761,7 @@ export const staticApi = {
         tier_id: '90m',
         prepared: conditioningReady,
         global_prepared: false,
-        charts: (project?.refinementConditioning ?? [])
-          .filter((record) => record.key.startsWith(prefix))
+        charts: records
           .map((record, index) => {
             const [, , windowPart] = record.key.split('|')
             const [centerLat, centerLon, extentKmX, extentKmY] = windowPart.split(',').map(Number)
@@ -783,32 +784,32 @@ export const staticApi = {
         stale: await (async () => {
           const meta = await staticApi.getMapMeta(world, planet, branch).catch(() => null)
           if (!meta) return false
-          return (project?.refinementConditioning ?? [])
-            .filter((record) => record.key.startsWith(prefix) && record.fingerprint)
+          return records.filter(record => record.fingerprint)
             .some((record) => record.fingerprint!.radiusKm !== meta.radius_km
               || record.fingerprint!.truthWidth !== (meta.truth?.width ?? null))
         })(),
-        built_at: project?.refinementConditioning?.reduce<string | null>(
+        built_at: records.reduce<string | null>(
           (latest, record) => (latest === null || record.updatedAt > Date.parse(latest) ? new Date(record.updatedAt).toISOString() : latest),
           null,
         ) ?? null,
       }],
     }
   },
-  deleteRefinementConditioning: async (world: string, planet: string, _tier: string, branch: string | null = null) => {
-    const { getProject, updateProject } = await import('../projects/projectStore')
-    const prefix = `${planet}|${branch ?? ''}|`
+  deleteRefinementConditioning: async (world: string, planet: string, _tier: string, branch: string | null = null, climateResult?: string) => {
+    const { getProject, updateProject, refinementConditioningPrefix } = await import('../projects/projectStore')
+    const prefix = refinementConditioningPrefix(planet, branch, climateResult)
     const project = await getProject(world)
-    const kept = (project?.refinementConditioning ?? []).filter((record) => !record.key.startsWith(prefix))
-    if (!project || kept.length === (project.refinementConditioning ?? []).length) return { deleted: false }
-    await updateProject(world, (current) => ({ ...current, refinementConditioning: kept }))
+    if (!project?.refinementConditioning?.some(record => record.key.startsWith(prefix))) return { deleted: false }
+    await updateProject(world, current => ({ ...current,
+      refinementConditioning: current.refinementConditioning?.filter(record => !record.key.startsWith(prefix)),
+    }))
     return { deleted: true }
   },
   getRefinementConditioningWindow: async (world: string, planet: string, lat: number, lon: number,
-    spanKm: number, _tier: string, branch: string | null = null, spanKmY?: number): Promise<Blob | null> => {
+    spanKm: number, _tier: string, branch: string | null = null, spanKmY?: number, climateResult?: string): Promise<Blob | null> => {
     const { getProject, refinementConditioningKey } = await import('../projects/projectStore')
     const project = await getProject(world)
-    const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanKmY ?? spanKm })
+    const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanKmY ?? spanKm }, climateResult)
     const record = project?.refinementConditioning?.find((item) => item.key === key)
     if (!record) return null
     const size = record.snapshot.size
@@ -826,9 +827,9 @@ export const staticApi = {
     return new Blob([head, values.buffer as ArrayBuffer])
   },
   deleteRefinementConditioningBlock: async (world: string, planet: string, _tier: string,
-    _chartId: string, tileRow: number, _tileCol: number, branch: string | null = null) => {
-    const { getProject, updateProject } = await import('../projects/projectStore')
-    const prefix = `${planet}|${branch ?? ''}|`
+    _chartId: string, tileRow: number, _tileCol: number, branch: string | null = null, climateResult?: string) => {
+    const { getProject, updateProject, refinementConditioningPrefix } = await import('../projects/projectStore')
+    const prefix = refinementConditioningPrefix(planet, branch, climateResult)
     const project = await getProject(world)
     const records = (project?.refinementConditioning ?? []).filter((record) => record.key.startsWith(prefix))
     const target = records[tileRow]
@@ -839,16 +840,16 @@ export const staticApi = {
     }))
     return { deleted: true }
   },
-  deleteRefinementTierTiles: async (world: string, planet: string, tier: string, branch: string | null = null) => {
+  deleteRefinementTierTiles: async (world: string, planet: string, tier: string, branch: string | null = null, climateResult?: string) => {
     const { listBrowserRefinementTiles, deleteBrowserRefinementTile } = await import('../viewers/packs/browserRefinementTiles')
-    const tiles = (await listBrowserRefinementTiles({ world, planet, branch })).filter(tile => tile.tier === tier)
+    const tiles = (await listBrowserRefinementTiles({ world, planet, branch, climateResult })).filter(tile => tile.tier === tier)
     for (const { id } of tiles) await deleteBrowserRefinementTile(id)
     return { deleted: tiles.length }
   },
   deleteRefinementTile: async (world: string, planet: string, chartId: string, tileRow: number, tileCol: number,
-    tier = 'browser', branch: string | null = null) => {
+    tier = 'browser', branch: string | null = null, climateResult?: string) => {
     const { listBrowserRefinementTiles, deleteBrowserRefinementTile } = await import('../viewers/packs/browserRefinementTiles')
-    const tiles = await listBrowserRefinementTiles({ world, planet, branch })
+    const tiles = await listBrowserRefinementTiles({ world, planet, branch, climateResult })
     const target = tiles.find(tile => tile.tier === tier && tile.chartId === chartId && tile.row === tileRow && tile.col === tileCol)
     if (!target) return { deleted: false }
     await deleteBrowserRefinementTile(target.id)
