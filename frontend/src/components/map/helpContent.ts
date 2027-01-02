@@ -495,7 +495,9 @@ export function helpChapters(t: TFunc): HelpChapter[] {
   }
 
   return [
-    chapter('worlds', 'worlds', ['create', 'open', 'overview', 'navigation', 'structure', 'branches', 'build']),
+    chapter('worlds', 'worlds', [
+      'create', 'open', 'build-options', 'planet-parameters', 'overview', 'navigation', 'structure', 'branches', 'build',
+    ]),
     ...LAYER_GROUPS.map(group => ({
       id: `map-${group.id}`,
       title: t(group.label),
