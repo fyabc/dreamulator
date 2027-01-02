@@ -33,6 +33,8 @@ function browserProject(built: boolean): LocalProject {
 }
 
 function stubIndexedDb(project: LocalProject) {
+  // Node 20 provides neither navigator nor Web Locks.
+  vi.stubGlobal('navigator', undefined)
   let complete: (() => void) | undefined
   const transaction = {
     objectStore: () => ({

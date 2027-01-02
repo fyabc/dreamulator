@@ -80,7 +80,8 @@ const privateData = (stored?: Stored) => indexed(stored) ? stored.data : undefin
 const lockName = 'dreamulator-projects-write'
 
 async function exclusive<T>(run: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request(lockName, run) : run()
+  const locks = globalThis.navigator?.locks
+  return locks ? locks.request(lockName, run) : run()
 }
 
 function lookup(id: string) {
@@ -135,7 +136,8 @@ export async function getProject(id: string) {
     const row = await lookup(id)
     return indexed(row) && row.pending ? undefined : hydrate(row)
   }
-  const result = await (navigator.locks ? navigator.locks.request(lockName, { mode: 'shared' }, read) : read())
+  const locks = globalThis.navigator?.locks
+  const result = await (locks ? locks.request(lockName, { mode: 'shared' }, read) : read())
   if (result !== undefined) return result
   return exclusive(async () => hydrate(await recover(await lookup(id))))
 }
@@ -192,7 +194,7 @@ export function previewFolder(root: FileSystemDirectoryHandle) {
 // browser storage requires a freshly saved, checked copy of the reviewed revision.
 export function connectFolder(root: FileSystemDirectoryHandle, from?: LocalProject, expected?: Map<string, Blob>) {
   return exclusive(async () => {
-    if (!navigator.locks) throw new DOMException('Writer lock unavailable', 'NotAllowedError')
+    if (!globalThis.navigator?.locks) throw new DOMException('Writer lock unavailable', 'NotAllowedError')
     const prior = await recover(await lookup(root.name))
     const { inspectFolder } = await import('./workingDirectory')
     const { project, folder } = await inspectFolder(root)

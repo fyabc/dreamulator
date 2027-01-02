@@ -56,7 +56,7 @@ export async function stagePrivate(project: LocalProject, previous?: PrivateFile
     return undefined
   })
   const owned: Blob[] = []
-  const supported = !!navigator.locks && !!navigator.storage?.getDirectory
+  const supported = !!globalThis.navigator?.locks && !!navigator.storage?.getDirectory
   if (!supported && old.size) throw new DOMException('Storage unavailable', 'NotAllowedError')
   for (const file of blobs) {
     if (!supported || file.size < 1024 ** 2) {

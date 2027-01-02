@@ -131,7 +131,7 @@ export async function saveDirectory(parent: FileSystemDirectoryHandle, plan: Dir
     progress(++done)
     return root.name
   }
-  if (!navigator.locks) return write()
+  if (!globalThis.navigator?.locks) return write()
   return navigator.locks.request('dreamulator-folder-' + plan.id, { ifAvailable: true }, lock => {
     check(lock, 'busy')
     return write()

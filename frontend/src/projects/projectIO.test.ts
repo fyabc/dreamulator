@@ -32,7 +32,7 @@ it('distinguishes insufficient free space from an unknown quota', async () => {
 })
 
 it('detaches external data and preserves sharing on the IndexedDB fallback', async () => {
-  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('navigator', undefined)
   const file = new Blob(['original'])
   const input = { id: 'wind', name: 'Wind', updatedAt: 1, layers: [],
     history: new Map([['a', file], ['b', file]]) }
