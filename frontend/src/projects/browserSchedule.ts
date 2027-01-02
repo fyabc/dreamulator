@@ -2,7 +2,7 @@ import type { buildProof } from './buildProof'
 import type { BuildPlan } from '../api/buildJobs'
 import type { BrowserWorldBuild, LocalProject } from './elevationProject'
 import { branchChain, branchView, layers } from './branchFiles'
-import { browserBuildOrigin } from './buildOrigin'
+import { browserBuildOrigin, terrainPinned } from './buildOrigin'
 import { readCreationSnapshot, sha256 } from './creationSnapshot'
 import revisions from '../../../src/dreamulator/build_revisions.json'
 
@@ -30,9 +30,12 @@ async function proof(build: BrowserWorldBuild) {
   if (!file) return
   const data = JSON.parse(await file.text())
   const cache = data.browser_cache
+  const partial = data.pending_from === 'ecology' && terrainPinned(build) &&
+    data.engines?.length === 1 && data.engines[0]?.layer === 'climate' && data.engines[0].success === true
+  const count = partial ? stages.indexOf('ecology') : stages.length
   if (!cache?.outputs || Object.keys(cache.outputs).length !== build.files.size - 1 ||
-    !stages.every(key => build.files.has(receipt(key)))) return
-  return { cache: cache as Awaited<ReturnType<typeof buildProof>>, saved: data }
+    !stages.every((key, i) => build.files.has(receipt(key)) === (i < count))) return
+  return { partial, count, cache: cache as Awaited<ReturnType<typeof buildProof>>, saved: data }
 }
 
 function sameSeeds(saved: Record<string, number> | undefined, seeds: Record<string, number>) {
@@ -109,14 +112,17 @@ export async function schedulePlan({ project, chain, row, base, inheritedSeeds, 
   const inherited = !!row && usingParent && (!!row.build || row.inputs.size > 0)
   let first = 0
   let verified = false
+  let pendingAdoption = false
   let temporary: number | undefined
   if (base) {
-    const { cache, saved } = await proof(base) ?? {}
+    const evidence = await proof(base)
+    const { cache, saved } = evidence ?? {}
     const hash = await sha256(archive)
-    if (cache && sameSeeds(saved.inherited_seeds, inheritedSeeds) && base.inputHash === hash && saved.temporary_seed == null) {
-      first = stages.length
+    if (evidence && sameSeeds(saved.inherited_seeds, inheritedSeeds) && base.inputHash === hash && saved.temporary_seed == null) {
+      first = evidence.count
+      pendingAdoption = evidence.partial && !usingParent && !origin.protected_layers.includes('climate')
       verified = true
-    } else if (cache && !origin.protected_layers.length) {
+    } else if (cache && !evidence?.partial && !origin.protected_layers.length) {
       const snapshot = await readCreationSnapshot(archive)
       if (saved.temporary_seed != null && !usingParent) temporary = saved.temporary_seed
       // A temporary branch seed leaves the verified layers before its fork intact.
@@ -135,5 +141,5 @@ export async function schedulePlan({ project, chain, row, base, inheritedSeeds, 
     last_build_time: base?.savedAt ?? null, freshness_basis: verified ? 'projection' : null,
   }))
   return { branch: row?.name ?? null, fork_layer: row?.fork_layer ?? null, read_only: !!project.published || project.id === 'earth',
-    build_origin: origin, layers, start_layer: stages[first] ?? null, recompute: stages.slice(first), temporary_seed: temporary }
+    ...(pendingAdoption && { pending_adoption: true }), build_origin: origin, layers, start_layer: stages[first] ?? null, recompute: stages.slice(first), temporary_seed: temporary }
 }

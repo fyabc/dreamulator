@@ -180,6 +180,7 @@
     "eps_mesh_mismatch": "试算地形与当前分支的模型网格不一致。请检查分支和地形版本。",
     "reference_anchor": "参照世界的基础分支只读。",
     "failed": "未能采用正式气候。{{reason}}",
+    "openBuild": "打开目标概览",
     "downstreamFailed": "气候已保存到「{{branch}}」，但下游构建未完成。请在该目标上重新构建生态和文明，无需再次采纳。",
     "confirmFast": "将本次快速气候试算采用为正式气候。随后自动构建生态和文明。",
     "savedFast": "快速气候已保存到「{{branch}}」。",

@@ -256,6 +256,49 @@ def _mock_downstream(monkeypatch, *, fail=None):
     return calls
 
 
+def test_browser_adoption_only_resumes_verified_climate(tmp_path, monkeypatch):
+    from dreamulator.climate_copy import stage_browser_terrain, verify_climate_copy
+    from dreamulator.engine import get_all_engines
+    from dreamulator.engine.pipeline import run_pipeline
+    from dreamulator.world_copy import plan_copy
+
+    source = _built(tmp_path)
+    before = _snapshot(source)
+    staged = tmp_path / ".climate-copy-browser" / "new"
+    plan_copy(LayerResolver(source)).stage_as(staged, "new")
+    pin = stage_browser_terrain(source, staged, 216)
+    calls = _mock_downstream(monkeypatch)
+
+    def run(start, only=None):
+        run_pipeline(
+            get_all_engines(),
+            staged,
+            42,
+            force=True,
+            start_layer=start,
+            only_engine=only,
+            staged_climate_copy=True,
+        )
+
+    with pytest.raises(ValueError):
+        run("climate", "ecology")
+    run("climate", "climate")
+    assert calls == ["climate"]
+    verify_climate_copy(staged, pin, climate_only=True)
+    climate = staged / "layers/climate/derived/climate_summary.yaml"
+    original = climate.read_bytes()
+    climate.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Inconsistent climate"):
+        run("ecology")
+    climate.write_bytes(original)
+    run("ecology")
+    verify_climate_copy(staged, pin)
+    assert calls == ["climate", "ecology", "civilization"]
+    with pytest.raises(ValueError, match="staging"):
+        run("ecology")
+    assert before == _snapshot(source)
+
+
 def test_upgrade_from_older_producer_resets_grid_and_protects_copy(tmp_path, monkeypatch):
     from dreamulator.build_origin import PIN, ProtectedWriteError
     from dreamulator.climate_copy import create_climate_copy

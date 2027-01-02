@@ -46,6 +46,10 @@
     "failed": "Could not copy this world. Check the source and storage permissions."
   },
   "localBranch": {
+    "pending": "Climate is saved. Ecology and civilization are pending.",
+    "resume": "Resume ecology and civilization",
+    "resuming": "Resuming…",
+    "retryFailed": "The build did not finish. Check available storage and the project before retrying.",
     "busy": "Wait for the current job to finish, then try again.",
     "capacity": "Storage is full. Back up your world before clearing unused results.",
     "conflict": "This name is already in use. Choose another name.",

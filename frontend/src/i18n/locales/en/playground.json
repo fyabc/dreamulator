@@ -180,6 +180,7 @@
     "eps_mesh_mismatch": "The trial terrain differs from the branch's model grid. Check the branch and terrain version.",
     "reference_anchor": "The reference world's base branch is read-only.",
     "failed": "Could not adopt the climate result. {{reason}}",
+    "openBuild": "Open target overview",
     "downstreamFailed": "Climate was saved to {{branch}}, but the downstream build did not finish. Rebuild ecology and civilization there without adopting the trial again.",
     "confirmFast": "Use this fast climate trial as official climate. Ecology and civilization will rebuild automatically.",
     "savedFast": "Fast climate was saved to {{branch}}.",

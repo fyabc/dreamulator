@@ -21,6 +21,7 @@ export type ProtectedOperation = keyof typeof import('../../../src/dreamulator/b
 
 /** Which layers are out of date and where a build should start. */
 export interface BuildPlan {
+  pending_adoption?: boolean
   temporary_seed?: number
   build_origin?: { versions: string[]; protected_layers: string[]; pinned_layers?: string[]; protected_operations?: ProtectedOperation[] } | null
   branch: string | null

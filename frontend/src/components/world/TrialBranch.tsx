@@ -1,3 +1,5 @@
+import { AdoptionError } from '../../projects/adoptionError'
+import { AdoptionNotice } from './AdoptionNotice'
 import { editFailure } from '../../projects/editFailure'
 import { useState } from 'react'
 import type { UseMutationResult } from '@tanstack/react-query'
@@ -8,6 +10,7 @@ import { worldOverviewPath } from '../../projects/worldRoutes'
 
 export function BranchFailure({ error }: { error: Error }) {
   const { t } = useTranslation('worlds')
+  if (error instanceof AdoptionError) return <span role="alert"><AdoptionNotice {...error} /></span>
   const reason = error.name === 'QuotaExceededError' || /capacity/i.test(error.message) ? t('localBranch.capacity')
     : error.name === 'ConstraintError' || error.message === 'branch_exists' ? t('localBranch.conflict')
       : error.message === 'dependent' ? t('localBranch.dependent')

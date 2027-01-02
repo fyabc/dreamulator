@@ -1,3 +1,4 @@
+import { CopyFailure } from '../world/AdoptionNotice'
 import TrialBranch from '../../components/world/TrialBranch'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
@@ -44,7 +45,7 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
     {copyTrial.data && <Link className="text-neon-cyan underline" to={worldOverviewPath(copyTrial.data)}>
       {t('ebm.browser.openCopy')}
     </Link>}
-    {copyTrial.error && <p role="alert">{t('ebm.browser.copyFailed')} {copyTrial.error.message}</p>}
+    {copyTrial.error && <CopyFailure error={copyTrial.error} />}
   </div>
   const run = trial.runEnvironment && epsTrialDefaults(trial.runEnvironment)
   const defaults = environment && epsTrialDefaults(environment)

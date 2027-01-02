@@ -72,6 +72,13 @@ export default function LocalBranchPanel({ root, current, branch }: {
   const task = useBrowserBuild(state => state.task)
   const plan = useQuery({ queryKey: ['local-branch-plan', root.id, branch, root.updatedAt],
     queryFn: () => api.getBuildPlan(root.id, branch) })
+  const retry = useMutation({
+    mutationFn: async () => {
+      const { retryAdoption } = await import('../../projects/climateRecovery')
+      await retryAdoption(root.id, branch, current.build!.savedAt)
+    },
+    onSettled: () => client.invalidateQueries(),
+  })
   const action = useMutation({
     mutationFn: async (type: 'check' | 'build' | 'remove' | 'promote') => {
       if (type === 'check') {
@@ -92,7 +99,7 @@ export default function LocalBranchPanel({ root, current, branch }: {
       await client.invalidateQueries()
     },
   })
-  const pending = action.isPending || busy(task)
+  const pending = action.isPending || retry.isPending || busy(task)
   const planet = Object.keys(current.build?.maps ?? {})[0]
   const state = plan.data?.layers.find(layer => layer.derived_fresh !== 'fresh')?.derived_fresh ?? plan.data?.layers[0]?.derived_fresh
   const protection = plan.data?.build_origin
@@ -115,15 +122,22 @@ export default function LocalBranchPanel({ root, current, branch }: {
           {b.climate_source === 'gcm' && ' · EPS'}</span>
       </li>)}
     </ul>}
+    {plan.data?.pending_adoption && current.build && <div className="flex flex-wrap items-center gap-2 text-amber-200">
+      <span role={retry.isError ? 'alert' : 'status'}>{t(retry.isError ? 'localBranch.retryFailed' : 'localBranch.pending')}</span>
+      <button type="button" className={button} disabled={pending} onClick={() => retry.mutate()}>
+        {t(retry.isPending ? 'localBranch.resuming' : 'localBranch.resume')}</button>
+      {!row && retry.isPending && task?.cancel && <button type="button" className={button}
+        onClick={task.cancel}>{t('localBranch.cancel')}</button>}
+    </div>}
     {row && <div className="flex flex-wrap items-center gap-3">
       {!protection?.protected_layers.length && <BrowserSchedule settings={settings} plan={plan.data} disabled={pending} />}
-      {state && <span>{t(state === 'fresh' ? (row.build ? 'localBranch.fresh' : 'localBranch.inherited')
+      {!plan.data?.pending_adoption && state && <span>{t(state === 'fresh' ? (row.build ? 'localBranch.fresh' : 'localBranch.inherited')
         : state === 'stale' ? 'localBranch.stale' : 'localBranch.empty')}</span>}
-      <button type="button" className={button} disabled={pending || settings.invalid || !!protection?.protected_layers.length} onClick={() => action.mutate('build')}>
-        {t('localBranch.build')}</button>
+      {!plan.data?.pending_adoption && <button type="button" className={button} disabled={pending || settings.invalid || !!protection?.protected_layers.length} onClick={() => action.mutate('build')}>
+        {t('localBranch.build')}</button>}
       {protection?.protected_layers.length ? <span className="text-amber-200">{protection.pinned_layers?.length
         ? t('build.pinned') : t('build.protected', { layers: protection.protected_layers.join(', ') })}</span> : null}
-      {task?.job.world === root.id && busy(task) && <button type="button" className={button}
+      {task?.job.world === root.id && task.cancel && busy(task) && <button type="button" className={button}
         onClick={task.cancel}>{t('localBranch.cancel')}</button>}
       {children ? <span>{t('localBranch.children')}</span> : <>
         <input className="w-40 rounded border border-space-border bg-space-bg p-1.5" aria-label={t('localBranch.target')}

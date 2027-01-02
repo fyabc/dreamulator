@@ -16,6 +16,7 @@ export type WorldBuildRequest = Inputs & {
   runtime: string; solver: string; inputHash: string
   planOnly?: boolean; origins?: Map<string, Blob>; inheritedSeeds?: Record<string, number>
   reuse?: Map<string, Blob>; startLayer?: string; forkLayer?: string; seed?: number
+  adoption?: 'climate' | 'ecology'
   checkpoint?: boolean; resume?: Map<string, Blob>
   terrain?: Inputs; checkOnly?: boolean; prepareEps?: { planet: string; archive: Blob }
 }
@@ -35,7 +36,7 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
   const send = (reply: WorldBuildReply) => self.postMessage(reply)
   try {
     const py = await loadBrowserSolver(data.runtime, data.solver)
-    const root = data.terrain ? `/.climate-copy-browser/${data.id}` : `/worlds/${data.id}`
+    const root = data.terrain || data.adoption ? `/.climate-copy-browser/${data.id}` : `/worlds/${data.id}`
     await mount(py, root, data.files)
     py.globals.set('world_root', root)
     if (data.planOnly && data.origins) {
@@ -54,7 +55,7 @@ browser_plan(Path(world_root), json.loads(prefix_seeds))
     }
     if (data.reuse) await mount(py, root, data.reuse)
     if (data.resume) await mount(py, root, data.resume)
-    py.globals.set('schedule', JSON.stringify({ start_layer: data.startLayer, fork_layer: data.forkLayer, inherited_seeds: data.inheritedSeeds, seed: data.seed }))
+    py.globals.set('schedule', JSON.stringify({ adoption: data.adoption, start_layer: data.startLayer, fork_layer: data.forkLayer, inherited_seeds: data.inheritedSeeds, seed: data.seed }))
     py.globals.set('resume_build', !!data.resume)
     await installBrowserGridSolver(py, () => {})
     if (data.prepareEps) {
@@ -113,7 +114,7 @@ build_world(Path(world_root), solve_grid, report_build, max_cells, producer_vers
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })
     // Presentation only. The solver's inputs, result manifests and numerical output stay intact.
-    const summary = await py.runPythonAsync(`
+    const summary = data.adoption === 'climate' ? null : await py.runPythonAsync(`
 from dreamulator.life_overview import life_overview
 import json
 json.dumps(life_overview(Path(world_root)), allow_nan=False)
@@ -127,6 +128,12 @@ json.dumps(life_overview(Path(world_root)), allow_nan=False)
     for (const name of data.files.keys()) if (name.startsWith('layers/')) files.delete(name)
     if (summary) files.set('layers/civilization/derived/life_summary.json', new Blob([summary], { type: 'application/json' }))
     const profile = JSON.parse(py.FS.readFile(`${root}/build_profile.json`, { encoding: 'utf8' }))
+    if (data.adoption === 'climate') profile.pending_from = 'ecology'
+    if (data.adoption === 'ecology') {
+      const prior = JSON.parse(await data.reuse!.get('build_profile.json')!.text())
+      profile.engines.unshift(...prior.engines)
+      profile.total_wall_seconds += prior.total_wall_seconds
+    }
     profile.browser_cache = await buildProof(files, data.files.get('world.yaml')!)
     if (data.seed != null) profile.temporary_seed = data.seed
     if (data.inheritedSeeds && Object.keys(data.inheritedSeeds).length) profile.inherited_seeds = data.inheritedSeeds

@@ -1,3 +1,4 @@
+import { CopyFailure } from '../components/world/AdoptionNotice'
 import TrialBranch from '../components/world/TrialBranch'
 import { fastTrialDefaults, fastTrialForcing, hasWorldCo2, type FastTrialValues } from './trialParameterSync'
 import { epsTrialFields, validTrialField } from '../eps/mapTrialParameters'
@@ -212,9 +213,7 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
       </p>}
       {copyTrial.variables === id && copyTrial.data && <Link className="text-sm text-neon-cyan underline"
         to={worldOverviewPath(copyTrial.data)}>{t('ebm.browser.openCopy')}</Link>}
-      {copyTrial.variables === id && copyTrial.error && <p role="alert" className="text-xs text-amber-200">
-        {t('ebm.browser.copyFailed')} {errorCode(copyTrial.error)}
-      </p>}
+      {copyTrial.variables === id && copyTrial.error && <CopyFailure error={copyTrial.error} />}
       {phase && <EbmTrialProgress phase={phase} job={job} interrupted={Boolean(error)} open={open} starting={start.isPending} browser={browser} format={format} />}
       {reason && !shortfall && <div className="space-y-1 text-xs text-red-200">
         <p role="alert">{t(i18n.exists(errorKey, { ns: 'playground' }) ? errorKey : 'ebm.error.generic')}</p>

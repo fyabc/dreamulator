@@ -1,3 +1,4 @@
+import { AdoptionNotice } from '../world/AdoptionNotice'
 import { surfaceKeys } from '../../eps/surfaceSettings'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -127,7 +128,7 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
     'eps_mesh_mismatch', 'branch_exists', 'trial_branch_exists', 'trial_parameters_changed', 'trial_publish_failed',
     'trial_primary_required', 'trial_read_only', 'trial_not_finished', 'trial_surface_missing'].includes(error)
   const message = error === 'climate_downstream_failed'
-    ? t('climateAdoption.downstreamFailed', { branch: tracker.job?.branch ?? t('common:context.base') })
+    ? <AdoptionNotice world={world} branch={tracker.job?.branch ?? null} />
     : error && (knownError ? t(`climateAdoption.${error}`) : t('climateAdoption.failed', { reason: error }))
   const savedBranch = saved?.branch && saved.branch !== branch ? saved.branch : null
   const savedSearch = new URLSearchParams(location.search)

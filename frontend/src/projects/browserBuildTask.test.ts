@@ -67,6 +67,20 @@ it('keeps the build alive without observers, advances the clock and protects sav
   expect(await readBuildCheckpoint('world')).toBeUndefined()
 })
 
+it('allows cancelling downstream computation after a climate checkpoint was saved', async () => {
+  const run = startBrowserBuild('world', 'Coast', async (signal, notify) => {
+    notify('saving')
+    expect(current()?.cancel).toBeUndefined()
+    notify({ layer: 'ecology', engine: 'ecology', state: 'running', bootstrap: false, errors: [],
+      planned_steps: null, step: null })
+    current()?.cancel?.()
+    signal.throwIfAborted()
+    return { savedAt: 'now' }
+  }, 0, undefined, 'copy')
+  expect(await run).toBe(false)
+  expect(current()).toBeNull()
+})
+
 it('only cancels on request and allows a retry after cancellation', async () => {
   const run = startBrowserBuild('world', 'A', signal => new Promise((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason))

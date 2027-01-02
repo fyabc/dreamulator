@@ -1,3 +1,4 @@
+import { AdoptionError } from './adoptionError'
 import { remainingStorage } from './projectIO'
 import { busy, startBrowserBuild, useBrowserBuild } from './browserBuildTask'
 import { missingWorldFeatures } from './browserBuildSupport'
@@ -107,7 +108,7 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
       }
       const inputHash = await sha256(copy.creationSnapshot!)
       const build = await runBuildWorker({ ...browserBuildResources(),
-        id: copy.id, files: snapshot.files, inputHash, terrain }, signal, progress)
+        id: copy.id, files: snapshot.files, inputHash, terrain, adoption: trial ? 'climate' : undefined }, signal, progress)
       signal.throwIfAborted()
       await checkBuild(copy.id, build)
       if (trial && 'inputs' in trial) {
@@ -115,8 +116,8 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
           const result = build.files.get(`maps/${trial.planet}/climate/climate_${period}.msgpack`)
           if (!result || await sha256(result) !== await sha256(trial[period])) throw new Error('trial_source_changed')
         }
-        signal.throwIfAborted()
       }
+      signal.throwIfAborted()
       if (branch) {
         const { branchDelta, shareProducts } = await import('./branchFiles')
         branch.inputs = await branchDelta(source.creationSnapshot!, copy.creationSnapshot!)
@@ -124,12 +125,19 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
         signal.throwIfAborted()
         await (await import('./browserBranches')).commitBranches(current, [...current.branches ?? [], branch])
       } else await publishReviewedCopy(source, { ...copy, build })
-      return build
+      if (!trial) return build
+      const name = branch?.name ?? null
+      try {
+        const { finishAdoption } = await import('./climateRecovery')
+        return await finishAdoption(copy.id, name, build.savedAt)(signal, progress)
+      } catch (error) {
+        throw new AdoptionError(copy.id, name, error)
+      }
     } catch (error) {
       failure = error
       throw error
     }
-  }, 0, undefined, 'copy')
+  }, 0, undefined, 'copy', { branch: branch?.name, start_layer: 'climate' })
   if (!saved) throw failure ?? new Error('cancelled')
   return identity.id
 }

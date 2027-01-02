@@ -72,6 +72,29 @@ describe('browser build scheduling', () => {
     expect(await verifyReuse(build, signal)).toBe(false)
   })
 
+  it('only accepts a pinned climate checkpoint with a valid prefix and unchanged products', async () => {
+    const creationSnapshot = new Blob(['archive'])
+    const files = new Map(stages.slice(0, 3).map(layer => ['layers/' + layer + '/derived/build-origin.json', jsonBlob({ layer })]))
+    const path = 'layers/geological/derived/terrain-pin.json'
+    files.set(path, jsonBlob({}))
+    const cache = await buildProof(files, creationSnapshot)
+    const build = { maps: {}, files, inputHash: await sha256(creationSnapshot), savedAt: 'now' }
+    const root: LocalProject = { id: 'test', name: 'Test', updatedAt: 1, layers: [], creationSnapshot, build }
+    const signal = new AbortController().signal
+    const profile = { browser_cache: cache, engines: [{ layer: 'climate', success: true }] }
+    files.set('build_profile.json', jsonBlob(profile))
+    expect(await verifyReuse(build, signal)).toBe(false)
+    files.set('build_profile.json', jsonBlob({ ...profile, pending_from: 'ecology' }))
+    expect(await verifyReuse(build, signal)).toBe(true)
+    expect((await schedulePlan(await buildSource(root))).recompute).toEqual(['ecology', 'civilization'])
+    root.creationSnapshot = new Blob(['other'])
+    expect((await schedulePlan(await buildSource(root))).pending_adoption).toBeFalsy()
+    files.set(path, jsonBlob({ changed: true }))
+    expect(await verifyReuse(build, signal)).toBe(false)
+    files.delete(path)
+    expect(await verifyReuse(build, signal)).toBe(false)
+  })
+
   it('never treats a legacy build as current based only on the archive hash', async () => {
     const creationSnapshot = new Blob(['archive'])
     const root: LocalProject = { id: 'test', name: 'Test', updatedAt: 1, layers: [], creationSnapshot }

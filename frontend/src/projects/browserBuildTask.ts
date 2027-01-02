@@ -74,7 +74,8 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
     const updated_at = new Date().toISOString()
     const job = { ...task.job, updated_at, elapsed_seconds: elapsed(), ...changes }
     task = { ...task, phase, job, error }
-    if (phase === 'saving' || !busy(task)) task.cancel = undefined
+    // Climate adoption resumes computation after the first durable save.
+    task.cancel = phase === 'running' || phase === 'starting' ? cancel : undefined
     if (!busy(task)) job.finished_at = updated_at
     if (phase === 'starting' || phase === 'running' || phase === 'saving') recorder?.write(job, phase)
     useBrowserBuild.setState({ task })

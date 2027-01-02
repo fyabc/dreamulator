@@ -96,6 +96,7 @@ def build_world(
     *,
     terrain_source: Path | None = None,
     resume: bool = False,
+    adoption: str | None = None,
     start_layer: str | None = None,
     fork_layer: str | None = None,
     inherited_seeds: dict[str, int] | None = None,
@@ -106,7 +107,14 @@ def build_world(
     effective_seed = config.seed.seed if seed is None else seed
     if type(effective_seed) is not int or effective_seed < 0:
         raise ValueError("Invalid seed")
-    if (resume or terrain_source) and (start_layer or seed is not None):
+    if adoption is not None and (
+        adoption not in ("climate", "ecology")
+        or (adoption == "climate") != (terrain_source is not None)
+        or resume
+        or world.parent.name != ".climate-copy-browser"
+    ):
+        raise ValueError("Invalid climate adoption stage")
+    if (resume or terrain_source or adoption) and (start_layer or seed is not None):
         raise ValueError("Checkpoint and custom build options cannot be combined")
     # The browser flattens branch inputs into a temporary root. A cold worker
     # must reconstruct each inherited layer with its owner's seed.
@@ -173,12 +181,17 @@ def build_world(
         from dreamulator.climate_copy import stage_browser_terrain
 
         pin = stage_browser_terrain(terrain_source, world, cells)
+    if adoption == "ecology":
+        from dreamulator.build_origin import PIN
+
+        pin = json.loads((world / PIN).read_bytes())
     with defer_cvt_mesh_packing():
         results = run_pipeline(
             [BrowserClimate if engine is ClimateEngine else engine for engine in engines],
             world,
             effective_seed,
-            start_layer="climate" if pin or resume else start_layer,
+            start_layer=adoption or ("climate" if pin or resume else start_layer),
+            only_engine="climate" if adoption == "climate" else None,
             staged_climate_copy=pin is not None,
             inherited_seeds=inherited,
             force=True,
@@ -191,7 +204,7 @@ def build_world(
     if pin:
         from dreamulator.climate_copy import verify_climate_copy
 
-        verify_climate_copy(world, pin)
+        verify_climate_copy(world, pin, climate_only=adoption == "climate")
     astronomy_derived = LayerResolver(world).get_derived_dir("astronomy")
     if astronomy_derived is not None:
         bg_path = astronomy_derived / "sky_background.yaml"

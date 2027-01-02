@@ -1,3 +1,4 @@
+import { AdoptionError } from './adoptionError'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,7 @@ export function useTrialCopy<T>(world: string, planet: string, enabled: boolean,
   const local = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled })
   const builtHere = enabled && local.data?.some(p => p.id === world && !p.published && (parent || p.builtPlanet === planet))
   const task = useBrowserBuild(state => state.task)
+  const onError = (error: Error) => error instanceof AdoptionError ? client.invalidateQueries() : undefined
   const copyTrial = useMutation({
     mutationFn: async (value: T) => {
       const source = await getProject(world)
@@ -28,6 +30,7 @@ export function useTrialCopy<T>(world: string, planet: string, enabled: boolean,
       return saveClimateCopy(source, identity, estimate, trial)
     },
     onSuccess: () => client.invalidateQueries({ queryKey: projectsKey }),
+    onError,
     onSettled: () => setTarget(undefined),
   })
   const saveBranch = useMutation({
@@ -43,6 +46,7 @@ export function useTrialCopy<T>(world: string, planet: string, enabled: boolean,
       return name
     },
     onSuccess: () => client.invalidateQueries(),
+    onError,
     onSettled: () => setTarget(undefined),
   })
   return { builtHere, saveBranch, copyTrial, copyTask: task?.job.world === target ? task : null }

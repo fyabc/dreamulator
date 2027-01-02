@@ -171,13 +171,23 @@ def stage_browser_terrain(source: Path, staged: Path, cells: int) -> dict[str, A
 
 def validate_stage(staged: Path, seed: int, engines: list[str]) -> None:
     """Only a pristine, unpublished copy may consume compatible older producers."""
+    # Browser adoption publishes climate first. Only its disposable worker may
+    # stage either half separately. Ordinary climate upgrades require all three.
+    browser = staged.parent.name == ".climate-copy-browser"
+    continuing = browser and engines == _DOWNSTREAM[1:]
     if (
         not staged.parent.name.startswith(_STAGING)
-        or engines != _DOWNSTREAM
+        or not (engines == _DOWNSTREAM or continuing or (browser and engines == ["climate"]))
         or seed != load_world(staged).seed.seed
-        or any((staged / "layers" / name / "derived").exists() for name in engines)
+        or any(
+            (staged / "layers" / name / "derived").exists()
+            for name in (engines if continuing else _DOWNSTREAM)
+        )
     ):
         raise ValueError("Invalid climate upgrade staging area")
+    if continuing:
+        verify_climate_copy(staged, json.loads(_file(staged, PIN).read_bytes()), climate_only=True)
+        return
     pin = _baseline(LayerResolver(staged))
     planet = staged / "maps" / pin["surface"]["planet"]
     if json.loads(_file(staged, PIN).read_bytes()) != pin or any(
@@ -186,11 +196,11 @@ def validate_stage(staged: Path, seed: int, engines: list[str]) -> None:
         raise ValueError("Invalid staged terrain pin")
 
 
-def verify_climate_copy(staged: Path, pin: dict[str, Any]) -> None:
+def verify_climate_copy(staged: Path, pin: dict[str, Any], *, climate_only: bool = False) -> None:
     if _baseline(LayerResolver(staged)) != pin or json.loads((staged / PIN).read_bytes()) != pin:
         raise ValueError("Fixed baseline changed during rebuild")
     revisions = dict(pin["revisions"])
-    for name in _DOWNSTREAM:
+    for name in _DOWNSTREAM[:1] if climate_only else _DOWNSTREAM:
         directory = staged / "layers" / name / "derived"
         record = read_origin(directory / ORIGIN, name)
         upstream = {key.value: revisions[key.value] for key in LAYER_DEPENDENCIES[Layer(name)]}

@@ -192,7 +192,12 @@ def run_pipeline(
     if staged_climate_copy:
         from dreamulator.climate_copy import validate_stage
 
-        if branch is not None or only_engine or effective_start != Layer.CLIMATE or not force:
+        if (
+            branch is not None
+            or only_engine not in (None, "climate")
+            or effective_start not in (Layer.CLIMATE, Layer.ECOLOGY)
+            or not force
+        ):
             raise ValueError("Expected a fresh downstream build")
         validate_stage(world_dir, seed, [engine.name for engine in sorted_engines])
     else:
