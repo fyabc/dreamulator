@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798847240669,
+  "lastUpdate": 1798871133115,
   "repoUrl": "https://github.com/fyabc/dreamulator",
   "entries": {
     "Benchmark": [
@@ -2944,6 +2944,58 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0.0024378705817317443",
             "extra": "mean: 14.720804600028714 msec\nrounds: 5"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "committer": {
+            "email": "fyabc@mail.ustc.edu.cn",
+            "name": "fyabc",
+            "username": "fyabc"
+          },
+          "distinct": true,
+          "id": "e3185dab6c2b56744c1100732c08407e98954eb0",
+          "message": "feat(storage): 让浏览器直接续作原生世界工程并取消单工程固定容量上限\n\n按摘要复用私有存储的大文件，分段校验备份。工作文件夹按修订检查冲突，使用回滚副本恢复中断的写入。",
+          "timestamp": "2027-01-02T14:17:32+08:00",
+          "tree_id": "6b557feef72f9ec9a07ed32cc4b8acfdfc39825b",
+          "url": "https://github.com/fyabc/dreamulator/commit/e3185dab6c2b56744c1100732c08407e98954eb0"
+        },
+        "date": 1798871132514,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "benchmarks/micro/test_cube_grid.py::test_simulation_grid_160",
+            "value": 2.492382789066384,
+            "unit": "iter/sec",
+            "range": "stddev: 0.4150135316303192",
+            "extra": "mean: 401.22247850001713 msec\nrounds: 2"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_scalar_noise_50k",
+            "value": 2.5542882398637827,
+            "unit": "iter/sec",
+            "range": "stddev: 0.6051611992183478",
+            "extra": "mean: 391.498494333329 msec\nrounds: 3"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_noise_100k",
+            "value": 393.0402940169115,
+            "unit": "iter/sec",
+            "range": "stddev: 0.00005370117042298989",
+            "extra": "mean: 2.544268400015426 msec\nrounds: 5"
+          },
+          {
+            "name": "benchmarks/micro/test_noise.py::test_kernel_fbm_100k_6oct",
+            "value": 64.87083690915213,
+            "unit": "iter/sec",
+            "range": "stddev: 0.0024084063115268318",
+            "extra": "mean: 15.415247400005683 msec\nrounds: 5"
           }
         ]
       }
