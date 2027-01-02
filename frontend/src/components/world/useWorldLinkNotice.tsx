@@ -21,10 +21,10 @@ export function useWorldLinkNotice() {
   const browserWorld = checkWorld && local.data && !local.data.published
   const unknown = checkWorld && !browserWorld && !catalog.data?.includes(world)
   const branches = useQuery({ queryKey: worldBranchesKey(world), queryFn: () => api.listBranches(world),
-    enabled: !!world && !!branch && !browserWorld && !unknown, retry: false })
+    enabled: !!world && !!branch && !unknown, retry: false })
   if (!world) return null
   const missing = unknown && local.isSuccess && catalog.isSuccess
-  const missingBranch = branch && (browserWorld || (branches.isSuccess && !branches.data.some(item => item.name === branch)))
+  const missingBranch = branch && branches.isSuccess && !branches.data.some(item => item.name === branch)
   const failed = unknown && catalog.isError ? catalog : branch && branches.isError && !browserWorld ? branches : null
   if ((unknown && (local.isPending || catalog.isPending)) ||
     (!unknown && branch && branches.isPending && !browserWorld)) {

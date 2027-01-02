@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
+import { isStaticMode } from '../../api/mode'
 import type { HistoryChange, HistoryEntry, WorldBranch } from '../../api/worldBranches'
 import { isCreationWorldId } from '../../projects/worldCreation'
 import { worldOverviewPath } from '../../projects/projectStore'
@@ -38,6 +39,7 @@ export default function BranchHistoryDialog({ world, branches, close }: Props) {
     mutationFn: (change: HistoryChange) => api.changeHistory(world, data!.revision, change),
     onSuccess: (report, change) => {
       client.setQueryData(queryKey(world), report)
+      void client.invalidateQueries({ queryKey: ['browser-projects'] })
       if (change.action === 'restore') {
         void client.invalidateQueries({ queryKey: ['worlds'] })
         if (panel?.action === 'restore') {
@@ -110,7 +112,7 @@ export default function BranchHistoryDialog({ world, branches, close }: Props) {
       <button className={button} disabled={save.isPending} onClick={close}>{t('common:action.close')}</button>
     </div>
     <div className="space-y-4 p-4 sm:p-5">
-      <p className="leading-relaxed text-gray-300">{t('history.help')}</p>
+      <p className="leading-relaxed text-gray-300">{t(isStaticMode() ? 'history.browserHelp' : 'history.help')}</p>
       {history.isPending && <p role="status">{t('status.loading')}</p>}
       {history.isError && <p role="alert" className="text-red-300">{t('history.errors.history_invalid')}</p>}
       {data && !history.isError && <>
@@ -126,7 +128,7 @@ export default function BranchHistoryDialog({ world, branches, close }: Props) {
               save.mutate({ action: 'pin', branch: branch || null })
             }}>{t('history.pin')}</button>
           </div>
-          <p className="text-xs leading-relaxed text-space-muted">{t('history.space', {
+          <p className="text-xs leading-relaxed text-space-muted">{t(isStaticMode() ? 'history.browserSpace' : 'history.space', {
             size: bytes(data.stored), free: bytes(data.available),
           })}</p>
         </div>

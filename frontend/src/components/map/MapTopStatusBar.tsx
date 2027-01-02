@@ -225,7 +225,7 @@ export default function MapTopStatusBar({
             </p>}
             {!active && tracker.start.isError && failure && <p role="alert" className="break-words text-red-300">{failure}</p>}
             {localBuild ? (
-              <Link className="block text-neon-cyan hover:underline" to={`/worlds/${encodeURIComponent(world)}#build`}>
+              <Link className="block text-neon-cyan hover:underline" to={`/worlds/${encodeURIComponent(world)}${branch ? `?branch=${encodeURIComponent(branch)}` : ''}#build`}>
                 {t('buildPlan.fullBuild')}
               </Link>
             ) : kind === 'static-published' ? (

@@ -1,7 +1,7 @@
 import DiscoverWorld from '../components/world/DiscoverWorld'
 import { useWorldSystemCatalog } from '../components/world/useWorldSystemCatalog'
 import AstronomyOverview from '../components/world/AstronomyOverview'
-import { mapExportPath, worldMapPath } from '../projects/worldRoutes'
+import { mapExportPath, worldMapPath, worldOverviewPath } from '../projects/worldRoutes'
 import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
@@ -40,6 +40,7 @@ import { worldLayers, type WorldLayer } from '../projects/worldLayers'
 import { useWorkflowTutorial } from '../tutorial/tutorialProgress'
 
 const WorldDataPanel = lazy(() => import('../components/world/WorldDataPanel'))
+const LocalBranchPanel = lazy(() => import('../components/world/LocalBranchPanel'))
 const BrowserWorldBuildPanel = lazy(() => import('../components/world/BrowserWorldBuildPanel'))
 
 const WORLD_TABS = ['overview', 'data', 'astronomy', 'planets', 'climate', 'ecology', 'civilization', 'design-notes'] as const
@@ -56,14 +57,20 @@ export default function WorldDetail() {
   const staticMode = isStaticMode()
   const browserWorld = useQuery({ queryKey: projectKey(worldName ?? ''), queryFn: () => getProject(worldName!),
     enabled: staticMode && !!worldName, retry: false })
-  const localWorld = staticMode && browserWorld.data && !browserWorld.data.published ? browserWorld.data : null
+  const rootWorld = staticMode && browserWorld.data && !browserWorld.data.published ? browserWorld.data : null
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedBranch = searchParams.get('branch') || null
+  const resolved = useQuery({
+    queryKey: [...projectKey(worldName ?? ''), 'branch', selectedBranch, rootWorld?.updatedAt],
+    queryFn: async () => (await import('../projects/branchFiles')).branchView(rootWorld!, selectedBranch),
+    enabled: !!rootWorld && !!selectedBranch, retry: false, gcTime: 0,
+  })
+  const localWorld = selectedBranch && rootWorld ? resolved.data ?? null : rootWorld
 
   const canWriteNotes = staticMode ? !!localWorld : !['demo', 'earth'].includes(worldName?.toLowerCase() ?? '')
   const noteFiles = useQuery({ queryKey: ['setting-files', worldName], queryFn: () => api.settingFiles(worldName!),
     enabled: canWriteNotes && !staticMode, retry: false })
-  const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab') as TabType
-  const selectedBranch = localWorld ? null : searchParams.get('branch') || null
   const notesFor = (layer: WorldLayer | 'design-notes') => Object.entries(localWorld?.documents ?? noteFiles.data ?? {}).flatMap(([path, source]) => {
     const info = identifyNote(path)
     if (!info || info.subject !== layer || info.trash) return []
@@ -76,7 +83,7 @@ export default function WorldDetail() {
   const designs = useQuery({
     queryKey: ['layer-documents', worldName, 'design-notes', selectedBranch],
     queryFn: () => api.listDesignDocuments(worldName!, selectedBranch),
-    enabled: !!worldName && !localWorld && (!staticMode || !browserWorld.isPending),
+    enabled: !!worldName && !rootWorld && (!staticMode || !browserWorld.isPending),
     retry: false, staleTime: 30_000,
   })
   const checkPrivate = canWriteNotes && !staticMode && !selectedBranch
@@ -116,7 +123,7 @@ export default function WorldDetail() {
 
   const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds, enabled: staticMode && browserWorld.isError })
   const storageFailure = staticMode && browserWorld.isError && !catalog.data?.includes(worldName ?? '')
-  const loadPublished = !!worldName && !localWorld && legacyLayer === null && !storageFailure &&
+  const loadPublished = !!worldName && !rootWorld && legacyLayer === null && !storageFailure &&
     (!staticMode || !browserWorld.isPending)
   const {
     data: world,
@@ -130,7 +137,7 @@ export default function WorldDetail() {
   })
   const nativeStarter = !staticMode && world?.metadata?.tags?.includes(creationRules.starterTag)
   const archive = localWorld?.creationSnapshot
-  const localOverview = useQuery({ queryKey: ['browser-world-overview', worldName, localWorld?.updatedAt],
+  const localOverview = useQuery({ queryKey: ['browser-world-overview', worldName, selectedBranch, localWorld?.updatedAt],
     queryFn: async () => (await import('../projects/browserWorldOverview')).readBrowserWorldOverview(archive!),
     enabled: !!archive && activeTab !== 'data', retry: false, staleTime: Infinity })
   const overviewMaps = useQuery({ queryKey: ['mapPlanets', worldName, selectedBranch],
@@ -178,10 +185,11 @@ export default function WorldDetail() {
     narrate: t('tab.narrate'),
     data: t('worldData.title'),
   }
-  const waiting = isLoading || (staticMode && !!worldName && browserWorld.isPending)
+  const waiting = isLoading || (rootWorld && selectedBranch && resolved.isPending) || (staticMode && !!worldName && browserWorld.isPending)
   const offlineData = staticMode && !!error && browserWorld.data?.published === true
   const builtPlanet = Object.keys(localWorld?.build?.maps ?? {})[0]
   const localMap = localWorld && builtPlanet ? worldMapPath(localWorld.id, builtPlanet)
+    + (selectedBranch ? '?' + new URLSearchParams({ branch: selectedBranch }) : '')
     : localWorld && hasProjectHeightmap(localWorld) ? heightmapMapPath(localWorld.id) : null
   const firstMappedPlanet = overviewMaps.data?.[0]
   const map = localMap ?? (worldName && firstMappedPlanet ? worldMapPath(worldName, guideMap ? firstMappedPlanet : null)
@@ -277,6 +285,11 @@ export default function WorldDetail() {
     observer.observe(bar)
     return () => observer.disconnect()
   }, [selectedTab, waiting, i18n.language])
+
+  if (rootWorld && selectedBranch && !resolved.data) return <div className="world-page">
+    {resolved.isPending ? <p role="status">{t('worldData.loading')}</p>
+      : <Link to={worldOverviewPath(rootWorld.id)}>{t('localBranch.missing')}</Link>}
+  </div>
 
   if (storageFailure) return <div className="world-page">
     {catalog.isPending ? <p role="status">{t('worldData.loading')}</p>
@@ -388,7 +401,9 @@ export default function WorldDetail() {
               )}
 
               {localWorld && <Suspense fallback={null}>
-                <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />
+                {showBuild && rootWorld?.creationSnapshot && <LocalBranchPanel key={selectedBranch ?? ''}
+                  root={rootWorld} current={localWorld} branch={selectedBranch} />}
+                {!selectedBranch && <BrowserWorldBuildPanel key={localWorld.id} project={localWorld} visible={showBuild} />}
               </Suspense>}
 
               {showBuild && !localWorld && !offlineData && <WorldCityEntry world={worldName} branch={selectedBranch} />}

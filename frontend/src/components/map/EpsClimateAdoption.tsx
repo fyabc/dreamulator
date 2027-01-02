@@ -1,3 +1,4 @@
+import TrialBranch from '../../components/world/TrialBranch'
 import { api } from '../../api/client'
 import { isStaticMode } from '../../api/mode'
 import { useTranslation } from 'react-i18next'
@@ -20,24 +21,26 @@ export function EpsClimateAdoption({ world, planet, branch, trial, environment, 
 }) {
   const year = trial.archiveYear
   const { t } = useTranslation('playground')
-  const { builtHere, copyTask, copyTrial } = useTrialCopy(world, planet, isStaticMode() && !branch,
+  const { builtHere, copyTask, copyTrial, saveBranch } = useTrialCopy(world, planet, isStaticMode(),
     async (selected: number) => {
       const archive = await trial.readClimateArchive(selected)
       if (!archive) throw new Error('eps_window_changed')
       return { planet, archive }
-    })
+    }, branch)
   const available = year !== null && (trial.status === 'running' || trial.status === 'paused')
   if (builtHere) return <div className="space-y-1.5 text-xs">
     <div className="flex flex-wrap gap-2">
       {onShow && <button type="button" className="atlas-tool-button atlas-lab-button"
         onClick={onShow}>{t('epsPreview.runBar.show')}</button>}
-      <button type="button" className="atlas-tool-button atlas-lab-button" disabled={!available || copyTrial.isPending}
+      {year !== null && <TrialBranch world={world} value={year} mutation={saveBranch}
+        disabled={!available || copyTrial.isPending || saveBranch.isPending} />}
+      {!branch && <button type="button" className="atlas-tool-button atlas-lab-button" disabled={!available || copyTrial.isPending || saveBranch.isPending}
         onClick={() => { if (available) copyTrial.mutate(year) }}>
         {t(copyTrial.isPending ? 'climateAdoption.saving' : 'ebm.browser.copy')}
-      </button>
+      </button>}
       {copyTask?.cancel && <button type="button" onClick={copyTask.cancel}>{t('ebm.browser.cancel')}</button>}
     </div>
-    <p>{t(available ? 'climateAdoption.epsCopy' : 'climateAdoption.firstYear')}</p>
+    {(!branch || !available) && <p>{t(available ? 'climateAdoption.epsCopy' : 'climateAdoption.firstYear')}</p>}
     {copyTrial.data && <Link className="text-neon-cyan underline" to={worldOverviewPath(copyTrial.data)}>
       {t('ebm.browser.openCopy')}
     </Link>}

@@ -45,7 +45,7 @@ export type BrowserWorldBuild = {
   files: Map<string, Blob>
 }
 
-export type LocalProject = { documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
+export type LocalProject = { history?: Map<string, Blob>; branches?: import('./branchFiles').LocalBranch[]; documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }
 
 export function hasProjectHeightmap(project: LocalProject) {
   return !!project.creationSnapshot && project.creationKind !== 'starter'
@@ -57,7 +57,9 @@ export function elevationSource(layers: ProjectLayer[], layer: ProjectLayer): El
 }
 
 export function projectBytes(project: LocalProject) {
-  return (project.documents ? noteBytes(project.documents) : 0) + project.layers.reduce((size, layer) => size + layer.data.size + (layer.kind === 'elevation-source' ? layer.original?.data.size ?? 0 : 0), 0)
+  const branchBytes = (project.branches ?? []).reduce((n, b) => n +
+    [...b.inputs.values(), ...Array.from(b.build?.files ?? []).filter(([key, file]) => project.build?.files.get(key) !== file).map(([, file]) => file)].reduce((sum, file) => sum + file.size, 0), 0)
+  return branchBytes + Array.from(project.history?.values() ?? []).reduce((n, b) => n + b.size, 0) + (project.documents ? noteBytes(project.documents) : 0) + project.layers.reduce((size, layer) => size + layer.data.size + (layer.kind === 'elevation-source' ? layer.original?.data.size ?? 0 : 0), 0)
     + (project.temperatureDrafts?.reduce((size, draft) => size + draft.grid.size, 0) ?? 0) + (project.creationSnapshot?.size ?? 0)
     + (project.climateTrials?.reduce((size, trial) => size + (trial.assets.terrain?.size ?? 0) +
       browserClimateAssets.reduce((total, key) => total + trial.assets[key].size, 0), 0) ?? 0)

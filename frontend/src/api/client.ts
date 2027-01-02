@@ -1355,17 +1355,17 @@ export const api = {
   },
 
   branchHistory: (world: string) => isStaticMode()
-    ? staticApi.branchHistory()
+    ? staticApi.branchHistory(world)
     : fetchJson<BranchHistory>(`/worlds/${encodeURIComponent(world)}/branch-history`, { cache: 'no-store' }),
 
   changeHistory: (world: string, revision: string, change: HistoryChange) => isStaticMode()
-    ? staticApi.changeHistory()
+    ? staticApi.changeHistory(world, revision, change)
     : fetchJson<BranchHistory>(`/worlds/${encodeURIComponent(world)}/branch-history`, {
       method: 'POST', body: JSON.stringify({ ...change, revision }),
     }),
 
   createBranch: (world: string, name: string, forkLayer: string, parent: string | null) => isStaticMode()
-    ? staticApi.createBranch()
+    ? staticApi.createBranch(world, name, forkLayer, parent)
     : fetchJson<{ name: string }>(`/worlds/${encodeURIComponent(world)}/branches`, {
       method: 'POST', body: JSON.stringify({ name, fork_layer: forkLayer, parent }),
     }),
@@ -1455,11 +1455,11 @@ export const api = {
       : liveOnlyApi.deleteWorld(...args),
 
   deleteBranch: (...args: Parameters<typeof liveOnlyApi.deleteBranch>) =>
-    isStaticMode() ? staticApi.deleteBranch() : liveOnlyApi.deleteBranch(...args),
+    isStaticMode() ? staticApi.deleteBranch(...args) : liveOnlyApi.deleteBranch(...args),
 
   validateWorld: (...args: Parameters<typeof liveOnlyApi.validateWorld>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.validateWorld(...args)
       : liveOnlyApi.validateWorld(...args),
 
   buildWorld: (...args: Parameters<typeof liveOnlyApi.buildWorld>) =>
@@ -1548,7 +1548,7 @@ export const api = {
 
   saveParameterLabBranch: (...args: Parameters<typeof liveOnlyApi.saveParameterLabBranch>) =>
     isStaticMode()
-      ? Promise.reject(new Error('Not available in static mode'))
+      ? staticApi.saveParameterLabBranch(...args)
       : liveOnlyApi.saveParameterLabBranch(...args),
 }
 

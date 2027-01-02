@@ -9,7 +9,8 @@ import HoverHelp from '../HoverHelp'
 import { ParameterDifferences } from './ParameterDifferences'
 import type { WorkspaceDraft } from './worldParameterWorkspace'
 
-const layers = ['physics', 'chemistry', 'astronomy', 'geological', 'climate', 'ecology', 'civilization']
+import { layers } from '../../projects/branchFiles'
+
 const field = 'atlas-workspace-control w-full rounded border border-space-border bg-space-bg px-2 text-slate-100'
 const button = 'atlas-tool-button atlas-lab-button'
 
@@ -56,6 +57,7 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
       return { name: created.branch ?? name.trim() }
     },
     onSuccess: ({ name }) => {
+      void queryClient.invalidateQueries({ queryKey: ['browser-projects'] })
       void queryClient.invalidateQueries({ queryKey: worldBranchesKey(world) })
       void queryClient.invalidateQueries({ queryKey: ['world', world] })
       if (include) for (const draft of drafts) {

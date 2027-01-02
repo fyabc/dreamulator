@@ -74,15 +74,18 @@ export async function setBrowserTerrainPin(id: string, pinned: boolean, revision
 type FastTrial = ReturnType<typeof browserTrialForCopy>
 type EpsTrial = { planet: string; archive: Blob }
 
-export async function saveClimateCopy(source: LocalProject, identity: CopyIdentity, estimate: number, trial?: FastTrial | EpsTrial) {
+export async function saveClimateCopy(source: LocalProject, identity: CopyIdentity, estimate: number, trial?: FastTrial | EpsTrial,
+  target?: { root: LocalProject; name: string; parent: string | null }) {
   const current = await getProject(source.id)
-  if (!current || copyRevision(current) !== copyRevision(source)) throw new Error('stale')
-  if (estimate > maxProjectBytes) throw new Error('capacity')
+  if (!current || copyRevision(current) !== copyRevision(target?.root ?? source)) throw new Error('stale')
+  if (!target && estimate > maxProjectBytes) throw new Error('capacity')
   if (busy(useBrowserBuild.getState().task)) throw new Error('busy')
+  const branch = target && await (await import('./browserBranches')).newBranch(current, target.name,
+    'climate', target.parent, trial && 'archive' in trial ? 'gcm' : 'engine')
   let failure: unknown
   const saved = await startBrowserBuild(identity.id, identity.name, async (signal, progress) => {
     try {
-      const copy = await copyBuildInputs(source, identity)
+      const copy = branch ? { ...source } : await copyBuildInputs(source, identity)
       const snapshot = await readCreationSnapshot(copy.creationSnapshot!)
       const terrain = await browserBaseline(source)
       if (trial && source.build?.inputHash !== await sha256(source.creationSnapshot!)) throw new Error('stale')
@@ -113,7 +116,13 @@ export async function saveClimateCopy(source: LocalProject, identity: CopyIdenti
         }
         signal.throwIfAborted()
       }
-      await publishReviewedCopy(source, { ...copy, build })
+      if (branch) {
+        const { branchDelta, shareProducts } = await import('./branchFiles')
+        branch.inputs = await branchDelta(source.creationSnapshot!, copy.creationSnapshot!)
+        branch.build = await shareProducts(current, build)
+        signal.throwIfAborted()
+        await (await import('./browserBranches')).commitBranches(current, [...current.branches ?? [], branch])
+      } else await publishReviewedCopy(source, { ...copy, build })
       return build
     } catch (error) {
       failure = error

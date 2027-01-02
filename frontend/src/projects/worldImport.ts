@@ -76,7 +76,7 @@ export async function browserCopyImpact(source: LocalProject): Promise<CopyImpac
     documents: Object.keys(source.documents ?? {}).filter(key => !key.includes('/trash/')).length,
     trials: source.climateTrials?.length ?? 0,
     regions: source.layers.filter(layer => layer.kind === 'elevation-result').length,
-    cities: 0, branches: 0, merged: 0, origin: await browserBuildOrigin(source.build) }
+    cities: 0, branches: source.branches?.length ?? 0, merged: 0, origin: await browserBuildOrigin(source.build) }
 }
 
 export async function copyBuildInputs(source: LocalProject, identity: CopyIdentity) {
@@ -129,6 +129,20 @@ export async function copyWorldBackup(source: LocalProject, identity: CopyIdenti
     // A rename cannot make a stale build current.
     const inputHash = await stale(source) ? source.build.inputHash : await sha256(copy.creationSnapshot)
     copy.build = { ...source.build, files, inputHash }
+  }
+  if (source.branches?.length) {
+    const { branchView, shareProducts } = await import('./branchFiles')
+    copy.branches = []
+    for (const branch of source.branches) {
+      const inputs = new Map(branch.inputs)
+      if (inputs.has(heightmapCreationPath)) {
+        const details = JSON.parse(await inputs.get(heightmapCreationPath)!.text())
+        inputs.set(heightmapCreationPath, jsonBlob({ ...details, id, title: name }))
+      }
+      const view = branch.build ? await branchView(source, branch.name) : null
+      const build = view ? (await copyWorldBackup(view, identity)).build : undefined
+      copy.branches.push({ ...branch, inputs, build: build && await shareProducts(copy, build) })
+    }
   }
   assertProjectCapacity(copy)
   return copy

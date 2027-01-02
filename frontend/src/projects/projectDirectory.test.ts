@@ -76,6 +76,54 @@ describe('world project folders', () => {
     expect(source.documents['documents/coast.md']).toBe('# Coast')
   })
 
+  it('shares unchanged files and expands the branch cache without losing bytes', async () => {
+    const { branchProduct, shareProducts } = await import('./branchFiles')
+    const root = await project()
+    const key = 'layers/civilization/derived/settlements.json'
+    const original = jsonBlob({ towns: Array(15000).fill('Hillside') })
+    const base = new Blob(['unchanged'])
+    root.build = { files: new Map([['same', base]]), maps: {}, inputHash: '', savedAt: created }
+    const stored = await shareProducts(root, { ...root.build, files: new Map([
+      ['same', base.slice()], [key, original],
+    ]) })
+    expect(stored.files.get('same')).toBe(base)
+    expect(stored.files.get(key)!.size).toBeLessThan(original.size)
+    expect(await sha256((await branchProduct(stored, key))!)).toEqual(await sha256(original))
+    stored.gzip[key]--
+    await expect(branchProduct(stored, key)).rejects.toThrow()
+  })
+
+  it('keeps overrides in their native branch paths through directory and TAR round trips', async () => {
+    vi.stubGlobal('navigator', {})
+    const { branchView } = await import('./branchFiles')
+    const { readCreationSnapshot } = await import('./creationSnapshot')
+    const parent = { name: 'summer', created, parent: null, fork_layer: 'astronomy', climate_source: 'engine' as const,
+      inputs: new Map([[stellar, jsonBlob({ name: 'Bright' })]]) }
+    const original = await project()
+    original.branches = [parent, { ...parent, name: 'dry', parent: 'summer', fork_layer: 'climate', inputs: new Map() }]
+    const files = new Map<string, Blob>()
+    const dir = directory(files)
+    await saveDirectory(dir, await prepareDirectory(original))
+    expect(files.has('branches/summer/' + stellar)).toBe(true)
+    expect(files.has('branches/dry/branch.yaml')).toBe(true)
+    const restored = (await restoreDirectory(dir)).project
+    const imported = await importWorldData(await exportWorldData(restored))
+    const view = await branchView(imported, 'dry')
+    expect(await (await readCreationSnapshot(view.creationSnapshot!)).parse(stellar)).toEqual({ name: 'Bright' })
+    expect(await (await readCreationSnapshot(imported.creationSnapshot!)).files.get(stellar)!.text()).toBe('name: Local Star\n')
+    files.set('branches/summer/' + stellar, jsonBlob({ name: 'Changed' }))
+    await expect(restoreDirectory(dir)).rejects.toThrow()
+  })
+
+  it('refuses invalid branch links and inputs above a fork', async () => {
+    const original = await project()
+    const row = { name: 'snow', created, parent: null, fork_layer: 'climate', climate_source: 'engine' as const, inputs: new Map() }
+    for (const branches of [[{ ...row, parent: 'snow' }], [{ ...row, parent: 'lost' }], [row, row],
+      [{ ...row, name: '../bad' }], [{ ...row, inputs: new Map([[stellar, jsonBlob({})]]) }]]) {
+      await expect(exportWorldData({ ...original, branches })).rejects.toThrow()
+    }
+  })
+
   it('keeps private Markdown in native locations and detects changes outside the editor', async () => {
     vi.stubGlobal('navigator', {})
     const original = await project()

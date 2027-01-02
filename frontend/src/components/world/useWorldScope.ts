@@ -26,7 +26,7 @@ export function useWorldScope() {
   const browserWorld = project.data && !project.data.published ? project.data : null
   const layer = projectId && project.data?.layers.find(item => item.id === search.get('layer'))
   const location = layer && elevationSource(project.data?.layers ?? [], layer)?.location
-  const branch = location ? location.branch : browserWorld ? null : civilizationBranch ?? search.get('branch') ?? origin?.branch
+  const branch = location ? location.branch : civilizationBranch ?? search.get('branch') ?? origin?.branch
   return { id, name: browserWorld?.name ?? id, branch: branch || null, browserWorld }
 }
 

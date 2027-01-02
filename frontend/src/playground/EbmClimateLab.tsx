@@ -1,3 +1,4 @@
+import TrialBranch from '../components/world/TrialBranch'
 import { fastTrialDefaults, fastTrialForcing, hasWorldCo2, type FastTrialValues } from './trialParameterSync'
 import { epsTrialFields, validTrialField } from '../eps/mapTrialParameters'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -121,12 +122,12 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
   const retry = inputs.isError ? inputs.refetch : status.isError ? status.refetch : products.isError ? products.refetch : null
   const phase = start.isPending ? 'queued' : job?.state === 'succeeded' ? (products.data ? 'done' : 'loading') : job?.stage
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 })
-  const { builtHere, copyTask, copyTrial } = useTrialCopy(world, planet, browser && open && !branch && !!id,
+  const { builtHere, copyTask, copyTrial, saveBranch } = useTrialCopy(world, planet, browser && open && !!id,
     async (job: string) => {
       const { browserTrialForCopy } = await import('./browserEbm')
-      return browserTrialForCopy(job, world, planet)
-    })
-  const saving = save.isPending || adopting || copyTrial.isPending
+      return browserTrialForCopy(job, world, planet, branch)
+    }, branch)
+  const saving = save.isPending || adopting || copyTrial.isPending || saveBranch.isPending
   const state = error ? 'failed' : inputs.isPending ? 'reading' : busy ? 'running'
     : phase === 'done' ? 'done' : !valid || blocker ? 'unavailable' : 'ready'
   const saved = save.variables === id ? save.data : undefined
@@ -170,11 +171,13 @@ export default function EbmClimateLab({ search, open, onResult, onTrialStart, on
           {t(save.isPending ? 'ebm.saved.saving' : 'ebm.saved.save')}
         </button>
         {showButton}
-        {builtHere && ready && id && <button type="button" className={button} disabled={saving || Boolean(previousResult)}
+        {builtHere && ready && id && <TrialBranch world={world} value={id} mutation={saveBranch}
+          disabled={saving || Boolean(previousResult)} />}
+        {builtHere && !branch && ready && id && <button type="button" className={button} disabled={saving || Boolean(previousResult)}
           title={t('ebm.browser.copyHelp')} onClick={() => copyTrial.mutate(id)}>
           {t('ebm.browser.copy')}
         </button>}
-        {copyTrial.isPending && copyTask?.cancel && <button type="button" className={button}
+        {(copyTrial.isPending || saveBranch.isPending) && copyTask?.cancel && <button type="button" className={button}
           onClick={copyTask.cancel}>{t('ebm.browser.cancel')}</button>}
         {busy && <button type="button" onClick={() => {
           controller.current?.abort()

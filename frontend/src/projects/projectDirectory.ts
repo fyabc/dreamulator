@@ -39,14 +39,18 @@ function parts(path: string) {
 // An outdated build remains recoverable but must never shadow current inputs.
 function location(key: string, stale: boolean) {
   parts(key)
-  if (identifyNote(key)) return key
+  if (identifyNote(key) || key.startsWith('branch-history/')) return key
+  if (key.startsWith('branches/')) {
+    const suffix = key.split('/').slice(2).join('/')
+    return suffix === 'branch.yaml' || inputPath(suffix) ? key : recovery + key
+  }
   if (key === config || /^(packs\/browser-|experiments\/(temperature|climate)\/)/.test(key)) return key
   if (['world-data.json', 'build.json', 'creation.tar.gz'].includes(key)) return recovery + key
   check(/^build\/(build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(key))
   return stale ? recovery + key : key.slice(6)
 }
 
-function inputPath(key: string) {
+export function inputPath(key: string) {
   parts(key)
   return key === config || key === 'browser-creation.json' ||
     isPinFile(key) || /^layers\/[a-z]+\/input\/(?:[\w-]+\.yaml|source-artwork\.bin|elevation_sources\/[a-f0-9]{64}\.bin)$/.test(key) ||

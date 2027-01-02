@@ -120,6 +120,7 @@ export default function WorldList() {
   const eraseBranch = useMutation({
     mutationFn: ({ world, branch }: { world: string; branch: string }) => api.deleteBranch(world, branch),
     onSuccess: (_, { world, branch }) => {
+      if (staticMode) void queryClient.invalidateQueries({ queryKey: projectsKey })
       queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[1] === world && queryKey.slice(2).includes(branch) })
     },
     onSettled: (_, __, { world }) => queryClient.invalidateQueries({ queryKey: worldBranchesKey(world) }),
@@ -217,7 +218,8 @@ export default function WorldList() {
       {visible.map(({ id, name, source, map }) => {
         const overview = worldOverviewPath(id)
         const target = source === 'offline' ? worldDataPath(id) : overview
-        const showBranches = source === 'catalog' && expandedWorld === id
+        const branchable = source === 'catalog' || (source === 'browser' && local.some(p => p.id === id && p.branchable))
+        const showBranches = branchable && expandedWorld === id
         const panelId = `world-branches-${id}`
         return <li key={id} className="py-5">
           <div className="flex flex-col gap-x-5 gap-y-3 sm:flex-row sm:items-center">
@@ -229,7 +231,7 @@ export default function WorldList() {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link to={target} className="break-words text-base font-semibold hover:text-neon-cyan">{name}</Link>
                   {staticMode && <WorldSourceBadge source={source === 'catalog' ? 'published' : source} />}
-                  {source === 'catalog' && <button type="button" aria-expanded={showBranches}
+                  {branchable && <button type="button" aria-expanded={showBranches}
                     aria-controls={showBranches ? panelId : undefined} aria-label={t('branches.forWorld', { world: name })}
                     onClick={() => setExpandedWorld(showBranches ? null : id)}
                     className="atlas-tool-button min-h-8 border-transparent bg-transparent px-1.5 text-[13px] text-space-muted">
@@ -253,7 +255,7 @@ export default function WorldList() {
                 }}>{t('action.deleteWorld')}</button>}
             </div>
           </div>
-          {showBranches && <WorldBranches key={id} world={id} panelId={panelId} readOnly={staticMode} busy={busy}
+          {showBranches && <WorldBranches key={id} world={id} panelId={panelId} readOnly={staticMode && source !== 'browser'} busy={busy}
             remove={branch => {
               if (window.confirm(t('branches.confirm', { world: name, branch }))) eraseBranch.mutate({ world: id, branch })
             }} />}

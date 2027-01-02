@@ -72,7 +72,7 @@ export function listProjects() {
     const builtPlanet = project.build ? Object.keys(project.build.maps)[0] ?? null : null
     const mapPlanet = builtPlanet ?? (hasProjectHeightmap(project) ? heightmapPlanet : null)
     return { id: project.id, name: project.name, updatedAt: Math.max(project.updatedAt, project.documentsUpdatedAt ?? 0), published: project.published,
-      layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet, builtPlanet }
+      branchable: !!project.creationSnapshot, layers: project.layers.length, bytes: projectBytes(project), hasMap: mapPlanet !== null, mapPlanet, builtPlanet }
   })
     .sort((left, right) => right.updatedAt - left.updatedAt))
 }
@@ -90,7 +90,7 @@ export function copyRevision(source: LocalProject) {
     source.creationSnapshot?.size, source.documents, source.layers.map(layer => layer.id)])
 }
 
-export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string }) {
+export async function addProject(project: LocalProject, reviewed?: { id: string; revision: string; promotedBranch?: string }) {
   assertProjectCapacity(project)
   // Recheck within the insert transaction. Another tab may have taken the ID
   // while the user was editing a copy name. Legacy project IDs allowed capitals.
@@ -99,6 +99,10 @@ export async function addProject(project: LocalProject, reviewed?: { id: string;
       const source = store.get(reviewed.id)
       source.onsuccess = () => {
         if (!source.result || copyRevision(source.result) !== reviewed.revision) fail(new Error('stale'))
+        else if (reviewed.promotedBranch) {
+          const branches = (source.result as LocalProject).branches?.filter(b => b.name !== reviewed.promotedBranch)
+          store.put({ ...source.result, branches, updatedAt: Math.max(Date.now(), source.result.updatedAt + 1) })
+        }
       }
     }
     const keys = store.getAllKeys()
@@ -121,7 +125,7 @@ export function updateProject(id: string, update: (project: LocalProject) => Loc
         const current: LocalProject | undefined = request.result ?? initial
         if (!current) throw new Error('World is missing')
         if (initial && current.published !== initial.published) throw new Error('World identity conflict')
-        const next = { ...update(current), updatedAt: Date.now() }
+        const next = { ...update(current), updatedAt: Math.max(Date.now(), current.updatedAt + 1) }
         assertProjectCapacity(next)
         store.put(next)
       } catch (error) { fail(error) }
@@ -193,7 +197,13 @@ function copyLayers(world: LocalProject): LocalProject['layers'] {
 }
 
 export async function deleteProject(id: string) {
-  await transact<void>('readwrite', (store) => { store.delete(id) })
+  await transact<void>('readwrite', (store, _done, fail) => {
+    const read = store.get(id)
+    read.onsuccess = () => {
+      if (read.result?.history?.size) fail(new Error('history_present'))
+      else store.delete(id)
+    }
+  })
   await discardTerrain(id)
 }
 

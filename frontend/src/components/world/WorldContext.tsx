@@ -35,7 +35,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
   const catalog = useQuery({ queryKey: ['worlds'], queryFn: api.listWorlds })
   const projects = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled: isStaticMode(), retry: false })
   const branches = useQuery({ queryKey: worldBranchesKey(scope.id), queryFn: () => api.listBranches(scope.id),
-    enabled: !scope.browserWorld, retry: false })
+    enabled: !scope.browserWorld || !!scope.browserWorld.creationSnapshot, retry: false })
   // Keep the row at its control height until the directory tells us whether
   // the world and branch names need to become selects.
   const pendingControls = catalog.isLoading || projects.isLoading || branches.isLoading
@@ -52,6 +52,10 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
     const next = new URLSearchParams(search)
     let target = pathname
     const overview = worldOverviewPath(scope.id)
+    if (created && scope.browserWorld) {
+      navigate(overview + '?' + new URLSearchParams({ branch }))
+      return
+    }
     if (pathname === '/packs' && (next.has('project') || !next.has('world') || !next.has('window'))) {
       navigate(`${overview}${branch ? `?${new URLSearchParams({ branch })}` : ''}`)
       return
@@ -84,7 +88,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
           {[...worlds].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select> : <strong className="truncate font-semibold text-slate-100">{scope.name}</strong>}
       </label>
-      {!scope.browserWorld && <>
+      {(!scope.browserWorld || scope.browserWorld.creationSnapshot) && <>
         <span aria-hidden="true" className="h-3 shrink-0 border-l border-space-border" />
         <label data-tutorial-anchor="branchContext" className="flex min-w-0 items-center gap-1.5" title={scope.branch ? branchOptions.get(scope.branch) || branchName : branchName}>
           <span className="hidden shrink-0 text-slate-400 sm:inline">{t('context.branch')}</span>
@@ -96,7 +100,7 @@ export default function WorldContext({ scope, className = '', draftCount = 0, on
             {[...branchOptions.keys()].map(name => <option key={name} value={name}>{name}</option>)}
           </select> : <span className="truncate text-slate-200">{branchName}</span>}
         </label>
-        {!isStaticMode() && <button ref={branchTrigger} type="button" data-tutorial-anchor="branchSave"
+        {(!isStaticMode() || (scope.browserWorld?.creationSnapshot && scope.id !== 'earth')) && <button ref={branchTrigger} type="button" data-tutorial-anchor="branchSave"
           className="atlas-tool-button atlas-lab-button shrink-0 whitespace-nowrap md:min-h-7"
           title={t('context.saveAsBranch')} onClick={() => setBranchDialog(true)}>
           <AtlasIcon name="branch" className="hidden size-4" />

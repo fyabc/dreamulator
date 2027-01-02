@@ -21,10 +21,10 @@ export default function FeaturedWorld({ world, name, browser, last }: Props) {
   const branches = useQuery({
     queryKey: worldBranchesKey(world),
     queryFn: () => api.listBranches(world),
-    enabled: !!last?.branch && !browser,
+    enabled: !!last?.branch,
     retry: false,
   })
-  const branch = !browser && last?.branch && branches.data?.some(item => item.name === last.branch)
+  const branch = last?.branch && branches.data?.some(item => item.name === last.branch)
     ? last.branch : null
   const { data: available, isPending: findingMaps } = useQuery({
     queryKey: ['mapPlanets', world, branch],

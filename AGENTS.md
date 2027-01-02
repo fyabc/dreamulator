@@ -183,7 +183,7 @@ npm run lint
 > 静态构建写 `dist-static/`，API 构建写 `dist/`；`dreamulator serve` 只挂载 `dist/`。
 >
 > **静态模式**：`VITE_STATIC_MODE=true` 时前端读取预导出的 JSON（`scripts/release/export_static.py`），
-> 不依赖后端。已发布世界只读；浏览器自建世界可在本地存储中新建、运行五层构建、试算、细化与备份，服务器写操作、正式分支管理与叙述不可用。
+> 不依赖后端。已发布世界只读；浏览器自建世界可在本地存储中新建、运行五层构建、试算、细化与备份，也可创建、构建和管理本地分支。服务器写操作与叙述不可用。
 > GitHub Pages 部署通过 `.github/workflows/deploy-pages.yml` 自动化。
 > 新增 API 端点/数据字段时的三文件同步义务见 `frontend/AGENTS.md`「静态导出同步」。
 > 新增或变更对外能力（命令、API、静态导出、界面流程、教程步骤）时，同步更新对应管线/用法文档、

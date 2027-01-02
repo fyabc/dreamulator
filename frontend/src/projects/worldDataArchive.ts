@@ -93,9 +93,10 @@ export async function readTar(file: Blob, allowPrefix = false, creation = false)
     longPath = undefined
     extended = false
     const document = identifyNote(path)
-    if (files.size >= maxFiles || (!document && !(allowPrefix ? /^[a-zA-Z0-9_./-]{1,256}$/ : archivePath).test(path)) ||
+    const branchPath = /^branches\/[A-Za-z0-9_-]+\/[a-zA-Z0-9_./-]+$/.test(path) && path.length <= 256
+    if (files.size >= maxFiles || (!document && !branchPath && !(allowPrefix ? /^[a-zA-Z0-9_./-]{1,256}$/ : archivePath).test(path)) ||
       path.split('/').some((part) => !part || part === '.' || part === '..') ||
-      files.has(path) || header[156] !== 48 || field(257, 6) !== 'ustar' || (!allowPrefix && !document && header.subarray(345, 500).some(Boolean)) ||
+      files.has(path) || header[156] !== 48 || field(257, 6) !== 'ustar' || (!allowPrefix && !document && !branchPath && header.subarray(345, 500).some(Boolean)) ||
       !/^[0-7]{1,11}$/.test(size) || !validChecksum) {
       throw new Error('Invalid world archive entry')
     }
@@ -172,6 +173,7 @@ export async function worldDataFiles(world: LocalProject) {
   json('world-data.json', { type: 'dreamulator-world-data', version: currentVersion, dreamulatorVersion: __APP_VERSION__, id: world.id, name: world.name,
     published: world.published === true, layers: world.layers.map((layer) => layer.id),
     ...(world.creationSnapshot && { creation: world.creationKind ?? 'heightmap' }),
+    ...(world.branches?.length && { branches: world.branches.map(b => b.name) }),
     ...(world.build && { build: true, build_state: buildState }),
     ...(world.climateTrials?.length && { climate_trials: world.climateTrials.map(trial => trial.metadata.id) }),
     ...(world.temperatureDrafts?.length && { temperature_drafts: world.temperatureDrafts.map(draft => draft.id) }) })
@@ -207,6 +209,8 @@ export async function worldDataFiles(world: LocalProject) {
     files.set(`${path}/height.meters.npy`, new Blob([npyHeader(layer.width, layer.height), layer.data]))
     if (layer.kind === 'elevation-source' && layer.original) files.set(`${path}/original.png`, layer.original.data)
   }
+  for (const [key, blob] of world.history ?? []) files.set(key, blob)
+  if (world.branches?.length) await (await import('./branchFiles')).writeBranches(world, files)
   await addChecksums(files)
   if (files.size > maxFiles) throw new Error('Too many backup files')
   return files
@@ -350,6 +354,12 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
     }
     await checkBuild(manifest.id, build)
   }
+  if (manifest.branches !== undefined && (!hashes || manifest.published || !creationSnapshot)) throw new BackupIntegrityError('invalid', 'branches')
+  const branches = manifest.branches !== undefined
+    ? await (await import('./branchFiles')).readBranches(manifest.id, manifest.branches, files, build) : undefined
+  const history = [...files.keys()].some(key => key.startsWith('branch-history/'))
+    ? await (await import('./branchHistory')).readHistory(files) : undefined
+  if (history && (!hashes || manifest.published || !creationSnapshot)) throw new BackupIntegrityError('invalid', 'branch-history')
   const documents: SettingsFiles = {}
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   for (const path of files.keys()) {
@@ -359,7 +369,7 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
     documents[path] = utf8.decode(await file.arrayBuffer())
   }
   if (files.size) throw new BackupIntegrityError('extra', files.keys().next().value!)
-  const world: LocalProject = { id: manifest.id, name: manifest.name, updatedAt: Date.now(), layers,
+  const world: LocalProject = { history, ...(branches && { branches }), id: manifest.id, name: manifest.name, updatedAt: Date.now(), layers,
     ...(Object.keys(documents).length && { documents }),
     ...(creationSnapshot && { creationSnapshot, ...(manifest.creation === 'starter' && { creationKind: 'starter' as const }) }),
     ...(manifest.published && { published: true }), ...(temperatureDrafts.length && { temperatureDrafts }),

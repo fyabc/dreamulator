@@ -1,15 +1,18 @@
-"""Validate the browser backup envelope and restore its creation snapshot and private Markdown."""
+"""Restore verified browser inputs, branch history and private Markdown."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import shutil
 import tarfile
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO, Any
+
+import yaml
 
 from dreamulator import setting_files
 from dreamulator.browser_creation import (
@@ -18,8 +21,11 @@ from dreamulator.browser_creation import (
     validate_browser_creation,
 )
 from dreamulator.io.loader import load_world
+from dreamulator.models.branch import BranchMetadata, ClimateSource
+from dreamulator.models.layers import get_layer_index
+from dreamulator.resolver import LayerResolver
 from dreamulator.world_creation import STARTER_TAG, validate_creation_id
-from dreamulator.world_snapshot import _SnapshotEntry, restore_snapshot
+from dreamulator.world_snapshot import _safe_entry, _SnapshotEntry, restore_snapshot
 
 # The web writer emits plain USTAR files. Only these small descriptors need parsing.
 _LIMITS = {"world-data.json": 16 * 1024, "world.yaml": 16 * 1024, "checksums.json": 256 * 1024}
@@ -61,7 +67,74 @@ def _digest_member(stream: IO[bytes], destination: Path | None) -> str:
     return hasher.hexdigest()
 
 
+def _branch_input(path: str, folder: Path, size: int) -> Path | None:
+    """Stage only portable author inputs. Browser products stay in the backup."""
+    if path.startswith("branch-history/"):
+        if not re.fullmatch(r"branch-history/[a-f0-9]{64}\.(json|blob)", path):
+            raise ValueError("Invalid branch history path")
+        target = folder.parent / path
+        target.parent.mkdir(exist_ok=True)
+        return target
+    match = re.fullmatch(
+        r"branches/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/"
+        r"(branch\.yaml|layers/[a-z]+/input/[a-zA-Z0-9_-]+\.yaml|"
+        r"layers/climate/input/gcm_fields\.msgpack\.gz(?:\.provenance\.json)?)",
+        path,
+    )
+    if not match:
+        return None
+    if not _safe_entry(path) or size > (16384 if match[2] == "branch.yaml" else MAX_CREATION_BYTES):
+        raise ValueError("Invalid branch input")
+    destination = folder / match[1] / match[2]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        raise ValueError("Duplicate branch input")
+    return destination
+
+
+def _check_branches(folder: Path, meta: dict[str, Any], actual: _Digest) -> None:
+    names = meta.get("branches", [])
+    present = {key.split("/")[1] for key in actual if key.startswith("branches/")}
+    if not names and not present and "branches" not in meta:
+        return
+    if (
+        meta.get("version") != 2
+        or not isinstance(names, list)
+        or len(names) > 128
+        or not all(isinstance(name, str) for name in names)
+        or set(names) != present
+        or len({name.lower() for name in names}) != len(names)
+        or {p.name for p in folder.iterdir()} != present
+    ):
+        raise ValueError("Invalid browser branch index")
+    for name in names:
+        branch = folder / name
+        info = branch / "branch.yaml"
+        if not info.is_file():
+            raise ValueError("Missing branch metadata")
+        row = BranchMetadata.model_validate_json(info.read_bytes())
+        if (
+            row.name != name
+            or not row.fork_layer
+            or (row.parent is not None and row.parent not in present)
+        ):
+            raise ValueError("Invalid branch metadata")
+        if bool(browser_pin_files(branch)) != (row.climate_source == ClimateSource.GCM):
+            raise ValueError("Invalid branch climate source")
+        for path in branch.glob("layers/*/input/*.yaml"):
+            if get_layer_index(path.parent.parent.name) < get_layer_index(row.fork_layer):
+                raise ValueError("Branch input above fork layer")
+            try:
+                yaml.safe_load(path.read_text(encoding="utf-8"))
+            except yaml.YAMLError as error:
+                raise ValueError("Invalid branch input") from error
+    for name in names:
+        LayerResolver(folder.parent, name).iter_scope_dirs()
+
+
 def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[str, str, str]:
+    folder = inner.parent / "branches"
+    folder.mkdir()
     headers: dict[str, dict[str, Any]] = {}
     actual: _Digest = {}
     remaining = setting_files.MAX_TOTAL
@@ -81,7 +154,7 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
                 or any(part in ("", ".", "..") for part in path.split("/"))
             ):
                 raise ValueError("Invalid or duplicate browser backup entry")
-            # No member path is ever used as a filesystem destination.
+            # Never unpack the archive directly.
             stream = archive.extractfile(entry)
             if stream is None:
                 raise ValueError("Unreadable browser backup entry")
@@ -109,7 +182,10 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
                 else:
                     if path == _CREATION and entry.size > MAX_CREATION_BYTES:
                         raise ValueError("Browser creation snapshot is too large")
-                    digest = _digest_member(stream, inner if path == _CREATION else None)
+                    destination = (
+                        inner if path == _CREATION else _branch_input(path, folder, entry.size)
+                    )
+                    digest = _digest_member(stream, destination)
             actual[path] = (entry.size, digest)
         archive.fileobj.seek(archive.offset)
         if size != archive.offset + 1024 or archive.fileobj.read(1024) != bytes(1024):
@@ -118,7 +194,18 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
     if notes and _INDEX not in actual:
         raise ValueError("Missing document checksums")
     setting_files.validate_notes(notes)
-    return _validate_envelope(headers, actual)
+    envelope = _validate_envelope(headers, actual)
+    _check_branches(folder, headers["world-data.json"], actual)
+    history = inner.parent / "branch-history"
+    if history.exists():
+        from dreamulator.branch_history import BranchHistory
+
+        if _INDEX not in headers or any(
+            actual[f"branch-history/{path.name}"][1] != path.stem for path in history.iterdir()
+        ):
+            raise ValueError("Invalid branch history digest")
+        BranchHistory(inner.parent)
+    return envelope
 
 
 def _validate_envelope(headers: dict[str, dict[str, Any]], actual: _Digest) -> tuple[str, str, str]:
@@ -191,6 +278,12 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
 
         def validate(staged: Path, world_id: str) -> None:
             validate_creation(staged, world_id)
+            branches = inner.parent / "branches"
+            if any(branches.iterdir()):
+                shutil.copytree(branches, staged / "branches")
+            history = inner.parent / "branch-history"
+            if history.exists():
+                shutil.copytree(history, staged / "branch-history")
             for key, source_text in notes.items():
                 destination = staged / key
                 destination.parent.mkdir(parents=True, exist_ok=True)

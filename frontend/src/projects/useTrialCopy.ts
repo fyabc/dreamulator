@@ -7,12 +7,12 @@ import type { saveClimateCopy } from './browserClimateCopy'
 
 type Trial = NonNullable<Parameters<typeof saveClimateCopy>[3]>
 
-export function useTrialCopy<T>(world: string, planet: string, enabled: boolean, read: (value: T) => Promise<Trial>) {
+export function useTrialCopy<T>(world: string, planet: string, enabled: boolean, read: (value: T) => Promise<Trial>, parent: string | null = null) {
   const { t } = useTranslation('playground')
   const client = useQueryClient()
   const [target, setTarget] = useState<string>()
   const local = useQuery({ queryKey: projectsKey, queryFn: listProjects, enabled })
-  const builtHere = enabled && local.data?.some(p => p.id === world && !p.published && p.builtPlanet === planet)
+  const builtHere = enabled && local.data?.some(p => p.id === world && !p.published && (parent || p.builtPlanet === planet))
   const task = useBrowserBuild(state => state.task)
   const copyTrial = useMutation({
     mutationFn: async (value: T) => {
@@ -30,5 +30,20 @@ export function useTrialCopy<T>(world: string, planet: string, enabled: boolean,
     onSuccess: () => client.invalidateQueries({ queryKey: projectsKey }),
     onSettled: () => setTarget(undefined),
   })
-  return { builtHere, copyTrial, copyTask: task?.job.world === target ? task : null }
+  const saveBranch = useMutation({
+    mutationFn: async ({ value, name }: { value: T; name: string }) => {
+      const { authorProject } = await import('./browserBranches')
+      const { branchView } = await import('./branchFiles')
+      const root = await authorProject(world)
+      const source = await branchView(root, parent)
+      const trial = await read(value)
+      setTarget(world)
+      const { saveClimateCopy } = await import('./browserClimateCopy')
+      await saveClimateCopy(source, { id: world, name }, 0, trial, { root, name, parent })
+      return name
+    },
+    onSuccess: () => client.invalidateQueries(),
+    onSettled: () => setTarget(undefined),
+  })
+  return { builtHere, saveBranch, copyTrial, copyTask: task?.job.world === target ? task : null }
 }

@@ -287,6 +287,69 @@ def test_restore_browser_template(tmp_path: Path, version: int) -> None:
 
 
 @pytest.mark.parametrize(
+    "problem", ["none", "cycle", "unknown", "mismatch", "above", "missing", "pin"]
+)
+def test_restore_browser_branches(tmp_path: Path, problem: str) -> None:
+    from dreamulator.browser_backup import restore_browser_backup
+    from dreamulator.world_creation import STARTER_TAG
+
+    world = WorldManager(tmp_path / "base").create_world("template-test", template="minimal")
+    config = world / "world.yaml"
+    metadata = yaml.safe_load(config.read_text(encoding="utf-8"))
+    metadata["metadata"]["tags"] = [STARTER_TAG]
+    config.write_text(json.dumps(metadata), encoding="utf-8")
+    inner = tmp_path / "inner"
+    export_snapshot(world, inner)
+    header = dict(
+        type="dreamulator-world-data",
+        version=2,
+        id=world.name,
+        name="Starter",
+        layers=[],
+        published=False,
+        creation="starter",
+    )
+    backup = tmp_path / "starter.tar"
+    header["branches"] = ["warm", "island"]
+    parent = dict(name="warm", fork_layer="climate", parent=None)
+    child = dict(name="island", fork_layer="climate", parent="warm")
+    if problem == "cycle":
+        parent["parent"] = "island"
+    if problem == "unknown":
+        child["parent"] = "../bad"
+    if problem == "mismatch":
+        child["name"] = "different"
+    if problem == "pin":
+        child["climate_source"] = "gcm"
+    layer = "geological" if problem == "above" else "climate"
+    inputs = {
+        "branches/warm/branch.yaml": json.dumps(parent).encode(),
+        "branches/island/branch.yaml": json.dumps(child).encode(),
+        f"branches/island/layers/{layer}/input/climate_forcing.yaml": b"solver: orogen",
+    }
+    if problem == "missing":
+        del inputs["branches/island/branch.yaml"]
+    _browser_tar(
+        backup,
+        {
+            "world-data.json": json.dumps(header).encode(),
+            "world.yaml": config.read_bytes(),
+            "creation.tar.gz": inner.read_bytes(),
+            "branches/island/layers/climate/derived/fake.json": b"{}",
+            **inputs,
+        },
+    )
+    worlds = tmp_path / "loaded"
+    if problem == "none":
+        restored = restore_browser_backup(backup, worlds)
+        assert _contents(restored) == {**_contents(world), **inputs}
+    else:
+        with pytest.raises(ValueError):
+            restore_browser_backup(backup, worlds)
+        assert not (worlds / world.name).exists()
+
+
+@pytest.mark.parametrize(
     "problem",
     [
         "attachments",

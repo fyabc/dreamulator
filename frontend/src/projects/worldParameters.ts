@@ -55,7 +55,7 @@ function planetValues(planet: PlanetValues & { registered?: Record<string, numbe
 export function browserParameterLab(settings: WorldParameters, branch: string | null): ParameterLabState {
   const planet = settings.planet
   const pinned = planet?.read_only === 'terrain_pin'
-  const editable = Boolean(planet?.revision && (!planet.read_only || pinned) && !branch)
+  const editable = Boolean(planet?.revision && (!planet.read_only || pinned))
   const values = planet ? planetValues(planet) : {}
   return {
     composition: planet?.composition,
