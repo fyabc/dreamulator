@@ -89,7 +89,7 @@ export default function Layout() {
   const [draftCounts, setDraftCounts] = useState(() => Object.fromEntries(
     Object.entries(readWorkspaceDraft<Record<string, Record<string, number>>>(draftCountsKey) ?? {}).map(([key, group]) =>
       [key, Object.fromEntries(Object.entries(group).filter(([id]) =>
-        !id.startsWith('climate:') && !id.startsWith('formal-climate:')))]),
+        id !== 'browser-planet' && !id.startsWith('climate:') && !id.startsWith('formal-climate:')))]),
   ))
   const [planetEditor, registerEditor] = useState<PlanetEditorLink | null>(null)
   const [parameterDrafts, setParameterDrafts] = useState<{
@@ -105,9 +105,16 @@ export default function Layout() {
   const worldParameters = useQuery({
     queryKey: worldParametersKey(scope?.id ?? '', scope?.branch ?? null),
     queryFn: () => api.getWorldParameters(scope!.id, scope!.branch),
-    enabled: Boolean(scope && (editorOpen || climateLabOpen || dirty > 0) && !selectedPlanet), retry: false,
+    enabled: Boolean(scope && (editorOpen || climateLabOpen || dirty > 0)), retry: false,
   })
-  const planet = selectedPlanet ?? worldParameters.data?.planet?.id ?? null
+  const [parameterTarget, setParameterTarget] = useState<{ key: string; id: string }>()
+  const targetKey = JSON.stringify([scopeKey, pathname, selectedPlanet])
+  const choices = worldParameters.data?.planets ?? []
+  const primary = worldParameters.data?.planet?.id
+  const pendingTarget = scopeKey && Object.keys(draftCounts[scopeKey] ?? {}).find(key =>
+    key.startsWith('planet:') || key.startsWith('forcing:'))?.split(':')[1]
+  const requested = parameterTarget?.key === targetKey ? parameterTarget.id : selectedPlanet || pendingTarget
+  const planet = choices.find(item => item.id === requested)?.id ?? selectedPlanet ?? primary ?? null
   const section = activeSection ?? preferred
   useEffect(() => {
     if (requestedEditor && scopeKey) setEditorPanel({ key: scopeKey, section: requestedEditor })
@@ -258,7 +265,7 @@ export default function Layout() {
           <WorldContext scope={scope} draftCount={dirty} activeTrials={activeTrials} drafts={drafts}
             planet={planet}
             onBranchDraftSaved={draft => {
-              const key = draft.kind === 'world' ? `planet:${draft.planet}` : draft.kind
+              const key = draft.kind === 'grid' ? 'grid' : (draft.kind === 'world' ? 'planet:' : 'forcing:') + draft.planet
               reportDraft(key, 0)
             }}
             onEditDraft={() => {
@@ -285,6 +292,7 @@ export default function Layout() {
                 openEditor('astronomy')
                 return
               }
+              if (pendingTarget && !drafts.some(draft => draft.planet)) setParameterTarget({ key: targetKey, id: pendingTarget })
               openEditor(drafts.some(draft => draft.changes.some(change => change.section === 'climate')) ? 'climate'
                 : scopeKey && draftCounts[scopeKey]?.grid ? 'terrain' : 'astronomy')
             }} />
@@ -299,6 +307,7 @@ export default function Layout() {
             {scope && scopeKey && <WorldParameterEditor key={scopeKey}
               inViewer={stellar && !['neighborhood', 'galaxy'].includes(search.get('scale') ?? '')}
               catalog={editorCatalog} world={scope.id} branch={scope.branch}
+              choices={choices} primary={primary} choosePlanet={id => setParameterTarget({ key: targetKey, id })}
               scopeKey={scopeKey} planet={planet} open={editorOpen} section={section} locked={trialLocked} hasDrafts={dirty > 0}
               selectSection={next => setEditorPanel({ key: scopeKey, section: next })}
               close={closeEditor} reportDraft={reportDraft} />}

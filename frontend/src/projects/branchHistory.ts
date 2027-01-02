@@ -40,7 +40,7 @@ async function checkpoint(history: Map<string, Blob>, file: Blob) {
   const data = JSON.parse(await config.text())
   const id = data?.metadata?.name
   if (typeof id !== 'string') return invalid()
-  const branches = await readBranches(id, recordData.chain, branchFiles)
+  const branches = await readBranches(id, recordData.chain, branchFiles, undefined, inputs)
   const chain = branchChain(branches, branches[branches.length - 1]?.name)
   if (branchFiles.size || chain.length !== branches.length || chain.some((b, i) => b !== branches[i] || b.build)) return invalid()
   return { id, documents, inputs, branches }

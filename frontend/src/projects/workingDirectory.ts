@@ -79,7 +79,7 @@ async function readNativeAdditions(files: ReadOnlyFiles, project: LocalProject) 
     }
   }
   if (names.length > branches.length) {
-    const validated = await readBranches(project.id, names, entries)
+    const validated = await readBranches(project.id, names, entries, undefined, project.creationSnapshot)
     project.branches = [...branches, ...validated.slice(branches.length)]
   }
 }

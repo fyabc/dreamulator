@@ -8,7 +8,7 @@ export type WorldParameterSection = 'astronomy' | 'terrain' | 'climate'
 export type ParameterDifference = { key: string; label: string; before: number | null; after: number | null;
   section?: WorldParameterSection }
 export type WorkspaceDraft = {
-  kind: 'world' | 'grid' | 'browser-planet'
+  kind: 'world' | 'grid' | 'climate'
   storageKey: string
   revision: string
   planet?: string

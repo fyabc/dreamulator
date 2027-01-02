@@ -196,6 +196,54 @@ def test_save_as_branch_for_climate_only_parameter_forks_at_climate(setup) -> No
     assert _value(_lab(client, "thicker-air"), "planet.surface_pressure_atm") == 1.4
 
 
+@pytest.mark.parametrize("conflict", [False, True])
+def test_parent_updates_only_inherited_fields_of_pressure_branch(setup, monkeypatch, conflict):
+    client, manager = setup
+    url = "/api/worlds/sample/parameter-lab"
+    params = {"planet": "planet_terra"}
+    response = client.post(
+        url + "/branch",
+        params=params,
+        json={"name": "air", "values": {"planet.surface_pressure_atm": 1.4}},
+    )
+    assert response.status_code == 200
+    root = manager.world_dir("sample")
+    parent = root / "layers/geological/input/planets.yaml"
+    child = root / "branches/air/layers/geological/input/planets.yaml"
+    before = parent.read_bytes()
+    own = child.read_bytes()
+    replace = type(child).replace
+
+    def simultaneous(self: Path, target: Path) -> Path:
+        if target == child:
+            child.write_bytes(own + b"\n# external\n")
+            error = PermissionError("busy")
+            error.winerror = 32
+            raise error
+        return replace(self, target)
+
+    if conflict:
+        monkeypatch.setattr(type(child), "replace", simultaneous)
+    response = client.put(
+        url,
+        params=params,
+        json={
+            "revision": _lab(client)["revision"],
+            "values": {"planet.axial_tilt_deg": 43, "planet.surface_pressure_atm": 1.2},
+        },
+    )
+    if conflict:
+        assert response.status_code == 409
+        assert parent.read_bytes() == before
+        assert child.read_bytes() == own + b"\n# external\n"
+        return
+    assert response.status_code == 200, response.text
+    assert _value(_lab(client), "planet.surface_pressure_atm") == 1.2
+    branch = _lab(client, "air")
+    assert _value(branch, "planet.axial_tilt_deg") == 43
+    assert _value(branch, "planet.surface_pressure_atm") == 1.4
+
+
 def test_branch_blocks_parameters_before_its_fork_layer(setup) -> None:
     client, manager = setup
     from dreamulator.branch_manager import BranchManager
@@ -468,3 +516,55 @@ def test_eps_surface_inheritance_and_limits(setup) -> None:
     assert (
         manager.world_dir("sample") / "branches/shallow/layers/climate/input/eps.yaml"
     ).is_file()
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_planet_write_retries_a_windows_reader_without_overwriting_edits(
+    setup, monkeypatch: pytest.MonkeyPatch, external: bool
+) -> None:
+    client, manager = setup
+    path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
+    original = path.read_bytes()
+    replace = type(path).replace
+    attempts = 0
+
+    def transient(self: Path, target: Path) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            if external:
+                path.write_bytes(original + b"\n# external edit\n")
+            error = PermissionError("busy")
+            error.winerror = 5
+            raise error
+        return replace(self, target)
+
+    before = _lab(client)
+    monkeypatch.setattr(type(path), "replace", transient)
+    response = client.put(
+        "/api/worlds/sample/parameter-lab?planet=planet_terra",
+        json={"revision": before["revision"], "values": {"planet.axial_tilt_deg": 17}},
+    )
+    assert response.status_code == (409 if external else 200)
+    assert attempts == (1 if external else 2)
+    if external:
+        assert path.read_bytes() == original + b"\n# external edit\n"
+    else:
+        assert _value(_lab(client), "planet.axial_tilt_deg") == 17
+
+
+def test_planet_choices_and_independent_writes(setup) -> None:
+    client, manager = setup
+    path = manager.world_dir("sample") / "layers/geological/input/planets.yaml"
+    data = yaml.safe_load(path.read_bytes())
+    data["planets"].append({**data["planets"][0], "id": "second", "name": "Beta"})
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    base = "/api/worlds/sample"
+    choices = client.get(base + "/world-parameters").raise_for_status().json()["planets"]
+    assert [item["id"] for item in choices] == ["planet_terra", "second"]
+    url = base + "/parameter-lab?planet=second"
+    revision = client.get(url).raise_for_status().json()["revision"]
+    saved = client.put(url, json={"revision": revision, "values": {"planet.axial_tilt_deg": 14}})
+    assert _value(saved.raise_for_status().json(), "planet.axial_tilt_deg") == 14
+    assert _value(_lab(client), "planet.axial_tilt_deg") == 23.4
+    assert client.get(url + "&scope=climate").status_code != 200

@@ -8,7 +8,6 @@ import OrbitEditor from '../../stellar/OrbitEditor'
 import StellarEditor from '../../stellar/StellarEditor'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isStaticMode } from '../../api/mode'
 import { busy, useBrowserBuild } from '../../projects/browserBuildTask'
 import AtlasIcon from '../AtlasIcon'
 import ParameterLab from '../map/ParameterLab'
@@ -19,12 +18,15 @@ import { useWorldParameterWorkspace, worldParametersPanelId, type WorldParameter
 
 const sectionIcons = { astronomy: 'orbit', terrain: 'terrain', climate: 'climate' } as const
 
-export function WorldParameterEditor({ inViewer, catalog, world, branch, planet, scopeKey, open, section, locked, hasDrafts, selectSection, close, reportDraft }: {
+export function WorldParameterEditor({ inViewer, catalog, world, branch, planet, primary, choices, choosePlanet, scopeKey, open, section, locked, hasDrafts, selectSection, close, reportDraft }: {
   inViewer: boolean
   catalog?: SystemCatalog
   world: string
   branch: string | null
   planet: string | null
+  primary?: string
+  choices: { id: string; name: string }[]
+  choosePlanet: (id: string) => void
   scopeKey: string
   open: boolean
   section: WorldParameterSection
@@ -60,7 +62,10 @@ export function WorldParameterEditor({ inViewer, catalog, world, branch, planet,
   useEffect(() => { if (open) setVisited(true) }, [open])
   const loaded = open || visited || hasDrafts
   const labOpen = useWorldParameterWorkspace()?.climateLab.open
-  const browser = isStaticMode()
+  const [formal, setFormal] = useState(false)
+  const primarySelected = !!planet && primary === planet
+  const climateOnly = primarySelected && section === 'climate' && formal
+  const host = section !== 'terrain' && !stellar && !orbital && !physical ? saveHost : null
   const building = useBrowserBuild(({ task }) => task?.job.world === world && busy(task))
   const plan = useQuery({
     queryKey: buildPlanKey(world, branch),
@@ -102,11 +107,37 @@ export function WorldParameterEditor({ inViewer, catalog, world, branch, planet,
       {physical && open && <BodyEditor {...{world, branch, scopeKey, inViewer, catalog, saveHost, reportDraft}}
         focus={inViewer ? focus : search.get('editBody')} select={id => select(id, 'body')} locked={locked || building} />}
       <div hidden={stellar || orbital || physical}>
-      {(loaded || labOpen) && (browser || planet ? <ParameterLab key={browser ? world : planet} world={world} branch={branch} planet={browser ? null : planet} selectedBody={inViewer ? planet : null}
-            section={section === 'climate' ? 'climate' : 'astronomy'}
-            workspaceKey={scopeKey} locked={locked || building} onDraftCount={(id, count) => reportDraft(browser ? 'browser-planet' : `planet:${id}`, count)}
-            saveHost={section !== 'terrain' && !stellar && !orbital && !physical ? saveHost : null} />
-          : <p role="status" className="text-sm text-gray-300">{t('parameters.noPlanet')}</p>)}
+        {choices.length > 1 && <label className="mb-3 flex flex-col gap-1 text-sm">
+          {t('parameters.target')}
+          <select className="atlas-field" value={planet ?? ''} onChange={event => {
+            setFormal(false)
+            choosePlanet(event.target.value)
+          }}>
+            {!choices.some(item => item.id === planet) && <option disabled value={planet ?? ''}>{planet}</option>}
+            {choices.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+          </select>
+        </label>}
+        {section === 'climate' && (primarySelected ? <>
+          <div className="atlas-segmented mb-2 grid-cols-2" role="group" aria-label={t('parameters.scope')}>
+            {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={formal === value}
+              className="atlas-segment justify-center aria-pressed:bg-space-active aria-pressed:text-neon-cyan"
+              onClick={() => setFormal(value)}>{t(value ? 'parameters.forcing' : 'parameters.worldInputs')}</button>)}
+          </div>
+          {climateOnly && <p className="mb-3 text-sm text-space-muted">{t('parameters.forcingHelp')}</p>}
+        </> : planet && <p className="mb-3 text-sm text-space-muted">{t('parameters.forcingPrimary')}</p>)}
+        {(loaded || labOpen) && (planet ? <>
+          <div hidden={climateOnly}>
+            <ParameterLab key={planet} world={world} branch={branch} planet={planet} primary={primarySelected}
+              section={section === 'climate' ? 'climate' : 'astronomy'}
+              workspaceKey={scopeKey} locked={locked || building} onDraftCount={reportDraft}
+              saveHost={climateOnly ? null : host} />
+          </div>
+          {primarySelected && <div hidden={!climateOnly}>
+            <ParameterLab key={'climate:' + planet} world={world} branch={branch} planet={planet}
+              section="climate" scope="climate" workspaceKey={scopeKey} locked={locked || building}
+              onDraftCount={reportDraft} saveHost={climateOnly ? host : null} />
+          </div>}
+        </> : <p role="status" className="text-sm text-gray-300">{t('parameters.noPlanet')}</p>)}
       </div>
     </div>
     <div hidden={section !== 'terrain'} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">

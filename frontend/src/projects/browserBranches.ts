@@ -54,9 +54,10 @@ export async function newBranch(root: LocalProject, name: string, fork_layer: st
   return { ...info, inputs: new Map<string, Blob>() } as LocalBranch
 }
 
-export async function commitBranches(root: LocalProject, branches: LocalBranch[]) {
+export async function commitBranches(root: LocalProject, branches: LocalBranch[], checkLock?: () => void) {
   checkBranches(branches)
   await updateProject(root.id, current => {
+    checkLock?.()
     if (current.published || copyRevision(current) !== copyRevision(root)) throw new Error('stale')
     // One IndexedDB read gives the whole graph. Reuse that graph so shared blobs
     // retain identity across structured cloning and count only once.

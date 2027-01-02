@@ -94,7 +94,11 @@ from dreamulator.map.td_world_source import (  # noqa: E402
     terrain_packet,
 )
 from dreamulator.models.planet import Planet  # noqa: E402
-from dreamulator.parameter_lab import read_lab  # noqa: E402
+from dreamulator.parameter_lab import (  # noqa: E402
+    CLIMATE_PARAMETER_FIELDS,
+    read_climate_lab,
+    read_lab,
+)
 from dreamulator.planet_catalog import geological_planets  # noqa: E402
 from dreamulator.resolver import LayerResolver  # noqa: E402
 from dreamulator.world_layer_status import compute_build_plan  # noqa: E402
@@ -247,7 +251,20 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         settings = WorldParameters(reuses_mesh=False, read_only="published")
     public_settings = settings.model_dump()
     if settings.planet is not None:
-        lab = read_lab(world_dir, branch, settings.planet.id, read_only=True)
+        labs = {
+            target.id: read_lab(
+                world_dir, branch, target.id, read_only=True, read_only_reason="published"
+            )
+            for target in settings.planets
+        }
+        public_settings["labs"] = labs
+        with contextlib.suppress(ValueError, yaml.YAMLError):
+            public_settings["climate_lab"] = read_climate_lab(
+                world_dir, branch, settings.planet.id, read_only=True, read_only_reason="published"
+            )
+        lab = labs.get(settings.planet.id) or read_lab(
+            world_dir, branch, settings.planet.id, read_only=True
+        )
         public_settings["planet"]["composition"] = lab["composition"]
         public_settings["planet"]["registered"] = {
             item["id"]: item["value"] for item in lab["parameters"] if item["value"] is not None
@@ -1450,6 +1467,7 @@ def _export_starter_templates(output_dir: Path) -> None:
     (output_dir / "world-grid-defaults.json").write_text(
         json.dumps(
             {
+                "climate_fields": CLIMATE_PARAMETER_FIELDS,
                 "num_cells": TerrainPipelineConfig().num_nodes,
                 "min_cells": MIN_BUILD_CELLS,
                 "max_cells": MAX_BUILD_CELLS,

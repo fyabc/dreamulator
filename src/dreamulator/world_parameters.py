@@ -72,8 +72,14 @@ class WorldGrid(BaseModel):
     precision: TerrainPrecision | None = None
 
 
+class ParameterTarget(BaseModel):
+    id: str
+    name: str
+
+
 class WorldParameters(WorldGrid):
     planet: WorldPlanet | None = None
+    planets: list[ParameterTarget] = Field(default_factory=list)
 
 
 class WorldGridUpdate(BaseModel):
@@ -382,14 +388,14 @@ def _read_world_planet(
     reference: bool,
     published: bool,
     allow_mtime: bool,
-) -> WorldPlanet | None:
+) -> tuple[WorldPlanet | None, list[ParameterTarget]]:
     path = engine.find_input("planets.yaml")
     root = engine.world_dir
     if path is None or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
-        return None
+        return None, []
     planets, _ = load_planets(path)
     if not planets or planets[0].id != engine._detect_planet_id():
-        return None
+        return None, []
     planet = planets[0]
     target = engine.maps_output_dir.parent
     active_geology = engine.layer_input_dirs.get(Layer.GEOLOGICAL.value)
@@ -411,7 +417,7 @@ def _read_world_planet(
     )
     source = path.relative_to(root).as_posix()
     climate = target / "layers/climate/derived/climate_summary.yaml"
-    return WorldPlanet(
+    primary = WorldPlanet(
         id=planet.id,
         name=planet.name,
         rotation_period_days=planet.rotation_period_days,
@@ -424,6 +430,7 @@ def _read_world_planet(
         needs_rebuild=reason is None
         and _planet_needs_rebuild(resolver, seed, path, climate, allow_mtime=allow_mtime),
     )
+    return primary, [ParameterTarget(id=p.id, name=p.name) for p in planets]
 
 
 def read_world_parameters(
@@ -437,12 +444,12 @@ def read_world_parameters(
     engine = grid_engine(resolver, seed)
     scope = {"inherited": grid_inherited(resolver), "reference": reference, "published": published}
     grid = _read_world_grid(engine, **scope)
-    planet = _read_world_planet(engine, resolver, seed, allow_mtime=allow_mtime, **scope)
+    planet, planets = _read_world_planet(engine, resolver, seed, allow_mtime=allow_mtime, **scope)
     if not published and not reference and terrain_pinned(resolver):
         grid.read_only = "terrain_pin"
         if planet is not None:
             planet.read_only = "terrain_pin"
-    return WorldParameters(**grid.model_dump(), planet=planet)
+    return WorldParameters(**grid.model_dump(), planet=planet, planets=planets)
 
 
 def _input_editor(

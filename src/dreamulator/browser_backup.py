@@ -92,6 +92,54 @@ def _branch_input(path: str, folder: Path, size: int) -> Path | None:
     return destination
 
 
+_PLANET_FILE = "layers/geological/input/planets.yaml"
+
+
+def _protected_planet_inputs(path: Path) -> str:
+    """Compare non-climate fields even when a climate branch owns planets.yaml."""
+    from dreamulator.parameter_registry import load_registry, validate_parameter_value
+
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    planets = document.get("planets") if isinstance(document, dict) else None
+    if not isinstance(planets, list) or not planets:
+        raise ValueError("Invalid planet input")
+    specs = [
+        spec
+        for spec in load_registry().parameters
+        if spec.storage.file == _PLANET_FILE
+        and all(get_layer_index(layer) >= get_layer_index("climate") for layer in spec.consumers)
+    ]
+    for planet in planets:
+        if not isinstance(planet, dict):
+            raise ValueError("Invalid planet")
+        for spec in specs:
+            parent = planet
+            for key in spec.storage.path[2:-1]:
+                parent = parent.get(key, {}) if isinstance(parent, dict) else {}
+            leaf = spec.storage.path[-1]
+            if isinstance(parent, dict) and leaf in parent and parent[leaf] is not None:
+                validate_parameter_value(spec, parent.pop(leaf))
+        atmosphere = planet.get("atmosphere")
+        gases = atmosphere.get("composition") if isinstance(atmosphere, dict) else None
+        if isinstance(gases, dict) and "N2" in gases:
+            nitrogen = gases.pop("N2")
+            if type(nitrogen) not in (float, int) or not 0 <= nitrogen <= 1:
+                raise ValueError("Invalid nitrogen fraction")
+    return json.dumps(document, sort_keys=True, default=str)
+
+
+def _validate_climate_overrides(staged: Path) -> None:
+    for path in (staged / "branches").glob(f"*/{_PLANET_FILE}"):
+        branch = path.parents[3].name
+        resolver = LayerResolver(staged, branch)
+        if resolver.get_fork_layer() != "climate":
+            continue
+        scopes = resolver.iter_scope_dirs()[1:]
+        parent = next((p / _PLANET_FILE for p in scopes if (p / _PLANET_FILE).is_file()), None)
+        if not parent or _protected_planet_inputs(parent) != _protected_planet_inputs(path):
+            raise ValueError("Branch input above fork layer")
+
+
 def _check_branches(folder: Path, meta: dict[str, Any], actual: _Digest) -> None:
     names = meta.get("branches", [])
     present = {key.split("/")[1] for key in actual if key.startswith("branches/")}
@@ -122,7 +170,12 @@ def _check_branches(folder: Path, meta: dict[str, Any], actual: _Digest) -> None
         if bool(browser_pin_files(branch)) != (row.climate_source == ClimateSource.GCM):
             raise ValueError("Invalid branch climate source")
         for path in branch.glob("layers/*/input/*.yaml"):
-            if get_layer_index(path.parent.parent.name) < get_layer_index(row.fork_layer):
+            shared = (
+                row.fork_layer == "climate" and path.relative_to(branch).as_posix() == _PLANET_FILE
+            )
+            if not shared and get_layer_index(path.parent.parent.name) < get_layer_index(
+                row.fork_layer
+            ):
                 raise ValueError("Branch input above fork layer")
             try:
                 yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -279,6 +332,7 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
             branches = inner.parent / "branches"
             if any(branches.iterdir()):
                 shutil.copytree(branches, staged / "branches")
+                _validate_climate_overrides(staged)
             history = inner.parent / "branch-history"
             if history.exists():
                 shutil.copytree(history, staged / "branch-history")

@@ -40,6 +40,100 @@ export function inputLayer(path: string) {
   if (isPinFile(path)) return layers.indexOf('climate')
   return layer ? layers.indexOf(layer) : -1
 }
+const planetFile = 'layers/geological/input/planets.yaml'
+
+async function climatePaths() {
+  const { parameterRegistry } = await import('../api/parameterRegistry')
+  const allowed = new Map(parameterRegistry.filter(spec => spec.storage.file === planetFile &&
+    spec.consumers.every(layer => layers.indexOf(layer) >= layers.indexOf('climate')))
+    .map(spec => [spec.storage.path.slice(2).join('.'), spec.range]))
+  allowed.set('atmosphere.composition.N2', { minimum: 0, maximum: 1 })
+  return allowed
+}
+
+// A climate branch owns a full planets.yaml on disk. When an earlier input
+// changes, refresh inherited fields before publishing the parent and children.
+export async function inheritPlanetChanges(root: LocalProject, parent: string | null, archive: Blob, previous?: Blob) {
+  const branches = root.branches ?? []
+  const children = branches.filter(b => {
+    if (b.fork_layer !== 'climate' || !b.inputs.has(planetFile) || b.name === parent) return false
+    const chain = branchChain(branches, b.parent)
+    const start = parent ? chain.findIndex(row => row.name === parent) : -1
+    if (parent && start < 0) return false
+    return !chain.slice(start + 1).some(row => row.inputs.has(planetFile) && row.fork_layer !== 'climate')
+  })
+  if (!children.length) return root.branches
+  const base = (await readCreationSnapshot(archive)).files.get(planetFile)
+  if (!base) return invalid(planetFile)
+  if (previous) {
+    const before = (await readCreationSnapshot(previous)).files.get(planetFile)
+    if (before && await sha256(before) === await sha256(base)) return root.branches
+  }
+  const { parseDocument } = await import('yaml')
+  const allowed = await climatePaths()
+  const source = await base.text()
+  const result = [...branches]
+  for (const child of children) {
+    const doc = parseDocument(source)
+    const own = parseDocument(await child.inputs.get(planetFile)!.text())
+    const planets = doc.toJS({ maxAliasCount: 0 }).planets
+    const saved = own.toJS({ maxAliasCount: 0 }).planets
+    if (doc.errors.length || own.errors.length || !Array.isArray(planets) || !Array.isArray(saved)) return invalid(planetFile)
+    for (const [i, planet] of planets.entries()) {
+      const index = saved.findIndex(item => item.id === planet.id)
+      if (index < 0) continue
+      for (const field of allowed.keys()) {
+        const parts = field.split('.')
+        const value = own.getIn(['planets', index, ...parts])
+        const path = ['planets', i, ...parts]
+        if (typeof value === 'number') doc.setIn(path, value)
+        else if (value === undefined && doc.hasIn(path)) doc.deleteIn(path)
+      }
+    }
+    const inputs = new Map(child.inputs)
+    inputs.set(planetFile, new Blob([doc.toString()], { type: 'application/yaml' }))
+    result[branches.indexOf(child)] = { ...child, inputs }
+  }
+  return result
+}
+
+// The CLI stores climate-only fields in planets.yaml. Compare all earlier inputs
+// with the effective parent before accepting that file from a backup.
+export async function checkPlanetOverrides(branches: LocalBranch[], base?: Blob) {
+  const overrides = branches.filter(b => b.fork_layer === 'climate' && b.inputs.has(planetFile))
+  if (!overrides.length) return
+  const { parse } = await import('yaml')
+  const { inParameterRange } = await import('../api/parameterRegistry')
+  const allowed = await climatePaths()
+  const projections = new Map<Blob, string>()
+  async function protectedInputs(file?: Blob) {
+    if (!file) return invalid(planetFile)
+    const cached = projections.get(file)
+    if (cached) return cached
+    const document = parse(await file.text(), { maxAliasCount: 0 })
+    if (!record(document) || !Array.isArray(document.planets) || !document.planets.length) return invalid(planetFile)
+    for (const planet of document.planets) {
+      if (!record(planet)) return invalid(planetFile)
+      for (const [key, range] of allowed) {
+        const path = key.split('.')
+        const leaf = path.pop()!
+        const parent = path.reduce<unknown>((node, name) => record(node) ? node[name] : null, planet)
+        if (!record(parent) || !(leaf in parent)) continue
+        const value = parent[leaf]
+        if (typeof value === 'number' && inParameterRange(value, range)) delete parent[leaf]
+      }
+    }
+    const text = JSON.stringify(document, (_, value) => record(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)
+    projections.set(file, text)
+    return text
+  }
+  for (const branch of overrides) {
+    const parent = branchChain(branches, branch.parent).reverse().find(b => b.inputs.has(planetFile))
+    if (await protectedInputs(branch.inputs.get(planetFile)) !== await protectedInputs(parent?.inputs.get(planetFile) ?? base)) invalid(planetFile)
+  }
+}
+
 export function checkBranches(branches: LocalBranch[]) {
   if (branches.length > 128) invalid('branches')
   const names = new Set<string>()
@@ -52,7 +146,10 @@ export function checkBranches(branches: LocalBranch[]) {
     if (pins.length !== (b.climate_source === 'gcm' ? 2 : 0)) invalid(b.name)
     names.add(b.name.toLowerCase())
     branchChain(branches, b.name)
-    for (const key of b.inputs.keys()) if (inputLayer(key) < from) invalid(key)
+    for (const key of b.inputs.keys()) {
+      if (key === planetFile && b.fork_layer === 'climate') continue
+      if (inputLayer(key) < from) invalid(key)
+    }
   }
 }
 
@@ -149,7 +246,7 @@ export async function writeBranches(world: LocalProject, files: Map<string, Blob
   }
 }
 
-export async function readBranches(world: string, names: unknown, files: Map<string, Blob>, base?: BrowserWorldBuild) {
+export async function readBranches(world: string, names: unknown, files: Map<string, Blob>, base?: BrowserWorldBuild, inputs?: Blob | Map<string, Blob>) {
   if (!Array.isArray(names) || names.length > 128) return invalid('branches')
   const branches: LocalBranch[] = []
   for (const name of names) {
@@ -216,5 +313,9 @@ export async function readBranches(world: string, names: unknown, files: Map<str
     branches.push(branch)
   }
   checkBranches(branches)
+  if (branches.some(b => b.fork_layer === 'climate' && b.inputs.has(planetFile))) {
+    const baseFiles = inputs instanceof Blob ? (await readCreationSnapshot(inputs)).files : inputs
+    await checkPlanetOverrides(branches, baseFiles?.get(planetFile))
+  }
   return branches
 }

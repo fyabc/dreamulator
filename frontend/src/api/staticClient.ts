@@ -1,5 +1,6 @@
 import { StaticDataError } from './staticDataError'
 import { terrainPinned } from '../projects/buildOrigin'
+import type { ParameterLabScope, ParameterLabState } from './parameterLab'
 import type { LifeSummary } from './lifeSummary'
 import { checkedMapResult, simulationCells } from './resultContract'
 import type { Addition, Removal, Proposal } from '../stellar/structure'
@@ -29,7 +30,7 @@ import { validCells } from '../projects/worldCreation'
 import type { StarterFiles, StarterSettings, TemplateInfo } from '../projects/starterWorld'
 import type { WorldParameters, WorldParameterUpdate } from './worldParameters'
 import type { WorldBranch } from './worldBranches'
-import type { BrowserLabUpdate, ParameterDefaults } from '../projects/worldParameters'
+import type { ParameterDefaults } from '../projects/worldParameters'
 import type { ClimateTrialForcing, ClimateTrialOptions, MapClimateInputs } from './climateTrials'
 import { fastClimateBlocker } from './climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
@@ -502,61 +503,33 @@ export const staticApi = {
     const scope = branch ? `${root}/branches/${encodeURIComponent(branch)}` : root
     return fetchStaticJson<WorldParameters>(`${scope}/world-parameters.json`)
   },
-  async getParameterLab(id: string, planet: string | null, branch: string | null, scope = 'world') {
-    if (scope !== 'world') throw new Error('Unsupported parameter scope')
-    const { browserParameterLab } = await import('../projects/worldParameters')
-    const state = browserParameterLab(await staticApi.getWorldParameters(id, branch), branch)
-    if (branch) {
-      const row = (await browserProject(id))?.branches?.find(b => b.name === branch)
-      if (row) {
-        state.fork_layer = row.fork_layer
-        const { layers, inputLayer } = await import('../projects/branchFiles')
-        for (const field of state.parameters) {
-          if (inputLayer(field.source ?? '') < layers.indexOf(row.fork_layer)) {
-            field.editable = false
-            field.reason = 'fork'
-          }
-        }
-      }
+  async getParameterLab(id: string, planet: string | null, branch: string | null, scope: ParameterLabScope = 'world'): Promise<ParameterLabState> {
+    const root = await browserProject(id)
+    if (root?.creationSnapshot && id !== 'earth') {
+      const { readLocalLab } = await import('../projects/parameterLab')
+      return readLocalLab(root, branch, planet, await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'), scope)
     }
-    if (planet && planet !== state.planet) throw new Error('Unknown planet')
-    return state
+    const settings = await staticApi.getWorldParameters(id, branch)
+    const selected = planet ?? settings.planet?.id
+    const state = scope === 'climate' ? settings.climate_lab : selected && settings.labs?.[selected]
+    if (state && state.planet === selected) return { ...state, read_only: true, affected: [], start_layer: null }
+    if (scope !== 'world' || selected !== settings.planet?.id) throw new Error('Unknown planet')
+    return (await import('../projects/worldParameters')).browserParameterLab(settings, branch)
   },
   async saveParameterLabBranch(id: string, planet: string | null, parent: string | null, name: string,
     changes: Record<string, number>, revision?: { world?: string; climate?: string },
     drafts?: { climate?: Record<string, number>; grid?: import('./worldParameters').WorldGridUpdate }) {
-    const { authorProject, newBranch, commitBranches } = await import('../projects/browserBranches')
-    const { branchView, branchDelta, inputLayer, layers } = await import('../projects/branchFiles')
-    const { writeBrowserParameters, readBrowserParameters, browserParameterLab } = await import('../projects/worldParameters')
-    const root = await authorProject(id)
-    const view = await branchView(root, parent)
-    const defaults = await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json')
-    const stamp = String(root.updatedAt)
-    if (drafts?.climate && Object.keys(drafts.climate).length) throw new Error('invalid_draft')
-    if (terrainPinned(view.build)) throw new Error('terrain_pin')
-    let archive = view.creationSnapshot!
-    if (drafts?.grid) {
-      if (drafts.grid.revision !== stamp) throw new Error('stale')
-      archive = await writeBrowserParameters(archive, drafts.grid, defaults)
-    }
-    if (Object.keys(changes).length) {
-      if (revision?.world !== stamp) throw new Error('stale')
-      const planetId = planet ?? (await readBrowserParameters(archive, defaults, stamp)).planet?.id
-      if (!planetId) throw new Error('invalid_draft')
-      archive = await writeBrowserParameters(archive, { planetId, revision: stamp, changes }, defaults)
-    }
-    const inputs = await branchDelta(view.creationSnapshot!, archive)
-    const layer = layers[Math.min(...Array.from(inputs.keys(), inputLayer))]
-    if (!layer) throw new Error('invalid_draft')
-    const row = await newBranch(root, name, layer, parent)
-    await commitBranches(root, [...root.branches ?? [], { ...row, inputs }])
-    return browserParameterLab(await staticApi.getWorldParameters(id, name), name)
+    const { saveLocalLab } = await import('../projects/parameterLab')
+    const result = await saveLocalLab(id, parent, planet, await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
+      { world: changes, revision, ...drafts }, name)
+    return { ...await staticApi.getParameterLab(id, planet, name), ...result }
   },
   async saveParameterLab(id: string, planet: string | null, branch: string | null, revision: string,
-    changes: Record<string, number>, scope = 'world') {
-    if (scope !== 'world' || !planet) throw new Error('Unsupported parameter scope')
-    await staticApi.saveWorldParameters(id, branch, { planetId: planet, changes, revision })
-    return staticApi.getParameterLab(id, planet, branch)
+    changes: Record<string, number>, scope: ParameterLabScope = 'world') {
+    const { saveLocalLab } = await import('../projects/parameterLab')
+    const result = await saveLocalLab(id, branch, planet, await fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
+      { world: scope === 'world' ? changes : {}, climate: scope === 'climate' ? changes : undefined, revision: { [scope]: revision } })
+    return { ...await staticApi.getParameterLab(id, planet, branch, scope), ...result }
   },
   async getStellarParameters(id: string, branch: string | null): Promise<StellarSettings> {
     const project = await browserProject(id, branch)
@@ -577,20 +550,19 @@ export const staticApi = {
     await staticApi.saveWorldParameters(id, branch, { ...update, resolved, light, proposal })
     return staticApi.getStellarParameters(id, branch)
   },
-  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | BrowserLabUpdate | import('../stellar/storage').SystemEdit) {
+  async saveWorldParameters(id: string, branch: string | null, settings: WorldParameterUpdate | import('../stellar/storage').SystemEdit) {
     const { getProject, updateProject } = await import('../projects/projectStore')
     const root = await getProject(id)
     const project = branch && root ? await (await import('../projects/branchFiles')).branchView(root, branch) : root
     if (id === 'earth' || !project?.creationSnapshot || project.published) throw new Error('Read-only world')
     if (settings.revision !== String(project.updatedAt)) throw new DOMException('World changed', 'InvalidStateError')
-    const [{ writeBrowserParameters, canEditPinned }, defaults] = await Promise.all([
+    const [{ writeBrowserParameters }, defaults] = await Promise.all([
       import('../projects/worldParameters'), fetchStaticJson<ParameterDefaults>('/world-grid-defaults.json'),
     ])
     const { busy, useBrowserBuild } = await import('../projects/browserBuildTask')
-    if (terrainPinned(project.build) && ('resolved' in settings || 'structure' in settings ||
-        !('changes' in settings) || !Object.keys(settings.changes).every(canEditPinned))) {
-      throw new Error('terrain_pin')
-    }
+    if (terrainPinned(project.build) || terrainPinned(root?.build)) throw new Error('terrain_pin')
+    const layer = branch && root?.branches?.find(item => item.name === branch)?.fork_layer
+    if (layer && ['climate', 'ecology', 'civilization'].includes(layer)) throw new Error('fork')
     const checkLock = () => {
       const task = useBrowserBuild.getState().task
       if (task?.job.world === id && busy(task)) throw new DOMException('Build already active', 'InvalidStateError')
@@ -601,13 +573,14 @@ export const staticApi = {
       : 'resolved' in settings
       ? await (await import('../stellar/storage')).writeBrowserStar(project.creationSnapshot, settings, settings.light, settings.resolved)
       : await writeBrowserParameters(project.creationSnapshot, settings, defaults)
-    if (branch && root) {
-      const { branchDelta } = await import('../projects/branchFiles')
-      const row = root.branches!.find(b => b.name === branch)!
+    const { branchDelta, inheritPlanetChanges } = await import('../projects/branchFiles')
+    const branches = root && await inheritPlanetChanges(root, branch, archive, project.creationSnapshot)
+    if (branch && root && branches) {
+      const row = branches.find(b => b.name === branch)!
       const inputs = await branchDelta(project.creationSnapshot, archive, row.inputs)
       checkLock()
       await (await import('../projects/browserBranches')).commitBranches(root,
-        root.branches!.map(b => b === row ? { ...row, inputs } : b))
+        branches.map(b => b === row ? { ...row, inputs } : b), checkLock)
       return staticApi.getWorldParameters(id, branch)
     }
     await updateProject(id, current => {
@@ -615,7 +588,7 @@ export const staticApi = {
       if (current.updatedAt !== project.updatedAt || terrainPinned(current.build) !== terrainPinned(project.build) || current.published || !current.creationSnapshot) {
         throw new DOMException('World changed', 'InvalidStateError')
       }
-      return { ...current, creationSnapshot: archive }
+      return { ...current, creationSnapshot: archive, build: root?.build, branches: branches ?? current.branches }
     })
     return staticApi.getWorldParameters(id, branch)
   },

@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import time
 from collections.abc import Callable, Mapping, MutableMapping
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -322,9 +324,21 @@ def _affected_layers(values: dict[str, float]) -> list[Layer]:
     return sorted(layers, key=get_layer_index)
 
 
-def _save_yaml(path: Path, mutate: Callable[[Any], None], source: Path | None = None) -> None:
+class _YamlEdit(NamedTuple):
+    path: Path
+    original: bytes | None
+    updated: bytes
+
+
+def _prepare_yaml(
+    path: Path, mutate: Callable[[Any], None], source: Path | None = None
+) -> _YamlEdit:
     source = source or path
-    text = source.read_text(encoding="utf-8") if source.is_file() else "{}\n"
+    original = path.read_bytes() if path.is_file() else None
+    if source == path:
+        text = original.decode("utf-8") if original is not None else "{}\n"
+    else:
+        text = source.read_text(encoding="utf-8") if source.is_file() else "{}\n"
     newline = "\r\n" if "\r\n" in text else "\n"
     from ruamel.yaml import YAML
 
@@ -334,16 +348,69 @@ def _save_yaml(path: Path, mutate: Callable[[Any], None], source: Path | None = 
     mutate(data)
     buffer = StringIO()
     editor.dump(data, buffer)
-    with NamedTemporaryFile(
-        dir=path.parent, mode="w", encoding="utf-8", newline=newline, delete=False
-    ) as temp:
+    return _YamlEdit(path, original, buffer.getvalue().replace("\n", newline).encode("utf-8"))
+
+
+def _replace_input(path: Path, original: bytes | None, updated: bytes | None) -> None:
+    if updated is None:
+        if not path.is_file() or path.read_bytes() != original:
+            raise ParameterLabConflictError("revision")
+        path.unlink()
+        return
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         temp_path = Path(temp.name)
         try:
-            temp.write(buffer.getvalue())
+            temp.write(updated)
             temp.close()
-            temp_path.replace(path)
+            # Windows can deny a rename while another request reads the target.
+            for attempt in range(5):
+                if (path.read_bytes() if path.is_file() else None) != original:
+                    raise ParameterLabConflictError("revision")
+                try:
+                    temp_path.replace(path)
+                    break
+                except PermissionError as error:
+                    if getattr(error, "winerror", None) not in (5, 32, 33):
+                        raise
+                    if attempt == 4:
+                        raise ParameterLabConflictError("busy") from error
+                    time.sleep(0.025 * 2**attempt)
         finally:
             temp_path.unlink(missing_ok=True)
+
+
+def _commit_inputs(edits: list[_YamlEdit]) -> None:
+    written: list[_YamlEdit] = []
+    try:
+        for edit in edits:
+            _replace_input(*edit)
+            written.append(edit)
+    except Exception:
+        for edit in reversed(written):
+            _replace_input(edit.path, edit.updated, edit.original)
+        raise
+
+
+def _climate_copies(world: Path, target: Path, relative: str) -> list[Path]:
+    """Locate climate forks that materialized this planet file for atmospheric edits."""
+    result = []
+    for path in (world / "branches").glob(f"*/{relative}"):
+        if path == target or not path.resolve().is_relative_to(world.resolve()):
+            continue
+        resolver = LayerResolver(world, path.relative_to(world).parts[1])
+        if resolver.get_fork_layer() != Layer.CLIMATE:
+            continue
+        for scope in resolver.iter_scope_dirs()[1:]:
+            if scope / relative == target:
+                result.append(path)
+                break
+            if scope == world:
+                break
+            if (scope / relative).is_file() and LayerResolver(
+                world, scope.name
+            ).get_fork_layer() != Layer.CLIMATE:
+                break
+    return result
 
 
 def save_lab(
@@ -390,6 +457,7 @@ def save_lab(
         )
     gas_values = balanced_mixture(state["composition"], values)
     resolver = LayerResolver(world_dir, branch)
+    edits = []
     for file_values in by_file.values():
         spec = next(specs[parameter_id] for parameter_id in file_values)
         source = _effective_path(resolver, spec)
@@ -399,11 +467,13 @@ def save_lab(
         target = _target_path(world_dir, branch, spec)
         if target != source:
             target.parent.mkdir(parents=True, exist_ok=True)
-            if source is not None and not target.exists():
-                shutil.copyfile(source, target)
 
         def mutate(
-            document: Any, *, file_values: dict[str, float] = file_values, eps: bool = eps
+            document: Any,
+            *,
+            file_values: dict[str, float] = file_values,
+            eps: bool = eps,
+            inherited: bool = False,
         ) -> None:
             entry = _planet_entry(document, str(state["planet"]))
             if entry is None and eps:
@@ -411,16 +481,27 @@ def save_lab(
                 document.setdefault("planets", []).append(entry)
             if entry is None:
                 raise ParameterLabUnavailableError(str(state["planet"]))
-            if not eps and "N2" in gas_values:
+            if not inherited and not eps and "N2" in gas_values:
                 _write_value(entry, ["atmosphere", "composition", "N2"], gas_values["N2"])
             for parameter_id, value in file_values.items():
+                if inherited and all(
+                    get_layer_index(layer) >= get_layer_index(Layer.CLIMATE)
+                    for layer in specs[parameter_id].consumers
+                ):
+                    continue
                 tail = _planet_path_tail(specs[parameter_id])
                 if tail is None:
                     raise ValueError(f"Unsupported storage path for {parameter_id}")
                 _write_value(entry, tail, value)
 
-        _save_yaml(target, mutate)
+        edits.append(_prepare_yaml(target, mutate, source))
+        if not eps and get_layer_index(_affected_layers(file_values)[0]) < get_layer_index(
+            Layer.CLIMATE
+        ):
+            for child in _climate_copies(world_dir, target, spec.storage.file):
+                edits.append(_prepare_yaml(child, partial(mutate, inherited=True)))
 
+    _commit_inputs(edits)
     updated = read_lab(world_dir, branch, state["planet"], read_only=read_only)
     affected = _affected_layers(values)
     updated["affected"] = [layer.value for layer in affected]
@@ -517,16 +598,16 @@ def save_as_branch(
     return state
 
 
-_CLIMATE_PARAMETER_FIELDS = {
+CLIMATE_PARAMETER_FIELDS = {
     "planet.axial_tilt_deg": "axial_tilt_deg",
     "planet.rotation_period_days": "rotation_period_days",
 }
 
 
 def _climate_values(values: dict[str, float]) -> dict[str, float]:
-    if not values or not values.keys() <= _CLIMATE_PARAMETER_FIELDS.keys():
+    if not values or not values.keys() <= CLIMATE_PARAMETER_FIELDS.keys():
         raise ValueError("The climate editor accepts tilt and rotation")
-    updated = {_CLIMATE_PARAMETER_FIELDS[key]: value for key, value in values.items()}
+    updated = {CLIMATE_PARAMETER_FIELDS[key]: value for key, value in values.items()}
     BranchClimateForcing.model_validate(updated)
     return updated
 
@@ -584,9 +665,9 @@ def read_climate_lab(
             or get_layer_index(Layer(fork_layer)) <= get_layer_index(Layer.CLIMATE)
         )
     )
-    parameters = [item for item in state["parameters"] if item["id"] in _CLIMATE_PARAMETER_FIELDS]
+    parameters = [item for item in state["parameters"] if item["id"] in CLIMATE_PARAMETER_FIELDS]
     for parameter in parameters:
-        field = _CLIMATE_PARAMETER_FIELDS[parameter["id"]]
+        field = CLIMATE_PARAMETER_FIELDS[parameter["id"]]
         value = getattr(forcing, field)
         source_path: Path | None = None
         if value is not None:
@@ -654,7 +735,7 @@ def _write_climate_forcing(
             else:
                 document[key] = value
 
-    _save_yaml(path, mutate, source)
+    _replace_input(*_prepare_yaml(path, mutate, source))
 
 
 def save_climate_lab(

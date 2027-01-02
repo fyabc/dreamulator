@@ -357,7 +357,7 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
   }
   if (manifest.branches !== undefined && (!hashes || manifest.published || !creationSnapshot)) throw new BackupIntegrityError('invalid', 'branches')
   const branches = manifest.branches !== undefined
-    ? await (await import('./branchFiles')).readBranches(manifest.id, manifest.branches, files, build) : undefined
+    ? await (await import('./branchFiles')).readBranches(manifest.id, manifest.branches, files, build, creationSnapshot) : undefined
   const history = [...files.keys()].some(key => key.startsWith('branch-history/'))
     ? await (await import('./branchHistory')).readHistory(files) : undefined
   if (history && (!hashes || manifest.published || !creationSnapshot)) throw new BackupIntegrityError('invalid', 'branch-history')

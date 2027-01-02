@@ -47,10 +47,14 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
       if (!include) return api.createBranch(world, name.trim(), layer, parent)
       if (!validDrafts) throw new Error('invalid_draft')
       const worldDraft = drafts.find(draft => draft.kind === 'world')
+      const climateDraft = drafts.find(draft => draft.kind === 'climate')
+      const selected = worldDraft?.planet ?? climateDraft?.planet ?? planet
+      if (drafts.some(draft => draft.planet && draft.planet !== selected)) throw new Error('invalid_draft')
       const gridDraft = drafts.find(draft => draft.kind === 'grid')
       const values = (draft?: WorkspaceDraft) => Object.fromEntries(draft?.changes.map(change => [change.key, change.after!]) ?? [])
-      const created = await api.saveParameterLabBranch(world, planet, parent, name.trim(), values(worldDraft),
-        { world: worldDraft?.revision }, {
+      const created = await api.saveParameterLabBranch(world, selected, parent, name.trim(), values(worldDraft),
+        { world: worldDraft?.revision, climate: climateDraft?.revision }, {
+          climate: climateDraft ? values(climateDraft) : undefined,
           grid: gridDraft ? { num_cells: gridDraft.changes[0].after!, revision: gridDraft.revision,
             truth_face_pixels: values(gridDraft).truth_face_pixels } : undefined,
         })
@@ -72,7 +76,8 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
   const message = create.error?.message
   const error = message === 'branch_exists' ? t('context.branchExists')
     : message === 'branch_busy' ? t('context.branchBusy')
-      : message === 'invalid_draft' ? t('context.invalidDraft')
+      : message === 'stale' || create.error?.name === 'InvalidStateError' ? t('context.branchConflict')
+        : message === 'invalid_draft' ? t('context.invalidDraft')
         : create.error instanceof ApiError && create.error.status === 409 ? t('context.branchConflict')
           : message ? t('context.branchCreateFailed') : null
   const validName = isWorldBranchName(name.trim())
@@ -107,9 +112,13 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
             onChange={event => setIncludeDraft(event.target.checked)} />
           {t('context.includeParameterDrafts')}
         </label>
+        {planet && drafts.some(draft => draft.planet) && <p className="break-words text-slate-300">
+          {t('worlds:parameters.branchPlanet', { planet })}
+        </p>}
         <div className="max-h-[35vh] space-y-2 overflow-auto">
           {(['astronomy', 'terrain', 'climate'] as const).map(section => {
-            const changes = drafts.flatMap(draft => draft.changes.filter(change =>
+            const changes = drafts.flatMap(draft => draft.changes.map(change => draft.kind === 'climate'
+              ? { ...change, key: 'forcing:' + change.key, label: t('worlds:parameters.forcing') + ' · ' + change.label } : change).filter(change =>
               (change.section ?? (draft.kind === 'grid' ? 'terrain' : 'astronomy')) === section))
             return changes.length > 0 && <section key={section} className="space-y-1">
               <p className="text-slate-300">{t(`worlds:parameters.editorSection.${section}`)}</p>

@@ -289,7 +289,8 @@ def test_restore_browser_template(tmp_path: Path, version: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "problem", ["none", "cycle", "unknown", "mismatch", "above", "missing", "pin"]
+    "problem",
+    ["none", "cycle", "unknown", "mismatch", "above", "missing", "pin", "pressure", "tilt"],
 )
 def test_restore_browser_branches(tmp_path: Path, problem: str) -> None:
     from dreamulator.browser_backup import restore_browser_backup
@@ -329,6 +330,13 @@ def test_restore_browser_branches(tmp_path: Path, problem: str) -> None:
         "branches/island/branch.yaml": json.dumps(child).encode(),
         f"branches/island/layers/{layer}/input/climate_forcing.yaml": b"solver: orogen",
     }
+    if problem in ("pressure", "tilt"):
+        key = "layers/geological/input/planets.yaml"
+        planets = yaml.safe_load((world / key).read_bytes())
+        planets["planets"][0]["atmosphere"]["surface_pressure_atm"] = 1.4
+        if problem == "tilt":
+            planets["planets"][0]["axial_tilt_deg"] = 55
+        inputs["branches/island/" + key] = yaml.safe_dump(planets).encode()
     if problem == "missing":
         del inputs["branches/island/branch.yaml"]
     _browser_tar(
@@ -342,7 +350,7 @@ def test_restore_browser_branches(tmp_path: Path, problem: str) -> None:
         },
     )
     worlds = tmp_path / "loaded"
-    if problem == "none":
+    if problem in ("none", "pressure"):
         restored = restore_browser_backup(backup, worlds)
         assert _contents(restored) == {**_contents(world), **inputs}
     else:

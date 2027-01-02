@@ -35,6 +35,9 @@ export interface WorldPlanet extends PlanetValues {
 }
 
 export interface WorldParameters {
+  planets?: { id: string; name: string }[]
+  labs?: Record<string, import('./parameterLab').ParameterLabState>
+  climate_lab?: import('./parameterLab').ParameterLabState
   num_cells: number | null
   grid_path?: (string | number)[] | null
   built_cells: number | null

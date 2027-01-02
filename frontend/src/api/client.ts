@@ -13,7 +13,7 @@ import { readRegionCandidates, readTerrainWaterIndex, readTerrainWaterWindow, ty
 import { readTerrainPreview } from './terrainPreview'
 import type { SystemCatalog } from './catalogAdapter'
 import type { BuildGrid, BuildJob, BuildOptions, BuildPlan, BuildSummary } from './buildJobs'
-import type { ParameterLabState } from './parameterLab'
+import type { ParameterLabScope, ParameterLabState } from './parameterLab'
 import { worldParametersPath, type WorldGridUpdate, type WorldParameters, type WorldParameterUpdate } from './worldParameters'
 import type { BranchHistory, HistoryChange, WorldBranch } from './worldBranches'
 import { mappingFormFields } from './elevationImport'
@@ -400,7 +400,7 @@ const liveOnlyApi = {
       cache: 'no-store',
     }),
 
-  getParameterLab: (name: string, planet: string | null, branch: string | null, scope: 'world' | 'climate' = 'world') => {
+  getParameterLab: (name: string, planet: string | null, branch: string | null, scope: ParameterLabScope = 'world') => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)
     if (branch) query.set('branch', branch)
@@ -417,7 +417,7 @@ const liveOnlyApi = {
     branch: string | null,
     revision: string,
     values: Record<string, number>,
-    scope: 'world' | 'climate' = 'world',
+    scope: ParameterLabScope = 'world',
   ) => {
     const query = new URLSearchParams()
     if (planet) query.set('planet', planet)

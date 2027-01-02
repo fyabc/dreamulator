@@ -1,3 +1,5 @@
+export type ParameterLabScope = 'world' | 'climate'
+
 /** Parameter lab state for one planet; values come from the shared registry. */
 export interface LabParameter {
   id: string

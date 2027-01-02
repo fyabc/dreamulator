@@ -925,27 +925,33 @@
     {
       "id": "parameter-lab",
       "name": "参数实验台",
-      "static": "自建世界可按组编辑主行星已登记的字段，包括轴倾角、自转周期、邦德反照率、地表气压和 CO₂ 浓度。可以选择配平气体或按比例分摊，也可单独调整分压。浏览器工程保留独立的 EPS 地表配置。",
-      "api": "本机网页的修改参数面板按权限提供参数实验台。",
+      "static": "自建世界可以切换行星，分别修改天文参数、大气组成和 EPS 地表配置。主行星还可单独设置气候计算使用的轴倾角和自转周期。已发布世界只供查看。",
+      "api": "本机网页按行星标识读取和保存同一组参数，主行星的独立气候输入写入 climate_forcing.yaml。",
       "cli": "可编辑输入文件，没有对应的交互实验台。",
-      "notes": "两端都能在参数来源里核对差异并应用到表单。浏览器自建世界可在顶栏将参数草稿另存为正式分支。",
+      "notes": "两端都能在参数来源里核对差异。另存为分支时会合并当前行星的设定、独立气候草稿和世界网格，从最早受影响的层分叉。其他行星的草稿留在原世界。参照世界、分叉前的设定和固定地形受到写入保护。",
       "ui": ["lab", "world"],
       "files": [
         "frontend/src/components/map/ParameterLab.tsx",
+        "frontend/src/components/world/WorldParameterEditor.tsx",
+        "frontend/src/components/world/WorldBranchDialog.tsx",
         "frontend/src/components/world/ParameterSourceDialog.tsx",
+        "src/dreamulator/parameter_lab.py",
+        "src/dreamulator/browser_backup.py",
         "src/dreamulator/parameter_registry.json",
         "src/dreamulator/api_routes/worlds.py",
         "frontend/src/api/client.ts"
       ],
-      "static_evidence": ["frontend/src/api/staticClient.ts", "frontend/src/projects/worldParameters.ts"],
+      "static_evidence": ["frontend/src/api/staticClient.ts", "frontend/src/projects/worldParameters.ts", "frontend/src/projects/parameterLab.ts", "frontend/src/projects/branchFiles.ts", "scripts/release/export_static.py"],
       "tests": [
+        "frontend/src/projects/parameterLab.test.ts",
+        "tests/test_world_snapshot.py",
         "frontend/src/components/world/parameterYaml.test.ts",
         "frontend/src/projects/heightmapWorld.test.ts",
         "tests/test_api/test_parameter_lab.py",
         "tests/test_parameter_registry.py",
         "frontend/src/api/parameterRegistry.test.ts"
       ],
-      "static_client": ["getParameterLab", "saveParameterLab"]
+      "static_client": ["getParameterLab", "saveParameterLab", "saveParameterLabBranch"]
     },
     {
       "id": "plate-inference",

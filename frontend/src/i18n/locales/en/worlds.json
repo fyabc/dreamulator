@@ -832,7 +832,6 @@
   },
   "bodyEditor": {
     "reset": "Reset properties",
-    "primaryOnly": "Spin, lighting and climate settings are available for {{name}} only. Select it in the system view.",
     "title": "Properties",
     "mass": "Mass",
     "radius": "Radius",
@@ -995,6 +994,14 @@
     "extrapolate": "Temperature is outside the usual habitable-zone model range. Boundaries are extrapolated."
   },
   "parameters": {
+    "branchPlanet": "This branch includes drafts for {{planet}}. Other planets’ drafts stay in the original world.",
+    "target": "Edit planet",
+    "scope": "Parameter scope",
+    "worldInputs": "Planet settings",
+    "forcing": "Climate only",
+    "forcingHelp": "Override the primary planet’s tilt and rotation for formal climate calculations. These values take precedence over planet settings and leave astronomy and geology unchanged.",
+    "forcingPrimary": "Only the primary planet has separate formal climate inputs. You can edit the selected planet’s own settings here.",
+    "climateFixed": "Climate pinned",
     "sliderHelp": "Slider range is {{low}} to {{high}} {{unit}}. You can type values outside this range. Arrow keys adjust by {{step}} {{unit}}. Hold Shift for 10× steps.",
     "edit": "Edit parameters",
     "trialLocked": "Parameters are locked until the trial ends.",

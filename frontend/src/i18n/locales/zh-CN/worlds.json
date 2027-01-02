@@ -832,7 +832,6 @@
   },
   "bodyEditor": {
     "reset": "重置属性",
-    "primaryOnly": "此世界只提供「{{name}}」的自转、光照和气候设置。请先在恒星系中选中它。",
     "title": "物理属性",
     "mass": "质量",
     "radius": "半径",
@@ -995,6 +994,14 @@
     "extrapolate": "温度超出宜居带模型常用范围，边界为外推值。"
   },
   "parameters": {
+    "branchPlanet": "本次包含行星 {{planet}} 的草稿。其他行星的草稿留在原世界。",
+    "target": "编辑行星",
+    "scope": "参数作用范围",
+    "worldInputs": "行星设定",
+    "forcing": "仅气候",
+    "forcingHelp": "仅改变主行星正式气候计算使用的轴倾角和自转周期。这里的值优先于行星设定，不改变天文和地质输入。",
+    "forcingPrimary": "只有主行星有独立的正式气候输入。此处可修改所选行星的设定。",
+    "climateFixed": "气候已固定",
     "sliderHelp": "滑条范围为 {{low}} 至 {{high}} {{unit}}，可直接输入范围外的数值。方向键每次调整 {{step}} {{unit}}，按住 Shift 调整十倍。",
     "edit": "修改参数",
     "trialLocked": "试算期间参数已锁定，结束后可编辑和保存。",
