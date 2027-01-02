@@ -158,3 +158,47 @@ def test_endpoint_conflicts_and_delete_protection(
         == 0
     )
     assert (world / "documents/city.md").read_bytes() == b"notes"
+
+
+def test_browser_history_restores_native_results_and_identity(world: Path) -> None:
+    history = BranchHistory(world, blob_sizes={})
+    history.root.mkdir()
+    files = {
+        "world.yaml": (world / "world.yaml").read_bytes(),
+        "branches/islands/branch.yaml": (world / "branches/islands/branch.yaml").read_bytes(),
+        "build/build_profile.json": b'{"world":"sample"}',
+        "branches/islands/build_profile.json": b'{"world":"sample","branch":null}',
+        "maps/earth/map.yaml": b"creation input",
+        "build/maps/earth/map.yaml": b"built",
+        "build/layers/astronomy/derived/system_catalog.yaml": b"catalog",
+        "branches/islands/layers/geological/derived/coast.json": b"island",
+    }
+    index = {name: (hashlib.sha256(data).hexdigest(), len(data)) for name, data in files.items()}
+    history.apply_browser(
+        HistoryAction(revision=history.revision, action="pin", branch="islands"), index
+    )
+    virtual = BranchHistory(world, blob_sizes=history.sizes)
+    key = next(iter(virtual.records))
+    with pytest.raises(ValueError, match="unchanged"):
+        virtual.apply_browser(
+            HistoryAction(revision=virtual.revision, action="pin", branch="islands"), index
+        )
+    for name, data in files.items():
+        (history.root / (index[name][0] + ".blob")).write_bytes(data)
+    native = BranchHistory(world)
+    assert native.revision == virtual.revision
+    native.apply(
+        HistoryAction(revision=native.revision, action="restore", checkpoint=key, target="copy")
+    )
+    dest = world.parent / "copy"
+    assert (dest / "maps/earth/map.yaml").read_bytes() == b"built"
+    assert (dest / "layers/astronomy/derived/system_catalog.yaml").read_bytes() == b"catalog"
+    assert (
+        dest / "branches/islands/layers/geological/derived/coast.json"
+    ).read_bytes() == b"island"
+    assert (
+        json.loads((dest / "branches/islands/build_profile.json").read_bytes())["branch"]
+        == "islands"
+    )
+    for scope in [dest, dest / "branches/islands"]:
+        assert json.loads((scope / "build_profile.json").read_bytes())["world"] == "copy"

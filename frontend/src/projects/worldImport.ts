@@ -109,6 +109,7 @@ export async function copyWorldBackup(
   // A fixed climate belongs to its own branch. Never certify a build that used a parent's pin.
   const removedPin = promotion === 'engine' && snapshot.files.delete(climatePin)
   if (removedPin) snapshot.files.delete(pinMetadata)
+  const originalWorld = snapshot.files.get('world.yaml')!
   root.metadata.name = id
   root.metadata.description = name
   snapshot.files.set('world.yaml', jsonBlob(root))
@@ -123,6 +124,12 @@ export async function copyWorldBackup(
     const profile = await readBackupJson(files.get(path)!, path)
     if (!record(profile) || profile.world !== source.id) {
       throw new BackupIntegrityError('mismatch', path)
+    }
+    // A renamed world can reuse verified layers before a branch's temporary seed.
+    // Only rebase the proof if it actually covered this configuration.
+    const cache = profile.browser_cache
+    if (record(cache) && cache.world === await sha256(originalWorld)) {
+      cache.world = await sha256(snapshot.files.get('world.yaml')!)
     }
     files.set(path, jsonBlob({ ...profile, world: id, ...(promotion && { branch: null }) }))
     // A rename cannot make a stale build current.

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { jsonBlob } from './creationSnapshot'
+import { checkpointFiles, readHistory, restoreCheckpoint } from './branchHistory'
+import { branchView, shareProducts } from './branchFiles'
+import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { exportStarterWorld } from './starterWorld'
 import { exportWorldData, importWorldData, readTar, writeTar } from './worldDataArchive'
 import { checkBuild } from './worldDataIntegrity'
-import type { BrowserWorldBuild } from './elevationProject'
+import type { BrowserWorldBuild, LocalProject } from './elevationProject'
 
 const project = { id: 'isle', name: 'Isle', updatedAt: 0, layers: [] }
 const path = 'world-data.json'
@@ -144,4 +146,82 @@ it('checks the six-face identity against the backed up map before restoring', as
   await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'mismatch', path })
   grid.face_size = 160
   await expect(checkBuild(project.id, data)).rejects.toMatchObject({ reason: 'invalid', path: 'build.json' })
+})
+
+
+describe('history with complete builds', () => {
+  async function pin(files: Map<string, Blob>) {
+    const history = new Map<string, Blob>()
+    const entries: Record<string, [string, number]> = {}
+    for (const [name, file] of files) {
+      const hash = await sha256(file)
+      entries[name] = [hash, 0]
+      history.set('branch-history/' + hash + '.blob', file)
+    }
+    const manifest = jsonBlob({ version: 1, chain: ['land', 'air'], files: entries })
+    const id = await sha256(manifest)
+    history.set('branch-history/' + id + '.json', manifest)
+    return { id, history }
+  }
+
+  it('keeps input-only history usable without claiming it has built results', async () => {
+    const files = new Map([
+      ['world.yaml', jsonBlob({ metadata: { name: project.id } })],
+      ['branches/land/branch.yaml', jsonBlob({ name: 'land', parent: null, fork_layer: 'geological',
+        created: '2027-01-01', description: '', climate_source: 'engine' })],
+      ['branches/air/branch.yaml', jsonBlob({ name: 'air', parent: 'land', fork_layer: 'climate',
+        created: '2027-01-02', description: '', climate_source: 'engine' })],
+    ])
+    const { id, history } = await pin(files)
+    const copy = await restoreCheckpoint(history, id, 'recovered')
+    expect(copy.branches?.map(b => b.name)).toEqual(['land', 'air'])
+    expect((await branchView(copy, 'air')).build).toBeUndefined()
+  })
+
+  it('restores only the chosen lineage, with maps, compressed products, notes and stale state', async () => {
+    const base = new Map([['world.yaml', jsonBlob({ metadata: { name: project.id } })]])
+    const creationSnapshot = await writeCreationSnapshot(project.id, base)
+    const common = { inputs: new Map<string, Blob>(), created: '2027-01-02', climate_source: 'engine' as const }
+    const root: LocalProject = { ...project, creationSnapshot, creationKind: 'starter', build: build(),
+      documents: { 'documents/story.md': 'original' }, branches: [
+        { ...common, name: 'land', parent: null, fork_layer: 'geological', build: build() },
+        { ...common, name: 'air', parent: 'land', fork_layer: 'climate' },
+        { ...common, name: 'other', parent: null, fork_layer: 'climate' },
+      ] }
+    root.build!.inputHash = await sha256(creationSnapshot)
+    const profile = 'build_profile.json'
+    const child = build()
+    const addProof = async (b: BrowserWorldBuild, world: string) => {
+      const data = JSON.parse(await b.files.get(profile)!.text())
+      b.files.set(profile, jsonBlob({ ...data, temporary_seed: 0, browser_cache: { world } }))
+    }
+    await addProof(root.branches![0].build!, key)
+    await addProof(child, await sha256(base.get('world.yaml')!))
+    const data = new Blob([new Uint8Array(100_000)])
+    const field = 'maps/isle_1/climate/field.npy'
+    child.files.set(field, data)
+    root.branches![1].build = await shareProducts(root, child)
+    const files = await checkpointFiles(root, 'air')
+    const { id, history } = await pin(files)
+    root.build!.files.clear()
+    const checked = await readHistory(new Map(history))
+    const restored = await restoreCheckpoint(checked, id, 'recovered')
+    expect(restored.branches?.map(b => b.name)).toEqual(['land', 'air'])
+    expect(restored.documents).toEqual(root.documents)
+    expect(restored.build!.inputHash).toEqual(await sha256(restored.creationSnapshot!))
+    const branch = await branchView(restored, 'air')
+    const world = (await readCreationSnapshot(branch.creationSnapshot!)).files.get('world.yaml')!
+    const proof = JSON.parse(await branch.build!.files.get(profile)!.text())
+    expect(proof.temporary_seed).toBe(0)
+    expect(proof.browser_cache.world).toBe(await sha256(world))
+    expect(JSON.parse(await restored.branches![0].build!.files.get(profile)!.text()).browser_cache.world).toBe(key)
+    expect(branch.build!.inputHash).toBe(key)
+    expect(await sha256(branch.build!.files.get(field)!)).toBe(await sha256(data))
+    for (const b of [restored.build, restored.branches![0].build, branch.build]) {
+      expect(JSON.parse(await b!.files.get('build_profile.json')!.text()).world).toBe('recovered')
+      expect(b!.files.has(directory + 'settlements.json')).toBe(true)
+    }
+    history.set('branch-history/' + await sha256(data) + '.blob', new Blob(['corrupt']))
+    await expect(restoreCheckpoint(history, id, 'other')).rejects.toThrow()
+  })
 })

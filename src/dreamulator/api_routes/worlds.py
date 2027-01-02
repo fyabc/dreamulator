@@ -1783,8 +1783,17 @@ def _prepare_build(
     )
 
     def run(on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
+        from dreamulator.build_workspace import build_workspace
+
         if not engines:
             return BuildSummary(status="no_engines")
+        with build_workspace(world_dir, req.branch) as workspace:
+            summary = calculate(workspace.path, on_progress)
+            if summary.status == "success":
+                workspace.publish()
+            return summary
+
+    def calculate(world_dir: Path, on_progress: Callable[[PipelineEvent], None]) -> BuildSummary:
         if use_subprocess:
             from dreamulator.build_worker import run_build_in_subprocess
 

@@ -39,6 +39,19 @@ class HistoryAction(BaseModel):
     target: str | None = None
 
 
+def _result_path(name: str) -> str:
+    # Browser archives keep generated maps separate from creation inputs with
+    # the same names. Only generated output paths can be unpacked this way.
+    if not name.startswith("build/"):
+        return name
+    key = name.removeprefix("build/")
+    if not re.fullmatch(
+        r"build_profile\.json|layers/[a-z]+/derived/[\w.-]+|maps/[\w-]+/[\w./-]+", key
+    ):
+        raise ValueError("history_invalid")
+    return key
+
+
 class Checkpoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1]
@@ -60,7 +73,7 @@ class Checkpoint(BaseModel):
         for name, (blob, _) in self.files.items():
             parts = name.split("/")
             if (
-                not _safe_entry(name)
+                not _safe_entry(_result_path(name))
                 or name.casefold() in seen
                 or parts[0].casefold() == "branch-history"
                 or (
@@ -107,10 +120,12 @@ def _space(folder: Path, size: int) -> None:
 class BranchHistory:
     """Rebuild reference counts from the manifests. No mutable index to keep in sync."""
 
-    def __init__(self, world: Path):
+    def __init__(self, world: Path, *, blob_sizes: dict[str, int] | None = None):
         self.world = world
         self.root = world / "branch-history"
-        self.sizes: dict[str, int] = {}
+        # Browser blobs remain in the project store. Only manifests enter MEMFS.
+        self.sizes: dict[str, int] = dict(blob_sizes or {})
+        self.external = blob_sizes is not None
         self.records: dict[str, Checkpoint] = {}
         if any(p.is_symlink() or p.is_junction() for p in (world, self.root)):
             raise ValueError("history_invalid")
@@ -191,7 +206,10 @@ class BranchHistory:
 
     def _purge(self, blobs: set[str]) -> None:
         for blob in blobs:
-            (self.root / f"{blob}.blob").unlink()
+            if self.external:
+                del self.sizes[blob]
+            else:
+                (self.root / f"{blob}.blob").unlink()
 
     def _pin(self, branch: str | None) -> None:
         load_world(self.world)
@@ -223,13 +241,46 @@ class BranchHistory:
                 self.world, branch
             ):
                 raise ValueError("stale")
-            if any(r.chain == chain and r.files == record.files for r in self.records.values()):
-                raise ValueError("unchanged")
-            payload = record.model_dump_json().encode()
-            if len(payload) > MAX_MANIFEST:
-                raise ValueError("capacity")
-            stage.write_bytes(payload)
-            stage.rename(self.root / (hashlib.sha256(payload).hexdigest() + ".json"))
+            self._save(record, stage)
+
+    def _save(self, record: Checkpoint, stage: Path) -> None:
+        if any(r.chain == record.chain and r.files == record.files for r in self.records.values()):
+            raise ValueError("unchanged")
+        payload = record.model_dump_json().encode()
+        if len(payload) > MAX_MANIFEST:
+            raise ValueError("capacity")
+        stage.write_bytes(payload)
+        stage.rename(self.root / (hashlib.sha256(payload).hexdigest() + ".json"))
+
+    def apply_browser(self, request: HistoryAction, files: dict[str, tuple[str, int]]) -> None:
+        """Use the same index over immutable blobs without copying maps into WASM."""
+        if not self.external or request.revision != self.revision:
+            raise ValueError("stale")
+        if request.action == "restore":
+            # The browser verifies and copies the referenced files in its own store.
+            if request.checkpoint not in self.records:
+                raise ValueError("stale")
+            validate_creation_id(request.target or "")
+            return
+        if request.action != "pin":
+            self.apply(request)
+            return
+        load_world(self.world)
+        chain = validated_chain(self.world, request.branch)
+        record = Checkpoint(version=1, created=datetime.now(UTC), chain=chain, files={})
+        for name, (blob, size) in files.items():
+            if (
+                not re.fullmatch("[a-f0-9]{64}", blob)
+                or size < 0
+                or self.sizes.setdefault(blob, size) != size
+            ):
+                raise ValueError("history_invalid")
+            # MEMFS mount times change on every open, even for identical files.
+            record.files[name] = (blob, 946684800000000000)
+        record.validate_files(self.sizes)
+        self.root.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=self.world.parent, prefix=".pin-") as tmp:
+            self._save(record, Path(tmp) / "payload")
 
     def _restore(self, record: Checkpoint, target: str) -> None:
         destination = self.world.parent / snapshot_world_id(target)
@@ -238,8 +289,15 @@ class BranchHistory:
         _space(self.world, sum(self.sizes[b] for b, _ in record.files.values()))
         with TemporaryDirectory(dir=self.world.parent, prefix=".history-") as tmp:
             stage = Path(tmp)
-            for name, (blob, modified) in record.files.items():
-                path = stage / name
+            for name in sorted(record.files, key=lambda key: key.startswith("build/")):
+                blob, modified = record.files[name]
+                path = stage / _result_path(name)
+                if name.startswith("build/") and path.exists():
+                    if not re.fullmatch(
+                        r"build/maps/[\w-]+/(map\.yaml|terrain/exchange\.png|elevation\.png)", name
+                    ):
+                        raise ValueError("history_invalid")
+                    path.unlink()
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with (self.root / f"{blob}.blob").open("rb") as src, path.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
@@ -254,4 +312,8 @@ class BranchHistory:
             config.write_text(
                 yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8"
             )
+            from .project_copy import rename_project_files
+            from .world_creation import WorldCreateRequest
+
+            rename_project_files(stage, WorldCreateRequest(name=target))
             publish_staged_world(stage, destination)

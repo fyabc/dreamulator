@@ -17,16 +17,19 @@ type Request = { name: string; parent: string | null; fork_layer: string; climat
 type Report = { branches: Omit<LocalBranch, 'inputs'>[]; errors: string[]; history: Map<string, Blob>; report: BranchHistory }
 async function inspect(root: LocalProject, parameters?: Request, history?: object): Promise<Report> {
   checkBranches(root.branches ?? [])
-  const { files } = await readCreationSnapshot(root.creationSnapshot!)
-  for (const b of root.branches ?? []) {
-    const prefix = 'branches/' + b.name + '/'
-    files.set(prefix + 'branch.yaml', jsonBlob(metadata(b)))
-    for (const [key, value] of b.inputs) files.set(prefix + key, value)
+  let files: Map<string, Blob>
+  if (history && 'action' in history && history.action === 'pin') {
+    const { checkpointFiles } = await import('./branchHistory')
+    files = await checkpointFiles(root, 'branch' in history && typeof history.branch === 'string' ? history.branch : null)
+  } else {
+    files = (await readCreationSnapshot(root.creationSnapshot!)).files
+    for (const b of root.branches ?? []) {
+      const prefix = 'branches/' + b.name + '/'
+      files.set(prefix + 'branch.yaml', jsonBlob(metadata(b)))
+      for (const [key, value] of b.inputs) files.set(prefix + key, value)
+    }
   }
-  if (history) {
-    for (const [path, text] of Object.entries(root.documents ?? {})) files.set(path, new Blob([text]))
-    for (const [path, file] of root.history ?? []) files.set(path, file)
-  }
+  if (history) for (const [path, file] of root.history ?? []) files.set(path, file)
   const worker = new Worker(new URL('./branchManager.worker.ts', import.meta.url), { type: 'module' })
   try {
     return await new Promise<Report>((resolve, reject) => {

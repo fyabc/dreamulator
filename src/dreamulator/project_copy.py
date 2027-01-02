@@ -124,7 +124,10 @@ def rename_project_files(
                 raise ValueError("invalid")
             if filename == "build_profile.json":
                 record["world"] = target.name
-                if promoted:
+                if scope != staged:
+                    # Browser builds run in a flattened root before native restoration.
+                    record["branch"] = scope.name
+                elif promoted:
                     record["branch"] = None
             else:
                 record.update(id=target.name, title=target.title or target.name)

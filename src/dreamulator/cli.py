@@ -807,16 +807,25 @@ def build(
         + f" with seed {effective_seed}[/cyan]"
     )
 
-    results = run_pipeline(
-        engines,
-        world_dir,
-        effective_seed,
-        force=force,
-        only_engine=only,
-        branch=branch,
-        start_layer=layer,
-        engine_parameters=({"geological": {"truth_enabled": False}} if no_truth else None),
-    )
+    from dreamulator.build_workspace import build_workspace
+
+    try:
+        with build_workspace(world_dir, branch) as workspace:
+            results = run_pipeline(
+                engines,
+                workspace.path,
+                effective_seed,
+                force=force,
+                only_engine=only,
+                branch=branch,
+                start_layer=layer,
+                engine_parameters=({"geological": {"truth_enabled": False}} if no_truth else None),
+            )
+            if all(result.success for result in results):
+                workspace.publish()
+    except (OSError, ValueError) as error:
+        typer.echo(f"Build failed: {error}", err=True)
+        raise typer.Exit(code=1) from error
 
     # Report results
     success_count = sum(1 for r in results if r.success)

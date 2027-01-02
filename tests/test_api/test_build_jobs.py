@@ -382,3 +382,23 @@ def test_requested_start_includes_missing_prerequisites(setup):
     assert second.json()["start_layer"] == "climate"
     upstream.unlink()
     assert client.post(url, json=request).json()["start_layer"] == "astronomy"
+
+
+def test_worker_exit_cannot_publish_partial_results(setup, monkeypatch):
+    from dreamulator import build_worker
+
+    client, manager, _ = setup
+    root = manager.world_dir("sample")
+    profile = root / "build_profile.json"
+    profile.write_bytes(b"last complete")
+    monkeypatch.setattr(FirstEngine, "__module__", "dreamulator.engine.fake")
+    monkeypatch.setattr(LastEngine, "__module__", "dreamulator.engine.fake")
+
+    def stop(world_dir, *args, **kwargs):
+        (world_dir / "build_profile.json").write_bytes(b"interrupted")
+        raise RuntimeError("worker stopped")
+
+    monkeypatch.setattr(build_worker, "run_build_in_subprocess", stop)
+    response = client.post("/api/worlds/sample/build")
+    assert response.status_code == 500
+    assert profile.read_bytes() == b"last complete"

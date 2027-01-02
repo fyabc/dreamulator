@@ -339,21 +339,11 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
   let build: BrowserWorldBuild | undefined
   if (manifest.build !== undefined) {
     const metadata = await json('build.json')
-    if (manifest.build !== true || !creationSnapshot || !record(metadata) ||
-        typeof metadata.inputHash !== 'string' || typeof metadata.savedAt !== 'string' || !record(metadata.maps)) {
-      throw new BackupIntegrityError('invalid', 'build.json')
-    }
-    const products = new Map<string, Blob>()
-    for (const name of files.keys()) {
-      if (!/^build\/(?:build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(name)) continue
-      products.set(name.slice('build/'.length), take(name))
-    }
-    build = { inputHash: metadata.inputHash, savedAt: metadata.savedAt,
-      maps: metadata.maps as BrowserWorldBuild['maps'], files: products }
+    if (manifest.build !== true || !creationSnapshot) throw new BackupIntegrityError('invalid', 'build.json')
+    build = await readStoredBuild(manifest.id, metadata, files)
     if (hashes && manifest.build_state !== (hashes.get('creation.tar.gz') === build.inputHash ? 'current' : 'stale')) {
       throw new BackupIntegrityError('mismatch', 'build.json')
     }
-    await checkBuild(manifest.id, build)
   }
   if (manifest.branches !== undefined && (!hashes || manifest.published || !creationSnapshot)) throw new BackupIntegrityError('invalid', 'branches')
   const branches = manifest.branches !== undefined
@@ -402,4 +392,21 @@ export async function readWorldBackup(file: File): Promise<LocalProject> {
     : await readHeightmapSnapshot(snapshot)
   return { id, name: title, updatedAt: Date.now(), layers: [], creationSnapshot,
     ...(starter && { creationKind: 'starter' as const }) }
+}
+
+export async function readStoredBuild(id: string, metadata: unknown, files: Map<string, Blob>) {
+  if (!record(metadata) ||
+      typeof metadata.inputHash !== 'string' || typeof metadata.savedAt !== 'string' || !record(metadata.maps)) {
+    throw new BackupIntegrityError('invalid', 'build.json')
+  }
+  const products = new Map<string, Blob>()
+  for (const name of files.keys()) {
+    if (!/^build\/(?:build_profile\.json|layers\/[a-z]+\/derived\/[\w.-]+|maps\/[\w-]+\/[\w./-]+)$/.test(name)) continue
+    products.set(name.slice('build/'.length), files.get(name)!)
+    files.delete(name)
+  }
+  const build = { inputHash: metadata.inputHash, savedAt: metadata.savedAt,
+    maps: metadata.maps as BrowserWorldBuild['maps'], files: products }
+  await checkBuild(id, build)
+  return build
 }

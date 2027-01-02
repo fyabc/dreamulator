@@ -1129,7 +1129,7 @@
     "description": "Description: "
   },
   "history": {
-    "browserHelp": "Keep the inputs, notes and parent branches. Restore to a separate browser world and rebuild to see results. Back up the entire world to keep existing results.",
+    "browserHelp": "Save inputs, notes, existing build results and parent data. Restore to a separate browser world. Input-only versions need a new build.",
     "browserSpace": "History uses {{size}}. This world has {{free}} left. Identical files are stored once.",
     "title": "Branch history",
     "hint": "Save a point in time with its inherited data and restore it as a copy.",

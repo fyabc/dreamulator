@@ -198,7 +198,7 @@ export async function branchProduct(build: StoredBuild | undefined, key: string)
   return data.size === size ? data : invalid(key)
 }
 
-async function expandBuild({ files, gzip, ...info }: StoredBuild): Promise<BrowserWorldBuild> {
+export async function expandBuild({ files, gzip, ...info }: StoredBuild): Promise<BrowserWorldBuild> {
   const products = new Map(files)
   for (const key of products.keys()) {
     if (gzip?.[key] !== undefined) products.set(key, (await branchProduct({ ...info, files, gzip }, key))!)
