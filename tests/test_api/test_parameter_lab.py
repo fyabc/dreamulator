@@ -95,6 +95,25 @@ def test_save_rejects_a_stale_revision(setup) -> None:
     assert response.status_code == 409
 
 
+def test_busy_input_file_does_not_report_a_stale_revision(setup, monkeypatch) -> None:
+    from dreamulator import parameter_lab
+
+    client, _ = setup
+    state = _lab(client)
+
+    def busy(*args, **kwargs):
+        raise parameter_lab.ParameterLabConflictError("busy")
+
+    monkeypatch.setattr(parameter_lab, "save_lab", busy)
+    response = client.put(
+        "/api/worlds/sample/parameter-lab",
+        params={"planet": "planet_terra"},
+        json={"revision": state["revision"], "values": {"planet.albedo": 0.4}},
+    )
+    assert response.status_code == 409 and response.json()["detail"] == "busy"
+    assert _lab(client)["revision"] == state["revision"]
+
+
 def test_save_rejects_out_of_range_values(setup) -> None:
     client, _ = setup
     state = _lab(client)

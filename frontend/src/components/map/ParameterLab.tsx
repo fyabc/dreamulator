@@ -165,6 +165,7 @@ export default function ParameterLab({ world, branch, planet, primary, scope = '
   const conflict = staleDraft || errorKind === 'conflict'
   const errorMessage = save.error instanceof Error && save.error.message === 'Inconsistent heightmap creation settings'
     ? t('worlds:parameters.yaml.manifest')
+    : errorKind === 'busy' ? t('worlds:parameters.busy')
     : errorKind === 'readonly'
     ? t('parameterLab.readOnlySave')
     : errorKind === 'error'

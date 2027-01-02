@@ -1,3 +1,4 @@
+import { editFailure } from '../projects/editFailure'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -138,7 +139,7 @@ function StructureDialog({ system, target, moon, remove, locked, world, branch, 
         <p className="leading-5">{t('scope')}</p>
       </>}
       {(stale || locked || system.read_only || save.isError) && <p role="status" className="text-orange-300">
-        {t(stale ? 'stale' : locked ? 'locked' : system.read_only ? 'readonly' : 'failed')}</p>}
+        {t(stale || editFailure(save.error) === 'conflict' ? 'stale' : locked ? 'locked' : system.read_only ? 'readonly' : 'failed')}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className={button} disabled={save.isPending} onClick={close}>{t('cancel')}</button>
         {!system.read_only && !(remove && blocked) && <button type="submit" disabled={!enabled} data-apply-structure

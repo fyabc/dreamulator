@@ -1,3 +1,4 @@
+import { editFailure } from '../../projects/editFailure'
 import { useState } from 'react'
 import type { UseMutationResult } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +12,8 @@ export function BranchFailure({ error }: { error: Error }) {
     : error.name === 'ConstraintError' || error.message === 'branch_exists' ? t('localBranch.conflict')
       : error.message === 'dependent' ? t('localBranch.dependent')
         : error.message === 'protected' ? t('localBranch.protected')
-          : error.message === 'stale' ? t('localBranch.changed') : error.message
+          : editFailure(error) === 'conflict' ? t('localBranch.changed')
+            : editFailure(error) === 'busy' ? t('localBranch.busy') : error.message
   return <span className="text-amber-200" role="alert">{t('localBranch.failed')} {reason}</span>
 }
 

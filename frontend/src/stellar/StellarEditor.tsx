@@ -1,3 +1,4 @@
+import { editFailure } from '../projects/editFailure'
 import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -148,7 +149,7 @@ function StarForm({ world, branch, scopeKey, star, system, catalog, inViewer, re
         onClick={() => { change(null); save.reset(); void client.invalidateQueries({ queryKey: queryKey(world, branch) }) }}>{t('reset')}</button>
     </div>
     {save.isSuccess && <p role="status" className="text-neon-cyan">{t('saved')}</p>}
-    {(stale || save.isError) && <p role="alert" className="text-space-warning">{t(stale ? 'stale' : 'failed')}</p>}
+    {(stale || save.isError) && <p role="alert" className="text-space-warning">{t(stale || editFailure(save.error) === 'conflict' ? 'stale' : 'failed')}</p>}
     {!stale && (display ? <div aria-busy={!result} className="aria-busy:opacity-60">
       <StarResults result={display} values={values} />
     </div> :

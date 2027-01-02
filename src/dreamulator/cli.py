@@ -152,7 +152,8 @@ def snapshot_restore(
         typer.echo(f"Snapshot restored to {destination}")
     else:
         typer.echo(f"Browser world creation inputs restored to {destination}")
-        typer.echo("Keep the original backup for browser results, trials and regional data.")
+        typer.echo("Saved trials, temperature drafts and region layers are included when present.")
+        typer.echo("Keep the original backup for the current browser build results.")
         typer.echo(f'dreamulator build {destination.name} --data-dir "{destination.parent}"')
 
 
@@ -963,30 +964,12 @@ def validate(
 ) -> None:
     """Validate a world's files against expected structure and schemas."""
     _set_data_dir(data_dir)
-    from dreamulator.branch_manager import BranchManager
-    from dreamulator.resolver import LayerResolver
-
     mgr = WorldManager()
     try:
-        errors = mgr.validate_world(world)
+        errors = mgr.validate_world(world, branch)
     except FileNotFoundError:
         console.print(f"[red]World '{world}' not found[/red]")
         raise typer.Exit(code=1) from None
-
-    # Additional branch validation
-    if branch is not None:
-        try:
-            world_dir = mgr.world_dir(world)
-            branch_mgr = BranchManager(world_dir)
-            branch_mgr.get_branch(branch)  # Raises if not found
-
-            # Validate layer chain
-            resolver = LayerResolver(world_dir, branch)
-            resolver.resolve_all_layers()  # Raises on broken chain
-        except FileNotFoundError as e:
-            errors.append(str(e))
-        except Exception as e:
-            errors.append(f"Branch validation error: {e}")
 
     if errors:
         console.print(f"[red]Validation failed with {len(errors)} error(s):[/red]")

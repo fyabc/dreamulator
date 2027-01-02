@@ -377,13 +377,12 @@ def test_orbit_rejects_bad_geometry_and_stale_mass(workspace: tuple[TestClient, 
     data = yaml.safe_load(planets.read_text(encoding="utf-8"))
     data["planets"][0]["mass"] = 2.0
     planets.write_text(yaml.safe_dump(data), encoding="utf-8")
-    assert (
-        client.put(
-            STARS,
-            json={**request, "values": dict(base, basis="period", period=100, eccentricity=0)},
-        ).status_code
-        == 409
+    stale = client.put(
+        STARS,
+        json={**request, "values": dict(base, basis="period", period=100, eccentricity=0)},
     )
+    assert stale.status_code == 409 and "changed since" in stale.json()["detail"]
+    assert client.get(STARS).json()["revision"] != before["revision"]
 
 
 def test_physical_preview_tracks_only_direct_satellites():

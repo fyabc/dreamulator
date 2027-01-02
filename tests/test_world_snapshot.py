@@ -288,6 +288,107 @@ def test_restore_browser_template(tmp_path: Path, version: int) -> None:
     assert _contents(restored) == {**_contents(world), **notes}
 
 
+def test_browser_attachments_survive_cli_restore_and_open_in_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dreamulator.api_routes import climate_trials
+    from dreamulator.browser_backup import restore_browser_backup
+
+    world = _browser_creation_snapshot(tmp_path / "browser-world", threshold=False)
+    inner = tmp_path / "creation"
+    export_snapshot(world, inner)
+    key = "aaaaaaaa-bbbb-4ccc-8ddd-123456789abc"
+    header = dict(
+        type="dreamulator-world-data",
+        version=2,
+        id=world.name,
+        name="Test",
+        layers=[key],
+        climate_trials=[key],
+        temperature_drafts=[key],
+        published=False,
+        creation="heightmap",
+    )
+    trial = dict(
+        format=2,
+        id=key,
+        solver="orogen",
+        branch=None,
+        planet="p",
+        cells=320,
+        saved_at="2027-01-01T00:00:00Z",
+        elapsed_seconds=1,
+        inputs=dict(
+            solver_version="1",
+            mesh_sha256="a" * 64,
+            config_sha256="b" * 64,
+            radius_km=6371,
+            forcing=dict(axial_tilt_deg=23, rotation_period_days=1),
+        ),
+        surface=dict(planet_id="p", width=128, height=64),
+    )
+    header["branches"] = ["island"]
+    base = f"experiments/climate/{key}"
+    pack = f"packs/browser-{key}/input"
+    region = dict(
+        grid=dict(w=2, h=2),
+        source=dict(world=world.name),
+        browser=dict(kind="elevation-source", original=dict(bytes=3)),
+    )
+    import numpy as np
+
+    array = BytesIO()
+    np.save(array, np.zeros((2, 2), dtype="<f4"))
+    assets = {name: name.encode() for name in ("mesh", "monthly", "yearly", "elevation", "terrain")}
+    extras = {
+        "branches/island/branch.yaml": b'{"name":"island","fork_layer":"geological"}',
+        "branches/island/browser-creation.json": (world / "browser-creation.json").read_bytes(),
+        f"{base}/result.json": json.dumps(trial).encode(),
+        **{f"{base}/{name}": data for name, data in assets.items()},
+        f"experiments/temperature/{key}.json": b'{"planet":"p","params":{}}',
+        f"experiments/temperature/{key}.f32": bytes(180 * 90 * 4),
+        f"{pack}/meta.json": json.dumps(region).encode(),
+        f"{pack}/original.png": b"png",
+        f"{pack}/height.meters.npy": array.getvalue(),
+    }
+    files = {
+        "world-data.json": json.dumps(header).encode(),
+        "world.yaml": (world / "world.yaml").read_bytes(),
+        "creation.tar.gz": inner.read_bytes(),
+        **extras,
+    }
+    backup = tmp_path / "backup.tar"
+    target = tmp_path / "loaded"
+    for bad in [
+        {k: v for k, v in files.items() if k != f"{base}/monthly"},
+        {**files, "branches/island/browser-creation.json": b'{"id":"elsewhere"}'},
+        {**files, f"{pack}/extra": b"undeclared"},
+        {**files, f"{pack}/height.meters.npy": b"invalid"},
+        {**files, f"experiments/temperature/{key}.f32": b"truncated"},
+        {**files, "world-data.json": json.dumps({**header, "climate_trials": []}).encode()},
+    ]:
+        _browser_tar(backup, bad)
+        with pytest.raises((ValueError, OSError)):
+            restore_browser_backup(backup, target)
+        assert not (target / world.name).exists()
+
+    _browser_tar(backup, files)
+    restored = restore_browser_backup(backup, target)
+    assert all((restored / path).read_bytes() == data for path, data in extras.items())
+    monkeypatch.setattr(climate_trials, "_manager", WorldManager(target))
+    api = FastAPI()
+    api.include_router(climate_trials.router)
+    url = f"/api/worlds/{world.name}/climate-results"
+    with TestClient(api) as client:
+        assert [entry["id"] for entry in client.get(url).json()] == [key]
+        assert client.get(f"{url}/{key}").json()["cells"] == 320
+        for name in ("mesh", "monthly", "yearly", "elevation"):
+            assert client.get(f"{url}/{key}/products/{name}").content == assets[name]
+        (restored / "dreamulator-project.json").write_text("{}", encoding="utf-8")
+        assert client.delete(f"{url}/{key}").status_code == 409
+        assert client.get(f"{url}/{key}").status_code == 200
+
+
 @pytest.mark.parametrize(
     "problem",
     ["none", "cycle", "unknown", "mismatch", "above", "missing", "pin", "pressure", "tilt"],

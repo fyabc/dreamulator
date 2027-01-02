@@ -46,6 +46,7 @@ from dreamulator.climate_trial import (
 )
 from dreamulator.map.export import read_cvt_mesh_cell_count
 from dreamulator.map.models import MapMetadata
+from dreamulator.saved_trial import BROWSER_RESULT_ID, SavedTrial
 from dreamulator.utils.resources import available_memory_bytes
 from dreamulator.world_manager import WorldManager
 
@@ -84,19 +85,6 @@ class TrialJob(BaseModel):
     months_total: int | None = None
     moisture_pass: int | None = None
     error: str | None = None
-
-
-class SavedTrial(BaseModel):
-    format: Literal[2] = 2
-    solver: Literal["ebm", "orogen"] = "ebm"
-    id: str
-    planet: str
-    branch: str | None
-    saved_at: datetime
-    cells: int
-    elapsed_seconds: float
-    inputs: TrialInputs
-    surface: MapMetadata
 
 
 class TrialBranchRequest(BaseModel):
@@ -238,8 +226,13 @@ def _saved_store(world_name: str) -> Path:
     return store
 
 
+# Native jobs use compact UUIDs. Browser trials keep the hyphenated identifier
+# referenced by their regional layers and other saved experiments.
+_SAVED_ID = re.compile(r"[0-9a-f]{32}|" + BROWSER_RESULT_ID)
+
+
 def _saved_entry(store: Path, result_id: str) -> Path:
-    if not re.fullmatch(r"[0-9a-f]{32}", result_id):
+    if not _SAVED_ID.fullmatch(result_id):
         raise HTTPException(404, "Saved climate result not found")
     entry = store / result_id
     metadata = entry / "result.json"
@@ -571,7 +564,7 @@ def list_saved_trials(world_name: str) -> list[SavedTrial]:
         return []
     results = []
     for entry in store.iterdir():
-        if re.fullmatch(r"[0-9a-f]{32}", entry.name) and not entry.is_symlink():
+        if _SAVED_ID.fullmatch(entry.name) and not entry.is_symlink():
             try:
                 results.append(_read_saved(entry))
             except (OSError, ValueError):
@@ -596,7 +589,7 @@ def get_saved_product(
     filename, content_type = (
         ("elevation.png", "image/png") if asset == "elevation" else _assets[asset]
     )
-    path = entry / filename
+    path = entry / (asset if "-" in result_id else filename)
     if path.is_symlink() or not path.is_file():
         raise HTTPException(404, "Saved climate product not found")
     return FileResponse(
@@ -607,4 +600,7 @@ def get_saved_product(
 @router.delete(f"{_saved_route}/{{result_id}}", status_code=204)
 def delete_saved_trial(world_name: str, result_id: str) -> None:
     with _lock:
-        shutil.rmtree(_saved_entry(_saved_store(world_name), result_id))
+        entry = _saved_entry(_saved_store(world_name), result_id)
+        if "-" in result_id and (entry.parents[2] / "dreamulator-project.json").exists():
+            raise HTTPException(409, "Remove indexed results in the browser project")
+        shutil.rmtree(entry)

@@ -16,7 +16,7 @@ export async function authorProject(id: string) {
 type Request = { name: string; parent: string | null; fork_layer: string; climate_source: string }
 type Report = { branches: Omit<LocalBranch, 'inputs'>[]; errors: string[]; history: Map<string, Blob>; report: BranchHistory }
 async function inspect(root: LocalProject, parameters?: Request, history?: object): Promise<Report> {
-  checkBranches(root.branches ?? [])
+  if (parameters || history) checkBranches(root.branches ?? [])
   let files: Map<string, Blob>
   if (history && 'action' in history && history.action === 'pin') {
     const { checkpointFiles } = await import('./branchHistory')
@@ -24,6 +24,7 @@ async function inspect(root: LocalProject, parameters?: Request, history?: objec
   } else {
     files = (await readCreationSnapshot(root.creationSnapshot!)).files
     for (const b of root.branches ?? []) {
+      if (!branchName(b.name)) throw new Error('invalid_branch')
       const prefix = 'branches/' + b.name + '/'
       files.set(prefix + 'branch.yaml', jsonBlob(metadata(b)))
       for (const [key, value] of b.inputs) files.set(prefix + key, value)
@@ -41,7 +42,12 @@ async function inspect(root: LocalProject, parameters?: Request, history?: objec
 }
 
 export async function validateLocal(id: string) {
-  const { errors } = await inspect(await authorProject(id))
+  const root = await authorProject(id)
+  const { errors } = await inspect(root)
+  if (!errors.length) {
+    try { checkBranches(root.branches ?? []) }
+    catch (error) { errors.push(String(error)) }
+  }
   return { ok: errors.length === 0, errors }
 }
 

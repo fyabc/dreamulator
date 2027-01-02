@@ -83,6 +83,8 @@ dreamulator info earth              # 查看 earth 详情
 dreamulator validate earth          # 校验数据完整性
 ```
 
+`dreamulator validate myworld` 校验基础设定、各分支的元数据和输入文件，并沿父级检查重复定义的物理参数。只想检查某条分支及其依赖时，使用 `dreamulator validate myworld --branch coast`。错误会标明对应的分支和文件。
+
 ### 分支管理
 
 ```bash
@@ -160,7 +162,7 @@ dreamulator snapshot restore "./myworld-world-data.tar" --data-dir "./restored-w
 dreamulator build myworld --data-dir "./restored-worlds"
 ```
 
-命令按内容识别备份。格式 2 会核验外层全部文件的大小和校验和，格式 1 没有外层校验表。两种格式都会核对世界 ID、配置和内层快照。已有同名世界时，请选择其他目标目录。恢复会提取创建设定、随附的原始素材，以及格式 2 备份内经过校验的[世界设定文档](getting-started.md#在工程里写世界设定)，并保留原文件。格式 2 中的分支关系、分支输入和分支历史也随世界恢复。使用 `dreamulator branch list <世界名>` 查看分支，然后使用 `dreamulator build <世界名> --branch <分支名>` 重新构建。要继续使用浏览器的构建结果、试算和区域资料，请在网页「世界管理」导入整份备份。只有附加资料的备份需导回对应的网页世界。
+命令按内容识别备份。格式 2 会核验外层全部文件的大小和校验和，格式 1 没有外层校验表。两种格式都会核对世界 ID、配置和内层快照。已有同名世界时，请选择其他目标目录。恢复会提取创建设定、随附的原始素材，以及格式 2 备份内经过校验的[世界设定文档](getting-started.md#在工程里写世界设定)，并保留原文件。格式 2 中的分支关系、分支输入、分支历史、已保存的气候试算、温度草稿和区域图层也随世界恢复。使用 `dreamulator branch list <世界名>` 查看分支，然后使用 `dreamulator build <世界名> --branch <分支名>` 重新构建。本机网页可以直接查看恢复的气候试算。温度草稿保存在 `experiments/temperature`，区域图层及其原图保存在 `packs/browser-<图层标识>/input`。在静态站[打开恢复目录](map-workflow.md#在静态站另存或恢复世界文件夹)可继续使用这些资料。当前浏览器构建结果留在原备份中，本机需要重新构建。只有附加资料的备份需导回对应的网页世界。含附加资料的格式 1 备份请先在网页导入再导出，让网页补齐校验表。
 
 ## 人工语言（conlang）
 

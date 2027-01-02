@@ -1,3 +1,4 @@
+import { editFailure } from '../projects/editFailure'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -91,7 +92,7 @@ function BodyForm({ system, id, initial, world, branch, scopeKey, inViewer, save
         onClick={() => { edit(null); save.reset(); void client.invalidateQueries({ queryKey: queryKey(world, branch) }) }}>{t('reset')}</button>
     </div>
     {save.isSuccess && <p role="status" className="text-neon-cyan">{t('saved')}</p>}
-    {(stale || save.isError) && <p role="alert" className="text-space-warning">{stale ? t('stale') : orbit('failed')}</p>}
+    {(stale || save.isError) && <p role="alert" className="text-space-warning">{stale || editFailure(save.error) === 'conflict' ? t('stale') : orbit('failed')}</p>}
     {!stale && (display ? <div data-body-result aria-busy={!result} className="space-y-3 aria-busy:opacity-60">
       <dl className="grid grid-cols-2 gap-3 rounded-lg border border-space-border bg-space-panel p-3 tabular-nums">
         {(Object.keys(units) as (keyof typeof units)[]).map(k => <div key={k}>

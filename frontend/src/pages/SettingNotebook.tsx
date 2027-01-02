@@ -1,3 +1,4 @@
+import { editFailure } from '../projects/editFailure'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -125,7 +126,7 @@ function Notebook({ id, world, readonly, hint, branch }: {
         setPreview(false)
       } else if (subject !== 'all' && subject !== value.subject) setSubject('all')
     } catch (error) {
-      if ((error instanceof ApiError && error.status === 409) || (error instanceof Error && error.message === 'conflict')) {
+      if ((error instanceof ApiError && error.status === 409) || editFailure(error) === 'conflict') {
         setIssue('conflict')
         void query.refetch()
       } else setIssue(error instanceof DOMException && error.name === 'QuotaExceededError' ? 'storage' : 'failed')

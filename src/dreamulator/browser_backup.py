@@ -1,4 +1,4 @@
-"""Restore verified browser inputs, branch history and private Markdown."""
+"""Restore verified browser inputs, history, notes, experiments and region layers."""
 
 from __future__ import annotations
 
@@ -68,7 +68,11 @@ def _digest_member(stream: IO[bytes], destination: Path | None) -> str:
 
 
 def _branch_input(path: str, folder: Path, size: int) -> Path | None:
-    """Stage only portable author inputs. Browser products stay in the backup."""
+    """Stage portable author inputs. The current build cache stays in the backup."""
+    if path.startswith(("experiments/", "packs/")):
+        from dreamulator.browser_extras import stage_extra
+
+        return stage_extra(folder.parent, path, size)
     if path.startswith("branch-history/"):
         if not re.fullmatch(r"branch-history/[a-f0-9]{64}\.(json|blob)", path):
             raise ValueError("Invalid branch history path")
@@ -77,7 +81,7 @@ def _branch_input(path: str, folder: Path, size: int) -> Path | None:
         return target
     match = re.fullmatch(
         r"branches/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/"
-        r"(branch\.yaml|layers/[a-z]+/input/[a-zA-Z0-9_-]+\.yaml|"
+        r"(branch\.yaml|browser-creation\.json|layers/[a-z]+/input/[a-zA-Z0-9_-]+\.yaml|"
         r"layers/climate/input/gcm_fields\.msgpack\.gz(?:\.provenance\.json)?)",
         path,
     )
@@ -167,6 +171,17 @@ def _check_branches(folder: Path, meta: dict[str, Any], actual: _Digest) -> None
             or (row.parent is not None and row.parent not in present)
         ):
             raise ValueError("Invalid branch metadata")
+        creation = branch / "browser-creation.json"
+        if creation.exists():
+            if (
+                meta.get("creation") != "heightmap"
+                or get_layer_index(row.fork_layer) > get_layer_index("geological")
+                or creation.stat().st_size > 4 * 1024**2
+            ):
+                raise ValueError("Invalid branch creation settings")
+            settings = json.loads(creation.read_bytes())
+            if not isinstance(settings, dict) or settings.get("id") != meta["id"]:
+                raise ValueError("Branch creation settings belong to another world")
         if bool(browser_pin_files(branch)) != (row.climate_source == ClimateSource.GCM):
             raise ValueError("Invalid branch climate source")
         for path in branch.glob("layers/*/input/*.yaml"):
@@ -247,6 +262,9 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
     setting_files.validate_notes(notes)
     envelope = _validate_envelope(headers, actual)
     _check_branches(folder, headers["world-data.json"], actual)
+    from dreamulator.browser_extras import check_extras
+
+    check_extras(inner.parent, headers["world-data.json"], actual)
     history = inner.parent / "branch-history"
     if history.exists():
         from dreamulator.branch_history import BranchHistory
@@ -293,7 +311,7 @@ def _validate_envelope(headers: dict[str, dict[str, Any]], actual: _Digest) -> t
 
 
 def restore_browser_backup(source: Path, worlds: Path) -> Path:
-    """Never publish browser build results, attachments or an unverified inner snapshot."""
+    """Publish verified author files separately from the browser build cache."""
     with TemporaryDirectory(prefix="dreamulator-restore-") as tmp:
         inner = Path(tmp) / _CREATION
         try:
@@ -333,9 +351,10 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
             if any(branches.iterdir()):
                 shutil.copytree(branches, staged / "branches")
                 _validate_climate_overrides(staged)
-            history = inner.parent / "branch-history"
-            if history.exists():
-                shutil.copytree(history, staged / "branch-history")
+            for name in ("branch-history", "experiments", "packs"):
+                extra = inner.parent / name
+                if extra.exists():
+                    shutil.copytree(extra, staged / name)
             for key, source_text in notes.items():
                 destination = staged / key
                 destination.parent.mkdir(parents=True, exist_ok=True)

@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useWriteProtection } from './useWriteProtection'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { api, ApiError } from '../../api/client'
+import { editFailure } from '../../projects/editFailure'
+import { api } from '../../api/client'
 import { isWorldBranchName, worldBranchesKey } from '../../api/worldBranches'
 import { writeWorkspaceDraft } from '../../utils/workspaceDraftStorage'
 import HoverHelp from '../HoverHelp'
@@ -74,12 +75,13 @@ export function WorldBranchDialog({ world, parent, planet, drafts, onDraftSaved,
     },
   })
   const message = create.error?.message
+  const failure = editFailure(create.error)
   const error = message === 'branch_exists' ? t('context.branchExists')
-    : message === 'branch_busy' ? t('context.branchBusy')
-      : message === 'stale' || create.error?.name === 'InvalidStateError' ? t('context.branchConflict')
+    : failure === 'busy' ? t('context.branchBusy')
+      : failure === 'conflict' ? t('context.branchConflict')
         : message === 'invalid_draft' ? t('context.invalidDraft')
-        : create.error instanceof ApiError && create.error.status === 409 ? t('context.branchConflict')
-          : message ? t('context.branchCreateFailed') : null
+          : failure === 'readonly' ? t('worlds:localBranch.protected')
+            : message ? t('context.branchCreateFailed') : null
   const validName = isWorldBranchName(name.trim())
 
   return <dialog ref={dialog} aria-labelledby={title} onCancel={event => {

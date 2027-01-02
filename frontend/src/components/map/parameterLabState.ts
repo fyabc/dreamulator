@@ -6,8 +6,6 @@ export type ParameterDraft = Record<string, number | null>
 
 export type ParameterDraftError = 'empty' | 'range' | null
 
-export type ParameterLabErrorKind = 'conflict' | 'readonly' | 'error' | null
-
 export type ParameterStatus = 'editable' | 'inherited' | 'fork' | 'read_only' | 'missing' | string
 
 /**
@@ -92,14 +90,4 @@ export function isStaleDraft(
   )
 }
 
-/** Separate a revision conflict from a read-only rejection (both use HTTP 409). */
-export function classifyParameterLabError(error: unknown): ParameterLabErrorKind {
-  if (!error) return null
-  if (error instanceof DOMException && error.name === 'InvalidStateError') return 'conflict'
-  const status = typeof error === 'object' && error !== null && 'status' in error
-    ? (error as { status?: unknown }).status
-    : undefined
-  const message = error instanceof Error ? error.message : ''
-  if (status === 409) return /changed since/i.test(message) ? 'conflict' : 'readonly'
-  return 'error'
-}
+export { editFailure as classifyParameterLabError } from '../../projects/editFailure'

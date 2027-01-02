@@ -131,11 +131,11 @@
       "static": "自建世界可用表单或 YAML 片段调整网格及适用的天文和气候参数，并检查创建文件。发布世界只读。",
       "api": "可按权限用表单或 YAML 片段修改和校验参数。",
       "cli": "可修改输入文件并运行 validate。",
-      "notes": "恒星可按质量推演、按光度反推或手动指定。可使用滑条和方向键微调参数，三维视图同步预览恒星、宜居带及行星和卫星轨道。可指定半长轴、周期、远近点或直接绕恒星时的辐照。可按预设添加行星或卫星，确认后删除没有关联资产或分支引用的非主天体。可修改行星和卫星的质量、半径及物理类型，预览重力、密度、逃逸速度和直属卫星的轨道变化。保存参数后要重新构建才能更新结果。检查创建文件不覆盖本机的完整世界校验。",
+      "notes": "恒星可按质量推演、按光度反推或手动指定。可使用滑条和方向键微调参数，三维视图同步预览恒星、宜居带及行星和卫星轨道。可指定半长轴、周期、远近点或直接绕恒星时的辐照。可按预设添加行星或卫星，确认后删除没有关联资产或分支引用的非主天体。可修改行星和卫星的质量、半径及物理类型，预览重力、密度、逃逸速度和直属卫星的轨道变化。保存参数后要重新构建才能更新结果。浏览器、本机网页和命令行校验基础世界与分支的输入和继承关系。命令行可只检查指定分支和它的父级。",
       "ui": ["world", "data", "stellar"],
-      "files": ["src/dreamulator/stellar_parameters.py", "frontend/src/stellar/StellarEditor.tsx", "frontend/src/stellar/OrbitEditor.tsx", "frontend/src/stellar/BodyEditor.tsx", "frontend/src/stellar/StructureActions.tsx", "src/dreamulator/engine/system_structure.py", "src/dreamulator/engine/orbit_preview.py", "frontend/src/stellar/storage.ts", "frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx", "src/dreamulator/cli.py"],
+      "files": ["src/dreamulator/world_manager.py", "frontend/src/projects/branchManager.worker.ts", "src/dreamulator/stellar_parameters.py", "frontend/src/stellar/StellarEditor.tsx", "frontend/src/stellar/OrbitEditor.tsx", "frontend/src/stellar/BodyEditor.tsx", "frontend/src/stellar/StructureActions.tsx", "src/dreamulator/engine/system_structure.py", "src/dreamulator/engine/orbit_preview.py", "frontend/src/stellar/storage.ts", "frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx", "src/dreamulator/cli.py"],
       "static_evidence": ["frontend/src/stellar/storage.ts", "frontend/src/components/world/WorldParameterEditor.tsx", "frontend/src/projects/worldParameters.ts", "frontend/src/components/world/BrowserWorldBuildPanel.tsx"],
-      "tests": ["frontend/src/stellar/controls.test.ts", "frontend/src/projects/heightmapWorld.test.ts", "tests/test_api/test_world_parameters.py", "frontend/src/projects/starterWorld.test.ts"],
+      "tests": ["tests/test_models/test_world.py", "frontend/src/stellar/controls.test.ts", "frontend/src/projects/heightmapWorld.test.ts", "tests/test_api/test_world_parameters.py", "frontend/src/projects/starterWorld.test.ts"],
       "static_client": ["getWorldParameters", "saveWorldParameters", "getStellarParameters", "saveStellarParameters"]
     },
     {
@@ -239,9 +239,9 @@
       "static": "自建世界可导出、恢复和删除。支持目录授权时可直接在原生工作文件夹续作，另存到空目录或恢复独立副本。断开连接会保留电脑文件。ID 冲突时可预览并另存独立副本。已发布世界可备份、确认合并或清理浏览器附加资料。",
       "api": "可下载本机世界快照。世界数据页可预览并确认合并同一世界的浏览器附加资料。",
       "cli": "snapshot export 和 snapshot restore 可在独立目录往返。恢复命令也可直接读取浏览器自建世界的 .tar 备份。region index 可重建窗口索引。upgrade-climate 可在新副本中固定天文与地质并从气候层重算。",
-      "notes": "世界工程按可用空间保存。工作文件夹可读取本机编辑的设定文档和新增的兼容分支。写入中断后需在原站点重新打开同一目录。五层生成记录随成果保存。区域细化、生成街区、采用试算和创建或提升分支会各自检查写入兼容性。静态端可继续独立试算，并对浏览器区域续算实施保护。算法版本不兼容或记录损坏时暂停原地构建，网页可预览保护范围、成果数量和预计空间，用当前设定、原始素材和文档另存独立副本。已有成果留在原世界，用户仍可编写设定。两种网页和命令行均可只读核对复用依据。两种网页可在副本中对照原世界的聚落分布、人口和文档引用，手动确认对应地点或保留原址，核对记录随私人文档备份。两种网页都能在可验证的自建基础世界固定或解除天文与地质。分支继承保护，气候专用参数仍可编辑。浏览器自建世界在核对通过后可另存固定天文与地质的独立副本，沿用六面模拟网格，重算气候、生态和文明。命令行可用 check-upgrade --inputs-only --copy-to 另存当前生效的输入和文档。从其他站点或浏览器打开当前环境找不到的世界时，页面提供备份导入和世界管理入口。两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、个人文档、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。网页按世界 ID 显示恢复和构建命令。本机恢复创建设定、原始素材和格式 2 中的个人文档，需重新构建。仅含附加资料的备份应在网页中导入。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
+      "notes": "世界工程按可用空间保存。工作文件夹可读取本机编辑的设定文档和新增的兼容分支。写入中断后需在原站点重新打开同一目录。五层生成记录随成果保存。区域细化、生成街区、采用试算和创建或提升分支会各自检查写入兼容性。静态端可继续独立试算，并对浏览器区域续算实施保护。算法版本不兼容或记录损坏时暂停原地构建，网页可预览保护范围、成果数量和预计空间，用当前设定、原始素材和文档另存独立副本。已有成果留在原世界，用户仍可编写设定。两种网页和命令行均可只读核对复用依据。两种网页可在副本中对照原世界的聚落分布、人口和文档引用，手动确认对应地点或保留原址，核对记录随私人文档备份。两种网页都能在可验证的自建基础世界固定或解除天文与地质。分支继承保护，气候专用参数仍可编辑。浏览器自建世界在核对通过后可另存固定天文与地质的独立副本，沿用六面模拟网格，重算气候、生态和文明。命令行可用 check-upgrade --inputs-only --copy-to 另存当前生效的输入和文档。从其他站点或浏览器打开当前环境找不到的世界时，页面提供备份导入和世界管理入口。两种网页均可[只读预览](world-project-reader.md)浏览器备份。支持目录授权时可复用 Python 工程的窗口索引，打开区域时核验原件，也可手动完整检查。浏览器禁止存储或保存空间不足时，页面分别提示如何恢复访问或安全释放空间。概览与世界数据页共用备份入口，已发布世界只备份本浏览器附加资料。浏览器 .tar 可包含创建文件、个人文档、最近构建、已保存的快速试算及区域图层。格式 2 在导入前逐文件校验，格式 1 按原有声明检查，重新导出即可升级。网页按世界 ID 显示恢复和构建命令。本机恢复创建设定、原始素材及格式 2 中的文档、分支、历史、气候试算、温度草稿和区域图层。气候试算可在本机网页读取。静态站打开兼容的恢复目录可继续使用网页附加资料。当前地图需重新构建。仅含附加资料的备份应在网页中导入。完整本机快照用命令行恢复，不能假定浏览器可读取任意 .tar.gz。EPS 断点单独保存。",
       "ui": ["world", "data"],
-      "files": ["frontend/src/components/world/useWorldLinkNotice.tsx",
+      "files": ["src/dreamulator/browser_extras.py", "src/dreamulator/saved_trial.py", "src/dreamulator/api_routes/climate_trials.py", "frontend/src/components/world/useWorldLinkNotice.tsx",
         "frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectIO.ts", "frontend/src/projects/privateFiles.ts", "frontend/src/projects/workingDirectory.ts", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowCatalog.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx", "src/dreamulator/world_snapshot.py", "src/dreamulator/browser_backup.py"],
       "static_evidence": ["frontend/src/components/world/DirectoryTransfer.tsx", "frontend/src/projects/projectIO.ts", "frontend/src/projects/privateFiles.ts", "frontend/src/projects/workingDirectory.ts", "frontend/src/projects/projectDirectory.ts", "frontend/src/components/world/ProjectPreview.tsx", "frontend/src/projects/projectReader.ts", "frontend/src/projects/windowIndex.ts", "frontend/src/projects/projectPreview.worker.ts", "frontend/src/components/world/WorldStorageNotice.tsx", "frontend/src/components/world/WorldArchiveImport.tsx", "frontend/src/components/world/BrowserBackupButton.tsx", "frontend/src/pages/WorldDetail.tsx", "frontend/src/components/world/useWorldImport.ts", "frontend/src/components/world/WorldDataPanel.tsx", "frontend/src/projects/worldDataArchive.ts", "frontend/src/projects/worldDataIntegrity.ts", "frontend/src/projects/worldImport.ts", "frontend/src/components/world/WorldImportDialog.tsx", "frontend/src/projects/projectStore.ts", "frontend/src/components/world/WorldBuildPanel.tsx"],
       "tests": ["frontend/src/projects/projectIO.test.ts", "frontend/src/projects/projectDirectory.test.ts", "frontend/src/projects/projectReader.test.ts", "tests/test_map/test_window_catalog.py", "tests/test_world_snapshot.py", "frontend/src/projects/heightmapWorld.test.ts", "frontend/src/projects/worldDataIntegrity.test.ts", "frontend/src/projects/worldImport.test.ts", "frontend/src/projects/starterWorld.test.ts", "frontend/src/projects/elevationProject.test.ts"]
@@ -946,10 +946,9 @@
       "static": "自建世界可以切换行星，分别修改天文参数、大气组成和 EPS 地表配置。主行星还可单独设置气候计算使用的轴倾角和自转周期。已发布世界只供查看。",
       "api": "本机网页按行星标识读取和保存同一组参数，主行星的独立气候输入写入 climate_forcing.yaml。",
       "cli": "可编辑输入文件，没有对应的交互实验台。",
-      "notes": "多级分支逐个文件继承最近的设定。浏览器、参数实验台、试算和正式构建按同一顺序查找输入。另存为分支时会合并当前行星的设定、独立气候草稿和世界网格，从最早受影响的层分叉。其他行星的草稿留在原世界。参照世界、分叉前的设定和固定地形受到写入保护。",
+      "notes": "多级分支逐个文件继承最近的设定。保存时会区分版本冲突、任务占用和只读限制。浏览器、参数实验台、试算和正式构建按同一顺序查找输入。另存为分支时会合并当前行星的设定、独立气候草稿和世界网格，从最早受影响的层分叉。其他行星的草稿留在原世界。参照世界、分叉前的设定和固定地形受到写入保护。",
       "ui": ["lab", "world"],
-      "files": [
-        "frontend/src/components/map/ParameterLab.tsx",
+      "files": ["frontend/src/projects/editFailure.ts", "frontend/src/components/map/ParameterLab.tsx",
         "frontend/src/components/world/WorldParameterEditor.tsx",
         "frontend/src/components/world/WorldBranchDialog.tsx",
         "frontend/src/components/world/ParameterSourceDialog.tsx",
@@ -961,8 +960,7 @@
         "frontend/src/api/client.ts"
       ],
       "static_evidence": ["frontend/src/api/staticClient.ts", "frontend/src/projects/worldParameters.ts", "frontend/src/projects/parameterLab.ts", "frontend/src/projects/branchFiles.ts", "scripts/release/export_static.py"],
-      "tests": [
-        "frontend/src/projects/parameterLab.test.ts",
+      "tests": ["frontend/src/components/map/parameterLabState.test.ts", "frontend/src/projects/parameterLab.test.ts",
         "tests/test_world_snapshot.py",
         "frontend/src/components/world/parameterYaml.test.ts",
         "frontend/src/projects/heightmapWorld.test.ts",

@@ -44,31 +44,16 @@ import sys, json
 from pathlib import Path
 sys.path.insert(0, '/solver')
 from dreamulator.branch_manager import BranchManager
-from dreamulator.resolver import LayerResolver
 from dreamulator.world_manager import WorldManager
 world_dir = Path('/worlds') / world_id
 manager = BranchManager(world_dir)
 options = json.loads(parameters_json)
 if options:
     manager.create_branch(**options)
-issues = WorldManager(world_dir.parent).validate_world(world_id)
-rows = []
-for branch in manager.list_branches():
-    resolver = LayerResolver(world_dir, branch.name)
-    scopes = resolver.iter_scope_dirs()
-    if not options and change_json == 'null':
-        import shutil
-        test = Path('/validation') / world_id
-        test.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(world_dir / 'world.yaml', test / 'world.yaml')
-        for scope in reversed(list(scopes)):
-            if (scope / 'layers').is_dir():
-                shutil.copytree(scope / 'layers', test / 'layers', dirs_exist_ok=True)
-        issues.extend(f'{branch.name}: {msg}' for msg in WorldManager(test.parent).validate_world(world_id))
-        shutil.rmtree(test)
-    rows.append(branch.model_dump(mode='json'))
-out = dict(branches=rows, errors=issues)
 change = json.loads(change_json)
+issues = [] if change is not None else WorldManager(world_dir.parent).validate_world(world_id)
+rows = [b.model_dump(mode='json') for b in manager.list_branches()] if options else []
+out = dict(branches=rows, errors=issues)
 if change is not None:
     from dreamulator.branch_history import BranchHistory, HistoryAction
     index = json.loads(index_json)

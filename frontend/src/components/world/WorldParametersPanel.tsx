@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { api, ApiError } from '../../api/client'
+import { editFailure } from '../../projects/editFailure'
+import { api } from '../../api/client'
 import { climateInputKey, climateTrialOptionsKey } from '../../api/climateTrials'
 import { GridPresetSelect, PrecisionHint, TerrainFaceSelect } from './WorldGridFields'
 import { cubeGrids, gridRules, precisionError } from '../../projects/worldCreation'
@@ -43,10 +44,9 @@ function useParameterEdit({ world, branch }: Scope, revision: string | null, sto
       void client.invalidateQueries({ queryKey: projectKey(world) })
     },
   })
-  const changedElsewhere = (draft !== null && draft.revision !== revision) ||
-    (save.error instanceof ApiError && save.error.status === 409 && save.error.message.includes('since')) ||
-    (save.error instanceof DOMException && save.error.name === 'InvalidStateError')
-  const busy = save.error instanceof ApiError && save.error.status === 409 && save.error.message.includes('already active')
+  const failure = editFailure(save.error)
+  const changedElsewhere = (draft !== null && draft.revision !== revision) || failure === 'conflict'
+  const busy = failure === 'busy'
   return {
     draft, revision: draft?.revision ?? revision, save, changedElsewhere, busy,
     change: (field: string, value: string) => {

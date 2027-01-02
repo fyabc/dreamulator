@@ -195,6 +195,10 @@ def stellar_settings(resolver: LayerResolver, *, reference: bool) -> dict[str, A
     }
 
 
+class StellarEditConflictError(PermissionError):
+    """The draft is based on a superseded version of the stellar or planet files."""
+
+
 def write_stellar_settings(
     resolver: LayerResolver,
     settings: dict[str, Any],
@@ -202,12 +206,10 @@ def write_stellar_settings(
 ) -> None:
     source, path, editor = _input_editor(resolver, settings["source"], layer="astronomy")
     raw = source.read_bytes()
-    if (
-        terrain_pinned(resolver)
-        or settings["read_only"]
-        or update.revision != _revision(raw, settings["bodies"])
-    ):
-        raise PermissionError("Read-only or stale stellar input")
+    if terrain_pinned(resolver) or settings["read_only"]:
+        raise PermissionError("Read-only stellar input")
+    if update.revision != _revision(raw, settings["bodies"]):
+        raise StellarEditConflictError("Stellar settings changed since they were opened")
     data = editor.load(raw.decode("utf-8"))
     if isinstance(update, (PhysicalUpdate, Addition, Removal)):
         geo = resolver.find_input_file("geological", "planets.yaml")
@@ -215,8 +217,10 @@ def write_stellar_settings(
             raise ValueError("Missing planet input")
         _, target, yaml = _input_editor(resolver, geo.relative_to(resolver.world_dir).as_posix())
         geology = yaml.load(geo.read_text(encoding="utf-8"))
-        if geology.get("_inherit") or orbit_bodies(data, geology) != settings["bodies"]:
-            raise PermissionError("Inherited or stale planet input")
+        if geology.get("_inherit"):
+            raise PermissionError("Inherited planet input")
+        if orbit_bodies(data, geology) != settings["bodies"]:
+            raise StellarEditConflictError("Planet settings changed since they were opened")
         if isinstance(update, (Addition, Removal)):
             _change_structure(data, geology, settings, update)
             changed = True

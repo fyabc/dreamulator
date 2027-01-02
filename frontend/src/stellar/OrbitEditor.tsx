@@ -1,3 +1,4 @@
+import { editFailure } from '../projects/editFailure'
 import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -131,7 +132,7 @@ function OrbitForm({ system, input, world, branch, scopeKey, inViewer, saveHost,
         onClick={() => { edit(null); save.reset(); void client.invalidateQueries({ queryKey: queryKey(world, branch) }) }}>{t('reset')}</button>
     </div>
     {save.isSuccess && <p role="status" className="text-neon-cyan">{t('saved')}</p>}
-    {(stale || save.isError) && <p role="alert" className="text-space-warning">{t(stale ? 'stale' : 'failed')}</p>}
+    {(stale || save.isError) && <p role="alert" className="text-space-warning">{t(stale || editFailure(save.error) === 'conflict' ? 'stale' : 'failed')}</p>}
     {!stale && (display ? <div data-orbit-result aria-busy={!result} className="space-y-2 aria-busy:opacity-60">
       {display.collision && <p role="alert" className="text-space-warning">{t('collision')}</p>}
       {display.overlaps.length > 0 && <p className="text-space-warning">{t('overlap', { names: display.overlaps.map(o => bodyName(system, o)).join(', ') })}</p>}

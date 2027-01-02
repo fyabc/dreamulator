@@ -334,15 +334,12 @@ class WorldManager:
             raise ValueError("World has saved branch history. Review it before deleting the world.")
         shutil.rmtree(world_dir)
 
-    def validate_world(self, name: str) -> list[str]:
-        """Validate a world's files against expected structure.
+    def validate_world(self, name: str, branch: str | None = None) -> list[str]:
+        """Validate the project, or just the root and a selected branch's ancestry."""
+        from dreamulator.branch_history import validated_chain
+        from dreamulator.branch_manager import BranchManager
+        from dreamulator.parameter_audit import audit_body_field_duplicates
 
-        Args:
-            name: World name.
-
-        Returns:
-            List of validation error messages. Empty list means valid.
-        """
         errors: list[str] = []
         world_dir = self.world_dir(name)
 
@@ -359,27 +356,55 @@ class WorldManager:
             except Exception as e:
                 errors.append(f"world.yaml validation error: {e}")
 
-        # Check layer input files
-        layers_dir = world_dir / "layers"
-        if layers_dir.exists():
-            for layer_dir in sorted(layers_dir.iterdir()):
-                if not layer_dir.is_dir():
-                    continue
-                input_dir = layer_dir / "input"
-                if input_dir.exists():
-                    for yaml_file in input_dir.glob("*.yaml"):
-                        try:
-                            with yaml_file.open("r", encoding="utf-8") as fh:
-                                yaml.safe_load(fh)
-                        except Exception as e:
-                            errors.append(
-                                f"layers/{layer_dir.name}/input/{yaml_file.name} parse error: {e}"
-                            )
-
-        # Shared physical fields may be authored in only one place.  This
-        # reports legacy duplicates so they are removed instead of drifting.
-        from dreamulator.parameter_audit import audit_body_field_duplicates
-
+        errors.extend(_validate_inputs(world_dir, world_dir))
         errors.extend(audit_body_field_duplicates(world_dir))
+        manager = BranchManager(world_dir)
+        folder = manager.branches_dir
+        if folder.is_symlink() or folder.is_junction():
+            return [*errors, "Invalid branches directory"]
+        if branch is not None:
+            names = [branch]
+        elif folder.is_dir():
+            names = sorted(
+                p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")
+            )
+        else:
+            return errors
 
+        checked: set[str] = set()
+        for name in names:
+            try:
+                for owner in validated_chain(world_dir, name):
+                    if owner in checked:
+                        continue
+                    checked.add(owner)
+                    info = manager.get_branch(owner)
+                    if info.fork_layer is None:
+                        errors.append(f"branches/{owner}/branch.yaml: missing fork layer")
+                        continue
+                    errors.extend(_validate_inputs(world_dir, folder / owner, info.fork_layer))
+                    errors.extend(
+                        f"branches/{owner}: {issue}"
+                        for issue in audit_body_field_duplicates(world_dir, owner)
+                    )
+            except (OSError, ValueError, yaml.YAMLError) as error:
+                errors.append(f"branches/{name}/branch.yaml: {error}")
         return errors
+
+
+def _validate_inputs(world: Path, scope: Path, fork: str | None = None) -> list[str]:
+    """Check local input syntax separately from inherited field audits."""
+    from dreamulator.models.layers import get_layer_index
+
+    errors: list[str] = []
+    for path in sorted((scope / "layers").glob("*/input/*.yaml")):
+        key = path.relative_to(world).as_posix()
+        layer = path.parent.parent.name
+        shared = fork == "climate" and layer == "geological" and path.name == "planets.yaml"
+        try:
+            if fork and not shared and get_layer_index(layer) < get_layer_index(fork):
+                errors.append(f"{key}: input above fork layer {fork}")
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            errors.append(f"{key} parse error: {error}")
+    return errors

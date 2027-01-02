@@ -119,6 +119,16 @@ describe('parameter lab draft values', () => {
 })
 
 describe('parameter lab errors', () => {
+  it('reports concurrent edits and build locks consistently across both stores', () => {
+    for (const error of [new Error('changed'), new Error('stale'), new DOMException('World changed', 'InvalidStateError')]) {
+      expect(classifyParameterLabError(error)).toBe('conflict')
+    }
+    for (const error of [new Error('branch_busy'), new DOMException('Build already active', 'InvalidStateError'),
+      Object.assign(new Error('Another local compute job is already active'), { status: 409 })]) {
+      expect(classifyParameterLabError(error)).toBe('busy')
+    }
+  })
+
   it('separates revision conflicts from read-only rejections', () => {
     expect(classifyParameterLabError(new Error('The parameter files changed since the lab opened')))
       .toBe('error')

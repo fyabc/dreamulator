@@ -1,7 +1,4 @@
-import { parse } from 'yaml'
 import type { LocalProject } from './elevationProject'
-import { jsonBlob, maxSnapshotBytes } from './creationSnapshot'
-import { branchName, layers, metadata, readBranches } from './branchFiles'
 import { directoryFiles, type ReadOnlyFiles } from './projectReader'
 import { DirectoryError, parts, prepareDirectory, restoreDirectory } from './projectDirectory'
 import { sha256, writeChecked } from './projectIO'
@@ -27,63 +24,6 @@ function unchanged(value: unknown): asserts value {
   if (!value) throw new DirectoryError('changed')
 }
 
-// A native CLI branch can be added while the browser has the project closed.
-// Validate its inputs and ancestry with the same reader as a portable backup.
-async function readNativeAdditions(files: ReadOnlyFiles, project: LocalProject) {
-  if (!project.history) {
-    const history = new Map<string, Blob>()
-    for await (const name of files.names('branch-history', 'file')) {
-      if (!/^[a-f0-9]{64}\.(blob|json)$/.test(name)) continue
-      const path = 'branch-history/' + name
-      const data = await files.file(path)
-      unchanged(data && history.size < 4096)
-      history.set(path, data)
-    }
-    if (history.size) project.history = await (await import('./branchHistory')).readHistory(history)
-  }
-  const entries = new Map<string, Blob>()
-  const branches = project.branches ?? []
-  const names = branches.map(b => b.name)
-  for (const b of branches) {
-    const prefix = 'branches/' + b.name + '/'
-    entries.set(prefix + 'branch.yaml', jsonBlob(metadata(b)))
-    for (const [key, file] of b.inputs) entries.set(prefix + key, file)
-  }
-  for await (const name of files.names('branches', 'directory')) {
-    if (names.includes(name)) continue
-    const prefix = 'branches/' + name + '/'
-    const info = await files.file(prefix + 'branch.yaml')
-    if (!info) continue
-    unchanged(branchName(name) && info.size <= 16384 && names.length < 128)
-    const value = parse(await info.text(), { maxAliasCount: 0 })
-    unchanged(value && value.name === name)
-    entries.set(prefix + 'branch.yaml', jsonBlob({ description: '', parent: null, climate_source: 'engine', ...value }))
-    names.push(name)
-    const creation = await files.file(prefix + 'browser-creation.json')
-    if (creation) entries.set(prefix + 'browser-creation.json', creation)
-    let available = maxSnapshotBytes - (creation?.size ?? 0)
-    unchanged(available >= 0)
-    for (const layer of layers) {
-      const dir = prefix + 'layers/' + layer + '/input'
-      for await (const leaf of files.names(dir, 'file')) {
-        if (leaf.startsWith('.')) continue
-        const path = dir + '/' + leaf
-        const file = await files.file(path)
-        unchanged(file && file.size <= available && entries.size < 4096)
-        available -= file.size
-        entries.set(path, file)
-      }
-      for await (const child of files.names(dir, 'directory')) {
-        if (child) throw new DirectoryError('unsupported')
-      }
-    }
-  }
-  if (names.length > branches.length) {
-    const validated = await readBranches(project.id, names, entries, undefined, project.creationSnapshot)
-    project.branches = [...branches, ...validated.slice(branches.length)]
-  }
-}
-
 export async function inspectFolder(root: Root) {
   const files = directoryFiles(root)
   const header = await digest(files, 'dreamulator-project.json')
@@ -91,7 +31,6 @@ export async function inspectFolder(root: Root) {
   const restored = await restoreDirectory(root, true)
   const { project } = restored
   unchanged(root.name === project.id)
-  await readNativeAdditions(files, project)
   const plan = await prepareDirectory(project)
   const hashes = new Map<string, Digest>()
   for (const [path, blob] of plan.files) {
@@ -132,7 +71,6 @@ export async function readFolder(folder: Folder) {
   const files = await sessionFiles(folder.root)
   await checkFolder(folder, files)
   const { project } = await restoreDirectory(folder.root, true, files)
-  await readNativeAdditions(files, project)
   return { ...project, updatedAt: folder.updatedAt, documentsUpdatedAt: folder.documentsUpdatedAt,
     refinementConditioning: folder.refinementConditioning }
 }

@@ -271,6 +271,28 @@ describe('world project folders', () => {
     expect((await browserBuildOrigin(source.build)).protected_layers).toEqual(['astronomy'])
   })
 
+  it('recovers portable drafts and branches on an unindexed CLI folder without claiming a build', async () => {
+    const { EARTH_PARAMS } = await import('../playground/temperatureDraft')
+    const root = await project()
+    const key = crypto.randomUUID()
+    root.branches = [{ name: 'air', parent: null, created, fork_layer: 'climate', climate_source: 'engine', inputs: new Map() }]
+    root.temperatureDrafts = [{ id: key, planet: 'p', branch: 'air', source: 'Local', defaults: false, updatedAt: 123,
+      params: EARTH_PARAMS, grid: new Blob([new Float32Array(180 * 90).fill(0.25)]) }]
+    const { files } = await prepareDirectory(root)
+    files.delete(header)
+    for (const name of files.keys()) if (name.startsWith('experiments/browser-project/')) files.delete(name)
+    const dir = directory(files)
+    for (const restored of [await restoreDirectory(dir), await inspectFolder(dir)]) {
+      expect(restored.project.build).toBeUndefined()
+      expect(restored.project.branches?.[0].name).toBe('air')
+      const draft = restored.project.temperatureDrafts![0]
+      expect(draft.branch).toBe('air')
+      expect(await sha256(draft.grid)).toBe(await sha256(root.temperatureDrafts[0].grid))
+    }
+    files.delete('experiments/temperature/' + key + '.f32')
+    await expect(restoreDirectory(dir)).rejects.toThrow()
+  })
+
   it('imports a marked CLI starter only as inputs and rejects missing mandatory files', async () => {
     const { files } = await prepareDirectory(await project())
     files.delete(header)

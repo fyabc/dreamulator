@@ -46,6 +46,7 @@
     "failed": "Could not copy this world. Check the source and storage permissions."
   },
   "localBranch": {
+    "busy": "Wait for the current job to finish, then try again.",
     "capacity": "Storage is full. Back up your world before clearing unused results.",
     "conflict": "This name is already in use. Choose another name.",
     "dependent": "A child branch, saved trial or region still needs this branch.",
@@ -320,7 +321,7 @@
     "built": "Includes settings, built maps and browser additions. Copies are independent.",
     "inputs": "Includes settings, source material and saved additions. This copy has no build results and does not sync automatically.",
     "stale": "The last build is outdated. It is kept for recovery only. Rebuild before using the local copy.",
-    "native": "This CLI template supports importing the base settings only. Rebuild the world in the browser.",
+    "native": "This local project includes settings, compatible branches and any portable browser data. Rebuild the map in the browser.",
     "recovery": "Restores the web save. Later local maps, branches and refinements stay in the folder. Use Preview project to view the terrain.",
     "restoreBuilt": "Includes maps built in the browser, ready to open.",
     "restoreInputs": "The web save has no build results. Build the map after restoring.",
@@ -699,7 +700,7 @@
     "copied": "Copied",
     "manualCopy": "Copy manually",
     "cliRestore": "Open a terminal in the download folder. Restore settings and source files without extracting the archive. Adjust the filename if needed. Existing worlds are never overwritten.",
-    "cliBuild": "After a successful restore, run this command to rebuild the map. Keep the backup to recover existing builds, trials and regional data in the web app.",
+    "cliBuild": "Run this command after restoring to rebuild the map. Version 2 backups restore saved trials, temperature drafts and regional layers. Keep the original backup for existing browser build results.",
     "attachmentsBackup": "Back up additions",
     "inputsOnly": "Includes settings, sources and saved results. Run the first build after restoring to generate the full map.",
     "regionalBackupHelp": "Includes saved regional data and experiments.",

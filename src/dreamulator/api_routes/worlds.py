@@ -45,6 +45,7 @@ from dreamulator.stellar_parameters import (
     OrbitUpdate,
     PhysicalUpdate,
     Removal,
+    StellarEditConflictError,
     StellarUpdate,
     stellar_settings,
     write_stellar_settings,
@@ -1552,9 +1553,10 @@ def save_parameter_lab(
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ParameterLabConflictError as error:
-        raise HTTPException(
-            status_code=409, detail="The parameter files changed since the lab opened"
-        ) from error
+        detail = (
+            "busy" if str(error) == "busy" else "The parameter files changed since the lab opened"
+        )
+        raise HTTPException(status_code=409, detail=detail) from error
     except ParameterLabReadOnlyError as error:
         raise HTTPException(status_code=409, detail=f"Parameter is read-only: {error}") from error
     except (ParameterLabUnavailableError, ValueError, yaml.YAMLError) as error:
@@ -1598,11 +1600,12 @@ def save_parameter_lab_branch(
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except FileExistsError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise HTTPException(status_code=409, detail="branch_exists") from error
     except ParameterLabConflictError as error:
-        raise HTTPException(
-            status_code=409, detail="The parameter files changed since the lab opened"
-        ) from error
+        detail = (
+            "busy" if str(error) == "busy" else "The parameter files changed since the lab opened"
+        )
+        raise HTTPException(status_code=409, detail=detail) from error
     except ParameterLabReadOnlyError as error:
         raise HTTPException(status_code=409, detail=f"Parameter is read-only: {error}") from error
     except (ParameterLabUnavailableError, ValueError, yaml.YAMLError) as error:
@@ -1669,8 +1672,10 @@ def save_stellar_parameters(
         _, resolver, _ = _resolve_build_target(world_name, branch)
         write_stellar_settings(resolver, settings, update)
         return get_stellar_parameters(world_name, branch)
+    except StellarEditConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except PermissionError as error:
-        raise HTTPException(status_code=409, detail="Read-only or stale stellar input") from error
+        raise HTTPException(status_code=409, detail="Read-only stellar input") from error
     except (ValueError, ArithmeticError, TypeError, KeyError, RoundTripYAMLError) as error:
         raise HTTPException(status_code=422, detail="Invalid stellar input") from error
     finally:

@@ -1,3 +1,4 @@
+import { branchName, layers, metadata, readBranches } from './branchFiles'
 import { identifyNote, maxNoteBytes, maxNotes, noteBytes, locations, type SettingsFiles } from './settingFiles'
 import { parse } from 'yaml'
 import { isPinFile, jsonBlob, maxSnapshotBytes, sha256, writeCreationSnapshot } from './creationSnapshot'
@@ -5,7 +6,7 @@ import { writeChecked } from './projectIO'
 import { record, type LocalProject } from './elevationProject'
 import type { ReadOnlyFiles } from './projectReader'
 import { heightmapCreationPath, heightmapPlanet } from './heightmapWorld'
-import { importWorldFiles, readWorldBackup, worldDataFiles } from './worldDataArchive'
+import { importWorldFiles, readAttachments, readWorldBackup, worldDataFiles } from './worldDataArchive'
 import { BackupIntegrityError, maxIndexBytes, readBackupJson } from './worldDataIntegrity'
 import { isCreationWorldId } from './worldCreation'
 
@@ -190,7 +191,52 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
     .catch(() => { throw new DirectoryError('unsupported') })
   const documents = await readNotes(files)
   if (Object.keys(documents).length) project.documents = documents
+  await readPortableAttachments(files, project)
   return project
+}
+
+// A CLI-restored project has no browser index. Only read portable experiment
+// and pack paths. Native compute caches and unrelated files stay on disk.
+async function readPortableAttachments(files: ReadOnlyFiles, project: LocalProject) {
+  const entries = new Map<string, Blob>()
+  const sources: string[] = [], results: string[] = [], trials: string[] = [], drafts: string[] = []
+  const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+  const add = async (path: string) => {
+    const file = await files.file(path)
+    if (file) entries.set(path, file)
+    return file
+  }
+  for await (const key of files.names('experiments/climate', 'directory')) {
+    if (!id.test(key)) continue
+    trials.push(key)
+    for (const name of ['result.json', 'mesh', 'monthly', 'yearly', 'elevation', 'terrain']) {
+      await add('experiments/climate/' + key + '/' + name)
+    }
+  }
+  for await (const name of files.names('experiments/temperature', 'file')) {
+    const key = name.replace(/\.(json|f32)$/, '')
+    if (!id.test(key) || key === name) continue
+    if (!drafts.includes(key)) drafts.push(key)
+    await add('experiments/temperature/' + name)
+  }
+  for await (const dir of files.names('packs', 'directory')) {
+    if (!dir.startsWith('browser-') || !id.test(dir.slice(8))) continue
+    const path = 'packs/' + dir + '/input/'
+    const meta = await add(path + 'meta.json')
+    check(meta && meta.size <= 16384)
+    const value = await readBackupJson(meta, path + 'meta.json')
+    check(record(value) && record(value.browser))
+    const group = value.browser.kind === 'elevation-source' ? sources : results
+    group.push(dir.slice(8))
+    await add(path + 'height.meters.npy')
+    await add(path + 'original.png')
+  }
+  const data = await readAttachments({ id: project.id, layers: [...sources, ...results],
+    climate_trials: trials, temperature_drafts: drafts }, entries)
+  check(!entries.size)
+  project.layers = data.layers
+  if (trials.length) project.climateTrials = data.climateTrials
+  if (drafts.length) project.temperatureDrafts = data.temperatureDrafts
 }
 
 async function readNotes(files: ReadOnlyFiles) {
@@ -210,6 +256,64 @@ async function readNotes(files: ReadOnlyFiles) {
   return documents
 }
 
+// A native CLI branch can be added while the browser has the project closed.
+// Validate its inputs and ancestry with the same reader as a portable backup.
+async function readNativeAdditions(files: ReadOnlyFiles, project: LocalProject) {
+  function unchanged(value: unknown): asserts value { check(value, 'changed') }
+  if (!project.history) {
+    const history = new Map<string, Blob>()
+    for await (const name of files.names('branch-history', 'file')) {
+      if (!/^[a-f0-9]{64}\.(blob|json)$/.test(name)) continue
+      const path = 'branch-history/' + name
+      const data = await files.file(path)
+      unchanged(data && history.size < 4096)
+      history.set(path, data)
+    }
+    if (history.size) project.history = await (await import('./branchHistory')).readHistory(history)
+  }
+  const entries = new Map<string, Blob>()
+  const branches = project.branches ?? []
+  const names = branches.map(b => b.name)
+  for (const b of branches) {
+    const prefix = 'branches/' + b.name + '/'
+    entries.set(prefix + 'branch.yaml', jsonBlob(metadata(b)))
+    for (const [key, file] of b.inputs) entries.set(prefix + key, file)
+  }
+  for await (const name of files.names('branches', 'directory')) {
+    if (names.includes(name)) continue
+    const prefix = 'branches/' + name + '/'
+    const info = await files.file(prefix + 'branch.yaml')
+    if (!info) continue
+    unchanged(branchName(name) && info.size <= 16384 && names.length < 128)
+    const value = parse(await info.text(), { maxAliasCount: 0 })
+    unchanged(value && value.name === name)
+    entries.set(prefix + 'branch.yaml', jsonBlob({ description: '', parent: null, climate_source: 'engine', ...value }))
+    names.push(name)
+    const creation = await files.file(prefix + 'browser-creation.json')
+    if (creation) entries.set(prefix + 'browser-creation.json', creation)
+    let available = maxSnapshotBytes - (creation?.size ?? 0)
+    unchanged(available >= 0)
+    for (const layer of layers) {
+      const dir = prefix + 'layers/' + layer + '/input'
+      for await (const leaf of files.names(dir, 'file')) {
+        if (leaf.startsWith('.')) continue
+        const path = dir + '/' + leaf
+        const file = await files.file(path)
+        unchanged(file && file.size <= available && entries.size < 4096)
+        available -= file.size
+        entries.set(path, file)
+      }
+      for await (const child of files.names(dir, 'directory')) {
+        if (child) throw new DirectoryError('unsupported')
+      }
+    }
+  }
+  if (names.length > branches.length) {
+    const validated = await readBranches(project.id, names, entries, undefined, project.creationSnapshot)
+    project.branches = [...branches, ...validated.slice(branches.length)]
+  }
+}
+
 export async function restoreDirectory(handle: FileSystemDirectoryHandle, working = false, source?: ReadOnlyFiles) {
   const { directoryFiles, projectSources } = await import('./projectReader')
   const files = source ?? directoryFiles(handle)
@@ -218,7 +322,9 @@ export async function restoreDirectory(handle: FileSystemDirectoryHandle, workin
   check(world?.size, 'incomplete')
   if (!header) {
     check(!await files.file(recovery + 'world-data.json'), 'incomplete')
-    return { project: await templateInputs(files, world), inputsOnly: true, stale: false }
+    const project = await templateInputs(files, world)
+    await readNativeAdditions(files, project)
+    return { project, inputsOnly: true, stale: false }
   }
   check(header.size <= 2 * maxIndexBytes, 'large')
   const fingerprint = await sha256(header)
@@ -241,7 +347,10 @@ export async function restoreDirectory(handle: FileSystemDirectoryHandle, workin
     archive.set(entry.path, blob)
   }
   const project = await importWorldFiles(archive)
-  if (working) project.documents = await readNotes(files)
+  if (working) {
+    project.documents = await readNotes(files)
+    await readNativeAdditions(files, project)
+  }
   check(project.id === meta.id && project.creationSnapshot && !project.published)
   const { inputs, build, stale } = await projectSources(project, true)
   check(stale === meta.stale, 'changed')

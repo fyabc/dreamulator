@@ -256,17 +256,7 @@ export async function importWorldData(file: Blob): Promise<LocalProject> {
 export async function importWorldFiles(contents: Map<string, Blob>): Promise<LocalProject> {
   if (contents.size > maxFiles) throw new BackupIntegrityError('invalid', 'checksums.json')
   const { files, manifest, hashes } = await openBackup(new Map(contents))
-  const take = (path: string) => {
-    const blob = files.get(path)
-    if (!blob) throw new BackupIntegrityError('missing', path)
-    files.delete(path)
-    return blob
-  }
-  const json = async (path: string): Promise<unknown> => {
-    const blob = take(path)
-    if (blob.size > maxMetadata) throw new BackupIntegrityError('invalid', path)
-    return readBackupJson(blob, path)
-  }
+  const { take, json } = archiveReader(files)
   if (typeof manifest.id !== 'string' || !worldId.test(manifest.id) || typeof manifest.name !== 'string' ||
     !manifest.name.trim() || manifest.name.length > 200 || typeof manifest.published !== 'boolean' ||
     !Array.isArray(manifest.layers) || manifest.layers.length > 128) throw new BackupIntegrityError('invalid', 'world-data.json')
@@ -292,50 +282,7 @@ export async function importWorldFiles(contents: Map<string, Blob>): Promise<Loc
       await (await import('./heightmapWorld')).readHeightmapSnapshot(snapshot)
     }
   }
-  const layers = await readElevationLayers(await Promise.all(manifest.layers.map(async (id: unknown) => {
-    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid layer ID')
-    const meta = await json(`${packPath(id)}/meta.json`)
-    if (!record(meta) || !record(meta.browser) || !record(meta.grid) || !record(meta.extent_km) || !record(meta.source) ||
-      meta.source.world !== manifest.id || !Array.isArray(meta.elevation_m_global)) throw new Error('Invalid region metadata')
-    const [min, max] = meta.elevation_m_global
-    return { ...meta.browser, id, width: meta.grid.w, height: meta.grid.h, sourceId: meta.browser.source_id,
-      ...(meta.source.planet !== null && { location: { planet: meta.source.planet, branch: meta.source.branch,
-        ...(meta.source.climate_result !== undefined && { climateResult: meta.source.climate_result }) } }),
-      frame: { min, max, sea: meta.sea_level_m, sourceStepKm: meta.browser.source_step_km,
-        window: { centerLat: meta.center_lat, centerLon: meta.center_lon, radiusKm: meta.radius_km,
-          extentKmX: meta.extent_km.x, extentKmY: meta.extent_km.y, projection: meta.projection } } }
-  })), async (entry, original) => {
-    const path = packPath(String(entry.id))
-    if (original !== undefined) return take(`${path}/original.png`)
-    const blob = take(`${path}/height.meters.npy`)
-    const header = npyHeader(Number(entry.width), Number(entry.height))
-    const actual = new Uint8Array(await blob.slice(0, header.length).arrayBuffer())
-    if (blob.size !== header.length + Number(entry.width) * Number(entry.height) * 4 || !header.every((byte, index) => byte === actual[index])) {
-      throw new Error('Invalid world elevation array')
-    }
-    return blob.slice(header.length)
-  })
-  const draftIds = manifest.temperature_drafts ?? []
-  if (!Array.isArray(draftIds) || draftIds.length > maxTemperatureDrafts || new Set(draftIds).size !== draftIds.length) {
-    throw new Error('Invalid temperature draft manifest')
-  }
-  const temperatureDrafts = await Promise.all(draftIds.map(async (id: unknown) => {
-    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid temperature draft ID')
-    const path = `experiments/temperature/${id}`
-    return restoreTemperatureDraft(await json(`${path}.json`), id, take(`${path}.f32`))
-  }))
-  const trialIds = manifest.climate_trials ?? []
-  if (!Array.isArray(trialIds) || trialIds.length > maxBrowserClimateTrials || new Set(trialIds).size !== trialIds.length) {
-    throw new Error('Invalid climate trial manifest')
-  }
-  const climateTrials = await Promise.all(trialIds.map(async (id: unknown) => {
-    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid climate trial ID')
-    const dir = `experiments/climate/${id}`
-    const assets = { mesh: take(`${dir}/mesh`),
-      monthly: take(`${dir}/monthly`), yearly: take(`${dir}/yearly`), elevation: take(`${dir}/elevation`),
-      ...(files.has(`${dir}/terrain`) && { terrain: take(`${dir}/terrain`) }) }
-    return restoreBrowserEbm(id, await json(`${dir}/result.json`), assets)
-  }))
+  const { layers, temperatureDrafts, climateTrials } = await readAttachments(manifest, files)
   let build: BrowserWorldBuild | undefined
   if (manifest.build !== undefined) {
     const metadata = await json('build.json')
@@ -409,4 +356,69 @@ export async function readStoredBuild(id: string, metadata: unknown, files: Map<
     maps: metadata.maps as BrowserWorldBuild['maps'], files: products }
   await checkBuild(id, build)
   return build
+}
+
+function archiveReader(files: Map<string, Blob>) {
+  const take = (path: string) => {
+    const blob = files.get(path)
+    if (!blob) throw new BackupIntegrityError('missing', path)
+    files.delete(path)
+    return blob
+  }
+  const json = async (path: string): Promise<unknown> => {
+    const blob = take(path)
+    if (blob.size > maxMetadata) throw new BackupIntegrityError('invalid', path)
+    return readBackupJson(blob, path)
+  }
+  return { take, json }
+}
+
+export async function readAttachments(manifest: Record<string, unknown>, files: Map<string, Blob>) {
+  if (!Array.isArray(manifest.layers) || manifest.layers.length > 128) throw new Error('Invalid region layers')
+  const { take, json } = archiveReader(files)
+  const layers = await readElevationLayers(await Promise.all(manifest.layers.map(async (id: unknown) => {
+    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid layer ID')
+    const meta = await json(`${packPath(id)}/meta.json`)
+    if (!record(meta) || !record(meta.browser) || !record(meta.grid) || !record(meta.extent_km) || !record(meta.source) ||
+      meta.source.world !== manifest.id || !Array.isArray(meta.elevation_m_global)) throw new Error('Invalid region metadata')
+    const [min, max] = meta.elevation_m_global
+    return { ...meta.browser, id, width: meta.grid.w, height: meta.grid.h, sourceId: meta.browser.source_id,
+      ...(meta.source.planet !== null && { location: { planet: meta.source.planet, branch: meta.source.branch,
+        ...(meta.source.climate_result !== undefined && { climateResult: meta.source.climate_result }) } }),
+      frame: { min, max, sea: meta.sea_level_m, sourceStepKm: meta.browser.source_step_km,
+        window: { centerLat: meta.center_lat, centerLon: meta.center_lon, radiusKm: meta.radius_km,
+          extentKmX: meta.extent_km.x, extentKmY: meta.extent_km.y, projection: meta.projection } } }
+  })), async (entry, original) => {
+    const path = packPath(String(entry.id))
+    if (original !== undefined) return take(`${path}/original.png`)
+    const blob = take(`${path}/height.meters.npy`)
+    const header = npyHeader(Number(entry.width), Number(entry.height))
+    const actual = new Uint8Array(await blob.slice(0, header.length).arrayBuffer())
+    if (blob.size !== header.length + Number(entry.width) * Number(entry.height) * 4 || !header.every((byte, index) => byte === actual[index])) {
+      throw new Error('Invalid world elevation array')
+    }
+    return blob.slice(header.length)
+  })
+  const draftIds = manifest.temperature_drafts ?? []
+  if (!Array.isArray(draftIds) || draftIds.length > maxTemperatureDrafts || new Set(draftIds).size !== draftIds.length) {
+    throw new Error('Invalid temperature draft manifest')
+  }
+  const temperatureDrafts = await Promise.all(draftIds.map(async (id: unknown) => {
+    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid temperature draft ID')
+    const path = `experiments/temperature/${id}`
+    return restoreTemperatureDraft(await json(`${path}.json`), id, take(`${path}.f32`))
+  }))
+  const trialIds = manifest.climate_trials ?? []
+  if (!Array.isArray(trialIds) || trialIds.length > maxBrowserClimateTrials || new Set(trialIds).size !== trialIds.length) {
+    throw new Error('Invalid climate trial manifest')
+  }
+  const climateTrials = await Promise.all(trialIds.map(async (id: unknown) => {
+    if (typeof id !== 'string' || !layerId.test(id)) throw new Error('Invalid climate trial ID')
+    const dir = `experiments/climate/${id}`
+    const assets = { mesh: take(`${dir}/mesh`),
+      monthly: take(`${dir}/monthly`), yearly: take(`${dir}/yearly`), elevation: take(`${dir}/elevation`),
+      ...(files.has(`${dir}/terrain`) && { terrain: take(`${dir}/terrain`) }) }
+    return restoreBrowserEbm(id, await json(`${dir}/result.json`), assets)
+  }))
+  return { layers, temperatureDrafts, climateTrials }
 }
