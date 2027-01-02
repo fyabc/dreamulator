@@ -124,22 +124,15 @@ def load_native_inputs(
 ) -> NativeOrogenInputs:
     """Resolve physical/author inputs by branch and read the matching source contract."""
     from dreamulator.engine.geological import GeologicalEngine
-    from dreamulator.models.layers import LAYER_ORDER
     from dreamulator.resolver import LayerResolver
 
     from .orogen_contract import load_orogen_contract
     from .terrain_source_export import load_terrain_source_fields
 
     resolver = LayerResolver(world_dir, branch)
-    inputs, derived = {}, {}
-    for layer in LAYER_ORDER:
-        if (directory := resolver.get_input_dir(layer)) is not None:
-            inputs[layer.value] = directory
-        if (directory := resolver.get_derived_dir(layer)) is not None:
-            derived[layer.value] = directory
-    config, warnings = GeologicalEngine(
-        world_dir, 42, layer_input_dirs=inputs, layer_derived_dirs=derived
-    )._load_config({"planet_id": planet})
+    config, warnings = GeologicalEngine(world_dir, 42, resolver=resolver)._load_config(
+        {"planet_id": planet}
+    )
     if config is None:
         raise ValueError(f"geological source configuration could not be loaded: {warnings}")
     archive, contract_path = map_dir / "terrain_sources.npz", map_dir / "orogen_contract.json"

@@ -762,7 +762,6 @@ def _erode_one(
         CanvasSurfaceConfig,
         run_canvas_surface_process,
     )
-    from dreamulator.models.layers import LAYER_ORDER
     from dreamulator.resolver import LayerResolver
     from dreamulator.world_manager import WorldManager
 
@@ -788,15 +787,9 @@ def _erode_one(
         console.print("[red]No orogen_contract.json in the canvas or the map directory[/red]")
         raise typer.Exit(code=1) from None
     resolver = LayerResolver(world_dir, branch)
-    inputs, derived = {}, {}
-    for layer in LAYER_ORDER:
-        if (directory := resolver.get_input_dir(layer)) is not None:
-            inputs[layer.value] = directory
-        if (directory := resolver.get_derived_dir(layer)) is not None:
-            derived[layer.value] = directory
-    geo, warnings = GeologicalEngine(
-        world_dir, 42, layer_input_dirs=inputs, layer_derived_dirs=derived
-    )._load_config({"planet_id": planet})
+    geo, warnings = GeologicalEngine(world_dir, 42, resolver=resolver)._load_config(
+        {"planet_id": planet}
+    )
     if geo is None:
         console.print(f"[red]Geological configuration could not be loaded: {warnings}[/red]")
         raise typer.Exit(code=1) from None

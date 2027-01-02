@@ -314,9 +314,12 @@ def test_climate_workspace_saves_overrides_then_promotes_tilt_to_the_world(setup
     assert _value(new, "planet.axial_tilt_deg") == 35
     assert _value(new, "planet.rotation_period_days") == 2
     assert _value(client.get(endpoint, params=params).json(), "planet.axial_tilt_deg") == 31
-    assert (world / "branches/whole-world/layers/climate/input/terrain_config.yaml").read_text(
-        encoding="utf-8"
-    ) == "seed: 99\n"
+    from dreamulator.parameter_projection import build_layer_engine
+
+    engine = build_layer_engine(world, "climate", "whole-world", 42)
+    assert engine is not None
+    assert engine.find_input("terrain_config.yaml") == config.parent / "terrain_config.yaml"
+    assert not (world / "branches/whole-world/layers/climate/input/terrain_config.yaml").exists()
 
 
 def test_read_lab_reports_status_and_branch_inheritance(setup) -> None:

@@ -98,6 +98,7 @@ def _profile(resolver: LayerResolver) -> dict[str, Any]:
     engine = GeologicalEngine(
         world,
         0,
+        resolver=resolver,
         layer_input_dirs={
             key: path.parent
             for key, path in (("astronomy", stellar), ("geological", planets))

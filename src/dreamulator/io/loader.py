@@ -77,13 +77,12 @@ def load_layer_input[T: BaseModel](
     from dreamulator.resolver import LayerResolver
 
     resolver = LayerResolver(world_dir, branch)
-    input_dir = resolver.get_input_dir(layer)
+    path = resolver.find_input_file(layer, filename)
 
-    if input_dir is None:
+    if path is None:
         raise FileNotFoundError(
-            f"No input directory found for layer '{layer}'"
+            f"No input file {filename} found for layer '{layer}'"
             + (f" in branch '{branch}'" if branch else "")
         )
 
-    path = input_dir / filename
     return load_yaml_model(path, model_class)

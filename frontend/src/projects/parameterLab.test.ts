@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { branchDelta, checkPlanetOverrides, inheritPlanetChanges, type LocalBranch } from './branchFiles'
+import { branchDelta, branchView, checkPlanetOverrides, inheritPlanetChanges, type LocalBranch } from './branchFiles'
 import { climatePin, jsonBlob, readCreationSnapshot, writeCreationSnapshot } from './creationSnapshot'
 import type { LocalProject } from './elevationProject'
 import { prepareLabDraft, readLocalLab, type LabDraft } from './parameterLab'
@@ -29,6 +29,31 @@ async function fixture(reference = false): Promise<LocalProject> {
 }
 
 describe('formal browser parameter edits', () => {
+  it.each([true, false])('inherits sibling files in nested forks (grid first: %s)', async gridFirst => {
+    const root = await fixture()
+    const grid: LabDraft = { world: {}, grid: { revision: '10', num_cells: 55296 } }
+    const planet = { world: { [tilt]: 33, [pressure]: 1.2 }, revision }
+    const forks = gridFirst ? [grid, planet] : [planet, grid]
+    let parent: string | null = null
+    root.branches = []
+    for (const [index, draft] of forks.entries()) {
+      const edit = await prepareLabDraft(root, parent, 'a', defaults, draft, true)
+      const inputs = await branchDelta(edit.previous, edit.archive)
+      expect(inputs.size).toBe(1)
+      const name = 'fork' + index
+      root.branches.push({ ...branch(inputs, edit.start_layer), parent, name })
+      parent = name
+    }
+    const state = await readLocalLab(root, parent, 'a', defaults)
+    expect(state.parameters.find(field => field.id === tilt)?.value).toBe(33)
+    expect(state.parameters.find(field => field.id === pressure)?.value).toBe(1.2)
+    const view = await branchView(root, parent)
+    const snapshot = await readCreationSnapshot(view.creationSnapshot!)
+    expect(parse(await snapshot.files.get('layers/geological/input/terrain_config.yaml')!.text()).num_nodes).toBe(55296)
+    const original = await readLocalLab(root, null, 'a', defaults)
+    expect(original.parameters.find(field => field.id === tilt)?.value).toBe(20)
+  })
+
   it('locates planets and EPS rows independently by ID, including missing EPS rows', async () => {
     const root = await fixture()
     const next = await prepareLabDraft(root, null, 'b', defaults, { revision,

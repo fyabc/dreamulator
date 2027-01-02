@@ -21,6 +21,7 @@ from rich.console import Console
 
 if TYPE_CHECKING:
     from dreamulator.map.pipeline_types import TerrainPipelineConfig
+    from dreamulator.resolver import LayerResolver
 
 from dreamulator.datapkg import (
     DevDataIndex,
@@ -42,16 +43,14 @@ def _set_data_dir(data_dir: Path | None) -> None:
         os.environ["DREAMULATOR_DATA_DIR"] = str(data_dir.resolve())
 
 
-def _detect_planet_id(resolver: object) -> str:
+def _detect_planet_id(resolver: LayerResolver) -> str:
     """First planet id from planets.yaml (matches the climate engine's ``planets[0]``)."""
-    geo_dir = resolver.get_input_dir("geological")  # type: ignore[attr-defined]
-    if geo_dir is not None:
-        pf = geo_dir / "planets.yaml"
-        if pf.exists():
-            data = yaml.safe_load(pf.read_text(encoding="utf-8")) or {}
-            planets = data.get("planets", []) if isinstance(data, dict) else []
-            if planets:
-                return str(planets[0].get("id", "planet_earth"))
+    pf = resolver.find_input_file("geological", "planets.yaml")
+    if pf is not None:
+        data = yaml.safe_load(pf.read_text(encoding="utf-8")) or {}
+        planets = data.get("planets", []) if isinstance(data, dict) else []
+        if planets:
+            return str(planets[0].get("id", "planet_earth"))
     return "planet_earth"
 
 

@@ -12,7 +12,6 @@ imports the same registry for grouping and labels.
 from __future__ import annotations
 
 import hashlib
-import shutil
 import time
 from collections.abc import Callable, Mapping, MutableMapping
 from functools import partial
@@ -613,16 +612,7 @@ def _climate_values(values: dict[str, float]) -> dict[str, float]:
 
 
 def _climate_forcing_path(world_dir: Path, branch: str | None) -> Path | None:
-    resolver = LayerResolver(world_dir, branch)
-    scope = world_dir / "branches" / branch if branch else world_dir
-    if local_gcm_pin(scope):
-        return resolver.find_input_file(Layer.CLIMATE, CLIMATE_FORCING_FILENAME)
-    directory = resolver.get_input_dir(Layer.CLIMATE)
-    root = world_dir / "layers" / "climate" / "input"
-    for location in (directory, root):
-        if location is not None and (location / CLIMATE_FORCING_FILENAME).is_file():
-            return location / CLIMATE_FORCING_FILENAME
-    return None
+    return LayerResolver(world_dir, branch).find_input_file(Layer.CLIMATE, CLIMATE_FORCING_FILENAME)
 
 
 def read_climate_lab(
@@ -713,18 +703,7 @@ def _write_climate_forcing(
 ) -> None:
     base = world_dir / "branches" / branch if branch else world_dir
     path = base / "layers" / "climate" / "input" / CLIMATE_FORCING_FILENAME
-    # Layer inputs resolve as a directory; keep the effective terrain recipe when
-    # the forcing file first makes this branch the owner of climate inputs.
-    inherited = LayerResolver(world_dir, branch).get_input_dir(Layer.CLIMATE)
     path.parent.mkdir(parents=True, exist_ok=True)
-    inherited_recipe = inherited / "terrain_config.yaml" if inherited is not None else None
-    if (
-        inherited_recipe is not None
-        and inherited_recipe.is_file()
-        and inherited_recipe.parent != path.parent
-        and inherited_recipe.parent != world_dir / "layers" / "climate" / "input"
-    ):
-        shutil.copyfile(inherited_recipe, path.parent / inherited_recipe.name)
 
     def mutate(document: Any) -> None:
         for retired in ("albedo", "greenhouse_warming_k"):

@@ -700,12 +700,6 @@ class ClimateEngine(BaseEngine):
                 path = self.maps_output_dir.parent / "layers" / "climate" / "input" / relative_path
                 return path if path.is_file() else None
             return None
-        if relative_path == CLIMATE_FORCING_FILENAME and local_gcm_pin(self.maps_output_dir.parent):
-            from dreamulator.resolver import LayerResolver
-
-            return LayerResolver(self.world_dir, self._branch_name()).find_input_file(
-                Layer.CLIMATE, relative_path
-            )
         return super().find_input(relative_path)
 
     def _apply_pinned_gcm_climate(self, mesh: CVTMesh | CubeSurfaceGrid) -> dict[str, object] | str:
@@ -776,29 +770,6 @@ class ClimateEngine(BaseEngine):
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
-
-def _mesh_candidates(base: Path, planet_id: str | None) -> list[Path]:
-    """Mesh paths under a ``maps/`` root, exact planet match first.
-
-    Excludes ``_``-prefixed scratch directories (_baseline_*/_cache_* …) —
-    the climate engine must load the real planet mesh, not a stale baseline.
-    Matches both mesh generations (canonical ``cvt_mesh.msgpack.gz`` and
-    legacy ``cvt_mesh.json``), canonical first per planet.
-    """
-    from ..map.export import iter_mesh_files
-
-    out: list[Path] = []
-    if planet_id:
-        for name in ("cvt_mesh.msgpack.gz", "cvt_mesh.json"):
-            exact = base / planet_id / name
-            if exact.exists():
-                out.append(exact)
-                break
-    for p in iter_mesh_files(base):
-        if p not in out:
-            out.append(p)
-    return out
 
 
 def _is_reference_anchor(world_dir: Path) -> bool:
@@ -876,18 +847,43 @@ def _materialize_writable_mesh(
     return target
 
 
-def _parent_mesh_is_newer(maps_dir: Path, parent: list[Path], planet_id: str | None) -> bool:
-    """True when a branch without its own geology holds an older copy of the parent mesh.
+def _ordered_meshes(world: Path | None, local: Path | None, planet: str | None) -> list[Path]:
+    """Choose the nearest planet first, refreshing inherited copies from their source."""
+    from dreamulator.map.export import iter_mesh_files
+    from dreamulator.resolver import LayerResolver
 
-    A branch that forked after the geological layer inherits the terrain; its
-    ``maps/`` copy only exists so that climate write-backs stay in the branch.
-    """
-    if not parent or (maps_dir.parent / "layers" / "geological").exists():
-        return False
-    local = _mesh_candidates(maps_dir, planet_id)
-    if not local:
-        return False
-    return parent[0].stat().st_mtime > local[0].stat().st_mtime
+    if world is None:
+        roots = [local] if local else []
+    else:
+        local = local or world / "maps"
+        roots = LayerResolver.for_maps(world, local).map_directories(local)
+    exact: list[Path] = []
+    fallback: list[Path] = []
+    for base in roots:
+        for path in iter_mesh_files(base):
+            if planet and path.relative_to(base).parts[0] == planet:
+                exact.append(path)
+            else:
+                fallback.append(path)
+    if not exact:
+        return fallback
+
+    # A climate branch can contain geological/input/planets.yaml without
+    # owning terrain. Only its fork layer decides whether the mesh is a copy.
+    selected = exact[0]
+    for current, parent in zip(exact, exact[1:], strict=False):
+        scope = next(root for root in roots if current.is_relative_to(root))
+        if world is None or scope == world / "maps":
+            break
+        resolver = LayerResolver.for_maps(world, scope)
+        if resolver.branch_name:
+            if resolver.layer_owner(Layer.GEOLOGICAL).branch_name == resolver.branch_name:
+                break
+        elif (scope.parent / "layers" / "geological").exists():
+            break
+        if parent.stat().st_mtime_ns > selected.stat().st_mtime_ns:
+            selected = parent
+    return [selected, *(path for path in exact if path != selected), *fallback]
 
 
 def geological_mesh_candidates(
@@ -901,19 +897,7 @@ def geological_mesh_candidates(
     """Return the ordered mesh candidates and legacy directories searched."""
     from ..map.export import iter_mesh_files
 
-    candidates: list[Path] = []
-    if maps_dir is not None:
-        candidates.extend(_mesh_candidates(maps_dir, planet_id))
-    if world_dir is not None and (world_dir / "maps") != maps_dir:
-        parent = _mesh_candidates(world_dir / "maps", planet_id)
-        if maps_dir is not None and _parent_mesh_is_newer(maps_dir, parent, planet_id):
-            # A branch that inherits its geology keeps a materialized copy of the
-            # parent mesh; once the parent terrain is rebuilt that copy is stale,
-            # so the parent mesh goes first (and is re-copied by
-            # _materialize_writable_mesh).
-            candidates = parent + candidates
-        else:
-            candidates.extend(parent)
+    candidates = _ordered_meshes(world_dir, maps_dir, planet_id)
 
     # Legacy layer-based locations (pre-migration layouts).
     legacy_dirs: list[Path] = []

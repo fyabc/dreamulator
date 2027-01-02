@@ -214,17 +214,12 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
     if branch is None and _is_reference_anchor(world_dir):
         raise TrialUnavailableError("reference_anchor")
 
-    layers = LayerResolver(world_dir, branch).resolve_all_layers()
-    inputs = {layer.value: source.input_dir for layer, source in layers.items() if source.input_dir}
-    derived = {
-        layer.value: source.derived_dir for layer, source in layers.items() if source.derived_dir
-    }
+    resolver = LayerResolver(world_dir, branch)
     base = world_dir / "branches" / branch if branch is not None else world_dir
     engine = ClimateEngine(
         world_dir,
         0,
-        layer_input_dirs=inputs,
-        layer_derived_dirs=derived,
+        resolver=resolver,
         layer_output_dir=base / "layers" / "climate" / "derived",
         maps_output_dir=base / "maps",
     )
@@ -237,7 +232,11 @@ def resolve_trial_source(world_dir: Path, planet_id: str, branch: str | None) ->
         raise TrialUnavailableError("body_not_supported")
 
     candidates, _ = geological_mesh_candidates(
-        derived, inputs, base / "maps", planet_id=planet_id, world_dir=world_dir
+        engine.layer_derived_dirs,
+        engine.layer_input_dirs,
+        base / "maps",
+        planet_id=planet_id,
+        world_dir=world_dir,
     )
     mesh_path = next(
         (

@@ -1465,22 +1465,12 @@ def get_build_plan(world_name: str, branch: str | None = None) -> BuildPlan:
     config, resolver, _ = _resolve_build_target(world_name, branch)
     plan = compute_build_plan(resolver.world_dir, branch)
     if not plan.read_only and any(layer.name == Layer.CLIMATE for layer in plan.layers):
-        layers = resolver.resolve_all_layers()
         root = resolver.world_dir
         base = root / "branches" / branch if branch is not None else root
         climate = ClimateEngine(
             root,
             config.seed.seed,
-            layer_input_dirs={
-                layer.value: source.input_dir
-                for layer, source in layers.items()
-                if source.input_dir
-            },
-            layer_derived_dirs={
-                layer.value: source.derived_dir
-                for layer, source in layers.items()
-                if source.derived_dir
-            },
+            resolver=resolver,
             layer_output_dir=base / "layers" / "climate" / "derived",
             maps_output_dir=base / "maps",
         )
@@ -1900,19 +1890,16 @@ async def upload_geography_raster(
     geography.yaml feature field (weight ``raster_weight``).
     """
     from dreamulator.map.elevation_codec import encode_elevation
+    from dreamulator.map.elevation_input import validate_elevation_input_target
     from dreamulator.map.importer import import_heightmap
-    from dreamulator.resolver import LayerResolver
 
+    _, resolver, _ = _resolve_build_target(world_name, branch)
+    world_dir = resolver.world_dir
     try:
-        world_dir = _manager.world_dir(world_name)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-
-    resolver = LayerResolver(world_dir, branch)
-    geo_input_dir = resolver.get_input_dir("geological")
-    if geo_input_dir is None:
-        geo_input_dir = world_dir / "layers" / "geological" / "input"
-        geo_input_dir.mkdir(parents=True, exist_ok=True)
+        validate_elevation_input_target(world_dir, branch)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    geo_input_dir = resolver.iter_scope_dirs()[0] / "layers" / "geological" / "input"
 
     data = await file.read()
     try:
@@ -1920,6 +1907,7 @@ async def upload_geography_raster(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
+    geo_input_dir.mkdir(parents=True, exist_ok=True)
     target = geo_input_dir / "geography_raster.png"
     target.write_bytes(encode_elevation(result.elevation, 0.0, 1.0))
 

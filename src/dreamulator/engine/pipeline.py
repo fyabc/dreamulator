@@ -157,17 +157,7 @@ def run_pipeline(
         validate_stage(world_dir, seed, [engine.name for engine in sorted_engines])
     else:
         check_build_compatibility(resolver)
-    layer_sources = resolver.resolve_all_layers()
-
-    # Build layer_input_dirs map
-    layer_input_dirs: dict[str, Path] = {}
-    layer_derived_dirs: dict[str, Path] = {}
-    for layer, source in layer_sources.items():
-        if source.input_dir is not None:
-            layer_input_dirs[layer.value] = source.input_dir
-        derived = resolver.find_derived_dir(layer)
-        if derived is not None:
-            layer_derived_dirs[layer.value] = derived
+    layer_input_dirs, layer_derived_dirs = resolver.engine_directories()
 
     # Auto-prepare derived inputs whose producing engines were filtered out
     # (build bootstrap M1-P0): a climate fork excludes astronomy, but the
@@ -181,9 +171,8 @@ def run_pipeline(
             excluded_engines,
             world_dir,
             seed,
-            layer_input_dirs=layer_input_dirs,
-            layer_derived_dirs=layer_derived_dirs,
             resolver=resolver,
+            layer_derived_dirs=layer_derived_dirs,
             on_progress=on_progress,
             engine_parameters=engine_parameters,
             producer_version=producer_version,
@@ -213,6 +202,7 @@ def run_pipeline(
         engine = engine_cls(
             world_dir,
             seed,
+            resolver=resolver,
             layer_input_dirs=layer_input_dirs,
             layer_derived_dirs=layer_derived_dirs,
             layer_output_dir=layer_output_dir,
@@ -371,7 +361,6 @@ def _bootstrap_missing_upstream(
     world_dir: Path,
     seed: int,
     *,
-    layer_input_dirs: dict[str, Path],
     layer_derived_dirs: dict[str, Path],
     resolver: LayerResolver,
     on_progress: Callable[[PipelineEvent], None] | None = None,
@@ -394,56 +383,42 @@ def _bootstrap_missing_upstream(
         excluded: Engines removed by the fork/start/only filters.
         world_dir: Root world directory.
         seed: RNG seed (passed through to the bootstrap run).
-        layer_input_dirs: Resolved effective input dirs (branch-aware).
         layer_derived_dirs: Resolved derived dirs; updated in place on success.
         resolver: Layer resolver for the current build context.
     """
-    # Which required inputs of the engines we are about to run are missing?
-    missing: set[str] = set()
-    for engine_cls in included:
-        probe = engine_cls(
-            world_dir,
-            seed,
-            layer_input_dirs=layer_input_dirs,
-            layer_derived_dirs=layer_derived_dirs,
-        )
-        missing.update(f for f in engine_cls.input_files if probe.find_input(f) is None)
-    if not missing:
-        return
-
-    producers: dict[str, type[BaseEngine]] = {}
-    for engine_cls in excluded:
-        for out in engine_cls.output_files:
-            producers.setdefault(out, engine_cls)
-
-    for filename in sorted(missing):
-        producer = producers.get(filename)
-        if producer is None or producer.name not in _BOOTSTRAP_ENGINES:
-            continue  # regular validation will report it with the usual error
-
-        source = resolver.resolve_layer(producer.layer)
-        if source.input_dir is None:
+    required = {filename for engine in included for filename in engine.input_files}
+    for producer in excluded:
+        if producer.name not in _BOOTSTRAP_ENGINES:
             continue
-        output_dir = source.input_dir.parent / "derived"
-
+        owner = resolver.layer_owner(producer.layer)
+        scope = owner.iter_scope_dirs()[0]
+        output_dir = scope / "layers" / producer.layer.value / "derived"
+        missing = [
+            name
+            for name in producer.output_files
+            if name in required and not (output_dir / name).is_file()
+        ]
+        if not missing or owner.get_input_dir(producer.layer) is None:
+            continue
+        filename = missing[0]
+        source = owner.branch_name or "root"
         _console.print(
             f"  [yellow]{producer.layer.value}[/yellow]: derived '{filename}' missing "
-            f"→ building in source context ({source.source})"
+            f"→ building in source context ({source})"
         )
         logger.info(
             "Bootstrapping %s for missing %s (source: %s, output: %s)",
             producer.name,
             filename,
-            source.source,
+            source,
             output_dir,
         )
         engine = producer(
             world_dir,
             seed,
-            layer_input_dirs=layer_input_dirs,
-            layer_derived_dirs=layer_derived_dirs,
+            resolver=owner,
             layer_output_dir=output_dir,
-            maps_output_dir=world_dir / "maps",
+            maps_output_dir=scope / "maps",
         )
         if on_progress:
             on_progress(

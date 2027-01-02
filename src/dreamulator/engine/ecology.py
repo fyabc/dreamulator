@@ -265,7 +265,10 @@ def _verify_native_climate(
         and planet.parent != engine.world_dir / "maps"
         and not (planet / "climate").exists()
     ):
-        planet = engine.world_dir / "maps" / planet.name
+        for directory in engine.resolver.map_directories(engine.maps_output_dir)[1:]:
+            planet = directory / planet.name
+            if (planet / "climate").exists():
+                break
         layout = PlanetLayout.for_planet(planet)
         path = layout.read_path("climate_monthly_msgpack")
         scientific = layout.read_path("climate_monthly_npz")

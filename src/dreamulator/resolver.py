@@ -132,9 +132,6 @@ class LayerResolver:
 
                 # Walk up to parent
                 if metadata.parent is not None:
-                    # Parent is another branch or the root world
-                    # For now, we only support parent = None (root world)
-                    # Future: support nested branches
                     current_branch = metadata.parent
                     current_dir = self.world_dir / "branches" / current_branch
                 else:
@@ -226,6 +223,37 @@ class LayerResolver:
         """
         return [dir_path for _metadata, dir_path in self._get_branch_chain()]
 
+    def layer_owner(self, layer: Layer) -> LayerResolver:
+        """Find the nearest scope whose fork includes this layer, even with inherited inputs."""
+        for metadata, scope in self._get_branch_chain():
+            if metadata is None:
+                return LayerResolver(self.world_dir)
+            if metadata.fork_layer and LAYER_ORDER.index(metadata.fork_layer) <= LAYER_ORDER.index(
+                layer
+            ):
+                return LayerResolver(self.world_dir, scope.name)
+        raise ValueError("Missing root world")
+
+    def engine_directories(self) -> tuple[dict[str, Path], dict[str, Path]]:
+        """Resolve layer directories independently for inputs and previously built products."""
+        inputs = {layer.value: path for layer in LAYER_ORDER if (path := self.get_input_dir(layer))}
+        derived = {
+            layer.value: path for layer in LAYER_ORDER if (path := self.find_derived_dir(layer))
+        }
+        return inputs, derived
+
+    @classmethod
+    def for_maps(cls, world: Path, maps: Path) -> LayerResolver:
+        """Identify the branch for a conventional maps directory, including legacy workspaces."""
+        scope = maps.parent
+        if scope.parent == world / "branches" and (scope / "branch.yaml").is_file():
+            return cls(world, scope.name)
+        return cls(world)
+
+    def map_directories(self, local: Path) -> list[Path]:
+        """Include the output directory first, even for an isolated build stage."""
+        return list(dict.fromkeys([local, *(scope / "maps" for scope in self.iter_scope_dirs())]))
+
     def find_derived_dir(self, layer: Layer | str) -> Path | None:
         """Find the effective derived directory for a layer.
 
@@ -252,10 +280,8 @@ class LayerResolver:
     def find_input_file(self, layer: Layer | str, relative_path: str) -> Path | None:
         """Find an input file, walking the inheritance chain (branch → root).
 
-        ``resolve_layer`` returns a single directory per layer, so a branch
-        with a non-empty input directory shadows the root directory for the
-        whole layer.  Individual files the branch does not override are still
-        inherited from the root world — this method resolves them per file.
+        A layer can have inputs in several scopes. The nearest override of this
+        particular file wins, even when a sibling file lives further down the chain.
 
         Args:
             layer: Layer to query.

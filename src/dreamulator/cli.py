@@ -1382,23 +1382,12 @@ def _load_terrain_config(
 
     resolver = LayerResolver(world_dir, branch)
 
-    # Find planet ID
-    planet_id = planet
-    if planet_id is None:
-        # Auto-detect from planets.yaml
-        geological_dir = resolver.get_input_dir("geological")
-        if geological_dir:
-            planets_file = geological_dir / "planets.yaml"
-            if planets_file.exists():
-                with open(planets_file, encoding="utf-8") as f:
-                    data = _yaml.safe_load(f) or {}
-                bodies = data.get("bodies", [])
-                for body in bodies:
-                    if body.get("type") == "planet":
-                        planet_id = body["id"]
-                        break
-        if planet_id is None:
-            planet_id = "earth"
+    planets_path = resolver.find_input_file("geological", "planets.yaml")
+    data = _yaml.safe_load(planets_path.read_text(encoding="utf-8")) if planets_path else {}
+    bodies = (data or {}).get("planets") or [
+        body for body in (data or {}).get("bodies", []) if body.get("type") == "planet"
+    ]
+    planet_id = planet or (bodies[0]["id"] if bodies else "earth")
 
     # Load config
     # An explicit file takes precedence over the branch-aware layer input.
@@ -1413,16 +1402,10 @@ def _load_terrain_config(
         )
     else:
         cfg = TerrainPipelineConfig()
-        geological_input = resolver.get_input_dir("geological")
-        if geological_input:
-            planets_file = geological_input / "planets.yaml"
-            if planets_file.exists():
-                with open(planets_file, encoding="utf-8") as f:
-                    data = _yaml.safe_load(f) or {}
-                for body in data.get("bodies", []):
-                    if body.get("id") == planet_id:
-                        cfg = TerrainPipelineConfig.from_planet_config(body)
-                        break
+        for body in bodies:
+            if body.get("id") == planet_id:
+                cfg = TerrainPipelineConfig.from_planet_config(body)
+                break
 
     # Authored geography (continent anchoring) — same lookup as the geological
     # engine (engine/geological.py).  Without this `build --only geological`
@@ -1430,10 +1413,7 @@ def _load_terrain_config(
     # losing all named landmasses (regression of 2026-08-06).
     from dreamulator.map.geography import load_geography_spec
 
-    geo_input_dir = resolver.get_input_dir("geological")
-    cfg.geography = load_geography_spec(
-        (geo_input_dir / "geography.yaml") if geo_input_dir is not None else None
-    )
+    cfg.geography = load_geography_spec(resolver.find_input_file("geological", "geography.yaml"))
 
     # Determine output directory — the canonical map registry (world maps/),
     # the same location the geological engine and MapManager read/write.
@@ -1452,10 +1432,8 @@ def _load_geography_raster(world_dir: Path, branch: str | None) -> np.ndarray | 
     from dreamulator.map.geography import load_geography_raster
     from dreamulator.resolver import LayerResolver
 
-    geo_input_dir = LayerResolver(world_dir, branch).get_input_dir("geological")
-    if geo_input_dir is None:
-        return None
-    return load_geography_raster(geo_input_dir / "geography_raster.png")
+    path = LayerResolver(world_dir, branch).find_input_file("geological", "geography_raster.png")
+    return load_geography_raster(path) if path else None
 
 
 # terrain_generate removed (v0.25+): use `dreamulator build <world> --only geological`

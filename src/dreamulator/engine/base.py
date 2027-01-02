@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from dreamulator.engine.progress import EngineStep
 from dreamulator.models.layers import Layer
+from dreamulator.resolver import LayerResolver
 from dreamulator.utils.rng import create_rng
 
 if TYPE_CHECKING:
@@ -58,6 +59,7 @@ class BaseEngine(ABC):
         world_dir: Path,
         seed: int,
         *,
+        resolver: LayerResolver | None = None,
         layer_input_dirs: dict[str, Path] | None = None,
         layer_derived_dirs: dict[str, Path] | None = None,
         layer_output_dir: Path | None = None,
@@ -68,6 +70,7 @@ class BaseEngine(ABC):
         Args:
             world_dir: Path to the root world directory.
             seed: RNG seed for reproducibility.
+            resolver: Branch chain for per-file lookup, independent of the output location.
             layer_input_dirs: Map of layer name -> effective input path (resolved).
             layer_derived_dirs: Map of layer name -> derived path (from prior engines).
             layer_output_dir: Path to write derived output for this engine's layer.
@@ -78,14 +81,16 @@ class BaseEngine(ABC):
         self.rng = create_rng(seed)
         self.on_step: Callable[[EngineStep], None] | None = None
 
+        self.maps_output_dir = maps_output_dir or (world_dir / "maps")
+        self.resolver = resolver or LayerResolver.for_maps(world_dir, self.maps_output_dir)
+        if resolver is not None and layer_input_dirs is None and layer_derived_dirs is None:
+            layer_input_dirs, layer_derived_dirs = resolver.engine_directories()
         # Layer-aware paths
         self.layer_input_dirs = layer_input_dirs or {}
         self.layer_derived_dirs = layer_derived_dirs or {}
         self.layer_output_dir = layer_output_dir or (
             world_dir / "layers" / self.layer.value / "derived"
         )
-        # Unified maps output directory (top-level maps/ for the world or branch)
-        self.maps_output_dir = maps_output_dir or (world_dir / "maps")
 
     def report_step(
         self,
@@ -132,18 +137,14 @@ class BaseEngine(ABC):
                 path = self.layer_derived_dirs[layer_name] / relative_path
                 if path.exists():
                     return path
-            # Then check input directories
-            if layer_name in self.layer_input_dirs:
-                path = self.layer_input_dirs[layer_name] / relative_path
-                if path.exists():
-                    return path
-            # Per-file root fallback: layer_input_dirs holds one (branch-resolved)
-            # directory per layer, so a branch with a non-empty input directory
-            # shadows the root directory for the whole layer.  Files the branch
-            # does not override are still inherited from the root world.
-            root_input = self.world_dir / "layers" / layer_name / "input" / relative_path
-            if root_input.exists():
-                return root_input
+            # The directory hint may be a caller-supplied staging area. A miss
+            # must still check intermediate ancestors before the root world.
+            directory = self.layer_input_dirs.get(layer_name)
+            if directory is not None and (path := directory / relative_path).is_file():
+                return path
+            inherited = self.resolver.find_input_file(layer_name, relative_path)
+            if inherited is not None:
+                return inherited
 
         return None
 

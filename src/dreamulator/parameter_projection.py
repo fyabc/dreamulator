@@ -332,19 +332,11 @@ def build_layer_engine(
         return None
 
     resolver = LayerResolver(world_dir, branch)
-    sources = resolver.resolve_all_layers()
-    inputs = {name.value: source.input_dir for name, source in sources.items() if source.input_dir}
-    derived = {
-        name.value: path
-        for name in sources
-        if (path := resolver.find_derived_dir(name)) is not None
-    }
     scope = world_dir / "branches" / branch if branch else world_dir
     return engine_class(
         world_dir,
         seed,
-        layer_input_dirs=inputs,
-        layer_derived_dirs=derived,
+        resolver=resolver,
         layer_output_dir=scope / "layers" / target.value / "derived",
         maps_output_dir=scope / "maps",
     )

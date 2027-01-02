@@ -563,3 +563,27 @@ def test_branch_inherited_moon_prevents_deletion(workspace: tuple[TestClient, Pa
         ).status_code
         == 409
     )
+
+
+def test_nested_geography_upload_only_writes_to_target(workspace: tuple[TestClient, Path]) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    client, world = workspace
+    manager = BranchManager(world)
+    parent = manager.create_branch("land", Layer.GEOLOGICAL)
+    child = manager.create_branch("shore", Layer.GEOLOGICAL, parent="land")
+    manager.create_branch("air", Layer.CLIMATE, parent="shore")
+    source = parent / "layers/geological/input/geography_raster.png"
+    source.write_bytes(b"original")
+    data = BytesIO()
+    Image.new("L", (64, 32), color=128).save(data, format="PNG")
+    files = {"file": ("raster.png", data.getvalue(), "image/png")}
+    url = "/api/worlds/grid-world/geography-raster"
+    response = client.post(url, params={"branch": "shore"}, files=files)
+    assert response.status_code == 200, response.text
+    target = child / "layers/geological/input/geography_raster.png"
+    assert target.is_file()
+    assert source.read_bytes() == b"original"
+    assert client.post(url, params={"branch": "air"}, files=files).status_code == 422

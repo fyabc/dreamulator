@@ -98,19 +98,13 @@ class WorldPlanetUpdate(BaseModel):
 
 
 def grid_engine(resolver: LayerResolver, seed: int) -> GeologicalEngine:
-    layers = resolver.resolve_all_layers()
     target = resolver.world_dir
     if resolver.branch_name:
         target = target / "branches" / resolver.branch_name
     return GeologicalEngine(
         resolver.world_dir,
         seed,
-        layer_input_dirs={
-            key.value: item.input_dir for key, item in layers.items() if item.input_dir
-        },
-        layer_derived_dirs={
-            key.value: item.derived_dir for key, item in layers.items() if item.derived_dir
-        },
+        resolver=resolver,
         maps_output_dir=target / "maps",
     )
 
@@ -398,12 +392,7 @@ def _read_world_planet(
         return None, []
     planet = planets[0]
     target = engine.maps_output_dir.parent
-    active_geology = engine.layer_input_dirs.get(Layer.GEOLOGICAL.value)
-    authored = path.parent == active_geology or path.parent == root / "layers/geological/input"
-    can_override = active_geology in (
-        root / "layers/geological/input",
-        target / "layers/geological/input",
-    )
+    authored = path == resolver.find_input_file(Layer.GEOLOGICAL, "planets.yaml")
     reason: ReadOnlyReason | None = (
         "published"
         if published
@@ -412,7 +401,7 @@ def _read_world_planet(
         else "inherited"
         if inherited
         else "unavailable"
-        if not (authored and can_override)
+        if not authored
         else None
     )
     source = path.relative_to(root).as_posix()

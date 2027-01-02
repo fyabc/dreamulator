@@ -602,9 +602,11 @@ class GeologicalEngine(BaseEngine):
             # Its immediate parent can be the mesh/ artifact directory.
             from dreamulator.map.export import find_mesh_file
 
-            parent = self.world_dir / "maps" / planet_id
-            if find_mesh_file(parent) is not None:
-                metadata_paths.append(parent / "map.yaml")
+            for directory in self.resolver.map_directories(self.maps_output_dir)[1:]:
+                parent = directory / planet_id
+                if find_mesh_file(parent) is not None and (parent / "map.yaml").is_file():
+                    metadata_paths.append(parent / "map.yaml")
+                    break
         for metadata_path in metadata_paths:
             if metadata_path.is_file():
                 with metadata_path.open(encoding="utf-8") as stream:
@@ -806,16 +808,16 @@ class GeologicalEngine(BaseEngine):
         """Locate an existing imported mesh for the planet.
 
         Checks this build's maps directory first (branch or root), then the
-        root world's maps (branch inheritance), then a non-scratch glob
+        the remaining parent chain, then a non-scratch glob
         fallback for single-planet worlds.  Returns None when nothing exists.
         """
         from dreamulator.map.export import find_mesh_file, iter_mesh_files
 
-        for base in (self.maps_output_dir, self.world_dir / "maps"):
+        for base in self.resolver.map_directories(self.maps_output_dir):
             exact = find_mesh_file(base / planet_id)
             if exact is not None:
                 return exact
-        for base in (self.maps_output_dir, self.world_dir / "maps"):
+        for base in self.resolver.map_directories(self.maps_output_dir):
             meshes = iter_mesh_files(base)
             if meshes:
                 return meshes[0]

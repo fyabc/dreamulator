@@ -51,26 +51,22 @@ class MapManager:
     # Path resolution
     # -------------------------------------------------------------------
 
+    def _map_roots(self) -> list[Path]:
+        if self.branch is None:
+            return [self.world_dir / "maps"]
+        branch = self.world_dir / "branches" / self.branch
+        if not (branch / "branch.yaml").is_file():
+            return [branch / "maps", self.world_dir / "maps"]
+        return self._resolver.map_directories(branch / "maps")
+
     def _maps_dir(self, planet_id: str) -> Path | None:
-        """Resolve the effective maps directory for a planet.
+        """Use the nearest nonempty planet directory, then legacy layer locations."""
+        for base in self._map_roots():
+            directory = base / planet_id
+            if directory.is_dir() and any(directory.iterdir()):
+                return directory
 
-        Resolution order:
-        1. Branch's own maps/ directory (if branch)
-        2. Parent world's maps/ directory
-        3. Fallback: old layer-based locations (backward compatibility)
-        """
-        # 1. Branch's own maps/
-        if self.branch is not None:
-            branch_maps = self.world_dir / "branches" / self.branch / "maps" / planet_id
-            if branch_maps.exists() and any(branch_maps.iterdir()):
-                return branch_maps
-
-        # 2. Parent world's maps/
-        root_maps = self.world_dir / "maps" / planet_id
-        if root_maps.exists() and any(root_maps.iterdir()):
-            return root_maps
-
-        # 3. Fallback: old locations (geological derived → input → climate derived)
+        # Fallback: old locations (geological derived → input → climate derived)
         for layer in ("geological", "climate"):
             derived_dir = self._resolver.get_derived_dir(layer)
             if derived_dir is not None:
@@ -94,13 +90,7 @@ class MapManager:
         """Search branch products followed by the map products of its ancestors."""
         if self.branch is None:
             return [root] if (root := self._maps_dir(planet_id)) is not None else []
-        branch = self.world_dir / "branches" / self.branch
-        scopes = (
-            self._resolver.iter_scope_dirs()[:-1]
-            if (branch / "branch.yaml").is_file()
-            else [branch]
-        )
-        overlays = [scope / "maps" / planet_id for scope in scopes]
+        overlays = [base / planet_id for base in self._map_roots()[:-1]]
         root = MapManager(self.world_dir)._maps_dir(planet_id)
         return [path for path in (*overlays, root) if path is not None and path.is_dir()]
 
@@ -374,7 +364,7 @@ class MapManager:
 
         Searches unified maps/ directory first, then old layer-based locations.
         The branch's own maps come first (matching ``_maps_dir`` resolution
-        priority), followed by root-world maps, so the first entry is always
+        priority), followed by parent branches and root-world maps, so the first entry is always
         the most specific map available for the current branch.
         """
         ordered: list[str] = []
@@ -406,20 +396,11 @@ class MapManager:
                     seen.add(name)
                     ordered.append(name)
 
-        # 1. New unified maps/ directory (branch overlay → root)
-        search_roots: list[Path] = []
-        if self.branch is not None:
-            branch_maps = self.world_dir / "branches" / self.branch / "maps"
-            if branch_maps.exists():
-                _collect(branch_maps, overlay=True)
-        root_maps = self.world_dir / "maps"
-        if root_maps.exists():
-            search_roots.append(root_maps)
+        for maps_root in self._map_roots():
+            if maps_root.is_dir():
+                _collect(maps_root, overlay=maps_root != self.world_dir / "maps")
 
-        for maps_root in search_roots:
-            _collect(maps_root)
-
-        # 2. Fallback: old layer-based locations
+        # Fallback: old layer-based locations
         if not ordered:
             for layer in ("geological", "climate"):
                 derived_dir = self._resolver.get_derived_dir(layer)
