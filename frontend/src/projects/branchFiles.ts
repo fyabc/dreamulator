@@ -153,20 +153,29 @@ export function checkBranches(branches: LocalBranch[]) {
   }
 }
 
+// Resolve just the build without unpacking a creation snapshot or terrain files.
+function inheritedBuild(root: LocalProject, chain: LocalBranch[]) {
+  let build = root.build
+  for (const b of chain) build = b.build ?? (b.inputs.size ? undefined : build)
+  return build
+}
+
+export function branchBuild(root: LocalProject, name: string | null) {
+  return inheritedBuild(root, branchChain(root.branches ?? [], name))
+}
+
 // Browser editors write complete input files. Never flatten overrides into the stored parent.
 export async function branchView(root: LocalProject, name?: string | null, expand = true): Promise<LocalProject> {
   if (!name) return root
   if (root.published || !root.creationSnapshot) return invalid(name)
   const chain = branchChain(root.branches ?? [], name)
-  let build = root.build
+  let build = inheritedBuild(root, chain)
   let files: Map<string, Blob> | undefined
   for (const b of chain) {
     if (b.inputs.size) {
       files ??= (await readCreationSnapshot(root.creationSnapshot)).files
       for (const [key, value] of b.inputs) files.set(key, value)
-      build = undefined
     }
-    if (b.build) build = b.build
   }
   if (build && expand && build !== root.build) build = await expandBuild(build)
   const creationSnapshot = files ? await writeCreationSnapshot(root.id, files) : root.creationSnapshot

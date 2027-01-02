@@ -65,7 +65,7 @@ export function useRefinementSources(scope: BrowserTileScope, nativeRevision?: s
 }
 
 export function useRefinementWindow(scope: BrowserTileScope,
-  window: PackWindow, tier: string, browserTiles: BrowserTiles, original?: ElevationRaster, nativeRevision?: string) {
+  window: PackWindow, tier: string, browserTiles: BrowserTiles, original?: ElevationRaster, nativeRevision?: string, buildRevision?: string) {
   const { world, planet, branch } = scope
   const staticMode = isStaticMode()
   const { inventory, native, preferBrowser } = useRefinementSources(scope, nativeRevision)
@@ -76,7 +76,7 @@ export function useRefinementWindow(scope: BrowserTileScope,
   const raster = useQuery<RefinementRaster | null>({
     queryKey: ['refinementRepoWindow', world, planet, branch, window, tier, preferBrowser, usableBrowser,
       inventory.dataUpdatedAt, overlapping.map(({ layer }) => layer.id), nativeRevision, native.dataUpdatedAt,
-      Boolean(original)],
+      Boolean(original), scope.climateResult, buildRevision],
     enabled: selectedTier !== null && (!staticMode || usableBrowser || (!!native.data && !!original)),
     retry: false,
     staleTime: 30_000,

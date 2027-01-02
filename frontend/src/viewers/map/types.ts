@@ -45,6 +45,8 @@ export interface MapMetadata {
   cloud_atlas?: { low_km: number; cirrus_km: number }
   koppen?: KoppenProduct
   browser_heightmap?: true
+  /** Attached by the static client to a resolved local build. Never stored in map.yaml. */
+  browser_build_revision?: string
   water_overview?: string
   cube_terrain?: {
     projection: 'eac-v1'; revision: string; size: number; preview: number

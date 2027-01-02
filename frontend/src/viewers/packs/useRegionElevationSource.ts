@@ -46,7 +46,7 @@ async function retainedElevation(world: string, planet: string, branch: string |
 /** Use the CLI's registered raster when available. An exchange fallback is for display only. */
 export function useRegionElevationSource(meta: MapMetadata | undefined, world: string, planet: string, branch: string | null,
   climateResult?: string) {
-  const saved = useQuery<RegionElevationSource & { truth: boolean }>({ queryKey: ['regionTrialSurface', world, planet, branch, climateResult],
+  const saved = useQuery<RegionElevationSource & { truth: boolean }>({ queryKey: ['regionTrialSurface', world, planet, branch, climateResult, meta?.browser_build_revision],
     enabled: !!climateResult, retry: false,
     queryFn: async ({ signal }) => {
       const { regionalTrial } = await import('./loadWorldTerrainConditions')
@@ -74,7 +74,7 @@ export function useRegionElevationSource(meta: MapMetadata | undefined, world: s
   const truth = useQuery({ queryKey: ['truthBlob', world, planet, branch, meta?.truth?.hash], enabled: Boolean(palette),
     queryFn: () => api.getTruthPngBlob(world, planet, branch), retry: false, staleTime: Infinity })
   const imported = !climateResult && meta?.terrain_product?.authority === 'retained' && !!meta.truth?.hash
-  const native = useQuery({ queryKey: ['regionNative', world, planet, branch, meta?.truth?.hash, meta?.elevation_import],
+  const native = useQuery({ queryKey: ['regionNative', world, planet, branch, meta?.truth?.hash, meta?.elevation_import, meta?.browser_build_revision],
     queryFn: ({ signal }) => retainedElevation(world, planet, branch, signal), enabled: imported, retry: false })
   const fallback = imported ? !native.isPending && !native.data : Boolean(palette) && !truth.isPending && !truth.data
   const exchange = useQuery({ queryKey: ['elevationBlob', world, planet, branch],

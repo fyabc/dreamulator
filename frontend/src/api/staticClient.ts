@@ -36,7 +36,7 @@ import { fastClimateBlocker } from './climateSupport'
 import { secondsPerClimateDay } from '../climate-core/climateInput'
 import type { HeightmapWorld } from '../projects/heightmapWorld'
 import { browserBuildClimateSource, browserTrialSource, withSavedPlanet, type BrowserTrialManifest, type BrowserTrialSource } from '../projects/browserTrialSource'
-import { hasProjectHeightmap } from '../projects/elevationProject'
+import { browserBuildRevision, hasProjectHeightmap, type LocalProject, type RefinementConditioningRecord } from '../projects/elevationProject'
 import type { SkyBackground, SkyCulture, SkyProgress, SkyQuery } from '../viewers/sky/types'
 import { settlementDocument, type SettlementPayload } from './settlements'
 import type { CityCatalog, CityPlan } from './city'
@@ -420,6 +420,20 @@ async function readBrowserProduct<T>(file?: Blob): Promise<T | null> {
   return parse(await file.text(), { version: '1.2' }) as T
 }
 
+async function conditioningValidity(project: LocalProject, planet: string, branch: string | null, climateResult?: string) {
+  // A saved trial owns its climate. Rebuilding the formal world does not replace it.
+  if (climateResult) return () => true
+  if (!project.published && (project.creationSnapshot || project.build)) {
+    const { branchBuild } = await import('../projects/branchFiles')
+    const revision = browserBuildRevision(branchBuild(project, branch), planet)
+    return (record: RefinementConditioningRecord) => !!revision && record.fingerprint?.buildRevision === revision
+  }
+  const meta = await staticApi.getMapMeta(project.id, planet, branch).catch(() => null)
+  return (record: RefinementConditioningRecord) => !record.fingerprint?.buildRevision &&
+    (!record.fingerprint || !meta || (record.fingerprint.radiusKm === meta.radius_km &&
+      record.fingerprint.truthWidth === (meta.truth?.width ?? null)))
+}
+
 async function worldLayerSummary(world: string, branch: string | null | undefined, layer: 'climate' | 'ecology') {
   const project = await browserProject(world, branch)
   if (project) return readBrowserProduct(project.build?.files.get(`layers/${layer}/derived/${layer}_summary.yaml`))
@@ -749,25 +763,25 @@ export const staticApi = {
   getRefinementRepoStatus: async (world: string, planet: string, tier = 'browser', profile = 'default',
     branch: string | null = null, window?: { centerLat: number; centerLon: number; extentKmX: number; extentKmY?: number },
     climateResult?: string): Promise<RefinementRepoStatus> => {
-    const [{ getProject, browserRegionTiles, refinementConditioningKey, refinementConditioningPrefix }, { browserTileCharts, listBrowserRefinementTiles }] = await Promise.all([
+    const [{ getProject, refinementConditioningKey, refinementConditioningPrefix }, { browserTileCharts, listBrowserRefinementTiles }] = await Promise.all([
       import('../projects/projectStore'), import('../viewers/packs/browserRefinementTiles'),
     ])
     const project = await getProject(world)
-    const tiles = browserRegionTiles(project, planet, branch, climateResult)
     const charts = browserTileCharts(await listBrowserRefinementTiles({ world, planet, branch, climateResult }), tier)
     const prefix = refinementConditioningPrefix(planet, branch, climateResult)
     const records = (project?.refinementConditioning ?? []).filter(record => record.key.startsWith(prefix))
     const key = window ? refinementConditioningKey(planet, branch, window, climateResult) : null
-    const conditioningReady = Boolean(
-      records.some(record => !key || record.key === key)
-      || tiles.some(({ layer }) => layer.settings.conditioning),
-    )
+    const selected = records.filter(record => !key || record.key === key)
+    const valid = project && records.length ? await conditioningValidity(project, planet, branch, climateResult) : () => true
+    const stale = selected.some(record => !valid(record))
+    // A saved refinement result owns a historical snapshot, not a prepared window.
+    const prepared = selected.length > 0
     return {
       world,
       planet_id: planet,
       tier,
       profile,
-      conditioning_ready: conditioningReady,
+      conditioning_ready: prepared && !stale,
       store_initialized: Boolean(project),
       total_tiles: charts.reduce((total, chart) => total + chart.tiles_count, 0),
       tiers: [
@@ -777,10 +791,11 @@ export const staticApi = {
       charts,
       conditioning: [{
         tier_id: '90m',
-        prepared: conditioningReady,
+        prepared,
         global_prepared: false,
         charts: records
           .map((record, index) => {
+            const outdated = !valid(record)
             const [, , windowPart] = record.key.split('|')
             const [centerLat, centerLon, extentKmX, extentKmY] = windowPart.split(',').map(Number)
             const halfLat = (extentKmY ?? extentKmX) / 2 / 111.32
@@ -789,7 +804,9 @@ export const staticApi = {
               chart_id: 'browser',
               kind: 'browser',
               tiles_count: 1,
+              stale_tiles: outdated ? 1 : 0,
               tile_boxes: [{
+                stale: outdated,
                 tile_row: index,
                 tile_col: 0,
                 lat_min: centerLat - halfLat,
@@ -799,14 +816,8 @@ export const staticApi = {
               }],
             }
           }),
-        stale: await (async () => {
-          const meta = await staticApi.getMapMeta(world, planet, branch).catch(() => null)
-          if (!meta) return false
-          return records.filter(record => record.fingerprint)
-            .some((record) => record.fingerprint!.radiusKm !== meta.radius_km
-              || record.fingerprint!.truthWidth !== (meta.truth?.width ?? null))
-        })(),
-        built_at: records.reduce<string | null>(
+        stale,
+        built_at: selected.reduce<string | null>(
           (latest, record) => (latest === null || record.updatedAt > Date.parse(latest) ? new Date(record.updatedAt).toISOString() : latest),
           null,
         ) ?? null,
@@ -829,7 +840,9 @@ export const staticApi = {
     const project = await getProject(world)
     const key = refinementConditioningKey(planet, branch, { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanKmY ?? spanKm }, climateResult)
     const record = project?.refinementConditioning?.find((item) => item.key === key)
-    if (!record) return null
+    if (!project || !record) return null
+    const valid = await conditioningValidity(project, planet, branch, climateResult)
+    if (!valid(record)) return null
     const size = record.snapshot.size
     const sizeY = record.snapshot.sizeY ?? size
     const values = Float32Array.from(record.snapshot.elevation_m)
@@ -1126,7 +1139,8 @@ export const staticApi = {
     if (project) {
       const map = project.build?.maps[planetId]
       if (map) {
-        const meta = checkedMapResult(map.browser_heightmap ? map : { ...map, browser_heightmap: true })
+        const meta = checkedMapResult({ ...map, browser_heightmap: true,
+          browser_build_revision: browserBuildRevision(project.build, planetId) })
         if (meta.terrain_product?.authority !== 'cube' || meta.cube_terrain) return meta
         const { browserCube } = await import('../projects/browserTerrain')
         const { cube } = await browserCube(project, planetId, branch ?? null)

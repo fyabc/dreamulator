@@ -66,6 +66,12 @@ describe('regional climate source', () => {
     expect((await read('child'))?.elevation_m[0]).toBe(2)
   })
 
+  it('rejects a regional request started with an obsolete branch revision', async () => {
+    await fixture()
+    await expect(fetchWorldTerrainInput({ world, planet, branch: 'child', window, browserWorld: true,
+      buildRevision: 'obsolete' }, new AbortController().signal)).rejects.toThrow('Stale regional build')
+  })
+
   it('does not use root or elevation-only conditioning for incomplete branches', async () => {
     const project = await fixture()
     await expect(read('pending')).rejects.toThrow()

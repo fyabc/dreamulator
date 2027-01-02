@@ -4,7 +4,7 @@ import { changeNote, type NoteChange } from './settingFiles'
 import { discardTerrain } from './buildCheckpointStore'
 import { worldOverviewPath } from './worldRoutes'
 import { heightmapPlanet } from './heightmapWorld'
-import { assertProjectCapacity, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
+import { assertProjectCapacity, browserBuildRevision, elevationSource as elevationSourceOf, hasProjectHeightmap, makeElevationResult,
   makeElevationSource, projectBytes, type ElevationFrame, type LocalProject,
   type RefinementConditioningRecord } from './elevationProject'
 import type { TemperatureDraft } from '../playground/temperatureDraft'
@@ -387,10 +387,18 @@ export function refinementConditioningKey(planet: string, branch: string | null,
     : base
 }
 
-export function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord, browserWorld?: true) {
-  return updateProject(worldId, (project) => ({ ...project,
-    refinementConditioning: [record, ...(project.refinementConditioning ?? []).filter((item) => item.key !== record.key)],
-  }), browserWorld ? undefined : publishedWorld(worldId))
+export async function saveRefinementConditioning(worldId: string, record: RefinementConditioningRecord, browserWorld?: true) {
+  const { branchBuild } = await import('./branchFiles')
+  return updateProject(worldId, project => {
+    // Check again under the write lock. A rebuild can finish during sampling.
+    const expected = record.fingerprint?.buildRevision
+    if (expected) {
+      const [planet, branch] = record.key.split('|')
+      if (browserBuildRevision(branchBuild(project, branch || null), planet) !== expected) throw new Error('stale')
+    }
+    return { ...project,
+      refinementConditioning: [record, ...(project.refinementConditioning ?? []).filter(item => item.key !== record.key)] }
+  }, browserWorld ? undefined : publishedWorld(worldId))
 }
 
 export function deleteProjectLayer(worldId: string, layerId: string) {

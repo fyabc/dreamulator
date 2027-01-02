@@ -120,7 +120,8 @@ export const buildJobKey = (world: string, id: string | null) => ['buildJob', wo
 // Rebuilding a browser world can finish while an older map is open in this tab.
 export const mapBuildOutputs = [
   'mapMeta', 'elevationBlob', 'displayColor', 'truthBase', 'plates', 'cvtMesh', 'voronoi',
-  'monthlyClimate', 'yearlyClimate',
+  'monthlyClimate', 'yearlyClimate', 'planets', 'maps-list-for-region', 'truthBlob', 'regionNative', 'regionTrialSurface',
+  'world-terrain-conditions', 'refinementRepoStatus', 'refinementConditioningWindow', 'refinementRepoWindow',
 ] as const
 
 export const buildPlanKey = (world: string, branch: string | null) =>

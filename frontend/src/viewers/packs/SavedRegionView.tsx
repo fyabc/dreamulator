@@ -4,7 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RegionElevationDownload from '../../components/map/RegionElevationDownload'
 import SaveProjectResult, { projectButton } from '../../components/projects/SaveProjectResult'
-import { elevationSource, openProjectRaster, type ElevationSource, type ProjectLayer } from '../../projects/elevationProject'
+import { branchBuild } from '../../projects/branchFiles'
+import { browserBuildRevision, elevationSource, openProjectRaster, type ElevationSource, type ProjectLayer } from '../../projects/elevationProject'
 import { getProject, projectKey, worldDataPath } from '../../projects/projectStore'
 import { downloadBlob } from '../../utils/downloadBlob'
 import type { LonLat } from '../map/utils/mapCoords'
@@ -43,8 +44,12 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
   const backTo = projectId ? worldDataPath(projectId, branch) : '/worlds'
   const backLabel = projectId ? t('backToData') : map('packs.entry.openWorlds')
 
+  const location = source?.location
+  const buildRevision = project.data?.creationSnapshot && location && !location.climateResult &&
+    (!location.branch || project.data.branches?.some(row => row.name === location.branch))
+    ? browserBuildRevision(branchBuild(project.data, location.branch), location.planet) : undefined
   if (layer && source) return <SavedElevationMap projectId={projectId} layer={layer} source={source} branch={branch}
-    browserWorld={project.data?.creationSnapshot ? true : undefined}
+    browserWorld={project.data?.creationSnapshot ? true : undefined} buildRevision={buildRevision}
     backTo={backTo} backLabel={backLabel} />
 
   return <RegionMapWorkspace backTo={backTo} backLabel={backLabel} backRef={focusReturn}>
@@ -53,12 +58,13 @@ export default function SavedRegionView({ projectId, layerId, branch }: {
   </RegionMapWorkspace>
 }
 
-function SavedElevationMap({ projectId, layer, source, branch, browserWorld, backTo, backLabel }: {
+function SavedElevationMap({ projectId, layer, source, branch, browserWorld, buildRevision, backTo, backLabel }: {
   projectId: string
   layer: ProjectLayer
   source: ElevationSource
   branch: string | null
   browserWorld?: true
+  buildRevision?: string
   backTo: string
   backLabel: string
 }) {
@@ -174,7 +180,7 @@ function SavedElevationMap({ projectId, layer, source, branch, browserWorld, bac
     {activeTemporary && <SaveProjectResult result={activeTemporary} target={{ worldId: projectId, sourceId: source.id,
       planet: source.location?.planet, branch: source.location?.branch ?? branch }} />}
     {canRefine && <TerrainCompute browser={{ raster: sourceRaster.data ?? null, spanKm: span, spanKmY: window.extentKmY, seaLevel: sea,
-      worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, ...source.location } : undefined,
+      worldSource: browserWorld && source.location ? { world: projectId, window, browserWorld, buildRevision, ...source.location } : undefined,
       sourceRowSpacingKm: sourceStepKm, onResult: (result) => setTemporary(result) }} />}
   </>}>
     {selected || !unreadable ? <PackMap window={window} base={conditions.layer ? conditions.preview : preview}

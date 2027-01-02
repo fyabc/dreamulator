@@ -1,5 +1,5 @@
 import type { SavedBrowserEbm } from '../api/climateTrials'
-import type { LocalProject } from './elevationProject'
+import { browserBuildRevision, type LocalProject } from './elevationProject'
 import type { TerrainReply, TerrainRequest } from './browserTerrain.worker'
 import { readCreationSnapshot } from './creationSnapshot'
 import { browserBuildResources } from './runBrowserWorldBuild'
@@ -37,8 +37,8 @@ function prepare(project: LocalProject, planet: string, branch: string | null, t
   const build = project.build
   const meta = build?.maps[planet]
   if (!build || !meta?.truth?.hash) throw new Error('Missing browser terrain metadata')
-  const key = JSON.stringify([project.id, branch, planet, build.savedAt, build.inputHash,
-    meta.truth.hash, meta.terrain_product?.cube_sha256, trial?.metadata.id, trial?.metadata.saved_at])
+  const key = JSON.stringify([project.id, branch, planet, browserBuildRevision(build, planet),
+    trial?.metadata.id, trial?.metadata.saved_at])
   const hit = latest.get(task)
   if (hit?.key === key) return hit.pending
   const load = async () => {

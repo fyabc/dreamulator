@@ -126,7 +126,7 @@ export default function PackViewerPage() {
     if (extract) {
       // The view stays mounted while only the selection changes, so that the map
       // does not flash and the previous picture can remain until the new one arrives.
-      const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult])
+      const scope = JSON.stringify([world, planet, branch, radiusKm, climateResult, meta.data?.browser_build_revision])
       return <RegionalExtractView key={scope} world={world} planet={planet} branch={branch} meta={meta}
         radiusKm={radiusKm} selection={selection} globalReturn={globalReturn} regionParams={search}
         onSelectionChange={changeSelection} />

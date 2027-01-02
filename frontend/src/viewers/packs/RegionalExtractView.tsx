@@ -44,6 +44,7 @@ import { useRegionElevationSource } from './useRegionElevationSource'
 import LayerSourceSelect from '../../components/map/LayerSourceSelect'
 import type { LayerSourceModel } from '../../hooks/useLayerSource'
 import { useElevationPreview } from './useElevationPreview'
+import { terrainConditionQuery } from './terrainConditionQuery'
 import { useBrowserRegionConditions } from './useBrowserRegionConditions'
 import { terrainConditionSide } from './terrainConditions'
 import { regionFieldLayers, type RegionPackBaseLayer } from './regionPackLayers'
@@ -233,22 +234,16 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
   // Display grid spans the whole context window so condition layers cover the
   // surroundings; the refinement job keeps its own selection-aligned grid.
   const conditionQueryWindow = contextWindow ?? window
+  const buildRevision = climateResult ? undefined : meta.data?.browser_build_revision
   const inputConditionSelection = useMemo(() => ({
-    world, planet, branch, window: conditionQueryWindow, browserWorld: meta.data?.browser_heightmap, climateResult,
-  }), [world, planet, branch, conditionQueryWindow, meta.data?.browser_heightmap, climateResult])
+    world, planet, branch, window: conditionQueryWindow, browserWorld: meta.data?.browser_heightmap, climateResult, buildRevision,
+  }), [world, planet, branch, conditionQueryWindow, meta.data?.browser_heightmap, climateResult, buildRevision])
   const inputConditions = useQuery({
-    queryKey: ['world-terrain-conditions', inputConditionSelection, conditioningCoarseKm],
+    ...terrainConditionQuery(inputConditionSelection, conditioningCoarseKm, undefined,
+      elevationSource.truth ? elevation?.blob : undefined),
     // Let the base raster decode first. The condition worker also decodes
     // the full PNG and can otherwise compete with the first map paint.
     enabled: !result?.conditioning && !!meta.data && Boolean(preview || saved || height.failed),
-    retry: false,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const { loadWorldTerrainConditions } = await import('./loadWorldTerrainConditions')
-      const truthBlob = elevationSource.truth ? elevation?.blob : undefined
-      return loadWorldTerrainConditions({ ...inputConditionSelection, truthBlob }, new AbortController().signal,
-        conditioningCoarseKm, undefined, conditioningCoarseKm)
-    },
   })
   const inputSnapshot = useMemo(() => {
     if (result?.conditioning) return result.conditioning
@@ -276,12 +271,12 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
   const [repoTab, setRepoTab] = useState<'tiles' | 'conditioning'>('tiles')
 
   const { raster: repoRaster, preferBrowser, inventory, native } = useRefinementWindow(
-    { world, planet, branch, climateResult }, window, selectedTier, browserTiles, preview?.raster, nativeTerrain?.revision)
+    { world, planet, branch, climateResult }, window, selectedTier, browserTiles, preview?.raster, nativeTerrain?.revision, buildRevision)
   const fixedTiles = useMemo(() => (inventory.data ?? []).filter(tile => tile.radiusKm === window.radiusKm),
     [inventory.data, window.radiusKm])
   const condTier = selectedTier.startsWith('cond-') ? selectedTier.slice(5) : null
   const condRaster = useQuery({
-    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, spanY, condTier, staticMode, climateResult],
+    queryKey: ['refinementConditioningWindow', world, planet, branch, lat, lon, spanKm, spanY, condTier, staticMode, climateResult, buildRevision],
     enabled: condTier !== null && (staticMode ? condTier === '90m' : condTier === '90m' || condTier === '30m'),
     retry: false,
     staleTime: 30_000,
@@ -326,7 +321,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
   })
   // In the static site the repository lives in this browser's project storage.
   const repoStatusBrowser = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm, spanY, climateResult],
+    queryKey: ['refinementRepoStatus', world, planet, branch, 'browser', lat, lon, spanKm, spanY, climateResult, buildRevision],
     enabled: staticMode,
     retry: false,
     queryFn: () => api.getRefinementRepoStatus(world, planet, 'browser', 'default', branch,
@@ -610,7 +605,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
     const [{ loadWorldTerrainConditions }, { saveRefinementConditioning, refinementConditioningKey }, { snapshotTerrainConditions }] =
       await Promise.all([import('./loadWorldTerrainConditions'), import('../../projects/projectStore'), import('./terrainConditions')])
     const grid = await loadWorldTerrainConditions(
-      { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
+      { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult, buildRevision },
       new AbortController().signal,
     )
     if (!grid) throw new Error('Conditioning inputs are unavailable for this selection')
@@ -621,7 +616,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
       fingerprint: {
         radiusKm,
         truthWidth: meta.data?.truth?.width ?? null,
-        version: grid.version,
+        version: grid.version, buildRevision,
       },
     }, meta.data?.browser_heightmap)
   }
@@ -756,7 +751,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
           </div>
         }
         repoOverlay={repoOpen ? (
-          <RefinementRepoPanel world={world} planet={planet} branch={branch} climateResult={climateResult} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
+          <RefinementRepoPanel buildRevision={buildRevision} world={world} planet={planet} branch={branch} climateResult={climateResult} lat={lat} lon={lon} spanKm={spanKm} spanKmY={spanY}
             tier={selectedTier === '30m' || selectedTier === 'cond-30m' ? '30m' : '90m'}
             browserTiles={fixedTiles}
             nativeManifest={native.data?.manifest}
@@ -806,7 +801,7 @@ function RegionView({ world, planet, branch, meta, radiusKm, selection, globalRe
           jobs={jointJobs} update={update} locked={refining} staticMode={staticMode} />}
         regionTools={<>
           <TerrainCompute browser={{ resize: (spanKm, spanKmY) => update({ ...selection, spanKm, spanKmY }), raster: preview?.raster ?? null, repository: true, spanKm, spanKmY: spanY, seaLevel: sea,
-            nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult },
+            nativeEstimateKm, elevation: refinementElevation, worldSource: { world, planet, branch, window, browserWorld: meta.data?.browser_heightmap, climateResult, buildRevision },
             sourceRowSpacingKm: shown && shown.sourceHeight > 1 ? stepKm : null, onResult: (result) => {
               setBrowserResult({ key: selectionKey, result })
               setRequestedSource(currentBrowserRefinement)

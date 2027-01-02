@@ -16,6 +16,7 @@ import type { HardwareGpu } from '../../compute/webGpuDevice'
 import { MAX_REGION_SPAN_KM } from '../map/crossScaleZoom'
 import type { ElevationRaster } from './elevationRaster'
 import type { LatentBatchSize } from './terrainBatch'
+import { terrainConditionQuery } from './terrainConditionQuery'
 import type { WorldTerrainSelection } from './loadWorldTerrainConditions'
 import { prepareTerrainConditions, snapshotTerrainConditions, terrainConditionSide, withPictureElevation,
   type TerrainConditionSnapshot } from './terrainConditions'
@@ -160,13 +161,10 @@ export default function RegionRefinementForm({ backend, gpu, browser, local, job
     return { sizeX: nX, sizeY: nY, inputSizeX: gridRecipe.tileCells, inputSizeY: gridRecipe.tileCells,
       totals: plan.stages, coverageTiles: plan.tiles.length }
   }, [onBrowser, spanKm, spanKmY, browserCoarseKm, browserOrigin, fixedSource, tierChoice])
-  const conditions = useQuery({ queryKey: ['world-terrain-conditions', worldSource, browserCoarseKm, browserOrigin],
-    enabled: onBrowser && !!worldSource && !fixedSource && open && !!browserPlan, retry: false, staleTime: 60_000,
-    queryFn: async ({ signal }) => {
-      if (!worldSource) return null
-      const { loadWorldTerrainConditions } = await import('./loadWorldTerrainConditions')
-      return loadWorldTerrainConditions(worldSource, signal, browserCoarseKm, browserOrigin, browserCoarseKm)
-    } })
+  const conditions = useQuery({
+    ...terrainConditionQuery(worldSource, browserCoarseKm, browserOrigin),
+    enabled: onBrowser && !!worldSource && !fixedSource && open && !!browserPlan,
+  })
   const cache = useQuery({ queryKey: modelCacheKey, queryFn: readTerrainModelCacheBytes,
     enabled: !!browser, staleTime: 30_000, retry: false })
 

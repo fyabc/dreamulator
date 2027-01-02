@@ -35,13 +35,21 @@ export type RefinementConditioningRecord = {
   snapshot: TerrainConditionSnapshot
   updatedAt: number
   /** Inputs the snapshot was prepared from; a mismatch marks the record stale. */
-  fingerprint?: { radiusKm: number; truthWidth: number | null; version: string }
+  fingerprint?: { radiusKm: number; truthWidth: number | null; version: string; buildRevision?: string }
 }
 export type BrowserWorldBuild = {
   inputHash: string
   savedAt: string
   maps: Record<string, MapResultMetadata>
   files: Map<string, Blob>
+}
+
+// A forced build can replace the monthly climate without changing either the
+// inputs or the terrain. Project edits such as saving a layer are not builds.
+export function browserBuildRevision(build: BrowserWorldBuild | undefined, planet: string) {
+  const map = build?.maps[planet]
+  return build && map ? JSON.stringify([build.savedAt, build.inputHash, map.truth?.hash,
+    map.terrain_product?.cube_sha256, map.simulation_grid?.id, map.radius_km, map.truth?.width]) : undefined
 }
 
 export type LocalProject = { workingFolder?: boolean; history?: Map<string, Blob>; branches?: import('./branchFiles').LocalBranch[]; documents?: SettingsFiles; documentsUpdatedAt?: number; id: string; name: string; updatedAt: number; layers: ProjectLayer[]; published?: true; temperatureDrafts?: TemperatureDraft[]; climateTrials?: SavedBrowserEbm[]; creationSnapshot?: Blob; creationKind?: 'starter'; build?: BrowserWorldBuild; refinementConditioning?: RefinementConditioningRecord[] }

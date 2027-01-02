@@ -8,7 +8,7 @@ import type { TerrainConditionGrid } from './terrainConditions'
 import { decodeWorldTerrainSource } from './worldTerrainSource'
 
 export type WorldTerrainSelection = { world: string; planet: string; branch: string | null; window: PackWindow;
-  browserWorld?: true; climateResult?: string }
+  browserWorld?: true; climateResult?: string; buildRevision?: string }
 
 // The region viewer can supply the already fetched truth for this selection.
 // Never substitute its lower-resolution display fallback for TD input.
@@ -84,6 +84,10 @@ export async function fetchWorldTerrainInput(selection: TerrainInputSelection, s
       // of unrelated branch caches (settlements and native arrays).
       const view = branch ? await (await import('../../projects/branchFiles')).branchView(project, branch, false) : project
       signal.throwIfAborted()
+      if (selection.buildRevision) {
+        const { browserBuildRevision } = await import('../../projects/elevationProject')
+        if (selection.buildRevision !== browserBuildRevision(view.build, planet)) throw new Error('Stale regional build')
+      }
       if (!view.build && !branch) return null // An unbuilt heightmap can still supply elevation.
       const input = view.build?.maps[planet]?.truth?.hash
         ? await nativeInput(view, planet, branch)

@@ -24,6 +24,7 @@ interface Props {
   planet: string
   branch: string | null
   climateResult?: string
+  buildRevision?: string
   lat: number
   lon: number
   spanKm: number
@@ -55,6 +56,7 @@ export default function RefinementRepoPanel({
   planet,
   branch,
   climateResult,
+  buildRevision,
   lat,
   lon,
   spanKm,
@@ -78,7 +80,7 @@ export default function RefinementRepoPanel({
   const queryClient = useQueryClient()
   const spanY = spanKmY ?? spanKm
   const { data: repository, isError, refetch } = useQuery({
-    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY, climateResult],
+    queryKey: ['refinementRepoStatus', world, planet, branch, tier, lat, lon, spanKm, spanY, climateResult, buildRevision],
     queryFn: () => api.getRefinementRepoStatus(world, planet, tier, 'default', branch,
       { centerLat: lat, centerLon: lon, extentKmX: spanKm, extentKmY: spanY }, climateResult),
     retry: false,

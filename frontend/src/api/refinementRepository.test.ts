@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { staticApi } from './staticClient'
-import type { LocalProject, RefinementConditioningRecord } from '../projects/elevationProject'
+import { browserBuildRevision, type BrowserWorldBuild, type LocalProject, type RefinementConditioningRecord } from '../projects/elevationProject'
 import { getProject, refinementConditioningKey, updateProject } from '../projects/projectStore'
 import { listBrowserRefinementTiles } from '../viewers/packs/browserRefinementTiles'
 import { terrainConditionVersion } from '../viewers/packs/terrainConditions'
@@ -19,6 +19,35 @@ const record = (value: number, trial?: string): RefinementConditioningRecord => 
 })
 
 describe('browser refinement repository', () => {
+  it('expires only windows from previous builds, including those inherited through a branch', async () => {
+    const build: BrowserWorldBuild = { inputHash: 'same', savedAt: 'before', files: new Map(),
+      maps: { terra: { radius_km: 6371, truth: { width: 64, hash: 'same' } } } as unknown as BrowserWorldBuild['maps'] }
+    const revision = browserBuildRevision(build, 'terra')
+    const project: LocalProject = { id: 'world', name: 'World', updatedAt: 1, layers: [], build,
+      branches: [{ name: 'dry', parent: null, inputs: new Map(), fork_layer: 'climate', created: '', climate_source: 'engine' }] }
+    const fingerprint = { radiusKm: 6371, truthWidth: 64, version: terrainConditionVersion, buildRevision: revision }
+    const formal = { ...record(2), fingerprint }
+    const other = { ...record(1), key: refinementConditioningKey('terra', 'dry', { ...window, centerLat: 3 }) }
+    project.refinementConditioning = [formal, other, record(3, 'trial')]
+    vi.mocked(getProject).mockImplementation(async () => project)
+    const status = () => staticApi.getRefinementRepoStatus('world', 'terra', 'browser', 'default', 'dry', window)
+    const read = (lat = 1, trial?: string) =>
+      staticApi.getRefinementConditioningWindow('world', 'terra', lat, 2, 90, 'browser', 'dry', 60, trial)
+    project.updatedAt++
+    expect((await status()).conditioning_ready).toBe(true)
+    expect(await read()).toBeInstanceOf(Blob)
+    expect(await read(3)).toBeNull()
+    build.savedAt = 'after'
+    const latest = await status()
+    expect(latest.conditioning_ready).toBe(false)
+    expect(latest.conditioning?.[0]).toMatchObject({ prepared: true, stale: true })
+    expect(await read()).toBeNull()
+    expect(await read(1, 'trial')).toBeInstanceOf(Blob)
+    project.branches![0].build = { ...build, savedAt: 'before' }
+    expect((await status()).conditioning_ready).toBe(true)
+    expect(project.refinementConditioning).toHaveLength(3)
+  })
+
   it('keeps formal and trial reads, tile queries and deletes separate on the same branch and window', async () => {
     const formal = record(1), first = record(2, 'first'), second = record(3, 'second')
     expect(formal.key).toBe('terra|dry|1,2,90,60')
