@@ -12,6 +12,7 @@ import { scalarValue } from '../../viewers/map/scalarLayers'
 import { SETTLEMENT_FUNCTION_COLORS, settlementTierRank } from '../../viewers/map/settlementLayer'
 import type { PlanetViewState } from '../../viewers/map/usePlanetViewState'
 import { useSettlements } from '../../viewers/map/useSettlements'
+import { meshTextureDimensions } from '../../viewers/map/elevationSource'
 import useCellIdMap from '../../viewers/map/useCellIdMap'
 import { useExportDialog } from './useExportDialog'
 import AtlasIcon from '../AtlasIcon'
@@ -43,7 +44,9 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   const [pending, setPending] = useState<{ ids: ExportLayer[]; width: number } | null>(null)
   const [reading, setReading] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const { selectedPlanet, selectedBranch, nativeTerrain, cvtMesh, meshTextureSize, activeMainLayer } = vs
+  const { selectedPlanet, selectedBranch, nativeTerrain, cvtMesh, activeMainLayer } = vs
+  // The viewport may use a smaller GPU texture. Export sampling depends only on map metadata.
+  const meshTextureSize = meshTextureDimensions(vs.meta)
   const { t: guide } = useTranslation('tutorial')
   const tutorial = useWorkflowTutorial(({ progress }) => !trial && !!progress && progress.world === world &&
     (progress.branch ?? null) === (selectedBranch ?? null) && (!progress.planet || progress.planet === selectedPlanet) &&
@@ -83,8 +86,10 @@ function ExportDialog({ world, vs, trial, linked, close }: Props & { linked: boo
   const ids = chosen.filter(available)
   // Only scalar exports use an equirectangular sampling index.
   const needsIndex = ids.some(id => fields.has(id))
-  const exportIds = useCellIdMap({ cvtMesh: needsIndex && !vs.cellIdMap ? cvtMesh : null, ...meshTextureSize })
-  const cellIdMap = vs.cellIdMap ?? exportIds
+  const matchingIds = vs.meshTextureSize.width === meshTextureSize.width &&
+    vs.meshTextureSize.height === meshTextureSize.height ? vs.cellIdMap : null
+  const exportIds = useCellIdMap({ cvtMesh: needsIndex && !matchingIds ? cvtMesh : null, ...meshTextureSize })
+  const cellIdMap = matchingIds ?? exportIds
   const waitingForIndex = needsIndex && !cellIdMap
   const busy = progress > 0
   const month = vs.displayingMonthly && vs.monthlyData ? vs.monthlyMonth + 1 : null

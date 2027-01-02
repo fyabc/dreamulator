@@ -113,18 +113,20 @@ def cli_manifest(
     sea_level: float,
     elev_min: float,
     elev_max: float,
+    web_metadata: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     records = []
     for item in request.layers:
         spec = LAYERS[item.id]
+        web = (web_metadata or {}).get(item.id)
         record = {
             **item.model_dump(),
-            **spec["cli"],
+            **spec["web" if web else "cli"],
             "label": item.id,
             "unit": spec["unit"],
             "file": f"{item.id}.png",
             "cells": cells,
-            "interpolation": "nearest-cell",
+            **(web or {"interpolation": "nearest-cell"}),
         }
         if "palette" in spec:
             record["palette"] = spec["palette"]

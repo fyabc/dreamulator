@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from dreamulator.map.export import (
     export_cell_index_grid,
+    export_elevation_png,
     render_categorical_layer,
     render_continuous_layer,
     render_terrain_layer,
@@ -19,6 +20,7 @@ from dreamulator.map.export import (
 )
 from dreamulator.map.layer_contract import CATALOG, grid_metadata, read_request
 from dreamulator.map.models import CVTMesh, VoronoiCell
+from dreamulator.map.node_runtime import node_ts_runtime
 from dreamulator.map.palettes import (
     build_adaptive_terrain_lut,
     continuous_scale,
@@ -100,6 +102,51 @@ def test_web_request_round_trip(tmp_path, monkeypatch):
         for item in doc["layers"]:
             assert archive.read(item["file"]) == (tmp_path / item["file"]).read_bytes()
         assert (tmp_path / "manifest.json").read_bytes() == manifest.read_bytes()
+
+
+@pytest.mark.skipif(node_ts_runtime() is None, reason="Node >= 22.18 required")
+def test_replay_web_layers_keeps_ocean_and_matches_direct_export(tmp_path, monkeypatch):
+    from dreamulator.cli_export import map_app
+
+    monkeypatch.setenv("DREAMULATOR_DATA_DIR", str(tmp_path))
+    planet = tmp_path / "example/maps/planet1"
+    mesh = _mesh()
+    for cell in mesh.cells:
+        cell.water_class = "land" if cell.elevation > 0 else "ocean"
+        cell.temperature_C = 10
+        cell.precipitation_mm = 500
+    save_cvt_mesh(planet / "mesh/cvt_mesh.msgpack.gz", mesh)
+    (planet / "map.yaml").write_text(
+        "planet_id: planet1\nwidth: 4\nheight: 2\npipeline_version: etopo1-import\n",
+        encoding="utf-8",
+    )
+    export_elevation_png(np.array([[9000, -11000] * 2] * 2), planet / "elevation.png")
+    runner = CliRunner()
+    args = ["layers", "example", "--planet", "planet1", "-o", str(tmp_path)]
+    request = json.loads(_SAMPLE.read_bytes())
+    for name in ("precipitation", "agriculture"):
+        request["layers"].append({"id": name, "render": "smooth", "month": None})
+    source = tmp_path / "web.json"
+    source.write_text(json.dumps(request), encoding="utf-8")
+    result = runner.invoke(map_app, [*args, "--request", str(source)])
+    assert result.exit_code == 0, result.output
+    manifest = json.loads((tmp_path / "manifest.json").read_bytes())
+    assert manifest["request"] == request
+    assert [layer["mask"] for layer in manifest["layers"]] == ["valid", "global", "valid", "land"]
+    assert manifest["layers"][0]["interpolation"] == "spherical-climate-grid"
+    for name in ("temperature", "precipitation"):
+        with Image.open(tmp_path / f"{name}.png") as image:
+            assert image.getchannel("A").getextrema() == (255, 255)
+    layers = ",".join(item["id"] for item in request["layers"])
+    direct = runner.invoke(map_app, [*args, "--layers", layers, "--grid", "1024x512", "--zip"])
+    assert direct.exit_code == 0, direct.output
+    with ZipFile(tmp_path / "layers.zip") as archive:
+        for record in manifest["layers"]:
+            assert archive.read(record["file"]) == (tmp_path / record["file"]).read_bytes()
+    local = runner.invoke(map_app, [*args, "--request", str(source), "--use-local-render"])
+    assert local.exit_code == 0, local.output
+    with Image.open(tmp_path / "temperature.png") as image:
+        assert image.getchannel("A").getextrema() == (0, 255)
 
 
 def test_invalid_web_request(tmp_path):

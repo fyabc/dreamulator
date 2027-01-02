@@ -22,6 +22,7 @@ from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, Uplo
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from dreamulator.adoption_build import finish_adoption
 from dreamulator.branch_manager import BranchManager
 from dreamulator.build_jobs import (
     BuildBusyError,
@@ -312,7 +313,7 @@ def adopt_eps_result(
         job = build_jobs.reserve(
             world,
             branch=new_branch if new_branch is not None else branch,
-            engine="climate",
+            engine=None,
             force=True,
             start_layer="climate",
         )
@@ -336,7 +337,7 @@ def adopt_eps_result(
                     save_trial_parameters=save_trial_parameters,
                     on_progress=on_progress,
                 )
-            return BuildSummary(status="success", engines_run=1, success=1)
+            return finish_adoption(world, job.branch, on_progress)
         except FileNotFoundError:
             return BuildSummary(status="failed", failed=1, errors=["trial_source_changed"])
         except FileExistsError:
@@ -479,6 +480,9 @@ def save_trial_branch(
                 save_parameters=True,
                 copy_surface=True,
             )
+        result = finish_adoption(world, branch.name)
+        if result.status != "success":
+            raise HTTPException(500, "climate_downstream_failed")
         return TrialBranch(name=branch.name)
     except FastClimateAdoptionError as error:
         raise HTTPException(409, str(error)) from error
@@ -519,7 +523,7 @@ def adopt_fast_trial(
             job = build_jobs.reserve(
                 world,
                 branch=new_branch if new_branch is not None else parent,
-                engine="climate",
+                engine=None,
                 force=True,
                 start_layer="climate",
             )
@@ -539,7 +543,7 @@ def adopt_fast_trial(
                     save_parameters=save_trial_parameters,
                 )
             on_progress(PipelineEvent("climate", Layer.CLIMATE, StageState.SUCCEEDED))
-            return BuildSummary(status="success", engines_run=1, success=1)
+            return finish_adoption(world, job.branch, on_progress)
         except (FastClimateAdoptionError, TrialUnavailableError) as error:
             reason = str(error)
         except FileNotFoundError:

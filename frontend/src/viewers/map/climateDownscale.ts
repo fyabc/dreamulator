@@ -1,11 +1,11 @@
-import { aboveSea, coastalSource, inlandLake, rasterHeightAboveSea as climateRasterSurface, type ClimateRasterTerrain } from './rasterDomain'
+import { aboveSea, coastalSource, inlandLake, rasterHeightAboveSea as climateRasterSurface, type ClimateRasterTerrain } from './rasterDomain.ts'
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
 import type { VoronoiCell } from './types'
-import { isLandOnlyScalar, isOceanCell, scalarColor, scalarMonthValues, scalarScale, scalarValue, type ScalarLayer } from './scalarLayers'
-import { sphericalClimateGrid, type ClimateGrid } from './sphericalClimateGrid'
+import { isLandOnlyScalar, isOceanCell, scalarColor, scalarMonthValues, scalarScale, scalarValue, type ScalarLayer } from './scalarLayers.ts'
+import { sphericalClimateGrid, type ClimateGrid } from './sphericalClimateGrid.ts'
 
 export { climateRasterSurface, type ClimateRasterTerrain }
-export { isOceanCell, isScalarLayer as canDownscale } from './scalarLayers'
+export { isOceanCell, isScalarLayer as canDownscale } from './scalarLayers.ts'
 
 export function climateSourceDimensions(cellCount: number, meshWidth: number, meshHeight: number) {
   const gridHeight = Math.min(meshHeight, Math.max(16, Math.ceil(Math.sqrt(cellCount * 2))))

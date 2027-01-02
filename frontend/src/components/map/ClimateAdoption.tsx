@@ -126,7 +126,9 @@ export function ClimateAdoption({ world, branch, available, year, parameters, ba
     'eps_publish_failed', 'reference_anchor', 'eps_raster_unavailable', 'eps_raster_mismatch',
     'eps_mesh_mismatch', 'branch_exists', 'trial_branch_exists', 'trial_parameters_changed', 'trial_publish_failed',
     'trial_primary_required', 'trial_read_only', 'trial_not_finished', 'trial_surface_missing'].includes(error)
-  const message = error && (knownError ? t(`climateAdoption.${error}`) : t('climateAdoption.failed', { reason: error }))
+  const message = error === 'climate_downstream_failed'
+    ? t('climateAdoption.downstreamFailed', { branch: tracker.job?.branch ?? t('common:context.base') })
+    : error && (knownError ? t(`climateAdoption.${error}`) : t('climateAdoption.failed', { reason: error }))
   const savedBranch = saved?.branch && saved.branch !== branch ? saved.branch : null
   const savedSearch = new URLSearchParams(location.search)
   if (savedBranch) {

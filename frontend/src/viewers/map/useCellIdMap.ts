@@ -13,7 +13,7 @@
 
 import { useEffect, useState } from 'react'
 import { mark } from '../../utils/perf'
-import { fillCellIdMap, type CellArrays } from './cellIdRaster'
+import { cellArrays, fillCellIdMap } from './cellIdRaster'
 import type { SurfaceMesh } from './types'
 
 /**
@@ -39,31 +39,6 @@ let cellIdCache: { mesh: SurfaceMesh; width: number; height: number; map: CellId
 // The satellite preview and full-size map start together. A single pending
 // slot would let the preview evict the full build before MapViewer subscribes.
 const pending = new WeakMap<SurfaceMesh, Map<string, Promise<CellIdMap>>>()
-
-function cellArrays(cvtMesh: SurfaceMesh): CellArrays {
-  const cells = cvtMesh.cells
-  const ids = new Uint32Array(cells.length)
-  const x = new Float64Array(cells.length)
-  const y = new Float64Array(cells.length)
-  const z = new Float64Array(cells.length)
-  for (let i = 0; i < cells.length; i++) {
-    const cell = cells[i]
-    ids[i] = cell.id
-    if (cell.x !== undefined && cell.y !== undefined && cell.z !== undefined) {
-      x[i] = cell.x
-      y[i] = cell.y
-      z[i] = cell.z
-    } else if ('lon' in cell) {
-      const lonRad = (cell.lon * Math.PI) / 180
-      const latRad = (cell.lat * Math.PI) / 180
-      const cosLat = Math.cos(latRad)
-      x[i] = cosLat * Math.cos(lonRad)
-      y[i] = Math.sin(latRad)
-      z[i] = cosLat * Math.sin(lonRad)
-    } else throw new Error('Missing cell coordinates')
-  }
-  return { ids, x, y, z }
-}
 
 /** Derive a coarser map from an already-built larger map of the same mesh so
  *  consumers such as the stellar-view satellite picture do not rebuild the

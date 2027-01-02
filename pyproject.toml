@@ -133,6 +133,25 @@ packages = ["src/dreamulator"]
 "frontend/src/td-core" = "dreamulator/_node_td/td-core"
 "frontend/src/voxel-core" = "dreamulator/_node_voxel/voxel-core"
 
+# Keep relative imports intact for the browser raster renderer used by Node.
+"frontend/src/viewers/map/mapExport.ts" = "dreamulator/_node_map/frontend/src/viewers/map/mapExport.ts"
+"frontend/src/viewers/map/climateDownscale.ts" = "dreamulator/_node_map/frontend/src/viewers/map/climateDownscale.ts"
+"frontend/src/viewers/map/cellIdRaster.ts" = "dreamulator/_node_map/frontend/src/viewers/map/cellIdRaster.ts"
+"frontend/src/viewers/map/rasterDomain.ts" = "dreamulator/_node_map/frontend/src/viewers/map/rasterDomain.ts"
+"frontend/src/viewers/map/terrainBuffers.ts" = "dreamulator/_node_map/frontend/src/viewers/map/terrainBuffers.ts"
+"frontend/src/viewers/map/scalarLayers.ts" = "dreamulator/_node_map/frontend/src/viewers/map/scalarLayers.ts"
+"frontend/src/viewers/map/sphericalClimateGrid.ts" = "dreamulator/_node_map/frontend/src/viewers/map/sphericalClimateGrid.ts"
+"frontend/src/viewers/map/earthReference.ts" = "dreamulator/_node_map/frontend/src/viewers/map/earthReference.ts"
+"frontend/src/viewers/map/elevationSource.ts" = "dreamulator/_node_map/frontend/src/viewers/map/elevationSource.ts"
+"frontend/src/viewers/map/cubeProjection.ts" = "dreamulator/_node_map/frontend/src/viewers/map/cubeProjection.ts"
+"frontend/src/viewers/map/utils/colorScales.ts" = "dreamulator/_node_map/frontend/src/viewers/map/utils/colorScales.ts"
+"frontend/src/viewers/map/utils/terrainColor.ts" = "dreamulator/_node_map/frontend/src/viewers/map/utils/terrainColor.ts"
+"frontend/src/components/map/utils/kdtree.ts" = "dreamulator/_node_map/frontend/src/components/map/utils/kdtree.ts"
+"frontend/src/viewers/packs/elevationRaster.ts" = "dreamulator/_node_map/frontend/src/viewers/packs/elevationRaster.ts"
+"frontend/src/viewers/packs/packCoords.ts" = "dreamulator/_node_map/frontend/src/viewers/packs/packCoords.ts"
+"frontend/src/td-core/tdGeometry.ts" = "dreamulator/_node_map/frontend/src/td-core/tdGeometry.ts"
+"frontend/src/td-core/tdRecipe.ts" = "dreamulator/_node_map/frontend/src/td-core/tdRecipe.ts"
+
 [tool.uv.workspace]
 members = ["packages/*"]
 

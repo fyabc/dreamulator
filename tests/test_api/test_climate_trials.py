@@ -205,7 +205,12 @@ def test_fast_trial_capture_uses_canonical_elevation_artifact(trial_world, tmp_p
     assert (output / "source-truth.json").is_file()
 
 
-def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Path) -> None:
+@pytest.mark.parametrize("downstream_ok", [True, False])
+def test_fast_adoption_can_replace_pinned_eps_climate(
+    trial_world, tmp_path: Path, monkeypatch, downstream_ok: bool
+) -> None:
+    from dreamulator import adoption_build
+    from dreamulator.build_jobs import BuildSummary
     from dreamulator.climate_trial import (
         TrialForcing,
         TrialInputs,
@@ -215,6 +220,7 @@ def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Pat
     )
     from dreamulator.fast_climate_adoption import _FAST_MAP_FILES
     from dreamulator.gcm.fields import GCM_FIELDS_FILENAME, provenance_path
+    from dreamulator.models.layers import Layer
 
     client, world, mesh = trial_world
     save_cvt_mesh(mesh, {"seed": 1, "num_cells": 1, "cells": [{"id": 0, "lat": 0, "lon": 0}]})
@@ -275,10 +281,28 @@ def test_fast_adoption_can_replace_pinned_eps_climate(trial_world, tmp_path: Pat
     assert rejected_job["result"]["errors"] == ["trial_parameters_changed"]
     assert pin.read_bytes() == b"old EPS climate"
 
+    # This single-cell fixture contains placeholder climate files. Exercise the real
+    # adoption and protected workspace, substituting only the numeric worker.
+    def downstream(staged, seed, *, branch, start_layer, force, on_progress):
+        assert staged != world and branch == "pinned"
+        assert start_layer == Layer.ECOLOGY and force and on_progress
+        product = staged / "branches/pinned/layers/ecology/derived/eco.json"
+        product.parent.mkdir(parents=True, exist_ok=True)
+        product.write_text("{}", encoding="utf-8")
+        if downstream_ok:
+            return BuildSummary(status="success", engines_run=2, success=2)
+        return BuildSummary(status="failed", engines_run=1, failed=1, errors=["eco failed"])
+
+    monkeypatch.setattr(adoption_build, "run_build_in_subprocess", downstream)
     response = client.post(endpoint, params={"save_trial_parameters": True})
     assert response.status_code == 202, response.text
     job = client.get(f"/api/worlds/sample/build-jobs/{response.json()['id']}").json()
-    assert job["state"] == "succeeded", job
+    assert job["state"] == ("succeeded" if downstream_ok else "failed"), job
+    assert job["result"]["success"] == (3 if downstream_ok else 1)
+    assert job["result"]["errors"] == (
+        [] if downstream_ok else ["climate_downstream_failed", "eco failed"]
+    )
+    assert (branch / "layers/ecology/derived/eco.json").exists() == downstream_ok
     adopted = read_origin(branch / "layers/climate/derived" / ORIGIN, "climate")
     assert (
         adopted["outputs"]["climate_summary.yaml"]
@@ -556,6 +580,8 @@ def test_branch_trial_matches_formal_fast_climate_and_saves_independently(
     assert (
         yaml.safe_load((fork_dir / "branch.yaml").read_text(encoding="utf-8"))["parent"] == "pinned"
     )
+    assert (fork_dir / "layers/ecology/derived/ecology_summary.yaml").is_file()
+    assert (fork_dir / "layers/civilization/derived/settlements.json").is_file()
     fork_layout = PlanetLayout.for_planet(fork_map, "planet_gaia")
     assert fork_layout.path("exchange_png").read_bytes() == before[source_raster]
     fork_metadata = yaml.safe_load((fork_map / "map.yaml").read_text(encoding="utf-8"))

@@ -1,10 +1,10 @@
 import type { MonthlyClimateData } from '../../api/monthlyClimate'
-import { earthReference } from './earthReference'
+import { earthReference } from './earthReference.ts'
 import type { VoronoiCell } from './types'
 import {
   AGRICULTURE_SCALE, HABITABILITY_SCALE, NPP_SCALE, PRECIP_SCALE, PRECIP_TOTAL_LIMIT_MM,
   PRECIP_WINDOW_LIMIT_MM, TEMPERATURE_LIMIT_C, TEMPERATURE_SCALE, sequentialColor, type ColorStop,
-} from './utils/colorScales'
+} from './utils/colorScales.ts'
 
 type ScalarDefinition = {
   annual?: keyof VoronoiCell

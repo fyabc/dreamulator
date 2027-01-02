@@ -9,7 +9,7 @@
  * This module re-exports that data with the typed views the map renderer
  * expects, and keeps the LUT-generation helpers that consume it.
  */
-import palettesJson from '@dreamulator/palettes'
+import palettesJson from '../../../../../src/dreamulator/map/palettes.json' with { type: 'json' }
 
 export interface ColorStop {
   value: number // 0..1

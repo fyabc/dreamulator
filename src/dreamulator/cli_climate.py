@@ -65,6 +65,7 @@ def climate_adopt_eps(
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Build a climate branch from complete years downloaded from the EPS map runner."""
+    from dreamulator.adoption_build import finish_adoption
     from dreamulator.gcm.eps_archive import adopt_eps_climate
 
     _set_data_dir(data_dir)
@@ -77,7 +78,16 @@ def climate_adopt_eps(
     except (ValueError, OSError) as error:
         console.print(str(error), markup=False, style="red")
         raise typer.Exit(code=1) from None
-    console.print(f"Built and adopted EPS climate as {name}", markup=False)
+    result = finish_adoption(world_dir, name)
+    if result.status != "success":
+        console.print(
+            f"EPS climate saved to {name}. Rebuild ecology and civilization with "
+            f"dreamulator build {world} --branch {name}. " + " ".join(result.errors[1:]),
+            markup=False,
+            style="red",
+        )
+        raise typer.Exit(code=1)
+    console.print(f"Adopted EPS climate and built ecology and civilization in {name}", markup=False)
 
 
 # ---------------------------------------------------------------------------

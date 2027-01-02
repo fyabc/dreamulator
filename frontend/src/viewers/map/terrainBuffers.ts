@@ -1,8 +1,8 @@
 /** CPU-only terrain and overlay rasterization shared by the worker and synchronous callers. */
-import { aboveSea, extendLakes, rasterHeightAboveSea } from './rasterDomain'
+import { aboveSea, extendLakes, rasterHeightAboveSea } from './rasterDomain.ts'
 import type { BakeInputs } from './layerBakes'
 import type { CellIdMap } from './useCellIdMap'
-import { makeTerrainColor } from './utils/terrainColor'
+import { makeTerrainColor } from './utils/terrainColor.ts'
 
 interface MeshColumns {
   width: number

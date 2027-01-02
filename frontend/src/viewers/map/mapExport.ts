@@ -1,9 +1,9 @@
 import type { SettlementRecord } from '../../api/settlements'
-import catalog from '@dreamulator/layer-export'
-import type { ClimateRasterJob } from './climateDownscale'
-import { aboveSea, rasterHeightAboveSea, type ClimateRasterTerrain } from './rasterDomain'
-import { traceShore } from './terrainBuffers'
-import { makeTerrainColor, DEFAULT_WATER_DEPTH_FACTOR } from './utils/terrainColor'
+import catalog from '../../../../src/dreamulator/map/layer_export.json' with { type: 'json' }
+import type { ClimateRasterJob } from './climateDownscale.ts'
+import { aboveSea, rasterHeightAboveSea, type ClimateRasterTerrain } from './rasterDomain.ts'
+import { traceShore } from './terrainBuffers.ts'
+import { makeTerrainColor, DEFAULT_WATER_DEPTH_FACTOR } from './utils/terrainColor.ts'
 
 type Layers = typeof catalog.layers
 export type ExportLayer = { [K in keyof Layers]: Layers[K] extends { web: unknown } ? K : never }[keyof Layers]

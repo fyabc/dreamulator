@@ -1,10 +1,8 @@
 """Headless map-layer export CLI — bake layers to colour PNGs.
 
-The colours come from the same ``palettes.json`` single source the frontend
-reads, so the exported PNGs match the in-browser map rendering byte-for-byte
-(modulo the 1-pixel antimeridian seam).  This is the取证 leg for the guard
-axis: ``/read-map`` skill, ``ai civ``, and CI auditing all need headless layer
-rasters without a browser or manual screenshots.
+Portable web layers run the shared TypeScript renderer. Explicit mesh layers
+use the native model-grid renderer. PNG encoders may differ even when the
+decoded RGBA samples are identical.
 
 Usage:
     dreamulator map layers demo --layers terrain,koppen,biome,agriculture,habitability
@@ -328,14 +326,19 @@ def export_layers(
         help="Read a layer request or extracted manifest.json. Implies --manifest.",
     ),
     use_local_render: bool = typer.Option(
-        False, "--use-local-render", help="Allow the CLI renderer when importing browser settings."
+        False, "--use-local-render", help="Use mesh colours and masks instead of web rendering."
     ),
 ) -> None:
-    """Render global map layers from the model mesh."""
+    """Render annual web layers at web sizes or use model-grid colours and masks.
+
+    At 1024, 2048 or 4096 pixels wide, a 2:1 map with its original elevation
+    raster uses the web renderer for terrain, temperature, precipitation and
+    agriculture. A request file specifies its own renderer. Custom meshes,
+    other sizes and labelled graticules use model-grid rendering.
+    """
     _set_data_dir(data_dir)
     portable = manifest or archive or request is not None
-    if use_local_render and request is None:
-        raise typer.BadParameter("--use-local-render requires --request")
+    web_layers: list[str] = []
     if request is not None:
         if layers is not None or grid is not None or graticule is not None:
             raise typer.BadParameter("--request supplies --layers, --grid and --graticule")
@@ -345,14 +348,23 @@ def export_layers(
             raise typer.BadParameter(str(exc), param_hint="--request") from exc
         if recipe.world != world or recipe.branch != branch or (planet and recipe.planet != planet):
             raise typer.BadParameter("Match the request's world, --planet and --branch")
-        local = recipe.native()
+        local = recipe.native() if use_local_render else recipe
         if local != recipe:
-            if not use_local_render:
-                raise typer.BadParameter(
-                    "Different renderer or mask. Use --use-local-render to allow mesh rendering."
-                )
             console.print(
                 "[yellow]Using CLI mesh colours and masks for the imported selection.[/yellow]"
+            )
+        web_layers = [
+            item.id for item in local.layers if item.render != LAYERS[item.id]["cli"]["render"]
+        ]
+        if web_layers and (
+            mesh_path
+            or compare_mesh
+            or local.graticule_deg
+            or local.width not in CATALOG["web_widths"]
+        ):
+            raise typer.BadParameter(
+                "Web layers require a web grid without mesh overrides or graticules. "
+                "Use --use-local-render for model mesh rendering."
             )
         planet = recipe.planet
         if not planet or planet in (".", "..") or any(c in planet for c in "/\\:\0"):
@@ -415,6 +427,23 @@ def export_layers(
 
     if min(width, height) <= 0:
         raise typer.BadParameter("Both grid dimensions must be positive")
+    elevation = mm.find_map_artifact(planet_id, "exchange_png") if mesh_path is None else None
+    if (
+        request is None
+        and not use_local_render
+        and not graticule
+        and not compare_mesh
+        and width in CATALOG["web_widths"]
+        and width == 2 * height
+        and elevation
+        and meta
+    ):
+        web_layers = [name for name in requested if "web" in LAYERS[name]]
+    if web_layers and (not elevation or not meta):
+        raise typer.BadParameter(
+            "Web rendering requires the map metadata and original elevation PNG. "
+            "Rebuild the map or choose --use-local-render."
+        )
     if portable:
         try:
             recipe = LayerRequest(
@@ -428,7 +457,11 @@ def export_layers(
                 height=height,
                 graticule_deg=graticule,
                 layers=[
-                    LayerChoice(id=name, render=LAYERS[name]["cli"]["render"], month=None)
+                    LayerChoice(
+                        id=name,
+                        render=LAYERS[name]["web" if name in web_layers else "cli"]["render"],
+                        month=None,
+                    )
                     for name in requested
                 ],
             )
@@ -457,7 +490,25 @@ def export_layers(
         f"Baking {len(requested)} layer(s) for {world}/{planet_id} "
         f"({width}×{height}, {mesh.num_cells:,} cells)…"
     )
-    indices = export_cell_index_grid(mesh, width, height, pixel_centers=portable)
+    frames: dict[str, np.ndarray] = {}
+    web_metadata: dict[str, dict[str, Any]] = {}
+    if web_layers:
+        from dreamulator.map.web_layers import render_web_layers
+
+        assert meta is not None and elevation is not None
+        try:
+            console.print("Web rendering: " + ", ".join(web_layers))
+            frames, web_metadata = render_web_layers(web_layers, width, mesh, meta, elevation)
+        except (OSError, ValueError) as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    native_layers = [name for name in requested if name not in frames]
+    if native_layers:
+        console.print("Model mesh rendering: " + ", ".join(native_layers))
+    indices = (
+        export_cell_index_grid(mesh, width, height, pixel_centers=portable or bool(frames))
+        if native_layers
+        else None
+    )
     output.mkdir(parents=True, exist_ok=True)
 
     metadata = mm.find_map_artifact(planet_id, "map_yaml")
@@ -483,6 +534,9 @@ def export_layers(
     table.add_column("Size", style="dim")
 
     def render(name: str) -> np.ndarray:
+        if name in frames:
+            return frames[name]
+        assert indices is not None
         if name in _DIFF_LAYERS:
             assert ref_mesh is not None
             rgba = _render_diff_layer(name, mesh, ref_mesh, indices, sea_level)
@@ -508,9 +562,8 @@ def export_layers(
             radius_km=radius_km,
             mesh=mesh_file,
             compare=compare_mesh,
-            elevation=mm.find_map_artifact(planet_id, "exchange_png")
-            if mesh_path is None
-            else None,
+            elevation=elevation,
+            web_metadata=web_metadata,
             cells=mesh.num_cells,
             sea_level=sea_level,
             elev_min=elev_min,

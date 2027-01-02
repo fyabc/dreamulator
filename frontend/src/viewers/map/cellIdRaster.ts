@@ -1,11 +1,37 @@
-import { cubeCellId, type CubeSimulationGrid } from './cubeProjection'
-import { KDTree3D } from '../../components/map/utils/kdtree'
+import type { SurfaceMesh } from './types'
+import { cubeCellId, type CubeSimulationGrid } from './cubeProjection.ts'
+import { KDTree3D } from '../../components/map/utils/kdtree.ts'
 
 export interface CellArrays {
   ids: Uint32Array
   x: Float64Array
   y: Float64Array
   z: Float64Array
+}
+
+export function cellArrays(cvtMesh: SurfaceMesh): CellArrays {
+  const cells = cvtMesh.cells
+  const ids = new Uint32Array(cells.length)
+  const x = new Float64Array(cells.length)
+  const y = new Float64Array(cells.length)
+  const z = new Float64Array(cells.length)
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i]
+    ids[i] = cell.id
+    if (cell.x !== undefined && cell.y !== undefined && cell.z !== undefined) {
+      x[i] = cell.x
+      y[i] = cell.y
+      z[i] = cell.z
+    } else if ('lon' in cell) {
+      const lonRad = (cell.lon * Math.PI) / 180
+      const latRad = (cell.lat * Math.PI) / 180
+      const cosLat = Math.cos(latRad)
+      x[i] = cosLat * Math.cos(lonRad)
+      y[i] = Math.sin(latRad)
+      z[i] = cosLat * Math.sin(lonRad)
+    } else throw new Error('Missing cell coordinates')
+  }
+  return { ids, x, y, z }
 }
 
 const DEG2RAD = Math.PI / 180

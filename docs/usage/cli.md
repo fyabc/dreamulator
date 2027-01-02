@@ -477,7 +477,7 @@ dreamulator guard archive demo --limit 20
 
 | 命令 | 对象 | 用途 |
 |---|---|---|
-| `map layers` | 整颗星球 | 按模型网格和共用色标导出彩色 PNG |
+| `map layers` | 整颗星球 | 按网页或模型网格的绘制方式导出彩色 PNG |
 | `map layer-catalog` | 整颗星球 | 列出网页和命令行支持的图层、单位、绘制方式和海陆范围。 |
 | `map globe` | 整颗星球 | 太空俯瞰镜头：地表与云纹理、双层云、大气和圆盘静帧 |
 | `map plates` | 整颗星球 | 从全球 2:1 高程图推断板块边界与板块分区 |
@@ -775,14 +775,17 @@ dreamulator map layers demo -l temperature_diff,koppen_agreement \
 dreamulator map layer-catalog
 dreamulator map layers demo -l terrain,temperature --grid 1024x512 --zip -o exports/maps
 dreamulator map layers demo --request exports/maps/manifest.json -o exports/replay
-dreamulator map layers demo --request exports/web.json --use-local-render --zip -o exports/redraw
+dreamulator map layers demo --request exports/web.json --zip -o exports/redraw
+dreamulator map layers demo --request exports/web.json --use-local-render -o exports/mesh
 ```
 
 `--zip` 把 PNG 和清单打包为 `layers.zip`。`--manifest` 将清单与 PNG 分开写入目录。`--request` 接受设置 JSON 或解压后的清单，默认分开输出。输入文件提供图层、尺寸和经纬网间距，这三项不能再从命令行指定。分支须用 `--branch` 显式匹配。比较网格等本机文件仍要手动指定路径。
 
-这三个选项使用宽高比 2∶1、最高 8192 × 4096 像素的全球图幅，在像素中心采样。普通 PNG 命令沿用西经 180° 起列、首尾两行为两极的网格。需要与网页叠图时，请选择上述新选项并使用网页支持的尺寸。
+这三个选项使用宽高比 2∶1、最高 8192 × 4096 像素的全球图幅，在像素中心采样。普通 PNG 命令包含网页图层时也在像素中心采样。仅按模型网格绘制的普通 PNG 从西经 180° 起列，首尾两行为两极。
 
-两端都能导出地形、年均温、年降水量和农业适宜度。命令行按模型网格绘制，温度与降水只覆盖陆地。网页读取高程栅格、平滑连续变量，并对陆地温度做高程订正。导入网页设置时需用 `--use-local-render` 确认这些差异。命令行遇到逐月设置或仅网页支持的图层会拒绝整个请求。
+地形、年均温、年降水量和农业适宜度共用网页绘制程序。地图具备元数据和原始高程 PNG 时，直接导出宽度为 1024、2048 或 4096 像素的 2∶1 图幅默认使用该程序，需要 Node.js 22.18 或更高版本。网页绘制使用高程栅格，平滑连续变量，对陆地温度做高程订正，并保留海洋上的温度和降水。CLI 会列出各图层采用的绘制方式。
+
+`--request` 按清单逐层复现绘制方式。网页清单缺少高程、指定其他网格或叠加经纬网时会报错。要明确改用模型网格，请加 `--use-local-render`。模型网格模式按格设色，温度和降水只覆盖陆地。直接导出其他尺寸、指定网格文件、叠加经纬网或缺少高程时，CLI 使用模型网格绘制。命令行遇到逐月设置或仅网页支持的图层会拒绝整个请求。
 
 | 图层 | 类型 | 字段 | 说明 |
 |------|------|------|------|

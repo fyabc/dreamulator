@@ -1,4 +1,4 @@
-import { generateAdaptiveTerrainScale, terrainBinIndex } from './colorScales'
+import { generateAdaptiveTerrainScale, terrainBinIndex } from './colorScales.ts'
 
 export const DEFAULT_WATER_DEPTH_FACTOR = 0.5
 
