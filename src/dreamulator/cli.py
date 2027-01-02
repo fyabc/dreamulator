@@ -1264,17 +1264,15 @@ def branch_promote(
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
     """Promote a branch to a standalone world."""
+    from yaml import YAMLError
+
     _set_data_dir(data_dir)
     from dreamulator.branch_manager import BranchManager
+    from dreamulator.world_snapshot import snapshot_world_id
 
     mgr = WorldManager()
     try:
-        world_dir = mgr.world_dir(world)
-    except FileNotFoundError:
-        console.print(f"[red]World '{world}' not found[/red]")
-        raise typer.Exit(code=1) from None
-
-    try:
+        world_dir = mgr.world_dir(snapshot_world_id(world))
         branch_mgr = BranchManager(world_dir)
         target = new_name or name
         if not yes:
@@ -1283,12 +1281,9 @@ def branch_promote(
                 raise typer.Abort()
         new_dir = branch_mgr.promote_branch(name, new_name)
         console.print(f"[green]Promoted branch '{name}' to world at {new_dir}[/green]")
-    except FileNotFoundError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(code=1) from None
-    except (FileExistsError, ValueError) as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(code=1) from None
+    except (OSError, ValueError, YAMLError) as error:
+        typer.echo(f"Branch promotion failed: {error}", err=True)
+        raise typer.Exit(code=1) from error
 
 
 # --- Conlang subcommands ---

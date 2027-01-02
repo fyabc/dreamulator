@@ -68,7 +68,7 @@ def _include_heightmap(plan: CopyPlan, resolver: LayerResolver) -> None:
         include(f"{EXPERIMENT}/temperature.json")
 
 
-def _plan(world: Path, branch: str | None, full: bool) -> CopyPlan:
+def plan_project_copy(world: Path, branch: str | None, full: bool) -> CopyPlan:
     snapshot_world_id(world.name)
     if world.is_symlink() or world.is_junction() or (world / "world.yaml").is_symlink():
         raise ValueError("invalid")
@@ -106,11 +106,13 @@ def _plan(world: Path, branch: str | None, full: bool) -> CopyPlan:
 
 
 def review_copy(world: Path, branch: str | None, full: bool) -> dict[str, Any]:
-    plan = _plan(world, branch, full)
+    plan = plan_project_copy(world, branch, full)
     return {**plan.summary, "revision": plan.revision}
 
 
-def _rename(staged: Path, target: WorldCreateRequest) -> None:
+def rename_project_files(
+    staged: Path, target: WorldCreateRequest, *, promoted: bool = False
+) -> None:
     # Checkpoints and provenance are immutable. Rewrite only live identity fields.
     for scope in (staged, *(staged / "branches").glob("*")):
         for filename in ("build_profile.json", CREATION):
@@ -122,6 +124,8 @@ def _rename(staged: Path, target: WorldCreateRequest) -> None:
                 raise ValueError("invalid")
             if filename == "build_profile.json":
                 record["world"] = target.name
+                if promoted:
+                    record["branch"] = None
             else:
                 record.update(id=target.name, title=target.title or target.name)
             file.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
@@ -132,7 +136,7 @@ def copy_project(world: Path, branch: str | None, request: ProjectCopy) -> Path:
     destination = world.parent / target.name
     if any(p.name.casefold() == target.name.casefold() for p in world.parent.iterdir()):
         raise FileExistsError(target.name)
-    plan = _plan(world, branch, request.full)
+    plan = plan_project_copy(world, branch, request.full)
     if request.revision != plan.revision:
         raise ValueError("stale")
     if plan.summary["bytes"] > shutil.disk_usage(world.parent).free:
@@ -140,7 +144,7 @@ def copy_project(world: Path, branch: str | None, request: ProjectCopy) -> Path:
     with TemporaryDirectory(prefix=".copy-", dir=world.parent) as directory:
         staged = Path(directory)
         plan.stage_as(staged, target.name, target.title)
-        _rename(staged, target)
-        if _plan(world, branch, request.full).revision != plan.revision:
+        rename_project_files(staged, target)
+        if plan_project_copy(world, branch, request.full).revision != plan.revision:
             raise ValueError("stale")
         return publish_staged_world(staged, destination)

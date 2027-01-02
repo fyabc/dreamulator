@@ -191,50 +191,7 @@ class BranchManager:
         shutil.rmtree(branch_dir)
 
     def promote_branch(self, name: str, new_name: str | None = None) -> Path:
-        """Promote a branch to a standalone world.
+        """Materialize the effective world, then retire its original leaf branch."""
+        from .branch_promotion import promote
 
-        This moves the branch from branches/{name} to a top-level world directory.
-
-        Args:
-            name: Branch name to promote.
-            new_name: New name for the world (defaults to branch name).
-
-        Returns:
-            Path to the new world directory.
-
-        Raises:
-            FileNotFoundError: If branch does not exist.
-            FileExistsError: If target world already exists.
-        """
-        branch_dir = self.branch_dir(name)
-        target_name = new_name or name
-        target_dir = self.world_dir.parent / target_name
-
-        if target_dir.exists():
-            raise FileExistsError(f"World '{target_name}' already exists at {target_dir}")
-
-        check_write(self.world_dir, name, "branch")
-        self.ensure_leaf(name)
-        # Move branch to top-level
-        shutil.move(str(branch_dir), str(target_dir))
-
-        # Update branch.yaml to reflect promotion
-        branch_yaml = target_dir / "branch.yaml"
-        if branch_yaml.exists():
-            with branch_yaml.open("r", encoding="utf-8") as f:
-                data = yaml.safe_load(f)
-                metadata = BranchMetadata.model_validate(data)
-
-            # Clear parent since it's now a standalone world
-            metadata.parent = None
-
-            with branch_yaml.open("w", encoding="utf-8") as f:
-                yaml.dump(
-                    metadata.model_dump(mode="json"),
-                    f,
-                    default_flow_style=False,
-                    allow_unicode=True,
-                    sort_keys=False,
-                )
-
-        return target_dir
+        return promote(self, name, new_name if new_name is not None else name)

@@ -1,5 +1,6 @@
 import { remainingStorage } from './projectIO'
-import { jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
+import type { LocalBranch } from './branchFiles'
+import { climatePin, pinMetadata, jsonBlob, readCreationSnapshot, sha256, writeCreationSnapshot } from './creationSnapshot'
 import { assertProjectCapacity, projectBytes, record, type LocalProject } from './elevationProject'
 import { heightmapCreationPath } from './heightmapWorld'
 import { creationRules, isCreationTitle, isCreationWorldId, suggestCreationId, trimTitle } from './worldCreation'
@@ -90,7 +91,9 @@ export async function publishReviewedCopy(source: LocalProject, copy: LocalProje
 
 // Change only project identity. Planet names, entity IDs, layers and saved
 // experiments are scoped to a project and must retain their internal links.
-export async function copyWorldBackup(source: LocalProject, identity: CopyIdentity): Promise<LocalProject> {
+export async function copyWorldBackup(
+  source: LocalProject, identity: CopyIdentity, promotion?: LocalBranch['climate_source'],
+): Promise<LocalProject> {
   const { id } = identity
   const name = trimTitle(identity.name)
   if (source.published || id === source.id.toLowerCase() || !isCreationWorldId(id) || !isCreationTitle(name)) {
@@ -103,6 +106,9 @@ export async function copyWorldBackup(source: LocalProject, identity: CopyIdenti
   if (snapshot.id !== source.id || root?.metadata?.name !== source.id) {
     throw new BackupIntegrityError('mismatch', 'world.yaml')
   }
+  // A fixed climate belongs to its own branch. Never certify a build that used a parent's pin.
+  const removedPin = promotion === 'engine' && snapshot.files.delete(climatePin)
+  if (removedPin) snapshot.files.delete(pinMetadata)
   root.metadata.name = id
   root.metadata.description = name
   snapshot.files.set('world.yaml', jsonBlob(root))
@@ -118,9 +124,9 @@ export async function copyWorldBackup(source: LocalProject, identity: CopyIdenti
     if (!record(profile) || profile.world !== source.id) {
       throw new BackupIntegrityError('mismatch', path)
     }
-    files.set(path, jsonBlob({ ...profile, world: id }))
+    files.set(path, jsonBlob({ ...profile, world: id, ...(promotion && { branch: null }) }))
     // A rename cannot make a stale build current.
-    const inputHash = await stale(source) ? source.build.inputHash : await sha256(copy.creationSnapshot)
+    const inputHash = removedPin || await stale(source) ? source.build.inputHash : await sha256(copy.creationSnapshot)
     copy.build = { ...source.build, files, inputHash }
   }
   if (source.branches?.length) {

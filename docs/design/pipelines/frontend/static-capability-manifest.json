@@ -382,8 +382,8 @@
       "name": "保存试算、采纳与分支",
       "static": "浏览器自建世界可从草稿创建分支，也可将快速气候或一个完整 EPS 模式年采纳到气候分支或新世界。用户可校验输入、切换分支、构建、对照、删除、提升和固定输入历史。公开世界只读。",
       "api": "可采纳快速气候或 EPS 结果，按权限管理分支。可固定基础世界或分支的历史版本，恢复到新世界并管理共享文件。",
-      "cli": "branch 管理分支，climate adopt-eps 读取年度档案。",
-      "notes": "浏览器快速试算支持最多 221,184 个已有单元。采纳时保留天文和地形，核验试算来源，重算水文、生态和文明。快速气候和 EPS 均可读取六面网格。浏览器复用本机版的分支管理器。浏览器历史保存输入、文档和父级依赖，整包备份另存构建成果。命令行恢复输入和历史后需重建。EPS 可指定起始温度，按目标年份或能量平衡自动暂停，并可单独导出断点和年度数据。单独保存试算时不创建分支。文明迁徙情景只留在当前会话。",
+      "cli": "branch promote 将分支提升为独立世界。climate adopt-eps 读取年度档案。",
+      "notes": "浏览器快速试算支持最多 221,184 个已有单元。采纳时保留天文和地形，核验试算来源，重算水文、生态和文明。快速气候和 EPS 均可读取六面网格。浏览器复用本机版的分支管理器。提升会补齐逐级继承的输入和世界文档，仅保留当前分支自己固定的气候。成功后原世界只移除该分支。带工作索引的文件夹请在浏览器内提升。浏览器历史保存输入、文档和父级依赖，整包备份另存构建成果。命令行恢复输入和历史后需重建。EPS 可指定起始温度，按目标年份或能量平衡自动暂停，并可单独导出断点和年度数据。单独保存试算时不创建分支。文明迁徙情景只留在当前会话。",
       "ui": ["lab", "data"],
       "files": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx",
         "frontend/src/components/map/EpsClimateAdoption.tsx",
@@ -396,7 +396,7 @@
         "frontend/src/projects/branchManager.worker.ts",
         "src/dreamulator/browser_backup.py",
         "frontend/src/projects/browserClimateCopy.ts",
-        "src/dreamulator/gcm/eps_archive.py", "src/dreamulator/cli_climate.py", "frontend/src/components/world/BranchHistoryDialog.tsx", "src/dreamulator/branch_history.py"],
+        "src/dreamulator/gcm/eps_archive.py", "src/dreamulator/cli_climate.py", "frontend/src/components/world/BranchHistoryDialog.tsx", "src/dreamulator/branch_history.py", "src/dreamulator/branch_promotion.py", "frontend/src/projects/worldImport.ts"],
       "static_evidence": ["frontend/src/playground/EbmClimateLab.tsx", "frontend/src/playground/useOurEpsDemo.ts", "frontend/src/api/staticClient.ts", "frontend/src/components/map/ClimateAdoption.tsx",
         "frontend/src/components/map/EpsClimateAdoption.tsx",
         "frontend/src/projects/useTrialCopy.ts",
@@ -409,7 +409,7 @@
         "src/dreamulator/browser_backup.py",
         "frontend/src/projects/browserClimateCopy.ts",
         "src/dreamulator/gcm/eps_archive.py", "frontend/src/pages/WorldList.tsx"],
-      "tests": ["frontend/src/api/staticClientBrowserTrial.test.ts", "tests/test_api/test_climate_trials.py", "tests/test_api/test_world_branches.py", "tests/test_api/test_branch_history.py"]
+      "tests": ["frontend/src/api/staticClientBrowserTrial.test.ts", "tests/test_api/test_climate_trials.py", "tests/test_api/test_world_branches.py", "tests/test_api/test_branch_history.py", "tests/test_branch_promotion.py", "frontend/src/projects/worldImport.test.ts"]
     },
     {
       "id": "stellar-sky",

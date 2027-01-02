@@ -71,13 +71,17 @@ class TestBranchManager:
         assert len(mgr.list_branches()) == 0
 
     def test_promote_branch(self, tmp_path):
-        mgr = BranchManager(tmp_path)
-        mgr.create_branch("pangea", Layer.GEOLOGICAL)
+        from dreamulator.world_manager import WorldManager
 
+        worlds = WorldManager(tmp_path)
+        world = worlds.create_world("source", template="minimal", seed=42)
+        mgr = BranchManager(world)
+        mgr.create_branch("pangea", Layer.GEOLOGICAL)
         new_dir = mgr.promote_branch("pangea")
-        assert new_dir.exists()
-        assert (new_dir / "branch.yaml").exists()
-        assert not (tmp_path / "branches" / "pangea").exists()
+        assert worlds.load_world("pangea").metadata.name == "pangea"
+        assert worlds.validate_world("pangea") == []
+        assert not (new_dir / "branch.yaml").exists()
+        assert not (world / "branches" / "pangea").exists()
 
     def test_branch_dir(self, tmp_path):
         mgr = BranchManager(tmp_path)

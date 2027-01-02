@@ -1,6 +1,6 @@
 import type { BranchHistory, HistoryChange } from '../api/worldBranches'
 import { branchChain, branchName, branchView, checkBranches, metadata, shareProducts, layers, type LocalBranch } from './branchFiles'
-import { jsonBlob, readCreationSnapshot } from './creationSnapshot'
+import { climatePin, jsonBlob, pinMetadata, readCreationSnapshot } from './creationSnapshot'
 import type { LocalProject } from './elevationProject'
 import { copyRevision, getProject, updateProject, addProject } from './projectStore'
 import { browserBuildResources, scheduledBuild } from './runBrowserWorldBuild'
@@ -83,8 +83,11 @@ export async function removeLocalBranch(id: string, name: string, target?: CopyI
   if (!target) return commitBranches(root, kept)
   const view = await branchView(root, name)
   if ((await browserBuildOrigin(view.build)).protected_operations?.includes('branch')) throw new Error('protected')
+  if (leaf.climate_source === 'gcm' && (!leaf.inputs.has(climatePin) || !leaf.inputs.has(pinMetadata))) {
+    throw new Error('invalid_draft')
+  }
   const promoted = await copyWorldBackup({ ...view, history: undefined, layers: view.layers.filter(l => l.kind === 'elevation-source' && !l.location?.branch),
-    climateTrials: undefined, temperatureDrafts: undefined, refinementConditioning: undefined }, target)
+    climateTrials: undefined, temperatureDrafts: undefined, refinementConditioning: undefined }, target, leaf.climate_source)
   await addProject(promoted, { id, revision: copyRevision(root), promotedBranch: name })
 }
 

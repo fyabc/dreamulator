@@ -86,14 +86,19 @@ dreamulator validate earth          # 校验数据完整性
 ### 分支管理
 
 ```bash
-dreamulator branch create earth pangea --at geological   # 在地质层分叉
-dreamulator branch list earth                            # 列出分支
-dreamulator branch info earth pangea                     # 分支详情
-dreamulator branch delete earth pangea                   # 删除分支
-dreamulator branch promote earth pangea                  # 将分支提升为独立世界
+dreamulator branch create myworld pangea --at geological   # 在地质层分叉
+dreamulator branch list myworld                            # 列出分支
+dreamulator branch info myworld pangea                     # 查看分支详情
+dreamulator branch promote myworld pangea --as coast       # 将分支提升为独立世界
+dreamulator validate coast
+dreamulator build coast
 ```
 
 分支从指定层分叉，共享上层数据。构建时，程序按文件从当前分支逐级查找父分支，最后查找基础世界。同层的不同文件可以来自不同分支。例如，父分支修改了行星的轴倾角和气压，子分支只修改模拟网格。子分支使用自己的网格和父分支的行星设定。仍有子分支依赖时，删除和提升都会停止并列出直接子分支。要保留当时的父级资料，可以在本机网页[固定分支历史](build-progress.md#固定分支历史)。完整快照包含这些版本。删除整个世界前需要先处理它的历史资料。
+
+提升适用于自建世界中没有子分支的分支。程序将各级生效的输入、原始高程素材和设定文档写入新世界。只有当前分支自己固定的气候会随它转移。请先处理引用该分支的试算、区域包和画布。带有浏览器工作索引的文件夹请在浏览器内提升。
+
+默认情况下，新世界使用分支名。可以用 `--as` 指定未被占用的世界标识。程序核对新世界和来源后才移除原分支，父分支和基础世界仍可使用。若要同时保留原分支，可改用 `dreamulator copy myworld coast --branch pangea` 复制设定。若只想删除分支，可用 `dreamulator branch delete myworld pangea`。
 
 `--climate-source gcm` 建立固定气候分支：分支必须在 climate 层分叉，气候层直接使用一次
 ExoPlaSim GCM 运行的结果，`build` 只导入预先算好的逐格字段，不做模拟。建法和校验规则见

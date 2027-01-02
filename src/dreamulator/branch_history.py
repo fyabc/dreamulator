@@ -76,7 +76,7 @@ class Checkpoint(BaseModel):
                 raise ValueError("history_invalid")
 
 
-def _chain(world: Path, branch: str | None) -> list[str]:
+def validated_chain(world: Path, branch: str | None) -> list[str]:
     manager = BranchManager(world)
     result: list[str] = []
     while branch is not None:
@@ -195,7 +195,7 @@ class BranchHistory:
 
     def _pin(self, branch: str | None) -> None:
         load_world(self.world)
-        chain = _chain(self.world, branch)
+        chain = validated_chain(self.world, branch)
         files = _files(self.world, chain=set(chain))
         record = Checkpoint(version=1, created=datetime.now(UTC), chain=chain, files={})
         self.root.mkdir(exist_ok=True)
@@ -219,7 +219,9 @@ class BranchHistory:
                         raise ValueError("stale")
                     stage.rename(target)
                 verified.add(blob)
-            if files != _files(self.world, chain=set(chain)) or chain != _chain(self.world, branch):
+            if files != _files(self.world, chain=set(chain)) or chain != validated_chain(
+                self.world, branch
+            ):
                 raise ValueError("stale")
             if any(r.chain == chain and r.files == record.files for r in self.records.values()):
                 raise ValueError("unchanged")
@@ -244,7 +246,7 @@ class BranchHistory:
                 if _digest(path) != blob:
                     raise ValueError("history_invalid")
                 os.utime(path, ns=(modified, modified))
-            if record.chain and _chain(stage, record.chain[-1]) != record.chain:
+            if record.chain and validated_chain(stage, record.chain[-1]) != record.chain:
                 raise ValueError("history_invalid")
             config = stage / "world.yaml"
             data = yaml.safe_load(config.read_bytes())
