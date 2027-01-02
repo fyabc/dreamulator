@@ -103,6 +103,23 @@ async function browserProject(id: string, branch?: string | null) {
   }
 }
 
+// Map and projection views request /stellar and /planets together. Share the
+// snapshot decompression only while the two reads are in flight.
+type BrowserBodies = Awaited<ReturnType<typeof import('../projects/browserWorldOverview').readBrowserMapBodies>>
+const bodyReads = new Map<string, Promise<BrowserBodies | null>>()
+function browserBodies(name: string, branch?: string | null) {
+  const key = JSON.stringify([name, branch])
+  const pending = bodyReads.get(key)
+  if (pending) return pending
+  const read = browserProject(name, branch).then(async project => {
+    if (!project) return null
+    const { readBrowserMapBodies } = await import('../projects/browserWorldOverview')
+    return readBrowserMapBodies(project)
+  }).finally(() => bodyReads.delete(key))
+  bodyReads.set(key, read)
+  return read
+}
+
 // Older heightmap backups and static exports may wrap the array in { plates: [...] }.
 function plateRotations(data: unknown): PlateRotation[] {
   if (data == null) return []
@@ -876,9 +893,7 @@ export const staticApi = {
 
   // Data access (branch-aware: fetches from branches/{branch}/ when branch is set)
   getStellarSystem: async (name: string, branch?: string | null) =>
-    await browserProject(name) ? { bodies: [] } : branch
-      ? fetchStaticJson<any>(`/worlds/${name}/branches/${branch}/stellar.json`)
-      : fetchStaticJson<any>(`/worlds/${name}/stellar.json`),
+    (await browserBodies(name, branch))?.stellar ?? fetchStaticJson<any>(`${astronomyScope(name, branch)}/stellar.json`),
 
   getHabitableZones: async (name: string, branch?: string | null) => {
     const project = await browserProject(name, branch)
@@ -886,15 +901,8 @@ export const staticApi = {
     return fetchStaticJson<any>(`${astronomyScope(name, branch)}/habitable_zones.json`)
   },
 
-  getPlanets: async (name: string, branch?: string | null) => {
-    const project = await browserProject(name, branch)
-    if (project) {
-      if (!project.creationSnapshot) return []
-      const { readBrowserWorldOverview } = await import('../projects/browserWorldOverview')
-      return (await readBrowserWorldOverview(project.creationSnapshot)).planets
-    }
-    return fetchStaticJson<any[]>(`${astronomyScope(name, branch)}/planets.json`, () => [])
-  },
+  getPlanets: async (name: string, branch?: string | null) =>
+    (await browserBodies(name, branch))?.planets ?? fetchStaticJson<any[]>(`${astronomyScope(name, branch)}/planets.json`, () => []),
 
   getSystemCatalog: async (name: string, branch?: string | null): Promise<SystemCatalog> => {
     const project = await browserProject(name, branch)

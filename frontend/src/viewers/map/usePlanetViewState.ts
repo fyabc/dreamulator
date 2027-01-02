@@ -36,6 +36,8 @@ import type { TemperatureOrigin } from '../../playground/temperatureDraft'
 import { saveLastWorld } from '../../utils/lastWorld'
 import { linkedOverlays, syncLinkedOverlays, applyLayerLink, initialLayerState, activeMainLayerId, inspectionLayerId } from '../../components/map/layerStateInit'
 import type { LayerState } from '../../components/map/MapLayerPanel'
+import { useMapBodies } from './useMapBodies'
+import { EARTH_RADIUS_KM } from '../utils/scale'
 import { catalogQuery, elevationQuery, mapMetaQuery } from './mapStartup'
 import { decodePngToFloat32 } from './utils/elevationDecode'
 import {
@@ -398,28 +400,8 @@ export function usePlanetViewState(
     enabled: staticMode && !!worldName, retry: false,
   })
   const browserWorld = staticMode && !!project.data && !project.data.published
-  const { data: worldPlanets, isSuccess: worldPlanetsLoaded, isError: worldPlanetsError } = useQuery({
-    queryKey: ['worldPlanets', worldName, selectedBranch],
-    queryFn: () => api.getPlanets(worldName!, selectedBranch),
-    enabled: !!worldName,
-    retry: false,
-  })
-  // Stellar system catalog — satellites (satellite_moon, satellite_titan, …)
-  // live only here, not in the geological planets catalog. Needed for body
-  // names and axial tilt of every mapped body (solar-system reference bodies
-  // inside the earth anchor world have no planets.yaml entries).
-  const { data: stellarSystem } = useQuery({
-    queryKey: ['astronomy', worldName, selectedBranch],
-    queryFn: () => api.getStellarSystem(worldName!, selectedBranch),
-    enabled: !!worldName,
-    retry: false,
-  })
-  const bodyByName = useMemo(() => {
-    const m = new Map<string, any>()
-    for (const b of stellarSystem?.bodies ?? []) if (b?.id) m.set(b.id, b)
-    for (const p of worldPlanets ?? []) if (p?.id) m.set(p.id, { ...m.get(p.id), ...p })
-    return m
-  }, [stellarSystem, worldPlanets])
+  const { bodyByName, planets } = useMapBodies(worldName, selectedBranch)
+  const { data: worldPlanets, isSuccess: worldPlanetsLoaded, isError: worldPlanetsError } = planets
 
   // --- Planet selection reconciliation ---
   const selectedPlanet = routePlanetId ?? mapPlanets?.[0] ?? worldPlanets?.[0]?.id ?? ''
@@ -871,7 +853,7 @@ export function usePlanetViewState(
   const planetRadiusM = useMemo(() => {
     if (saved) return saved.metadata.inputs.radius_km * 1000
     const r = bodyByName.get(selectedPlanet)?.radius
-    return (typeof r === 'number' && r > 0 ? r : 1) * 6_371_000
+    return (typeof r === 'number' && r > 0 ? r : 1) * (EARTH_RADIUS_KM * 1000)
   }, [selectedPlanet, bodyByName, saved])
   const axialTiltDeg = useMemo(() => {
     if (ebm) return ebm.result.forcing.axial_tilt_deg
@@ -892,7 +874,6 @@ export function usePlanetViewState(
       ['planets', worldName, selectedBranch],
       ['astronomy', worldName, selectedBranch],
       catalogQuery(worldName, selectedBranch).queryKey,
-      ['worldPlanets', worldName, selectedBranch],
       mapMetaQuery(worldName, selectedPlanet, selectedBranch).queryKey,
       elevationQuery(worldName, selectedPlanet, selectedBranch).queryKey,
       ['cvtMesh', worldName, selectedPlanet, selectedBranch],

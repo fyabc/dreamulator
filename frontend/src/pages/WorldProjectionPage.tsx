@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api/client'
+import { useMapBodies } from '../viewers/map/useMapBodies'
 import { catalogQuery, elevationQuery, mapMetaQuery } from '../viewers/map/mapStartup'
 import { cubeSources, useCubeTerrain } from '../viewers/map/cubeTerrain'
 import { maxTextureSize } from '../viewers/map/gpuCaps'
@@ -23,18 +24,7 @@ function WorldEditor({ world, branch }: { world: string; branch: string | null }
   // undefined uses world data, null uses the example, File uses a local image.
   const [local, setLocal] = useState<File | null>()
   const catalog = useQuery(catalogQuery(world, branch))
-  const bodies = useQuery({
-    queryKey: ['astronomy', world, branch], queryFn: () => api.getStellarSystem(world, branch),
-    retry: false, enabled: !!catalog.data?.length,
-  })
-  const planets = useQuery({
-    queryKey: ['planets', world, branch], queryFn: () => api.getPlanets(world, branch),
-    retry: false, enabled: !!catalog.data?.length,
-  })
-  const names = new Map<string, string>()
-  for (const body of [...(bodies.data?.bodies ?? []), ...(planets.data ?? [])]) {
-    if (body?.id && body.name) names.set(body.id, body.name)
-  }
+  const { bodyByName } = useMapBodies(world, branch, !!catalog.data?.length)
   const ids = catalog.data ?? []
   const planet = params.get('planet') || ids[0] || ''
   const found = ids.includes(planet)
@@ -84,7 +74,7 @@ function WorldEditor({ world, branch }: { world: string; branch: string | null }
   const unavailable = kind === 'satellite' && !!map && !satellite
   return <ProjectionEditor input={input} load={setLocal} world={{
     restore: () => setLocal(undefined),
-    label: found ? (names.get(planet) || planet) + ' · ' + t('base.' + kind) : t('world'),
+    label: found ? (bodyByName.get(planet)?.name || planet) + ' · ' + t('base.' + kind) : t('world'),
     basename: [world, branch, planet, kind].filter(Boolean).join('-'),
     message: retry ? 'failed' : catalog.isSuccess && !ids.length ? 'empty'
       : catalog.isSuccess && !found ? 'missing' : unavailable ? 'noSatellite' : showSatellite ? 'loadingSurface' : undefined,
@@ -94,7 +84,7 @@ function WorldEditor({ world, branch }: { world: string; branch: string | null }
         <select value={found ? planet : ''} disabled={!ids.length}
           onChange={e => select('planet', e.target.value)}>
           {!found && <option value="" disabled>{t('choose')}</option>}
-          {ids.map(id => <option key={id} value={id}>{names.get(id) || id}</option>)}
+          {ids.map(id => <option key={id} value={id}>{bodyByName.get(id)?.name || id}</option>)}
         </select>
       </label>
       <div role="group" aria-label={t('layer')}>
