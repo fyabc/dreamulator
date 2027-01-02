@@ -2,9 +2,28 @@
 
 from __future__ import annotations
 
+import sys
+from typing import TYPE_CHECKING
+
 import numpy as np
-from numba import njit
 from scipy.sparse import csr_matrix
+
+from ._kernel_runtime import njit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+def bucket_pairs(first: np.ndarray, stop: np.ndarray) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Yield query and candidate IDs in row order, even across a very dense bucket."""
+    ends = np.cumsum(stop - first, dtype=np.int64)
+    if not len(ends):
+        return
+    base = stop - ends
+    for start in range(0, int(ends[-1]), 65536):
+        slots = np.arange(start, min(start + 65536, int(ends[-1])), dtype=np.int64)
+        rows = np.searchsorted(ends, slots, side="right")
+        yield rows, slots + base[rows]
 
 
 @njit(cache=True, nogil=True)
@@ -63,6 +82,20 @@ class TriangleIndex:
 
     def find(self, points: np.ndarray, tolerance: float) -> np.ndarray:
         """Prefer the largest face ID on a shared edge, as in the cap-based locator."""
+        if sys.platform == "emscripten":
+            return self._find_batched(points, tolerance)
         return np.asarray(
             _find(points, self.size, self.offsets, self.faces, self.normals, tolerance)
         )
+
+    def _find_batched(self, points: np.ndarray, tolerance: float) -> np.ndarray:
+        """Bound temporary arrays by candidate count, even for a single dense bucket."""
+        coords = np.clip(((points + 1) * (self.size / 2)).astype(np.int32), 0, self.size - 1)
+        keys = (coords[:, 0] * self.size + coords[:, 1]) * self.size + coords[:, 2]
+        result = np.full(len(points), -1, np.int32)
+        for rows, slots in bucket_pairs(self.offsets[keys], self.offsets[keys + 1]):
+            faces = self.faces[slots]
+            dots = np.einsum("ijk,ik->ij", self.normals[faces], points[rows])
+            inside = (dots >= tolerance).all(axis=1)
+            np.maximum.at(result, rows[inside], faces[inside])
+        return result

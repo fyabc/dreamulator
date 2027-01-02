@@ -109,7 +109,7 @@ def flood(
                 seen[other] = True
                 heapq.heappush(queue, (float(filled[other]), int(np.int64(other))))
             if vectors is not None and not ocean[cell] and filled[other] < level:
-                slope = _slope(vectors, cell, other, level - filled[other])
+                slope = float(_slope(vectors, cell, other, level - filled[other]))
                 if slope > best:
                     receiver[cell] = other
                     best = slope
@@ -130,11 +130,14 @@ def _check_order(ocean: np.ndarray, order: np.ndarray, receiver: np.ndarray) -> 
 
 
 @njit(cache=True, inline="always")
-def _slope(vectors: np.ndarray, cell: int, other: int, drop: float) -> float:
-    chord_sq = 0.0
-    for axis in range(3):
+def _slope(
+    vectors: np.ndarray, cell: int | np.ndarray, other: int | np.ndarray, drop: float | np.ndarray
+) -> float | np.ndarray:
+    chord_sq = (vectors[cell, 0] - vectors[other, 0]) ** 2
+    for axis in range(1, 3):
         chord_sq += (vectors[cell, axis] - vectors[other, axis]) ** 2
-    return float(drop / (2 * np.arcsin(np.sqrt(chord_sq) / 2)))
+    slope: float | np.ndarray = drop / (2 * np.arcsin(np.sqrt(chord_sq) / 2))
+    return slope
 
 
 @njit(cache=True, nogil=True)
@@ -153,15 +156,36 @@ def _steepest(
                     other = pixels[down, across]
                     if other < 0 or filled[other] >= filled[cell]:
                         continue
-                    slope = _slope(
-                        vectors,
-                        row * stride + col,
-                        down * stride + across,
-                        filled[cell] - filled[other],
-                    )
+                    here = row * stride + col
+                    there = down * stride + across
+                    slope = float(_slope(vectors, here, there, filled[cell] - filled[other]))
                     if slope > best:
                         receiver[cell] = other
                         best = slope
+
+
+def _steepest_batched(
+    pixels: np.ndarray, vectors: np.ndarray, filled: np.ndarray, receiver: np.ndarray
+) -> None:
+    """Visit neighbours in stencil order; equal slopes retain the first receiver."""
+    stride = pixels.shape[1]
+    row, col = np.nonzero(receiver[pixels[1:-1, 1:-1]] >= 0)
+    slots = (row + 1) * stride + col + 1
+    flat = pixels.ravel()
+    cells = flat[slots]
+    levels = filled[cells]
+    best = np.zeros(len(cells))
+    for down in (-stride, 0, stride):
+        for across in (-1, 0, 1):
+            other = flat[slots + down + across]
+            lower = np.flatnonzero((other >= 0) & (filled[other] < levels))
+            here = slots[lower]
+            drop = levels[lower] - filled[other[lower]]
+            slopes = np.asarray(_slope(vectors, here, here + down + across, drop))
+            steeper = slopes > best[lower]
+            chosen = lower[steeper]
+            best[chosen] = slopes[steeper]
+            receiver[cells[chosen]] = other[chosen]
 
 
 def _root_flood(
@@ -171,10 +195,11 @@ def _root_flood(
     table = halo(size)
     filled, order, receiver = flood(height, ocean, table, None, sea_level_m)
     rows = max(1, 131072 // size)
+    select = _steepest_batched if sys.platform == "emscripten" else _steepest
 
     def resolve(strip: np.ndarray) -> None:
         vectors = pixel_directions(np.maximum(strip.ravel(), 0), size)
-        _steepest(strip, vectors, filled, receiver)
+        select(strip, vectors, filled, receiver)
 
     strips = (face[start : start + rows + 2] for face in table for start in range(0, size, rows))
     if size < 256 or workers <= 1 or sys.platform == "emscripten":

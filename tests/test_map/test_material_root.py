@@ -332,6 +332,7 @@ def test_short_ridge_packets_match_python_at_face_joins(monkeypatch):
     packets = _material_relief.Packets.build(points, np.eye(3), 6.0)
     warp = np.array([0.4, 0.2, -0.3])
     native = packets.evaluate(points, warp)
+    np.testing.assert_array_equal(packets._warped_batches(points, warp), native)
     assert np.any(native.real)
     nearby = points + 0.015
     nearby /= np.linalg.norm(nearby, axis=1, keepdims=True)
@@ -340,6 +341,17 @@ def test_short_ridge_packets_match_python_at_face_joins(monkeypatch):
     monkeypatch.setattr(_material_relief, "_evaluate", _material_relief._evaluate.py_func)
     np.testing.assert_allclose(packets.evaluate(points, warp), native, rtol=1e-6)
     np.testing.assert_allclose(packets.evaluate(nearby), ridges, rtol=1e-6)
+
+
+def test_warped_batches_preserve_centre_order_across_dense_buckets():
+    rng = np.random.default_rng(42)
+    points = rng.normal(size=(513, 3)) * 0.01 + [0.0, 1.0, 0.0]
+    points /= np.linalg.norm(points, axis=1, keepdims=True)
+    packets = _material_relief.Packets.build(points, rng.normal(size=points.shape), 12.0)
+    warp = rng.normal(size=len(points))
+    warp[:4] = [-4, 4, -3.999999, 3.999999]
+    expected = packets.evaluate(points, warp)
+    assert packets._warped_batches(points, warp).tobytes() == expected.tobytes()
 
 
 def test_mountain_moments_match_whole_faces_with_a_partial_last_strip():

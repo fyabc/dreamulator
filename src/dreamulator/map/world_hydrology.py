@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
@@ -526,15 +527,24 @@ class RunoffSeries:
         return cls(float(values.sum()), lambda month: values[:, month])
 
 
+_ACTIVE_VOLUME_M3 = REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
+
+
 @njit(cache=True)
 def _record_month(monthly: np.ndarray, flow: np.ndarray, active: np.ndarray) -> None:
     """Accumulate the observed month and clear only populated cells for the next pass."""
-    threshold = REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
     for pixel, amount in enumerate(monthly):
         if amount != 0:
             flow[pixel] += amount
-            active[pixel] += amount >= threshold
+            active[pixel] += amount >= _ACTIVE_VOLUME_M3
             monthly[pixel] = 0.0
+
+
+def _record_month_batched(monthly: np.ndarray, flow: np.ndarray, active: np.ndarray) -> None:
+    populated = monthly != 0
+    np.add(flow, monthly, out=flow, where=populated)
+    np.add(active, monthly >= _ACTIVE_VOLUME_M3, out=active, where=populated)
+    np.copyto(monthly, 0.0, where=populated)
 
 
 def route_world_water(
@@ -579,6 +589,7 @@ def route_world_water(
     flow = np.zeros(ocean.size)
     active = np.zeros(ocean.size, dtype=np.uint8)
     monthly = np.zeros_like(flow)
+    record = _record_month_batched if sys.platform == "emscripten" else _record_month
     for month in range(12):
         runoff = volumes.month_m3(month)
         monthly[land] = runoff
@@ -587,7 +598,7 @@ def route_world_water(
         if observe_month is not None:
             observe_month(month, monthly, runoff, lakes_monthly)
         del runoff
-        _record_month(monthly, flow, active)
+        record(monthly, flow, active)
     source = volumes.total_m3
     del volumes, monthly
     catchment = None

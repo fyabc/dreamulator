@@ -118,6 +118,8 @@ def cube_generator(grid: CubeGrid, tier: str, base: CubePair | None) -> str:
             recipes = {record.get("generator") for record in level["td"]}
             if recipes == {GENERATOR}:
                 return GENERATOR
+            if preferred == E3Field.GENERATOR and recipes == {E3Field.LEGACY_GENERATOR}:
+                return E3Field.LEGACY_GENERATOR
             if recipes != {preferred}:
                 raise ValueError("Unknown cube TD recipe")
     return preferred
@@ -141,8 +143,8 @@ class TDField:
         if store.grid is None:
             raise ValueError("Expected a cube model grid")
         generator = cube_generator(store.grid, tier, base)
-        if generator == E3Field.GENERATOR:
-            return E3Field(store)
+        if generator in E3Field.GENERATORS:
+            return E3Field(store, generator=generator)
         if generator == ParentField.GENERATOR:
             return ParentField(store, tier, checkout, directory)
         return cls(store, tier, checkout, directory)

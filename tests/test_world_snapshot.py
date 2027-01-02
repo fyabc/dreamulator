@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import shutil
 import tarfile
 from io import BytesIO
 from pathlib import Path
+from typing import BinaryIO, Never
 
 import pytest
 import yaml
@@ -445,6 +447,67 @@ def test_restore_rejects_bad_archives(world: Path, tmp_path: Path, kind: str) ->
         restore_snapshot(archive, worlds)
     assert not list(worlds.iterdir())
     assert not (tmp_path / "escape.yaml").exists()
+
+
+@pytest.mark.parametrize("stage", ["export", "extract", "publish"])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_partial_snapshot_is_removed(
+    world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, interrupted: bool
+) -> None:
+    original = _contents(world)
+    archive = tmp_path / "snapshot.tar.gz"
+    destination = tmp_path / "restored"
+    destination.mkdir()
+
+    def abort() -> Never:
+        if interrupted:
+            raise KeyboardInterrupt
+        raise OSError(errno.ENOSPC, "simulated full disk")
+
+    if stage != "export":
+        export_snapshot(world, archive)
+        backup = archive.read_bytes()
+
+    if stage == "publish":
+        rename = Path.rename
+
+        def fail_last(path: Path, target: Path) -> Path:
+            if path.name == "world.yaml":
+                assert any(target.parent.iterdir())
+                abort()
+            return rename(path, target)
+
+        monkeypatch.setattr(Path, "rename", fail_last)
+    elif stage == "extract":
+        copy = shutil.copyfileobj
+
+        def fail_write(source: BinaryIO, output: BinaryIO, length: int = 0) -> None:
+            copy(source, output, length)
+            abort()
+
+        monkeypatch.setattr(shutil, "copyfileobj", fail_write)
+    else:
+        add = tarfile.TarFile.addfile
+
+        def fail_add(container: tarfile.TarFile, entry: tarfile.TarInfo, stream: BinaryIO) -> None:
+            add(container, entry, stream)
+            abort()
+
+        monkeypatch.setattr(tarfile.TarFile, "addfile", fail_add)
+
+    with pytest.raises(KeyboardInterrupt if interrupted else OSError) as failure:
+        if stage == "export":
+            export_snapshot(world, archive)
+        else:
+            restore_snapshot(archive, destination)
+    if not interrupted:
+        assert isinstance(failure.value, OSError) and failure.value.errno == errno.ENOSPC
+    assert _contents(world) == original
+    assert not list(destination.iterdir())
+    if stage == "export":
+        assert not archive.exists()
+    else:
+        assert archive.read_bytes() == backup
 
 
 def test_local_download(world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

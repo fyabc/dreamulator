@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import fields
@@ -354,7 +355,7 @@ def build_world_hydrology(
         del areas
         for name in _CUBE_FIELDS:
             extra[name] = getattr(water, name)
-        if native is None:
+        if native is None or sys.platform == "emscripten":
             extra["elevation_m"] = ground
         layout = {
             "schema": CUBE_SCHEMA,
@@ -377,7 +378,7 @@ def build_world_hydrology(
         hashes = write_columns(
             staging, {**channels, "links": links, **extra}, native=native is not None
         )
-        if native is not None:
+        if native is not None and "elevation_m" not in hashes:
             hashes["elevation_m"] = column_digest(ground)
             del ground
         manifest = {

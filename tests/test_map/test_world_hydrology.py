@@ -125,6 +125,28 @@ def test_striped_flood_matches_dense_across_seams(size: int) -> None:
     strips = cube_hydrology._root_flood(height, ocean, size, level)
     for actual, reference in zip(strips, dense, strict=True):
         assert actual.tobytes() == reference.tobytes()
+    table = cube_hydrology.halo(size)
+    filled, order, parents = cube_hydrology.flood(height, ocean, table, None, level)
+    for strip in table:
+        local = vectors[np.maximum(strip.ravel(), 0)]
+        cube_hydrology._steepest_batched(strip, local, filled, parents)
+    cube_hydrology._check_order(ocean, order, parents)
+    np.testing.assert_array_equal(parents, dense[2])
+
+
+def test_monthly_batches_match_scalar_at_discharge_threshold() -> None:
+    from dreamulator.map import world_hydrology
+
+    threshold = world_hydrology.REGIME_ACTIVE_DISCHARGE_M3S * MONTH_SECONDS
+    amounts = np.array([0.0, -0.0, np.nextafter(threshold, 0), threshold, threshold * 2])
+    reference = (amounts.copy(), np.arange(len(amounts), dtype=float), np.zeros(len(amounts), "u1"))
+    actual = tuple(column.copy() for column in reference)
+    for month in range(12):
+        reference[0][:] = actual[0][:] = np.roll(amounts, month)
+        world_hydrology._record_month(*reference)
+        world_hydrology._record_month_batched(*actual)
+        for left, right in zip(reference, actual, strict=True):
+            assert left.tobytes() == right.tobytes()
 
 
 def test_native_root_checks_half_available_memory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -685,6 +707,31 @@ def test_large_water_column_preserves_npy_bytes(tmp_path: Path, name: str, dtype
     path.write_bytes(path.read_bytes()[:-1])
     with pytest.raises(ValueError, match=name):
         read_column(tmp_path, name, expected, size)
+
+
+def test_browser_water_columns_use_the_archive_npy_contract(
+    planet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import gzip
+    from types import SimpleNamespace
+
+    from dreamulator.map import terrain_pyramid, water_columns
+
+    browser = SimpleNamespace(platform="emscripten")
+    monkeypatch.setattr(terrain_pyramid, "sys", browser)
+    monkeypatch.setattr(water_columns, "sys", browser)
+    _native_heights(planet)
+    build_world_hydrology(planet)
+    store = TerrainPyramid(planet)
+    elevation = store.directory / "elevation_m.npy"
+    assert hashlib.sha256(elevation.read_bytes()).hexdigest() == store.meta["files"]["elevation_m"]
+    values = np.arange(6 * 320**2, dtype="i4").reshape(6, 320, 320)
+    columns = {"receiver": values, "discharge_m3s": values.astype(float)}
+    hashes = water_columns.write_columns(planet, columns, native=True)
+    for name, digest in hashes.items():
+        raw = gzip.decompress((planet / f"{name}.npy.gz").read_bytes())
+        assert hashlib.sha256(raw).hexdigest() == digest
+        assert digest == water_columns.column_digest(columns[name])
 
 
 def test_regional_columns_fall_back_when_scratch_is_full(monkeypatch: pytest.MonkeyPatch) -> None:

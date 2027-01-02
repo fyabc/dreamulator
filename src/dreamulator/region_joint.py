@@ -101,7 +101,7 @@ def _levels(
             method = "td" if "td" in inherited[depth] else "spline"
         else:
             method = source.detail
-        if method == "td" and cube_generator(grid, TIERS[depth - 1], base) == E3Field.GENERATOR:
+        if method == "td" and cube_generator(grid, TIERS[depth - 1], base) in E3Field.GENERATORS:
             method = "e3"
         levels.append(
             LevelCost(

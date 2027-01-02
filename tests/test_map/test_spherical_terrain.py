@@ -47,12 +47,28 @@ def test_bucket_index_preserves_face_ties_and_interpolation_weights() -> None:
     index = TriangleIndex(
         geometry.points.reshape(-1, 3, 3), geometry.centres, geometry.normals.reshape(-1, 3, 3)
     )
-    np.testing.assert_array_equal(index.find(query, -1e-13), locate_faces(geometry, query))
+    expected = locate_faces(geometry, query)
+    np.testing.assert_array_equal(index.find(query, -1e-13), expected)
+    np.testing.assert_array_equal(index._find_batched(query, -1e-13), expected)
+    dateline = lonlat_to_xyz(np.array([[179.99999, 0], [-180, 0]]))
+    seams = np.vstack([np.eye(3), -np.eye(3), dateline])
+    np.testing.assert_array_equal(index._find_batched(seams, -1e-13), locate_faces(geometry, seams))
     original, weights = field.locate(query)
     field.index_triangles()
     faces, indexed = field.locate(query)
     np.testing.assert_array_equal(original, faces)
     np.testing.assert_array_equal(weights, indexed)
+
+
+def test_batched_triangle_index_splits_dense_buckets_and_keeps_empty_queries() -> None:
+    from dreamulator.map._spherical_index import TriangleIndex
+
+    vertices = np.tile(np.eye(3), (128, 1, 1))
+    centres = np.ones((128, 3)) / np.sqrt(3)
+    index = TriangleIndex(vertices, centres, vertices)
+    points = np.vstack([np.tile(centres, (6, 1)), -centres[:1]])
+    np.testing.assert_array_equal(index._find_batched(points, -1e-13), index.find(points, -1e-13))
+    assert index._find_batched(points[:0], -1e-13).shape == (0,)
 
 
 def test_source_contour_is_on_the_same_reconstructed_surface() -> None:

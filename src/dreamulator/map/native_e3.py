@@ -78,13 +78,22 @@ def _upsample(values: np.ndarray) -> np.ndarray:
     return values
 
 
-def _network(features: np.ndarray, params: dict[str, np.ndarray]) -> np.ndarray:
+def _contract(matrix: np.ndarray, filters: np.ndarray, *, legacy: bool) -> np.ndarray:
+    """Keep each pixel's reduction independent of the window shape, except on v1 replay."""
+    if legacy:
+        return np.asarray(matrix @ filters.T)
+    return np.asarray(np.einsum("hwk,ok->hwo", matrix, filters, optimize=False))
+
+
+def _network(
+    features: np.ndarray, params: dict[str, np.ndarray], *, legacy: bool = False
+) -> np.ndarray:
     def convolve(values: np.ndarray, name: str) -> np.ndarray:
         kernel = params[name + ".weight"]
         padded = np.pad(values, ((1, 1), (1, 1), (0, 0)))
         patches = np.lib.stride_tricks.sliding_window_view(padded, (3, 3), axis=(0, 1))
         matrix = patches.reshape(*values.shape[:2], -1)
-        output = matrix @ kernel.reshape(len(kernel), -1).T
+        output = _contract(matrix, kernel.reshape(len(kernel), -1), legacy=legacy)
         if name != "out":
             output += params[name + ".bias"]
             output *= expit(output)
@@ -132,7 +141,12 @@ def _gain(
 
 
 def predict(
-    parent: np.ndarray, weights: np.ndarray, pitch: np.ndarray, params: dict[str, np.ndarray]
+    parent: np.ndarray,
+    weights: np.ndarray,
+    pitch: np.ndarray,
+    params: dict[str, np.ndarray],
+    *,
+    legacy: bool = False,
 ) -> np.ndarray:
     """Produce calibrated increments before the native spherical area projection."""
     rows, cols = parent.shape
@@ -141,7 +155,8 @@ def predict(
     features, scale = _features(parent.astype("f4"), pitch)
 
     def residual(values: np.ndarray) -> np.ndarray:
-        grouped = (_network(values, params) * scale[..., None]).reshape(rows, cols, 3, 3)
+        output = _network(values, params, legacy=legacy)
+        grouped = (output * scale[..., None]).reshape(rows, cols, 3, 3)
         mean = (grouped.mean(axis=3) * weights.astype("f4")[:, None, :]).sum(axis=2)
         groups = grouped - mean[:, :, None, None]
         return np.asarray(groups.transpose(0, 2, 1, 3).reshape(rows * 3, cols * 3))
@@ -155,14 +170,18 @@ def predict(
 
 
 class E3Field:
-    GENERATOR = "native-e3-multiscale-v1"
+    LEGACY_GENERATOR = "native-e3-multiscale-v1"
+    GENERATOR = "native-e3-multiscale-v2"
+    GENERATORS = (LEGACY_GENERATOR, GENERATOR)
     tier = "30m"
 
-    def __init__(self, store: TerrainPyramid) -> None:
+    def __init__(self, store: TerrainPyramid, *, generator: str = GENERATOR) -> None:
+        if generator not in self.GENERATORS:
+            raise ValueError("Unknown E3 generator")
         self.store = store
         self.params = load_weights()
         self.identity = {
-            "generator": self.GENERATOR,
+            "generator": generator,
             "model": "e3-phase-multiscale-v1",
             "model_revision": REVISION,
             "weights_sha256": str(self.params["model_sha256"]),
@@ -187,7 +206,13 @@ class E3Field:
             1 - col % 2 : ids.shape[1] - 1 + (col + width) % 2,
         ]
         parent = terrain.sample(3, ids)
-        delta = predict(parent, np.full((len(parent), 3), 1 / 3), pitch, self.params)
+        delta = predict(
+            parent,
+            np.full((len(parent), 3), 1 / 3),
+            pitch,
+            self.params,
+            legacy=self.identity["generator"] == self.LEGACY_GENERATOR,
+        )
         start, first = 3 * (HALO + row % 2), 3 * (HALO + col % 2)
         core = delta[start : start + 3 * height, first : first + 3 * width]
         return core.astype(float), {

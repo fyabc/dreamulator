@@ -236,8 +236,6 @@ class TerraneAtlas:
         )
 
     def _locate(self, points: np.ndarray) -> np.ndarray:
-        if sys.platform == "emscripten":
-            return locate_faces(self.geometry, points)
         faces = self._index.find(points, -1e-13)
         if np.any(faces < 0):
             raise ArithmeticError("Material triangles do not cover the sample directions")

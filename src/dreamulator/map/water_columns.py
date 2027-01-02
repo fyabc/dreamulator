@@ -7,6 +7,7 @@ import hashlib
 import io
 import mmap
 import os
+import sys
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -84,7 +85,7 @@ def _write_column(directory: Path, name: str, values: np.ndarray, *, native: boo
     header = _header(values)
     digest = hashlib.sha256(header)
     data = memoryview(values).cast("B")
-    shuffled = name in _SHUFFLED and len(data) >= _BLOCK
+    shuffled = sys.platform != "emscripten" and name in _SHUFFLED and len(data) >= _BLOCK
     suffix = _SHUFFLE_SUFFIX if shuffled else ".npy.gz"
     level = 5 if values.itemsize <= 4 else 1
     with (
