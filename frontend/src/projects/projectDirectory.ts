@@ -166,8 +166,11 @@ async function templateInputs(files: ReadOnlyFiles, root: Blob): Promise<LocalPr
   }
   if (heightmap) {
     await add(heightmapCreationPath)
-    for (const path of ['maps/' + heightmapPlanet + '/map.yaml', 'maps/' + heightmapPlanet + '/terrain/exchange.png',
-      'maps/' + heightmapPlanet + '/elevation.png', 'layers/climate/derived/browser-temperature/metadata.json',
+    const settings = await readBackupJson(heightmap, heightmapCreationPath)
+    const threshold = record(settings) && record(settings.mapping) && settings.mapping.mode === 'threshold'
+    const elevation = threshold ? ['maps/' + heightmapPlanet + '/terrain/exchange.png', 'maps/' + heightmapPlanet + '/elevation.png'] : []
+    for (const path of ['maps/' + heightmapPlanet + '/map.yaml', ...elevation,
+      'layers/climate/derived/browser-temperature/metadata.json',
       'layers/climate/derived/browser-temperature/temperature.json']) {
       if (await files.file(path)) await add(path)
     }
@@ -324,7 +327,9 @@ export async function restoreDirectory(handle: FileSystemDirectoryHandle, workin
     check(!await files.file(recovery + 'world-data.json'), 'incomplete')
     const project = await templateInputs(files, world)
     await readNativeAdditions(files, project)
-    return { project, inputsOnly: true, stale: false }
+    const { restorePortableBuilds } = await import('./portableBuild')
+    await restorePortableBuilds(files, project)
+    return { project, inputsOnly: !project.build, native: true, stale: false }
   }
   check(header.size <= 2 * maxIndexBytes, 'large')
   const fingerprint = await sha256(header)

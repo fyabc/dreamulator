@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from contextlib import contextmanager
 from pathlib import Path
@@ -68,6 +69,22 @@ def _publish(world: Path, staged: Path, groups: list[Path]) -> None:
         raise
 
 
+def _carry_portable_proof(original: Path, current: Path) -> None:
+    """A no-op build updates timing only. Retain the verified portable result index."""
+    if max(original.stat().st_size, current.stat().st_size) > 2**21:
+        return
+    try:
+        saved = json.loads(original.read_bytes())
+        profile = json.loads(current.read_bytes())
+    except (ValueError, RecursionError):
+        return
+    if not isinstance(profile, dict) or profile.get("engines") != []:
+        return
+    if isinstance(saved, dict) and isinstance(saved.get("browser_cache"), dict):
+        profile["browser_cache"] = saved["browser_cache"]
+        current.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+
+
 class BuildWorkspace:
     def __init__(self, world: Path, staged: Path, branch: str | None):
         if world.is_symlink() or world.is_junction():
@@ -98,6 +115,9 @@ class BuildWorkspace:
             for key in self.before.keys() | after.keys()
             if key not in after or key not in self.before or self.before[key][:2] != after[key][:2]
         }
+        profile = self.scopes[-1] / "build_profile.json"
+        if changes == {profile} and profile in self.before and profile in after:
+            _carry_portable_proof(self.world / profile, self.path / profile)
         groups = []
         for scope in self.scopes:
             outputs = [scope / "layers" / layer.value / "derived" for layer in Layer]

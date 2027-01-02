@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import gzip
 import hashlib
 import json
 import shutil
@@ -248,6 +249,52 @@ def _browser_tar(target: Path, files: dict[str, bytes], *, version: int = 2) -> 
             output.write(data)
             output.write(bytes(-len(data) % 512))
         output.write(bytes(1024))
+
+
+@pytest.mark.parametrize("issue", ["ok", "short", "long", "missing", "changed", "extra", "unsafe"])
+def test_browser_branch_products_are_verified_before_reuse(tmp_path: Path, issue: str) -> None:
+    from dreamulator.browser_results import _verify_files, stage_product
+
+    world = tmp_path / "world"
+    world.mkdir()
+    config = b'{"metadata":{"name":"world"}}'
+    (world / "world.yaml").write_bytes(config)
+    shared = "maps/p/terrain/exchange.png"
+    original = world / shared
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"terrain")
+    key = "layers/civilization/derived/settlements.json"
+    folder = tmp_path / "products"
+    product = stage_product(folder, "branches/wet/" + key)
+    assert product
+    data = b"compressed data"
+    product.write_bytes(gzip.compress(data))
+    hashes = {shared: hashlib.sha256(b"terrain").hexdigest(), key: hashlib.sha256(data).hexdigest()}
+    shared_keys = [shared]
+    if issue == "missing":
+        product.unlink()
+    if issue == "extra":
+        (product.parent / "extra.json").write_bytes(b"unlisted")
+    if issue == "unsafe":
+        shared_keys.append("maps/p/../../world.yaml")
+        hashes[shared_keys[-1]] = hashlib.sha256(config).hexdigest()
+    if issue == "changed":
+        original.write_bytes(b"unknown")
+    cache = {"outputs": hashes, "world": hashlib.sha256(config).hexdigest()}
+    path = folder / "branches/wet"
+    (path / "build_profile.json").write_text(
+        json.dumps({"world": world.name, "browser_cache": cache}), encoding="utf-8"
+    )
+    size = len(data) + {"short": -1, "long": 1}.get(issue, 0)
+    info = {"shared": shared_keys, "gzip": {key: size}}
+    if issue != "ok":
+        with pytest.raises(ValueError):
+            _verify_files(path, info, world, "wet")
+    else:
+        _verify_files(path, info, world, "wet")
+        assert product.read_bytes() == data
+        assert (path / shared).read_bytes() == b"terrain"
+    assert (world / "world.yaml").read_bytes() == config
 
 
 @pytest.mark.parametrize("version", [1, 2])

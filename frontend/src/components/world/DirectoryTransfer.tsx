@@ -145,7 +145,7 @@ export default function DirectoryTransfer({ create, restore, disabled, published
           {(!working || plan.stale) && <p>{t(plan.stale ? 'directory.stale' : plan.built ? 'directory.built' : 'directory.inputs')}</p>}
         </>}
         {state === 'confirm' && incoming && !working && <>
-          <p>{t(incoming.inputsOnly ? 'directory.native' : 'directory.recovery')}</p>
+          {(!incoming.native || incoming.inputsOnly) && <p>{t(incoming.inputsOnly ? 'directory.native' : 'directory.recovery')}</p>}
           {!incoming.inputsOnly && <div className="rounded-lg bg-space-surface p-3">
             <p className={incoming.stale ? 'text-amber-200' : 'text-space-text'}>
               {t(incoming.stale ? 'importPreview.stale' : incoming.project.build

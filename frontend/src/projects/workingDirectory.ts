@@ -36,8 +36,8 @@ export async function inspectFolder(root: Root) {
   for (const [path, blob] of plan.files) {
     const hash = await digest(files, path)
     if (path === 'dreamulator-project.json') unchanged(hash === header)
-    else if (restored.inputsOnly && path.startsWith('experiments/browser-project/')) unchanged(hash === null)
-    else if (!(restored.inputsOnly && path === 'world.yaml') && !path.endsWith('/branch.yaml') &&
+    else if (restored.native && path.startsWith('experiments/browser-project/')) unchanged(hash === null)
+    else if (!(restored.native && path === 'world.yaml') && !path.endsWith('/branch.yaml') &&
         !(path === 'experiments/browser-project/world-data.json' && project.branches?.length)) {
       unchanged(hash === await sha256(blob))
     }

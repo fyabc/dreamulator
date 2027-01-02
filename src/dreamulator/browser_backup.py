@@ -20,6 +20,7 @@ from dreamulator.browser_creation import (
     browser_pin_files,
     validate_browser_creation,
 )
+from dreamulator.browser_results import restore_results, stage_product
 from dreamulator.io.loader import load_world
 from dreamulator.models.branch import BranchMetadata, ClimateSource
 from dreamulator.models.layers import get_layer_index
@@ -68,7 +69,10 @@ def _digest_member(stream: IO[bytes], destination: Path | None) -> str:
 
 
 def _branch_input(path: str, folder: Path, size: int) -> Path | None:
-    """Stage portable author inputs. The current build cache stays in the backup."""
+    """Stage portable author inputs. Stage build products separately."""
+    product = stage_product(folder.parent / "products", path)
+    if product is not None:
+        return product
     if path.startswith(("experiments/", "packs/")):
         from dreamulator.browser_extras import stage_extra
 
@@ -200,7 +204,9 @@ def _check_branches(folder: Path, meta: dict[str, Any], actual: _Digest) -> None
         LayerResolver(folder.parent, name).iter_scope_dirs()
 
 
-def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[str, str, str]:
+def _read_envelope(
+    source: Path, inner: Path, notes: dict[str, str]
+) -> tuple[str, str, str, dict[str, Any]]:
     folder = inner.parent / "branches"
     folder.mkdir()
     headers: dict[str, dict[str, Any]] = {}
@@ -274,7 +280,7 @@ def _read_envelope(source: Path, inner: Path, notes: dict[str, str]) -> tuple[st
         ):
             raise ValueError("Invalid branch history digest")
         BranchHistory(inner.parent)
-    return envelope
+    return *envelope, headers["world-data.json"]
 
 
 def _validate_envelope(headers: dict[str, dict[str, Any]], actual: _Digest) -> tuple[str, str, str]:
@@ -310,13 +316,15 @@ def _validate_envelope(headers: dict[str, dict[str, Any]], actual: _Digest) -> t
     return validate_creation_id(world_id), kind, actual["world.yaml"][1]
 
 
-def restore_browser_backup(source: Path, worlds: Path) -> Path:
+def restore_browser_backup(source: Path, worlds: Path, *, reused: list[str] | None = None) -> Path:
     """Publish verified author files separately from the browser build cache."""
-    with TemporaryDirectory(prefix="dreamulator-restore-") as tmp:
+    worlds.mkdir(parents=True, exist_ok=True)
+    restored: list[str] = []
+    with TemporaryDirectory(prefix=".browser-restore-", dir=worlds) as tmp:
         inner = Path(tmp) / _CREATION
         try:
             notes: dict[str, str] = {}
-            expected, kind, config_hash = _read_envelope(source, inner, notes)
+            expected, kind, config_hash, meta = _read_envelope(source, inner, notes)
         except (tarfile.TarError, EOFError, OverflowError, RecursionError) as error:
             raise ValueError("Invalid or truncated browser backup") from error
 
@@ -351,6 +359,7 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
             if any(branches.iterdir()):
                 shutil.copytree(branches, staged / "branches")
                 _validate_climate_overrides(staged)
+            restored.extend(restore_results(inner.parent, staged, world_id, meta, inner))
             for name in ("branch-history", "experiments", "packs"):
                 extra = inner.parent / name
                 if extra.exists():
@@ -361,6 +370,9 @@ def restore_browser_backup(source: Path, worlds: Path) -> Path:
                 with destination.open("xb") as document:
                     document.write(source_text.encode("utf-8"))
 
-        return restore_snapshot(
+        destination = restore_snapshot(
             inner, worlds, max_bytes=MAX_CREATION_BYTES, max_files=20, validate=validate
         )
+        if reused is not None:
+            reused.extend(restored)
+        return destination

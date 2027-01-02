@@ -131,7 +131,7 @@ def snapshot_restore(
     archive: Path = typer.Argument(help="Local snapshot (.tar.gz) or browser world backup (.tar)"),
     data_dir: Path | None = typer.Option(None, "--data-dir", help="Worlds data directory"),
 ) -> None:
-    """Restore a local snapshot or browser creation inputs without building or overwriting."""
+    """Restore a snapshot and verified browser results without building or overwriting."""
     import zlib
 
     from yaml import YAMLError
@@ -143,8 +143,13 @@ def snapshot_restore(
     try:
         with archive.open("rb") as stream:
             native = stream.read(2) == b"\x1f\x8b"
-        restore = restore_snapshot if native else restore_browser_backup
-        destination = restore(archive, WorldManager().worlds_dir)
+        worlds = WorldManager().worlds_dir
+        reused: list[str] = []
+        destination = (
+            restore_snapshot(archive, worlds)
+            if native
+            else restore_browser_backup(archive, worlds, reused=reused)
+        )
     except (OSError, ValueError, YAMLError, zlib.error) as error:
         typer.echo(f"Snapshot restore failed: {error}", err=True)
         raise typer.Exit(code=1) from error
@@ -153,8 +158,20 @@ def snapshot_restore(
     else:
         typer.echo(f"Browser world creation inputs restored to {destination}")
         typer.echo("Saved trials, temperature drafts and region layers are included when present.")
-        typer.echo("Keep the original backup for the current browser build results.")
-        typer.echo(f'dreamulator build {destination.name} --data-dir "{destination.parent}"')
+        if reused:
+            typer.echo("Verified build restored for the base world. No rebuild needed.")
+        else:
+            typer.echo("No current compatible build verified. Keep the original backup.")
+            typer.echo(f'dreamulator build {destination.name} --data-dir "{destination.parent}"')
+        for path in sorted((destination / "branches").glob("*/branch.yaml")):
+            name = path.parent.name
+            if name in reused:
+                typer.echo(f"Verified branch build restored: {name}")
+            else:
+                typer.echo(
+                    f"dreamulator build {destination.name} --branch {name} "
+                    f'--data-dir "{destination.parent}"'
+                )
 
 
 @guard_app.command("check")

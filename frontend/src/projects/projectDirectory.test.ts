@@ -1,6 +1,8 @@
 import { discardJournal, inspectFolder, readFolder, rollback, writeFolder, type Journal } from './workingDirectory'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { jsonBlob, sha256 } from './creationSnapshot'
+import contract from '../../../src/dreamulator/build_revisions.json'
+import { buildProof } from './buildProof'
 import { browserBuildOrigin } from './buildOrigin'
 import { browserCopyImpact, copyBuildInputs, saveReviewedCopy } from './worldImport'
 import { exportWorldData, importWorldData } from './worldDataArchive'
@@ -64,6 +66,47 @@ function directory(entries = new Map<string, Blob>(), fail?: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('world project folders', () => {
+  it('reopens verified CLI results only while inputs, algorithms and product bytes match', async () => {
+    const { files } = await prepareDirectory(await project())
+    for (const path of files.keys()) if (path === header || path.startsWith('experiments/')) files.delete(path)
+    const dir = directory(files)
+    const products = new Map<string, Blob>()
+    for (const path of ['map.yaml', 'terrain/exchange.png', 'mesh/cvt_mesh.msgpack.gz',
+      'climate/climate_monthly.msgpack', 'climate/climate_yearly.msgpack']) {
+      products.set('maps/p/' + path, new Blob(['data']))
+    }
+    products.set('layers/civilization/derived/settlements.json', jsonBlob({ schema: 'settlements-v3',
+      planet: { id: 'p' }, settlements: [], summary: { n_settlements: 0 } }))
+    const inputs: Record<string, string> = {}
+    for (const [path, file] of files) if (path.includes('/input/')) inputs[path] = await sha256(file)
+    const maps = { p: { planet_id: 'p', voronoi_num_cells: 256, voronoi_seed: 0,
+      projection: 'equirectangular', width: 32, height: 16, elevation_min_m: -2000,
+      elevation_max_m: 2000, sea_level_m: 0, format_version: '4',
+      time: { reference_year_days: 365, reference_month_days: 365 / 12 } } }
+    async function install(compatible: boolean) {
+      for (const [layer, algorithm] of Object.entries(contract.algorithms)) {
+        const value = { algorithm: compatible ? algorithm : 99, format: contract.format, layer }
+        products.set('layers/' + layer + '/derived/build-origin.json',
+          jsonBlob({ ...value, revision: await sha256(new Blob([JSON.stringify(value)])) }))
+      }
+      const proof = await buildProof(products, files.get('world.yaml')!)
+      files.set('build_profile.json', jsonBlob({ world: id, branch: null, engines: [],
+        browser_cache: { ...proof, savedAt: created, maps, inputs, chain: [] } }))
+      for (const [key, file] of products) files.set(key, file)
+    }
+    await install(true)
+    const loaded = await inspectFolder(dir)
+    expect(loaded.inputsOnly).toBe(false)
+    expect(loaded.project.build?.inputHash).toBe(await sha256(loaded.project.creationSnapshot!))
+    files.set('maps/p/climate/climate_monthly.msgpack', new Blob(['edit']))
+    expect((await restoreDirectory(dir)).project.build).toBeUndefined()
+    await install(false)
+    expect((await restoreDirectory(dir)).inputsOnly).toBe(true)
+    await install(true)
+    files.set(stellar, new Blob(['name: Edited']))
+    expect((await restoreDirectory(dir)).inputsOnly).toBe(true)
+  })
+
   it('rolls a failed directory commit back without touching files outside the plan', async () => {
     const { files } = await prepareDirectory(await project())
     files.set('notes.txt', new Blob(['private']))
