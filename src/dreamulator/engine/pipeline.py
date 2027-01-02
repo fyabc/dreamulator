@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING, Any
 from rich.console import Console
 
 from dreamulator import __version__
-from dreamulator.build_origin import check_build_compatibility, write_origin
+from dreamulator.build_origin import (
+    check_build_compatibility,
+    refresh_catalog_atmosphere,
+    write_origin,
+)
 from dreamulator.map.export import reuse_build_meshes
 from dreamulator.models.layers import LAYER_ORDER, Layer, get_layer_index
 from dreamulator.resolver import LayerResolver
@@ -270,6 +274,8 @@ def run_pipeline(
         try:
             result = engine.run((engine_parameters or {}).get(engine.name), force=should_force)
             if result.success:
+                if engine.name == "climate" and branch is None and not staged_climate_copy:
+                    refresh_catalog_atmosphere(engine)
                 write_origin(engine, result, producer_version)
         except Exception as error:
             if on_progress:
@@ -529,14 +535,14 @@ def _input_paths(engine: BaseEngine) -> list[Path]:
 
 
 def _is_dirty(engine: BaseEngine) -> bool:
-    """Whether the engine should re-run because an input changed.
+    """Use the same per-consumer inputs as the plan, including seed and dependencies."""
+    from dreamulator.parameter_projection import recorded_inputs_match
 
-    mtime comparison: re-run when the newest input is newer than the oldest
-    output (or when outputs are missing). Stateless and simpler than content
-    hashing; the limitations (clock rollback / mtime-preserving copies can
-    misjudge) are acceptable — a content-hash upgrade via ComputationManifest
-    can follow if needed.
-    """
+    if engine.layer_output_dir is not None:
+        matches = recorded_inputs_match(engine, engine.layer_output_dir)
+        if matches is not None:
+            return not matches
+    # Legacy results have no receipts. File times are useful only on native filesystems.
     outputs = [p for p in engine.output_paths() if p.exists()]
     if not outputs:
         return True

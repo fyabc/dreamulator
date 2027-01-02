@@ -1,6 +1,8 @@
 import { simulationCells } from '../../api/resultContract'
 import { readBuildCheckpoint } from '../../projects/buildCheckpoint'
 import { missingWorldFeatures } from '../../projects/browserBuildSupport'
+import { BrowserSchedule } from './BrowserSchedule'
+import { useBrowserSchedule } from './useBrowserSchedule'
 import BuildCompatibility from './BuildCompatibility'
 import BuildOriginNotice from './BuildOriginNotice'
 import { useEffect } from 'react'
@@ -14,7 +16,7 @@ import { maxWorldGridCells, worldParametersKey } from '../../api/worldParameters
 import type { LocalProject } from '../../projects/elevationProject'
 import { projectsKey } from '../../projects/projectStore'
 import { gridRules } from '../../projects/worldCreation'
-import { busy, startBrowserBuild, useBrowserBuild } from '../../projects/browserBuildTask'
+import { busy, reusedAll, startBrowserBuild, useBrowserBuild } from '../../projects/browserBuildTask'
 import { readBrowserBuildTiming } from '../../projects/browserBuildTiming'
 import BrowserBackupButton from './BrowserBackupButton'
 import { tutorialMilestone } from '../../tutorial/tutorialProgress'
@@ -45,6 +47,9 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     queryFn: async () => (await import('../../projects/buildOrigin')).browserBuildOrigin(project.build),
     enabled: visible && Boolean(project.build), retry: false,
   })
+  const settings = useBrowserSchedule()
+  const plan = useQuery({ queryKey: buildPlanKey(project.id, null), queryFn: () => api.getBuildPlan(project.id, null),
+    enabled: visible && !!archive && !missing.length, retry: false })
   const protectedBuild = Boolean(project.build && (!origin.data || origin.data.protected_layers.length))
   const progress = useQuery({
     queryKey: ['build-progress', project.id, project.updatedAt],
@@ -87,8 +92,10 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
   const { id, name } = project
   const build = async () => {
     const saved = await startBrowserBuild(id, name,
-      (signal, notify) => api.runBrowserWorldBuild(id, signal, notify), project.updatedAt, grid.data?.num_cells ?? undefined)
+      (signal, notify) => api.runBrowserWorldBuild(id, signal, notify, settings.options), project.updatedAt,
+      grid.data?.num_cells ?? undefined, 'full', settings.options)
     if (!saved) return
+    settings.reset()
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: projectsKey }),
       queryClient.invalidateQueries({ queryKey: worldParametersKey(id, null) }),
@@ -116,10 +123,13 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
     actions={<>
       {task?.cancel && <button type="button" className={buildSecondaryAction}
         onClick={task.cancel}>{t('action.cancel')}</button>}
-      <button type="button" disabled={protectedBuild || !!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit || terrainTooLarge}
+      <button type="button" disabled={protectedBuild || settings.invalid || !!plan.data?.read_only || !!missing.length || !archive || busy(current) || grid.isPending || grid.isError || beyondLimit || terrainTooLarge}
         className={buildPrimaryAction} data-tutorial-anchor={pending ? 'browserBuilding' : 'browserBuild'} title={t('browserBuild.scope')}
-        onClick={build}>{t(terrain.data ? 'browserBuild.resume' : task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
+        onClick={build}>{t(terrain.data && !settings.custom ? 'browserBuild.resume' : task?.error != null ? 'build.retry' : 'action.buildWorld')}</button>
     </>}>
+    {archive && !missing.length && !protectedBuild && <BrowserSchedule settings={settings} plan={plan.data}
+      disabled={busy(current)} resume={terrain.data && !settings.custom} />}
+    {plan.isError && <p role="alert" className="text-amber-200">{t('schedule.unavailable')}</p>}
     {missing.length > 0 && <BuildCompatibility missing={missing} />}
     {project.build && !pending && <BuildOriginNotice origin={origin.data} project={project} />}
     {origin.isError && <p role="alert">{t('build.originError')}</p>}
@@ -152,7 +162,7 @@ export default function BrowserWorldBuildPanel({ project, visible }: { project: 
       </div>
       <p className="text-space-muted">{t('browserBuild.keepOpen')}</p>
     </div>}
-    {phase === 'done' && <p role="status" className="text-sm text-green-300">{t('browserBuild.saved')}</p>}
+    {phase === 'done' && <p role="status" className="text-sm text-green-300">{t(job && reusedAll(job) ? 'schedule.unchanged' : 'browserBuild.saved')}</p>}
     {phase === 'cancelled' && <p role="status" className="text-sm text-gray-400">{t('browserBuild.cancelled')}</p>}
     {task?.error != null && <div role="alert" className="break-words text-sm text-red-300">
       <p>{t(phase === 'changed' ? 'browserBuild.changed' : phase === 'saveFailed' ? 'browserBuild.saveFailed' : 'browserBuild.failed')}</p>

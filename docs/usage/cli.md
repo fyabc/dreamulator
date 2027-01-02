@@ -275,14 +275,18 @@ dreamulator build earth --branch climate-dev --only climate
 
 | 选项 | 说明 | 示例 |
 |------|------|------|
-| `--only` | 只运行指定引擎 | `--only climate` |
+| `--only` | 运行指定引擎并检查其依赖 | `--only climate` |
 | `--layer, -l` | 从指定层开始 | `--layer climate` |
 | `--force, -f` | 强制重算（跳过输出存在检查 + 禁用子阶段缓存） | `--force` |
-| `--seed` | 覆盖随机种子 | `--seed 123` |
+| `--seed` | 本次使用指定种子，保留世界设定中的种子 | `--seed 123` |
 | `--data-dir` | 自定义数据目录 | `--data-dir data/worlds` |
 
 > **v0.25+**: `terrain generate` 已移除，管线执行统一归 `dreamulator build`。
 > 开发调试时使用 `build --only geological`；地形参数在 `terrain_config.yaml` 中配置。
+
+已有构建记录时，命令行和网页按各层实际使用的输入、随机种子和上游版本判断是否需要重算。只改气压会更新天体目录中的大气信息，并从气候层重算。原样再次运行 `build` 时，已有完整且匹配的结果可以复用。没有构建记录的旧磁盘工程仍按文件时间检查。
+
+浏览器自建世界的[构建选项](build-progress.md#浏览器构建选项)提供自动判断、强制全部重建、指定起点重建和单次临时种子。只生成某个引擎及其依赖的成果，请使用 CLI 的 `--only`。批量比较地形仍使用 `explore-seeds`。
 
 ### `--force` 使用场景
 

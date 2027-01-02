@@ -39,6 +39,10 @@ interface Task {
 // owns its lifetime. Keep only progress here, never the project or its map blobs.
 export const useBrowserBuild = create<{ task: Task | null }>(() => ({ task: null }))
 
+export function reusedAll(job: BuildJob) {
+  return job.stages.length > 0 && job.stages.every(stage => stage.state === 'skipped')
+}
+
 export function busy(task: Task | null | undefined) {
   return task?.phase === 'starting' || task?.phase === 'running' || task?.phase === 'saving'
 }
@@ -50,13 +54,14 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
 
 type Execute = (signal: AbortSignal, progress: (event: BuildEvent | 'saving') => void) => Promise<{ savedAt: string }>
 
-export async function startBrowserBuild(world: string, name: string, execute: Execute, revision = 0, cells?: number, mode: 'full' | 'copy' = 'full') {
+export async function startBrowserBuild(world: string, name: string, execute: Execute, revision = 0, cells?: number, mode: 'full' | 'copy' = 'full',
+  options?: import('./browserSchedule').Schedule & { branch?: string }) {
   if (busy(useBrowserBuild.getState().task)) return false
   const run = new AbortController()
   const started = new Date().toISOString()
   const clockStart = performance.now()
-  const initial: BuildJob = { id: crypto.randomUUID(), world, branch: null, engine: null, start_layer: null,
-    force: true, state: 'running', created_at: started, started_at: started, updated_at: started,
+  const initial: BuildJob = { id: crypto.randomUUID(), world, branch: options?.branch ?? null, engine: null, start_layer: options?.start_layer ?? null,
+    force: options ? !!options.force || options.seed != null : true, state: 'running', created_at: started, started_at: started, updated_at: started,
     finished_at: null, elapsed_seconds: 0, current_engine: null, stages: [], result: null, error: null }
   // An unpublished copy has no project to resume or link to. Its modal owns progress.
   const recorder = mode === 'full' ? buildRecorder(world, initial.id, revision, cells) : undefined
@@ -91,7 +96,7 @@ export async function startBrowserBuild(world: string, name: string, execute: Ex
       else publish('running', { stages: recordEvent(task.job.stages, event, new Date().toISOString()) })
     })
     publish('done', { state: 'succeeded' })
-    if (mode === 'full') rememberBrowserBuildDuration(world, result.savedAt, task.job.elapsed_seconds)
+    if (mode === 'full' && !reusedAll(task.job)) rememberBrowserBuildDuration(world, result.savedAt, task.job.elapsed_seconds)
     return true
   } catch (error) {
     if (run.signal.aborted) publish('cancelled', { state: 'failed' })

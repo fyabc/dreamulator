@@ -327,6 +327,12 @@ def _export_layer_data(world_dir: Path, branch: str | None = None) -> dict:
         # System catalog (merged stellar.yaml + planets.yaml, derived)
         catalog = load_yaml(derived_dir / "system_catalog.yaml")
         if catalog:
+            if branch:
+                from dreamulator.engine.physical_inputs import overlay_catalog_atmosphere
+
+                planets = resolver.find_input_file("geological", "planets.yaml")
+                if planets:
+                    overlay_catalog_atmosphere(catalog, planets)
             result["system_catalog"] = catalog
             background = load_yaml(derived_dir / "sky_background.yaml")
             if isinstance(background, dict):

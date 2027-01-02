@@ -181,24 +181,29 @@ def compute_layer_status(
         projected: str | None = None
         if seed is not None:
             from dreamulator.parameter_projection import (
+                build_layer_engine,
                 current_input_projection,
                 load_input_projection,
+                recorded_inputs_match,
             )
 
-            record = load_input_projection(resolver.find_derived_dir(layer))
-            if record is not None:
-                try:
+            try:
+                engine = build_layer_engine(world_dir, layer, branch, seed) if derived_dir else None
+                matches = (
+                    recorded_inputs_match(engine, derived_dir) if engine and derived_dir else None
+                )
+                if matches is None and (record := load_input_projection(derived_dir)) is not None:
                     current = current_input_projection(
                         world_dir, layer, branch, seed, record=record
                     )
-                except Exception:  # noqa: BLE001 - status must not fail the plan
-                    logger.warning(
-                        "Could not compute input projection for %s", layer, exc_info=True
-                    )
-                    current = None
-                if current is not None:
-                    projected = "fresh" if current == record else "stale"
+                    if current is not None:
+                        matches = current == record
+                if matches is not None:
+                    projected = "fresh" if matches else "stale"
                     basis = "projection"
+            except Exception:
+                logger.warning("Could not compute input projection for %s", layer, exc_info=True)
+                projected = "stale"
         if projected is None and snapshot:
             projected = "unverified"
         if projected is None:
@@ -208,6 +213,7 @@ def compute_layer_status(
             basis = "mtime"
         if (
             not snapshot
+            and basis == "mtime"
             and projected == "fresh"
             and layer_value in {Layer.ECOLOGY, Layer.CIVILIZATION}
         ):

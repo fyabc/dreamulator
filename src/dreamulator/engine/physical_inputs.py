@@ -927,6 +927,21 @@ def check_body_field_consistency(
     return warnings
 
 
+def overlay_catalog_atmosphere(catalog: dict[str, Any], planets: Path) -> bool:
+    """Atmospheric composition is displayed in the catalog but consumed by climate."""
+    values = {planet.id: planet for planet in load_planets(planets)[0]}
+    changed = False
+    for body in catalog.get("bodies", []):
+        planet = values.get(body.get("id"))
+        if not planet or planet.atmosphere is None:
+            continue
+        atmosphere = planet.atmosphere.model_dump(exclude_none=True)
+        if body.get("atmosphere") != atmosphere:
+            body["atmosphere"] = atmosphere
+            changed = True
+    return changed
+
+
 def build_system_catalog(
     engine: BaseEngine,
     computed_stars: Mapping[str, Mapping[str, float]] | None = None,

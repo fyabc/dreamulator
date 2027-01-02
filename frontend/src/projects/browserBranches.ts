@@ -1,9 +1,9 @@
 import type { BranchHistory, HistoryChange } from '../api/worldBranches'
 import { branchChain, branchName, branchView, checkBranches, metadata, shareProducts, layers, type LocalBranch } from './branchFiles'
-import { jsonBlob, readCreationSnapshot, sha256 } from './creationSnapshot'
+import { jsonBlob, readCreationSnapshot } from './creationSnapshot'
 import type { LocalProject } from './elevationProject'
 import { copyRevision, getProject, updateProject, addProject } from './projectStore'
-import { browserBuildResources, runBuildWorker } from './runBrowserWorldBuild'
+import { browserBuildResources, scheduledBuild } from './runBrowserWorldBuild'
 import { copyWorldBackup, type CopyIdentity } from './worldImport'
 import { browserBuildOrigin } from './buildOrigin'
 
@@ -88,26 +88,18 @@ export async function removeLocalBranch(id: string, name: string, target?: CopyI
   await addProject(promoted, { id, revision: copyRevision(root), promotedBranch: name })
 }
 
-export async function buildBranch(id: string, name: string) {
+export async function buildBranch(id: string, name: string, options: import('./browserSchedule').Schedule = {}) {
   const root = await authorProject(id)
-  const source = await branchView(root, name)
+  const { buildSource } = await import('./browserSchedule')
   const { startBrowserBuild } = await import('./browserBuildTask')
-  const { checkBuild } = await import('./worldDataIntegrity')
-  const { browserBaseline } = await import('./browserClimateCopy')
   const row = root.branches!.find(b => b.name === name)!
-  if ((await browserBuildOrigin(source.build)).protected_layers.length) throw new Error('protected')
   let failure: unknown
   const ok = await startBrowserBuild(id, root.name + ' · ' + name, async (signal, progress) => {
     try {
-      const snapshot = await readCreationSnapshot(source.creationSnapshot!)
-      const inputHash = await sha256(source.creationSnapshot!)
-      const parent = await branchView(root, row.parent)
-      const reuse = layers.indexOf(row.fork_layer) >= layers.indexOf('climate') &&
-        parent.build && parent.build.inputHash === await sha256(parent.creationSnapshot!)
-      const terrain = reuse ? await browserBaseline(parent) : undefined
-      const build = await runBuildWorker({ ...browserBuildResources(), id, files: snapshot.files,
-        inputHash, terrain }, signal, progress)
-      await checkBuild(id, build)
+      const { runtime, solver } = browserBuildResources()
+      const source = await buildSource(root, name)
+      const build = await scheduledBuild(source, runtime, solver, signal, progress, options)
+      if (build === source.project.build) return build
       const shared = await shareProducts(root, build)
       signal.throwIfAborted()
       progress('saving')
@@ -117,7 +109,7 @@ export async function buildBranch(id: string, name: string) {
       failure = error
       throw error
     }
-  }, root.updatedAt, undefined, 'copy')
+  }, root.updatedAt, undefined, 'copy', { ...options, branch: name })
   if (!ok) throw failure ?? new Error('busy')
 }
 

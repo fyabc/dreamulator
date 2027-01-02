@@ -750,6 +750,13 @@ def get_system_catalog(world_name: str, branch: str | None = None) -> dict[str, 
         raise HTTPException(
             status_code=404, detail="system_catalog.yaml not found — run dreamulator build"
         )
+    if branch:
+        from dreamulator.engine.physical_inputs import overlay_catalog_atmosphere
+        from dreamulator.resolver import LayerResolver
+
+        planets = LayerResolver(world_dir, branch).find_input_file("geological", "planets.yaml")
+        if planets:
+            overlay_catalog_atmosphere(catalog, planets)
     return catalog
 
 

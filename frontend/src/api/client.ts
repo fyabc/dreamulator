@@ -1291,6 +1291,7 @@ export interface GalaxyNeighborhood {
 }
 
 export const api = {
+  // Browser jobs use the same layer choices as native builds, but stay cancellable in this tab.
   runBrowserWorldBuild: staticApi.runBrowserWorldBuild,
 
   getClimateTrialInputs: (world: string, planet: string, branch: string | null) => isStaticMode()

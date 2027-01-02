@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useMatch, useSearchParams } from 'react-router-dom'
 import useIsDesktop from '../../hooks/useIsDesktop'
-import { busy, useBrowserBuild } from '../../projects/browserBuildTask'
+import { busy, reusedAll, useBrowserBuild } from '../../projects/browserBuildTask'
 import { worldOverviewPath } from '../../projects/worldRoutes'
 
 export default function BrowserBuildNotice() {
@@ -21,7 +21,7 @@ export default function BrowserBuildNotice() {
         ? t('browserBuild.layer', { layer: t(`layer.${active.layer}`, { defaultValue: active.engine }) })
         : t('browserBuild.running')
       case 'saving': return t('worldData.saving')
-      case 'done': return t('browserBuild.complete')
+      case 'done': return t(reusedAll(job) ? 'schedule.unchanged' : 'browserBuild.complete')
       case 'cancelled': return t('browserBuild.cancelled')
       default: return t('browserBuild.stopped')
     }

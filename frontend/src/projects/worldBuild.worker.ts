@@ -1,5 +1,6 @@
 import { maxWorldGridCells } from '../api/worldParameters'
-import type { BuildStage, BuildStep } from '../api/buildJobs'
+import { buildProof } from './buildProof'
+import type { BuildPlan, BuildStage, BuildStep } from '../api/buildJobs'
 import { installBrowserGridSolver, loadBrowserSolver } from '../playground/browserSolverRuntime'
 import type { BrowserWorldBuild } from './elevationProject'
 import type { MapResultMetadata } from '../api/resultContract'
@@ -13,10 +14,12 @@ export type BuildEvent = Pick<BuildStage, 'engine' | 'layer' | 'state' | 'errors
 type Inputs = { id: string; files: Map<string, Blob> }
 export type WorldBuildRequest = Inputs & {
   runtime: string; solver: string; inputHash: string
+  planOnly?: boolean; origins?: Map<string, Blob>
+  reuse?: Map<string, Blob>; startLayer?: string; seed?: number
   checkpoint?: boolean; resume?: Map<string, Blob>
   terrain?: Inputs; checkOnly?: boolean; prepareEps?: { planet: string; archive: Blob }
 }
-export type WorldBuildReply = { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild }
+export type WorldBuildReply = { plan: BuildPlan } | { event: BuildEvent } | { saving: true } | { build: BrowserWorldBuild }
   | { error: string } | { check: TerrainReuse } | { projected: Map<string, Blob> } | { checkpoint: Map<string, Blob> }
 
 function filesUnder(fs: PyodideInterface['FS'], root: string, directory: string, files: Map<string, Blob>) {
@@ -45,10 +48,24 @@ self.onmessage = async ({ data }: MessageEvent<WorldBuildRequest>) => {
     const py = await loadBrowserSolver(data.runtime, data.solver)
     const root = data.terrain ? `/.climate-copy-browser/${data.id}` : `/worlds/${data.id}`
     await mount(py, root, data.files)
+    py.globals.set('world_root', root)
+    if (data.planOnly && data.origins) {
+      await mount(py, root, data.origins)
+      const plan = JSON.parse(await py.runPythonAsync(`
+import sys
+from pathlib import Path
+sys.path.insert(0, '/solver')
+from dreamulator.browser_build import browser_plan
+browser_plan(Path(world_root))
+`)) as BuildPlan
+      send({ plan })
+      return
+    }
+    if (data.reuse) await mount(py, root, data.reuse)
     if (data.resume) await mount(py, root, data.resume)
+    py.globals.set('schedule', JSON.stringify({ start_layer: data.startLayer, seed: data.seed }))
     py.globals.set('resume_build', !!data.resume)
     await installBrowserGridSolver(py, () => {})
-    py.globals.set('world_root', root)
     if (data.prepareEps) {
       const { planet, archive } = data.prepareEps
       py.globals.set('eps_planet', planet)
@@ -100,7 +117,7 @@ def solve_civ(request, mesh, raster):
     return solve_civilization(request)
 install_grid_solver(solve_civ)
 build_world(Path(world_root), solve_grid, report_build, max_cells, producer_version,
-            terrain_source=Path(terrain_source) if terrain_source else None, resume=resume_build)
+            terrain_source=Path(terrain_source) if terrain_source else None, resume=resume_build, **json.loads(schedule))
 `)) as Record<string, MapResultMetadata>
     if (!Object.keys(maps).length) throw new Error('The build did not produce a global map')
     send({ saving: true })
@@ -118,7 +135,10 @@ json.dumps(life_overview(Path(world_root)), allow_nan=False)
     filesUnder(py.FS, root, `${root}/maps`, files)
     for (const name of data.files.keys()) if (name.startsWith('layers/')) files.delete(name)
     if (summary) files.set('layers/civilization/derived/life_summary.json', new Blob([summary], { type: 'application/json' }))
-    files.set('build_profile.json', new Blob([new Uint8Array(py.FS.readFile(`${root}/build_profile.json`))]))
+    const profile = JSON.parse(py.FS.readFile(`${root}/build_profile.json`, { encoding: 'utf8' }))
+    profile.browser_cache = await buildProof(files, data.files.get('world.yaml')!)
+    if (data.seed != null) profile.temporary_seed = data.seed
+    files.set('build_profile.json', new Blob([JSON.stringify(profile)], { type: 'application/json' }))
     send({ build: { inputHash: data.inputHash, savedAt: new Date().toISOString(), maps, files } })
   } catch (error) {
     send({ error: String(error) })

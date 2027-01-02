@@ -209,3 +209,38 @@ def test_protected_region_export_uses_scratch_directory(tmp_path, built, monkeyp
     region_export(built.name, 0, 0, tmp_path / "export", data_dir=built.parent, output_px=64)
     assert np.load(tmp_path / "export/elevation.npy").shape == (64, 64)
     assert before == files()
+
+
+def test_pressure_incremental_refresh_matches_full_catalog_and_receipts(tmp_path):
+    import yaml
+
+    from dreamulator.engine.astronomy import AstronomyEngine
+    from dreamulator.parameter_lab import save_lab
+
+    class Geology(Planet):
+        input_files = ["stellar_derived.yaml"]
+
+    class Climate(Star):
+        name = "climate"
+        layer = Layer.CLIMATE
+        requires = ["astronomy", "geological"]
+        input_files = ["planets.yaml"]
+        output_files = ["climate.yaml"]
+
+    world = WorldManager(tmp_path / "source").create_world("air", template="earthlike", seed=42)
+    engines = [AstronomyEngine, Geology, Climate]
+    run_pipeline(engines, world, 42)
+    catalog = world / "layers/astronomy/derived/system_catalog.yaml"
+    save_lab(
+        world, None, None, {"planet.surface_pressure_atm": 1.2}, revision=None, read_only=False
+    )
+    result = run_pipeline(engines, world, 42)
+    assert [item.engine_name for item in result] == ["climate"]
+    after = catalog.read_bytes()
+    bodies = yaml.safe_load(after)["bodies"]
+    assert any(b.get("atmosphere", {}).get("surface_pressure_atm") == 1.2 for b in bodies)
+    receipts = saved_origins(LayerResolver(world))
+    assert not run_pipeline(engines, world, 42)
+    run_pipeline(engines, world, 42, force=True)
+    assert catalog.read_bytes() == after
+    assert saved_origins(LayerResolver(world)) == receipts

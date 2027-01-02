@@ -211,11 +211,56 @@ def write_origin(engine: BaseEngine, result: EngineResult, software: str = __ver
         surface = record_surface(engine.maps_output_dir, str(result.metadata["planet_id"]))
         if surface is not None:
             data["surface"] = surface
+    _save_origin(engine.layer_output_dir / ORIGIN, data)
+
+
+def _save_origin(target: Path, data: dict[str, Any]) -> None:
+    data.pop("revision", None)
     data["revision"] = _digest(data)
     payload = json.dumps(data, sort_keys=True).encode()
     if len(payload) > MAX_ORIGIN_BYTES:
         raise ValueError("Oversized build origin")
-    target = engine.layer_output_dir / ORIGIN
     temp = target.with_suffix(".json.prev")
     temp.write_bytes(payload)
     temp.replace(target)
+
+
+def refresh_catalog_atmosphere(engine: BaseEngine) -> None:
+    """Refresh the display copy of climate-only fields without recomputing or re-signing terrain."""
+    import yaml
+
+    from dreamulator.engine.physical_inputs import overlay_catalog_atmosphere
+
+    astronomy = engine.layer_derived_dirs.get("astronomy")
+    geology = engine.layer_derived_dirs.get("geological")
+    planets = engine.find_input("planets.yaml")
+    if not astronomy or not geology or not planets:
+        return
+    path = astronomy / "system_catalog.yaml"
+    if not all(p.is_file() for p in (path, astronomy / ORIGIN, geology / ORIGIN)):
+        return
+    raw = path.read_bytes()
+    catalog = yaml.safe_load(raw)
+    if not isinstance(catalog, dict) or not overlay_catalog_atmosphere(catalog, planets):
+        return
+    astro = read_origin(astronomy / ORIGIN, "astronomy")
+    geo = read_origin(geology / ORIGIN, "geological")
+    if astro["outputs"].get(path.name) != hashlib.sha256(raw).hexdigest():
+        raise ValueError("The stored system catalog was modified. Rebuild from astronomy.")
+    if geo["upstream"].get("astronomy") != astro["revision"]:
+        raise ValueError("Stale geological dependency. Rebuild from geology.")
+
+    # Keep the generated header and the original line endings. Only the catalog
+    # checksum and the dependency link change. Never replace the surface evidence.
+    header = b"".join(line for line in raw.splitlines(keepends=True) if line.startswith(b"#"))
+    body = yaml.dump(catalog, default_flow_style=False, allow_unicode=True, sort_keys=False)
+    if b"\r\n" in raw:
+        body = body.replace("\n", "\r\n")
+    payload = header + body.encode("utf-8")
+    temp = path.with_suffix(".yaml.prev")
+    temp.write_bytes(payload)
+    temp.replace(path)
+    astro["outputs"][path.name] = hashlib.sha256(payload).hexdigest()
+    _save_origin(astronomy / ORIGIN, astro)
+    geo["upstream"]["astronomy"] = astro["revision"]
+    _save_origin(geology / ORIGIN, geo)

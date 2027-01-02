@@ -161,3 +161,45 @@ def test_pressure_registration_preserves_earlier_records(tmp_path: Path) -> None
     assert compute_layer_status(world, "climate", seed=42)["derived_fresh"] == "stale"
     assert compute_layer_status(world, "astronomy", seed=42)["derived_fresh"] == "fresh"
     assert compute_layer_status(world, "geological", seed=42)["derived_fresh"] == "fresh"
+
+
+def test_schedule_checks_portable_inputs_dependencies_and_seed(tmp_path: Path) -> None:
+    from dreamulator.build_origin import write_origin
+    from dreamulator.engine.base import EngineResult
+    from dreamulator.engine.pipeline import _is_dirty
+    from dreamulator.parameter_projection import PROJECTION_FILENAME
+
+    world = _write_world(tmp_path)
+    _edit_planet(world, atmosphere={"surface_pressure_atm": 1.0})
+    ordered = [Layer.ASTRONOMY, Layer.GEOLOGICAL, Layer.CLIMATE, Layer.ECOLOGY, Layer.CIVILIZATION]
+
+    def engine(layer: Layer, seed: int = 42):
+        result = build_layer_engine(world, layer, None, seed)
+        assert result is not None
+        return result
+
+    def record(layer: Layer, seed: int = 42) -> None:
+        instance = engine(layer, seed)
+        write_origin(instance, EngineResult(engine_name=instance.name, success=True))
+        (instance.layer_output_dir / PROJECTION_FILENAME).unlink()
+
+    for layer in ordered:
+        record(layer)
+    # A portable world can have derived products without a local input directory.
+    for layer in ordered:
+        assert not _is_dirty(engine(layer))
+        assert (
+            compute_layer_status(world, layer, seed=42, snapshot=True)["derived_fresh"] == "fresh"
+        )
+        assert _is_dirty(engine(layer, 0))
+        assert compute_layer_status(world, layer, seed=0)["derived_fresh"] == "stale"
+    _edit_planet(world, atmosphere={"surface_pressure_atm": 1.2})
+    assert not _is_dirty(engine(Layer.ASTRONOMY))
+    assert not _is_dirty(engine(Layer.GEOLOGICAL))
+    assert _is_dirty(engine(Layer.CLIMATE))
+    record(Layer.CLIMATE)
+    assert _is_dirty(engine(Layer.ECOLOGY))
+    assert _is_dirty(engine(Layer.CIVILIZATION))
+    _edit_planet(world, axial_tilt_deg=43)
+    assert _is_dirty(engine(Layer.ASTRONOMY))
+    assert _is_dirty(engine(Layer.GEOLOGICAL))

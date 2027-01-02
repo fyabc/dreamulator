@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
+import { BrowserSchedule } from './BrowserSchedule'
+import { useBrowserSchedule } from './useBrowserSchedule'
 import { BranchFailure } from './TrialBranch'
 import { branchChain, branchView } from '../../projects/branchFiles'
 import { buildBranch, removeLocalBranch } from '../../projects/browserBranches'
@@ -65,6 +67,7 @@ export default function LocalBranchPanel({ root, current, branch }: {
   const rows = root.branches ?? []
   const row = rows.find(b => b.name === branch)
   const children = row && rows.some(b => b.parent === branch)
+  const settings = useBrowserSchedule()
   const [target, setTarget] = useState('')
   const task = useBrowserBuild(state => state.task)
   const plan = useQuery({ queryKey: ['local-branch-plan', root.id, branch, root.updatedAt],
@@ -77,8 +80,10 @@ export default function LocalBranchPanel({ root, current, branch }: {
         return t('localBranch.valid')
       }
       if (!branch) return
-      if (type === 'build') await buildBranch(root.id, branch)
-      else {
+      if (type === 'build') {
+        await buildBranch(root.id, branch, settings.options)
+        settings.reset()
+      } else {
         const promote = type === 'promote'
         if (!window.confirm(t(promote ? 'localBranch.confirmMove' : 'localBranch.confirmRemove', { branch, target }))) return
         await removeLocalBranch(root.id, branch, promote ? { id: target, name: target } : undefined)
@@ -89,7 +94,7 @@ export default function LocalBranchPanel({ root, current, branch }: {
   })
   const pending = action.isPending || busy(task)
   const planet = Object.keys(current.build?.maps ?? {})[0]
-  const state = plan.data?.layers[0]?.derived_fresh
+  const state = plan.data?.layers.find(layer => layer.derived_fresh !== 'fresh')?.derived_fresh ?? plan.data?.layers[0]?.derived_fresh
   const protection = plan.data?.build_origin
   return <section className="overview-panel space-y-3 text-sm" data-testid="local-branches">
     <div className="flex flex-wrap items-center gap-3">
@@ -111,9 +116,10 @@ export default function LocalBranchPanel({ root, current, branch }: {
       </li>)}
     </ul>}
     {row && <div className="flex flex-wrap items-center gap-3">
+      {!protection?.protected_layers.length && <BrowserSchedule settings={settings} plan={plan.data} disabled={pending} />}
       {state && <span>{t(state === 'fresh' ? (row.build ? 'localBranch.fresh' : 'localBranch.inherited')
         : state === 'stale' ? 'localBranch.stale' : 'localBranch.empty')}</span>}
-      <button type="button" className={button} disabled={pending || !!protection?.protected_layers.length} onClick={() => action.mutate('build')}>
+      <button type="button" className={button} disabled={pending || settings.invalid || !!protection?.protected_layers.length} onClick={() => action.mutate('build')}>
         {t('localBranch.build')}</button>
       {protection?.protected_layers.length ? <span className="text-amber-200">{protection.pinned_layers?.length
         ? t('build.pinned') : t('build.protected', { layers: protection.protected_layers.join(', ') })}</span> : null}

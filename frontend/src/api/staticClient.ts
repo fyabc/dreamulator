@@ -597,10 +597,10 @@ export const staticApi = {
     const archive = await prepareStarterArchive(settings)
     return saveCreationWorld(settings.id, settings.title, archive, 'starter')
   },
-  async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4]) {
+  async runBrowserWorldBuild(world: string, signal: AbortSignal, onProgress: Parameters<typeof import('../projects/runBrowserWorldBuild').runBrowserWorldBuild>[4], options?: import('../projects/browserSchedule').Schedule) {
     const { runBrowserWorldBuild, browserBuildResources } = await import('../projects/runBrowserWorldBuild')
     const { runtime, solver } = browserBuildResources()
-    return runBrowserWorldBuild(world, runtime, solver, signal, onProgress)
+    return runBrowserWorldBuild(world, runtime, solver, signal, onProgress, options)
   },
   getHeightmapWorld: browserHeightmap,
   // World operations (read-only)
@@ -631,19 +631,11 @@ export const staticApi = {
   // Published worlds use an exported plan. Browser worlds compare the saved inputs
   // with the last completed build.
   getBuildPlan: async (name: string, branch?: string | null): Promise<BuildPlan | null> => {
-    const project = await browserProject(name, branch)
+    const project = await browserProject(name)
     if (project) {
       if (!project.creationSnapshot) return null
-      const { sha256 } = await import('../projects/creationSnapshot')
-      const fresh = project.build && project.build.inputHash === await sha256(project.creationSnapshot)
-      const { browserBuildOrigin } = await import('../projects/buildOrigin')
-      const engines = ['astronomy', 'geological', 'climate', 'ecology', 'civilization']
-      const row = branch ? (await browserProject(name))?.branches?.find(b => b.name === branch) : null
-      return { branch: branch ?? null, fork_layer: row?.fork_layer ?? null, read_only: false, start_layer: fresh ? null : 'astronomy',
-        build_origin: await browserBuildOrigin(project.build), recompute: fresh ? [] : engines,
-        layers: engines.map(name => ({ name, derived_fresh: fresh ? 'fresh' : project.build ? 'stale' : 'absent',
-          input_source: row && [...row.inputs.keys()].some(key => key.startsWith('layers/' + name + '/input/'))
-            ? row.name : row?.parent ?? 'root', last_build_time: project.build?.savedAt ?? null })) }
+      const { buildSource, schedulePlan } = await import('../projects/browserSchedule')
+      return schedulePlan(await buildSource(project, branch, false))
     }
     return fetchBranchAwareJson<BuildPlan>(name, branch, '/build-plan.json', '/build-plan.json')
   },

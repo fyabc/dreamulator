@@ -77,6 +77,13 @@ def write_browser_trial(world: Path, planet: str, map_metadata: dict[str, object
     (planet_dir / "climate_trial.json").write_text(ready, encoding="utf-8")
 
 
+def browser_plan(world: Path) -> str:
+    """Read only portable receipts and authored inputs. Worker file times have no meaning."""
+    from dreamulator.world_layer_status import compute_build_plan
+
+    return compute_build_plan(world, published=True).model_dump_json()
+
+
 def build_world(
     world: Path,
     solve_grid: FastGridSolver,
@@ -86,10 +93,17 @@ def build_world(
     *,
     terrain_source: Path | None = None,
     resume: bool = False,
+    start_layer: str | None = None,
+    seed: int | None = None,
 ) -> str:
     """Build in a worker's isolated filesystem and return the map metadata for display."""
     config = load_world(world)
-    engine = grid_engine(LayerResolver(world), config.seed.seed)
+    effective_seed = config.seed.seed if seed is None else seed
+    if type(effective_seed) is not int or effective_seed < 0:
+        raise ValueError("Invalid seed")
+    if (resume or terrain_source) and (start_layer or seed is not None):
+        raise ValueError("Checkpoint and custom build options cannot be combined")
+    engine = grid_engine(LayerResolver(world), effective_seed)
     cells, reuses_mesh = engine.preview_mesh_cells()
     requested = engine._load_terrain_config()[0].num_nodes
     if (
@@ -110,7 +124,7 @@ def build_world(
         raise ValueError("Choose a terrain resolution to build global hydrology")
     if (precision.terrain_face_pixels or 0) > BROWSER_MAX_TERRAIN_FACE:
         raise ValueError(f"browser_native_grid_limit: {BROWSER_MAX_TERRAIN_FACE}")
-    validate_build_grid(LayerResolver(world), config.seed.seed, browser=True)
+    validate_build_grid(LayerResolver(world), effective_seed, browser=True)
 
     class BrowserClimate(ClimateEngine):
         fast_grid_solver = staticmethod(solve_grid)
@@ -122,6 +136,19 @@ def build_world(
     expected = {"astronomy", "geological", "climate", "ecology", "civilization"}
     if {engine.name for engine in engines} != expected or len(engines) != len(expected):
         raise RuntimeError("The browser runtime could not load the complete world pipeline")
+    if start_layer is not None:
+        from dreamulator.models.layers import get_layer_index
+
+        if start_layer not in expected:
+            raise ValueError("Unknown build layer")
+        plan = json.loads(browser_plan(world))
+        prefix = [
+            s for s in plan["layers"] if get_layer_index(s["name"]) < get_layer_index(start_layer)
+        ]
+        if (prefix and effective_seed != config.seed.seed) or any(
+            s["derived_fresh"] != "fresh" for s in prefix
+        ):
+            raise ValueError("Missing or stale upstream results")
     pin = None
     if resume:
         from dreamulator.climate_copy import review_terrain_pin
@@ -136,8 +163,8 @@ def build_world(
         results = run_pipeline(
             [BrowserClimate if engine is ClimateEngine else engine for engine in engines],
             world,
-            config.seed.seed,
-            start_layer="climate" if pin or resume else None,
+            effective_seed,
+            start_layer="climate" if pin or resume else start_layer,
             staged_climate_copy=pin is not None,
             force=True,
             on_progress=progress,
@@ -153,18 +180,20 @@ def build_world(
     astronomy_derived = LayerResolver(world).get_derived_dir("astronomy")
     if astronomy_derived is not None:
         bg_path = astronomy_derived / "sky_background.yaml"
-        if not pin and bg_path.is_file():
+        if not pin and not resume and start_layer in (None, "astronomy") and bg_path.is_file():
             background = yaml.safe_load(bg_path.read_text(encoding="utf-8"))
             if isinstance(background, dict):
                 enriched = enrich_sky_background(
-                    background, seed=config.seed.seed, world_name=world.name
+                    background, seed=effective_seed, world_name=world.name
                 )
                 bg_path.write_text(
                     yaml.safe_dump(enriched, allow_unicode=True, sort_keys=False),
                     encoding="utf-8",
                 )
         neighborhood = astronomy_derived / "galaxy_neighborhood.json"
-        if not neighborhood.is_file() or not pin:
+        if not neighborhood.is_file() or (
+            not pin and not resume and start_layer in (None, "astronomy")
+        ):
             galaxy = world_galaxy_neighborhood(world)
             neighborhood.write_text(
                 json.dumps(galaxy.model_dump(mode="json"), allow_nan=False, separators=(",", ":")),

@@ -11,8 +11,8 @@ successful build.  The projection has two parts:
   does not mark it stale.  Unregistered fields stay in the stripped document,
   which keeps the fallback conservative.
 
-Status compares the current projection with the recorded one; a missing or
-corrupt record falls back to the legacy mtime heuristic.
+Status and execution compare the recorded inputs, seed and upstream revisions.
+Only native results without receipts use the legacy file time heuristic.
 """
 
 from __future__ import annotations
@@ -286,6 +286,34 @@ def load_input_projection(derived_dir: Path | None) -> InputProjection | None:
     return projection
 
 
+def recorded_inputs_match(engine: BaseEngine, directory: Path) -> bool | None:
+    """Compare portable receipts. Only older native results fall back to file times."""
+    from dreamulator.build_origin import ORIGIN, read_origin
+
+    path = directory / ORIGIN
+    if not path.is_file():
+        return None
+    try:
+        receipt = read_origin(path, engine.layer.value)
+        if receipt["seed"] != str(engine.seed):
+            return False
+        for name in engine.requires:
+            upstream = engine.layer_derived_dirs.get(name)
+            current = None
+            if upstream and (upstream / ORIGIN).is_file():
+                current = read_origin(upstream / ORIGIN, name)["revision"]
+            if receipt["upstream"][name] != current:
+                return False
+        recorded = InputProjection.model_validate(receipt["inputs"])
+        if recorded.schema_version != PROJECTION_SCHEMA:
+            return False
+        return recorded == compute_input_projection(
+            engine, registry_schema=recorded.registry_schema, record=recorded
+        )
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, yaml.YAMLError):
+        return False
+
+
 def build_layer_engine(
     world_dir: Path,
     layer: Layer | str,
@@ -307,7 +335,9 @@ def build_layer_engine(
     sources = resolver.resolve_all_layers()
     inputs = {name.value: source.input_dir for name, source in sources.items() if source.input_dir}
     derived = {
-        name.value: source.derived_dir for name, source in sources.items() if source.derived_dir
+        name.value: path
+        for name in sources
+        if (path := resolver.find_derived_dir(name)) is not None
     }
     scope = world_dir / "branches" / branch if branch else world_dir
     return engine_class(
